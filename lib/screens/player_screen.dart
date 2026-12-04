@@ -37,6 +37,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       ? widget.match.id.substring('channel-'.length)
       : widget.match.id;
   final Map<String, Map<String, String>> _qualityUrlsBySourceUrl = <String, Map<String, String>>{};
+  final Map<String, String> _activePlaybackUrls = <String, String>{};
+  final Map<String, Set<String>> _qualityFallbackAttempts = <String, Set<String>>{};
   final Set<String> _startedReported = <String>{};
   int _failoverCount = 0;
   bool _pendingRecoveryReport = false;
@@ -282,11 +284,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  BetterPlayerDataSource _buildDataSource(String url) {
+  BetterPlayerDataSource _buildDataSource(String url, {String? playbackUrl}) {
     final qualityUrls = _qualityUrlsBySourceUrl[url];
     return BetterPlayerDataSource(
       BetterPlayerDataSourceType.network,
-      url,
+      playbackUrl ?? url,
       headers: {
         ...widget.match.httpHeaders,
         ...(widget.match.sourceHeaders[url] ?? const <String, String>{}),
@@ -301,6 +303,82 @@ class _PlayerScreenState extends State<PlayerScreen> {
       useAsmsAudioTracks: true,
       resolutions: qualityUrls == null || qualityUrls.isEmpty ? null : qualityUrls,
     );
+  }
+
+  Future<bool> _tryLowerQualityForCurrentSource() async {
+    if (!mounted || _isSwitching || _sourceIndex < 0 || _sourceIndex >= _sources.length) {
+      return false;
+    }
+    final sourceUrl = _sources[_sourceIndex];
+    final qualityUrls = _qualityUrlsBySourceUrl[sourceUrl];
+    if (qualityUrls == null || qualityUrls.isEmpty) return false;
+
+    const ascending = ['240p', '360p', '480p', '720p', '1080p'];
+    final available = <String>[
+      for (final label in ascending)
+        if (qualityUrls[label] != null && qualityUrls[label]!.isNotEmpty) label,
+    ];
+    if (available.isEmpty) return false;
+
+    final activeUrl = _activePlaybackUrls[sourceUrl] ?? sourceUrl;
+    final activeLabel = qualityUrls.entries
+        .where((entry) => entry.value == activeUrl)
+        .map((entry) => entry.key)
+        .firstOrNull;
+    final attempts = _qualityFallbackAttempts.putIfAbsent(sourceUrl, () => <String>{});
+
+    String? targetLabel;
+    if (activeLabel != null) {
+      final currentIndex = ascending.indexOf(activeLabel);
+      for (var i = currentIndex - 1; i >= 0; i--) {
+        final label = ascending[i];
+        if (qualityUrls[label] != null && !attempts.contains(label)) {
+          targetLabel = label;
+          break;
+        }
+      }
+    } else {
+      // If the master feed stalls, begin with a conservative supplied
+      // rendition rather than assuming the master is a single bitrate.
+      for (final label in const ['720p', '480p', '360p', '240p', '1080p']) {
+        if (qualityUrls[label] != null && !attempts.contains(label)) {
+          targetLabel = label;
+          break;
+        }
+      }
+    }
+    if (targetLabel == null) return false;
+
+    final targetUrl = qualityUrls[targetLabel]!;
+    attempts.add(targetLabel);
+    _isSwitching = true;
+    _setupFailedDuringSwitch = false;
+    _bufferingTimer?.cancel();
+    try {
+      await _controller.setupDataSource(
+        _buildDataSource(sourceUrl, playbackUrl: targetUrl),
+      );
+      if (_setupFailedDuringSwitch) {
+        throw StateError('Lower quality rendition failed during setup');
+      }
+      _activePlaybackUrls[sourceUrl] = targetUrl;
+      _resetPlaybackWatchdog();
+      if (mounted) setState(() => _allSourcesFailed = false);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      _isSwitching = false;
+    }
+  }
+
+  Future<void> _recoverFromStall(String errorCode) async {
+    if (!mounted || _isSwitching) return;
+    _reportCurrentSource('stalled', errorCode: errorCode);
+    final recoveredAtLowerQuality = await _tryLowerQualityForCurrentSource();
+    if (!recoveredAtLowerQuality && mounted) {
+      await _switchToNextSource();
+    }
   }
 
   void _startPlaybackWatchdog() {
@@ -328,8 +406,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         if (now.difference(_lastPlaybackProgressAt) >=
             const Duration(seconds: 18)) {
           _lastPlaybackProgressAt = now;
-          _reportCurrentSource('stalled', errorCode: 'playback_position_stalled');
-          _switchToNextSource();
+          _recoverFromStall('playback_position_stalled');
         }
       } catch (_) {
         // Some platform/player states do not expose a position yet. Wait for
@@ -363,8 +440,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _bufferingTimer?.cancel();
       _bufferingTimer = Timer(const Duration(seconds: 14), () {
         if (mounted && !_isSwitching) {
-          _reportCurrentSource('stalled', errorCode: 'buffering_timeout');
-          _switchToNextSource();
+          _recoverFromStall('buffering_timeout');
         }
       });
     } else if (type == BetterPlayerEventType.bufferingEnd ||
