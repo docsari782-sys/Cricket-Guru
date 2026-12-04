@@ -20,6 +20,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   late List<String> _sources;
   int _sourceIndex = 0;
   bool _isSwitching = false;
+  bool _isRecoveringFromStall = false;
+  bool _isLoadingRemoteSourceRecords = false;
   bool _allSourcesFailed = false;
   bool _isLoadingRemoteSources = false;
   bool _isRefreshingChannelHealth = false;
@@ -85,11 +87,13 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   }
 
   Future<void> _loadRemoteSources() async {
+    if (!mounted || _isLoadingRemoteSourceRecords || _isSwitching) return;
+    _isLoadingRemoteSourceRecords = true;
     try {
       final records = _isChannelMatch
           ? await ChannelService.fetchChannelSources(_channelId)
           : await StreamSourceService.fetchHealthySourceRecords(widget.match.id);
-      if (!mounted) return;
+      if (!mounted || _isSwitching) return;
       if (records.isNotEmpty) {
         for (final record in records) {
           final url = record['url'];
@@ -197,6 +201,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     } catch (_) {
       // Keep bundled/current sources playable if the server is unreachable.
     } finally {
+      _isLoadingRemoteSourceRecords = false;
       if (mounted) setState(() => _isLoadingRemoteSources = false);
     }
   }
@@ -244,7 +249,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   }
 
   Future<void> _refreshChannelSourceHealth() async {
-    if (!mounted || !_isAppInForeground || !_isChannelMatch || _isSwitching || _allSourcesFailed || _isRefreshingChannelHealth) return;
+    if (!mounted || !_isAppInForeground || !_isChannelMatch || _isSwitching || _isLoadingRemoteSourceRecords || _isRecoveringFromStall || _allSourcesFailed || _isRefreshingChannelHealth) return;
     _isRefreshingChannelHealth = true;
     try {
       final records = await ChannelService.fetchChannelSources(_channelId);
@@ -424,7 +429,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   }
 
   Future<void> _recoverFromStall(String errorCode) async {
-    if (!mounted || _isSwitching) return;
+    if (!mounted || !_isAppInForeground || _isSwitching ||
+        _isRecoveringFromStall) return;
 
     // Buffering can clear just before the timer callback runs. Re-check the
     // decoder state so a recovered connection does not trigger needless
@@ -439,12 +445,19 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         now.difference(lastAttempt) < const Duration(seconds: 12)) {
       return;
     }
-    _lastRecoveryAttemptAt = now;
-    _reportCurrentSource('stalled', errorCode: errorCode);
 
-    final recoveredAtLowerQuality = await _tryLowerQualityForCurrentSource();
-    if (!recoveredAtLowerQuality && mounted) {
-      await _switchToNextSource();
+    // One recovery transaction owns quality fallback and source failover.
+    // Concurrent timer/player events are ignored until this transaction ends.
+    _isRecoveringFromStall = true;
+    _lastRecoveryAttemptAt = now;
+    try {
+      _reportCurrentSource('stalled', errorCode: errorCode);
+      final recoveredAtLowerQuality = await _tryLowerQualityForCurrentSource();
+      if (!recoveredAtLowerQuality && mounted && !_isSwitching) {
+        await _switchToNextSource();
+      }
+    } finally {
+      _isRecoveringFromStall = false;
     }
   }
 
@@ -541,7 +554,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   }
 
   Future<void> _retryPlayback() async {
-    if (_isSwitching || !mounted) return;
+    if (_isSwitching || _isLoadingRemoteSourceRecords || !mounted) return;
     setState(() {
       _allSourcesFailed = false;
       _isLoadingRemoteSources = true;
