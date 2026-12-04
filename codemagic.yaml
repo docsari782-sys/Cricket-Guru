@@ -34,6 +34,30 @@ workflows:
           PY
       - name: Install Flutter dependencies
         script: flutter pub get
+      - name: Add legacy Better Player Android namespace
+        script: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          candidates = list(Path.home().glob(".pub-cache/hosted/pub.dev/better_player-*/android/build.gradle"))
+          if not candidates:
+              raise SystemExit("Better Player Android Gradle file was not found in the Pub cache")
+          for gradle_file in candidates:
+              content = gradle_file.read_text()
+              if re.search(r'(?m)^\s*namespace\s+', content):
+                  print(f"Namespace already exists: {gradle_file}")
+                  continue
+              manifest = gradle_file.parent / "src/main/AndroidManifest.xml"
+              manifest_text = manifest.read_text() if manifest.exists() else ""
+              package = re.search(r'<manifest\b[^>]*\bpackage=["\']([^"\']+)["\']', manifest_text)
+              namespace = package.group(1) if package else "com.jhomlala.better_player"
+              updated, count = re.subn(r'(?m)^(\s*)android\s*\{', lambda m: m.group(0) + f'\n{m.group(1)}    namespace "{namespace}"', content, count=1)
+              if count != 1:
+                  raise SystemExit(f"Could not find android block in {gradle_file}")
+              gradle_file.write_text(updated)
+              print(f"Added namespace {namespace} to {gradle_file}")
+          PY
       - name: Analyze Flutter project
         script: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Build release APK
