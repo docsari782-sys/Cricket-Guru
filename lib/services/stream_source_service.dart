@@ -20,7 +20,7 @@ class StreamSourceService {
     );
   }
 
-  static Future<List<String>> fetchHealthySources(String matchId) async {
+  static Future<List<Map<String, String>>> fetchHealthySourceRecords(String matchId) async {
     if (_baseUrl.isEmpty) return const [];
     Uri uri;
     try {
@@ -38,25 +38,58 @@ class StreamSourceService {
       final decoded = jsonDecode(body);
       if (decoded is! Map<String, dynamic> ||
           decoded['match_id'] != matchId ||
-          decoded['sources'] is! List) {
-        return const [];
-      }
-      final urls = <String>[];
+          decoded['sources'] is! List) return const [];
+      final records = <Map<String, String>>[];
+      final seen = <String>{};
       for (final item in decoded['sources'] as List) {
         if (item is! Map<String, dynamic> || item['health'] != 'healthy') continue;
-        final raw = item['url'];
-        if (raw is! String) continue;
-        final parsed = Uri.tryParse(raw.trim());
+        final rawUrl = item['url'];
+        final rawId = item['source_id'];
+        if (rawUrl is! String || rawId is! String || rawId.isEmpty) continue;
+        final parsed = Uri.tryParse(rawUrl.trim());
         if (parsed != null &&
             (parsed.scheme == 'https' || parsed.scheme == 'http') &&
-            parsed.host.isNotEmpty &&
-            !urls.contains(parsed.toString())) {
-          urls.add(parsed.toString());
+            parsed.host.isNotEmpty && seen.add(parsed.toString())) {
+          records.add({'source_id': rawId, 'url': parsed.toString()});
         }
       }
-      return urls.take(10).toList(growable: false);
+      return records.take(10).toList(growable: false);
     } catch (_) {
       return const [];
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<List<String>> fetchHealthySources(String matchId) async =>
+      (await fetchHealthySourceRecords(matchId))
+          .map((record) => record['url']!)
+          .toList(growable: false);
+
+  static Future<void> reportPlaybackFeedback({
+    required String matchId,
+    required String sourceId,
+    required String event,
+    String errorCode = '',
+    int? durationMs,
+  }) async {
+    if (_baseUrl.isEmpty) return;
+    final uri = _endpoint(
+      '/v1/matches/${Uri.encodeComponent(matchId)}/streams/${Uri.encodeComponent(sourceId)}/playback-feedback',
+    );
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+    try {
+      final request = await client.postUrl(uri).timeout(const Duration(seconds: 5));
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode({
+        'event': event,
+        'error_code': errorCode,
+        if (durationMs != null) 'duration_ms': durationMs,
+      }));
+      final response = await request.close().timeout(const Duration(seconds: 6));
+      await response.drain<void>();
+    } catch (_) {
+      // Playback must never be interrupted by telemetry failure.
     } finally {
       client.close(force: true);
     }
