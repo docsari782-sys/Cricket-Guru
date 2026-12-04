@@ -14,6 +14,8 @@ class MatchModel {
   final Map<String, String> qualityUrls;
   /// Per-channel HTTP headers required by the stream provider.
   final Map<String, String> httpHeaders;
+  /// Optional headers keyed by the exact primary/backup source URL.
+  final Map<String, Map<String, String>> sourceHeaders;
   final String sport;
   final DateTime? scheduledAt;
   final DateTime? finishedAt;
@@ -30,6 +32,7 @@ class MatchModel {
     List<String> backupStreamUrls = const [],
     Map<String, String> qualityUrls = const {},
     Map<String, String> httpHeaders = const {},
+    Map<String, Map<String, String>> sourceHeaders = const {},
     this.sport = '',
     this.scheduledAt,
     this.finishedAt,
@@ -46,6 +49,15 @@ class MatchModel {
             if (const {'User-Agent', 'Referer', 'Origin', 'Accept'}.contains(entry.key) &&
                 entry.value.length <= 512 && !entry.value.contains('\r') && !entry.value.contains('\n') && entry.value.trim().isNotEmpty)
               entry.key: entry.value.trim(),
+        }),
+        sourceHeaders = Map.unmodifiable({
+          for (final source in sourceHeaders.entries)
+            source.key: Map.unmodifiable({
+              for (final header in source.value.entries)
+                if (const {'User-Agent', 'Referer', 'Origin', 'Accept'}.contains(header.key) &&
+                    header.value.length <= 512 && !header.value.contains('\r') && !header.value.contains('\n') && header.value.trim().isNotEmpty)
+                  header.key: header.value.trim(),
+            }),
         });
 
   static const Set<String> _allowedQualities = {
