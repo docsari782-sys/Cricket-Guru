@@ -68,6 +68,7 @@ class ChannelInput(BaseModel):
     logo_url: str = Field(default="", max_length=2048)
     stream_url: str = Field(min_length=8, max_length=2048)
     backup_urls: list[str] = Field(default_factory=list, max_length=9)
+    http_headers: dict[str, str] = Field(default_factory=dict, max_length=4)
     stream_type: str = Field(default="auto", pattern=r"^(auto|hls|dash|mp4)$")
     enabled: bool = True
 
@@ -79,12 +80,30 @@ class ChannelPatch(BaseModel):
     logo_url: str | None = Field(default=None, max_length=2048)
     stream_url: str | None = Field(default=None, min_length=8, max_length=2048)
     backup_urls: list[str] | None = Field(default=None, max_length=9)
+    http_headers: dict[str, str] | None = Field(default=None, max_length=4)
     stream_type: str | None = Field(default=None, pattern=r"^(auto|hls|dash|mp4)$")
     enabled: bool | None = None
 
 
 class ChannelImport(BaseModel):
     channels: list[ChannelInput] = Field(min_length=1, max_length=500)
+
+
+ALLOWED_CHANNEL_HEADERS = {"user-agent", "referer", "origin", "accept"}
+
+
+def validate_channel_headers(headers: dict[str, str]) -> dict[str, str]:
+    clean: dict[str, str] = {}
+    canonical_names = {"user-agent": "User-Agent", "referer": "Referer", "origin": "Origin", "accept": "Accept"}
+    for name, value in headers.items():
+        key = name.strip().lower()
+        if key not in ALLOWED_CHANNEL_HEADERS:
+            raise HTTPException(422, f"Unsupported channel request header: {name}")
+        if not isinstance(value, str) or len(value) > 512 or "\r" in value or "\n" in value:
+            raise HTTPException(422, f"Invalid value for channel request header: {name}")
+        if value.strip():
+            clean[canonical_names[key]] = value.strip()
+    return clean
 
 
 def ensure_schema():
@@ -98,6 +117,7 @@ def ensure_schema():
             logo_url TEXT NOT NULL DEFAULT '',
             stream_url TEXT NOT NULL,
             backup_urls TEXT NOT NULL DEFAULT '[]',
+            http_headers TEXT NOT NULL DEFAULT '{}',
             stream_type TEXT NOT NULL DEFAULT 'auto',
             enabled INTEGER NOT NULL DEFAULT 1,
             created_at TEXT NOT NULL,
@@ -107,6 +127,8 @@ def ensure_schema():
         columns = {row["name"] for row in db.execute("PRAGMA table_info(channels)").fetchall()}
         if "backup_urls" not in columns:
             db.execute("ALTER TABLE channels ADD COLUMN backup_urls TEXT NOT NULL DEFAULT '[]'")
+        if "http_headers" not in columns:
+            db.execute("ALTER TABLE channels ADD COLUMN http_headers TEXT NOT NULL DEFAULT '{}'")
         db.execute("CREATE INDEX IF NOT EXISTS idx_channels_directory ON channels(enabled,country,category,name)")
         db.execute("""
           CREATE TABLE IF NOT EXISTS channel_stream_health (
@@ -130,6 +152,10 @@ def channel_dict(row):
         item["backup_urls"] = json.loads(item.get("backup_urls") or "[]")
     except (TypeError, ValueError):
         item["backup_urls"] = []
+    try:
+        item["http_headers"] = json.loads(item.get("http_headers") or "{}")
+    except (TypeError, ValueError):
+        item["http_headers"] = {}
     return item
 
 def viewer_channel_dict(row, health):
@@ -199,6 +225,7 @@ def upsert_channel(payload: ChannelInput, authorization: str | None = Header(def
     require_admin(authorization)
     ensure_schema()
     validate_public_url(payload.stream_url)
+    headers = validate_channel_headers(payload.http_headers)
     for backup_url in payload.backup_urls:
         validate_public_url(backup_url)
     if payload.logo_url:
@@ -206,14 +233,15 @@ def upsert_channel(payload: ChannelInput, authorization: str | None = Header(def
     stamp = now()
     with db_connect() as db:
         db.execute("""
-          INSERT INTO channels(channel_id,name,country,category,logo_url,stream_url,backup_urls,stream_type,enabled,created_at,updated_at)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?)
+          INSERT INTO channels(channel_id,name,country,category,logo_url,stream_url,backup_urls,http_headers,stream_type,enabled,created_at,updated_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
           ON CONFLICT(channel_id) DO UPDATE SET
             name=excluded.name,country=excluded.country,category=excluded.category,
             logo_url=excluded.logo_url,stream_url=excluded.stream_url,
-            backup_urls=excluded.backup_urls,stream_type=excluded.stream_type,enabled=excluded.enabled,updated_at=excluded.updated_at
+            backup_urls=excluded.backup_urls,http_headers=excluded.http_headers,
+            stream_type=excluded.stream_type,enabled=excluded.enabled,updated_at=excluded.updated_at
         """, (payload.channel_id,payload.name,payload.country,payload.category,payload.logo_url,
-              payload.stream_url,json.dumps(payload.backup_urls),payload.stream_type,int(payload.enabled),stamp,stamp))
+              payload.stream_url,json.dumps(payload.backup_urls),json.dumps(headers),payload.stream_type,int(payload.enabled),stamp,stamp))
     return {"ok": True, "channel_id": payload.channel_id}
 
 
@@ -224,6 +252,8 @@ def patch_channel(channel_id: str, payload: ChannelPatch, authorization: str | N
     values = payload.model_dump(exclude_unset=True)
     if "stream_url" in values:
         validate_public_url(values["stream_url"])
+    if "http_headers" in values:
+        values["http_headers"] = json.dumps(validate_channel_headers(values["http_headers"]))
     if "backup_urls" in values:
         if len(values["backup_urls"]) > 9:
             raise HTTPException(422, "At most nine backup URLs are allowed")
@@ -267,12 +297,13 @@ def import_channels(payload: ChannelImport, authorization: str | None = Header(d
     accepted = []
     for item in payload.channels:
         validate_public_url(item.stream_url)
+        headers = validate_channel_headers(item.http_headers)
         for backup_url in item.backup_urls:
             validate_public_url(backup_url)
         if item.logo_url:
             validate_public_url(item.logo_url)
         accepted.append((item.channel_id,item.name,item.country,item.category,item.logo_url,
-                         item.stream_url,json.dumps(item.backup_urls),item.stream_type,int(item.enabled),stamp,stamp))
+                         item.stream_url,json.dumps(item.backup_urls),json.dumps(headers),item.stream_type,int(item.enabled),stamp,stamp))
     with db_connect() as db:
         db.executemany("""
           INSERT INTO channels(channel_id,name,country,category,logo_url,stream_url,backup_urls,stream_type,enabled,created_at,updated_at)
@@ -280,7 +311,7 @@ def import_channels(payload: ChannelImport, authorization: str | None = Header(d
           ON CONFLICT(channel_id) DO UPDATE SET
             name=excluded.name,country=excluded.country,category=excluded.category,
             logo_url=excluded.logo_url,stream_url=excluded.stream_url,
-            backup_urls=excluded.backup_urls,stream_type=excluded.stream_type,
+            backup_urls=excluded.backup_urls,http_headers=excluded.http_headers,stream_type=excluded.stream_type,
             enabled=excluded.enabled,updated_at=excluded.updated_at
         """, accepted)
     return {"ok": True, "imported": len(accepted)}
