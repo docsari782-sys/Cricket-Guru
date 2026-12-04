@@ -157,6 +157,18 @@ def ensure_schema():
           )
         """)
         db.execute("CREATE INDEX IF NOT EXISTS idx_channel_health_status ON channel_stream_health(health,checked_at)")
+        db.execute("""
+          CREATE TABLE IF NOT EXISTS channel_source_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            channel_id TEXT NOT NULL,
+            stream_url TEXT NOT NULL,
+            event TEXT NOT NULL,
+            health TEXT NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+          )
+        """)
+        db.execute("CREATE INDEX IF NOT EXISTS idx_channel_source_events ON channel_source_events(channel_id,id DESC)")
 
 
 
@@ -322,6 +334,7 @@ def delete_channel(channel_id: str, authorization: str | None = Header(default=N
         if cursor.rowcount == 0:
             raise HTTPException(404, "Channel not found")
         db.execute("DELETE FROM channel_stream_health WHERE channel_id=?", (channel_id,))
+        db.execute("DELETE FROM channel_source_events WHERE channel_id=?", (channel_id,))
     return {"ok": True, "channel_id": channel_id}
 
 
@@ -432,12 +445,19 @@ async def check_channel_sources() -> dict[str, int]:
     with db_connect() as db:
         for channel_id, url, ok, error in results:
             old = db.execute(
-                "SELECT consecutive_failures FROM channel_stream_health "
+                "SELECT health,consecutive_failures FROM channel_stream_health "
                 "WHERE channel_id=? AND stream_url=?",
                 (channel_id, url),
             ).fetchone()
             failures = 0 if ok else (old["consecutive_failures"] if old else 0) + 1
             state = "healthy" if ok else ("unhealthy" if failures >= 2 else "degraded")
+            previous_state = old["health"] if old else "pending"
+            if state != previous_state:
+                event_name = "recovered" if state == "healthy" and previous_state in {"degraded", "unhealthy"} else "status_changed"
+                db.execute(
+                    "INSERT INTO channel_source_events(channel_id,stream_url,event,health,reason,created_at) VALUES(?,?,?,?,?,?)",
+                    (channel_id, url, event_name, state, error, checked_at),
+                )
             db.execute("""
               INSERT INTO channel_stream_health(
                 channel_id,stream_url,health,consecutive_failures,checked_at,last_error
@@ -453,6 +473,10 @@ async def check_channel_sources() -> dict[str, int]:
                 degraded += 1
             else:
                 unhealthy += 1
+        db.execute("""
+          DELETE FROM channel_source_events
+          WHERE id NOT IN (SELECT id FROM channel_source_events ORDER BY id DESC LIMIT 5000)
+        """)
 
     if results:
         record = f"checked={len(results)};healthy={healthy};degraded={degraded};unhealthy={unhealthy}"
@@ -482,7 +506,29 @@ def channel_health_admin(authorization: str | None = Header(default=None)):
           FROM channels c LEFT JOIN channel_stream_health h ON h.channel_id=c.channel_id
           GROUP BY c.channel_id ORDER BY c.country,c.name LIMIT 1000
         """).fetchall()
-    return {"channels": [dict(row) for row in rows]}
+        source_rows = db.execute("""
+          SELECT h.channel_id,h.stream_url,h.health,h.consecutive_failures,
+                 h.checked_at,h.last_error,c.stream_url AS primary_url
+          FROM channel_stream_health h
+          JOIN channels c ON c.channel_id=h.channel_id
+          ORDER BY c.country,c.name,h.stream_url
+        """).fetchall()
+        history_rows = db.execute("""
+          SELECT channel_id,stream_url,event,health,reason,created_at
+          FROM channel_source_events ORDER BY id DESC LIMIT 500
+        """).fetchall()
+    sources_by_channel: dict[str, list[dict]] = {}
+    for source in source_rows:
+        item = dict(source)
+        item["source_type"] = "primary" if item["stream_url"] == item["primary_url"] else "backup"
+        sources_by_channel.setdefault(item["channel_id"], []).append(item)
+    return {
+        "channels": [
+            {**dict(row), "sources": sources_by_channel.get(row["channel_id"], [])}
+            for row in rows
+        ],
+        "recent_events": [dict(row) for row in history_rows],
+    }
 
 
 @router.post("/v1/channels/health/check")
