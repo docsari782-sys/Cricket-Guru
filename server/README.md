@@ -99,7 +99,7 @@ The endpoint accepts an optional bounded `error_code` and `duration_ms`. Source 
 
 ## Stream source health intelligence
 
-The authenticated admin endpoint `GET /v1/streams/health-summary` provides a cross-match overview of live sources. The per-match admin endpoint also includes a rolling 15-minute summary of viewer `started`, `stalled`, `failed`, and `recovered` events, a sample count, an advisory feedback score, and a reliability label.
+The authenticated admin endpoint `GET /v1/streams/health-summary` provides a cross-match overview of live sources. The per-match admin endpoint also includes a rolling 15-minute summary of viewer `started`, `stalled`, `failed`, and `recovered` events, a sample count, an advisory feedback score, and a reliability label. The authenticated `GET /v1/streams/failure-analytics?hours=24` endpoint provides bounded 1–168 hour aggregates: event totals, failure counts by classified error code, the 50 most active match/source pairs, and hourly failed/stalled/recovered counts. It is an admin diagnostic view and does not change source health, approval, or priority.
 
 Reliability labels distinguish server probe outcomes (`healthy`, `probe_degraded`, `probe_unhealthy`) from advisory viewer signals (`viewer_reports_weak`). Viewer feedback is anonymous and can be noisy: it never directly changes a source's enabled state or authoritative probe health. A viewer-warning label requires at least five reports and at least four failure/stall reports comprising 60% or more of the sample. Server probes remain the authoritative reachability signal, and the admin should inspect both before changing a source.
 
