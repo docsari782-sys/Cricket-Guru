@@ -21,6 +21,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _isSwitching = false;
   bool _allSourcesFailed = false;
   Timer? _bufferingTimer;
+  Timer? _playbackWatchdog;
+  Duration? _lastPlaybackPosition;
+  DateTime _lastPlaybackProgressAt = DateTime.now();
   final Set<String> _attemptedSources = <String>{};
 
   @override
@@ -48,6 +51,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
 
     _controller.addEventsListener(_handlePlayerEvent);
+    _startPlaybackWatchdog();
     _loadRemoteSources();
   }
 
@@ -71,6 +75,45 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
+  void _startPlaybackWatchdog() {
+    _playbackWatchdog?.cancel();
+    _playbackWatchdog = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || _isSwitching || _allSourcesFailed) return;
+      try {
+        // BetterPlayer wraps video_player; read the actual decoded playback
+        // position rather than treating an HTTP response as proof of playback.
+        final dynamic videoController = _controller.videoPlayerController;
+        final dynamic value = videoController?.value;
+        if (value == null || value.isPlaying != true) return;
+        if (value.isBuffering == true) return;
+        final dynamic rawPosition = value.position;
+        if (rawPosition is! Duration) return;
+
+        final now = DateTime.now();
+        if (_lastPlaybackPosition == null ||
+            rawPosition > _lastPlaybackPosition!) {
+          _lastPlaybackPosition = rawPosition;
+          _lastPlaybackProgressAt = now;
+          return;
+        }
+
+        if (now.difference(_lastPlaybackProgressAt) >=
+            const Duration(seconds: 18)) {
+          _lastPlaybackProgressAt = now;
+          _switchToNextSource();
+        }
+      } catch (_) {
+        // Some platform/player states do not expose a position yet. Wait for
+        // the next watchdog tick rather than failing over on an unknown state.
+      }
+    });
+  }
+
+  void _resetPlaybackWatchdog() {
+    _lastPlaybackPosition = null;
+    _lastPlaybackProgressAt = DateTime.now();
+  }
+
   void _handlePlayerEvent(BetterPlayerEvent event) {
     final type = event.betterPlayerEventType;
     if (type == BetterPlayerEventType.bufferingStart) {
@@ -83,6 +126,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         type == BetterPlayerEventType.play ||
         type == BetterPlayerEventType.initialized) {
       _bufferingTimer?.cancel();
+      _resetPlaybackWatchdog();
     } else if (type == BetterPlayerEventType.exception) {
       _bufferingTimer?.cancel();
       _switchToNextSource();
@@ -93,6 +137,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (_isSwitching || !mounted) return;
     _isSwitching = true;
     _bufferingTimer?.cancel();
+    _resetPlaybackWatchdog();
 
     var nextIndex = _sourceIndex + 1;
     if (nextIndex >= _sources.length) {
@@ -114,6 +159,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _attemptedSources.add(_sources[nextIndex]);
     try {
       await _controller.setupDataSource(_buildDataSource(_sources[nextIndex]));
+      _resetPlaybackWatchdog();
       if (mounted) setState(() => _allSourcesFailed = false);
     } catch (_) {
       _isSwitching = false;
@@ -126,6 +172,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void dispose() {
     _bufferingTimer?.cancel();
+    _playbackWatchdog?.cancel();
     _controller.removeEventsListener(_handlePlayerEvent);
     _controller.dispose();
     super.dispose();
