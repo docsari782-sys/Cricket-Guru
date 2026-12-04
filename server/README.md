@@ -69,3 +69,8 @@ flutter build apk --release --dart-define=CRICFY_API_BASE_URL=https://YOUR-API-H
 ```
 
 The player requests `GET /v1/matches/{match_id}/streams` and appends returned healthy URLs to that match's local primary/backup list. The API base URL must be the HTTPS origin (or a configured path prefix), without a trailing endpoint path. If it is not configured or the server is unavailable, the player continues with its locally supplied URLs. Do not put the admin token in the app; the viewer endpoint is read-only and exposes only approved healthy sources.
+
+
+- `PATCH /v1/matches/{match_id}/streams/{source_id}` (admin): enable/disable a source, change approval, or change priority.
+
+The Flutter Admin Panel's **Match Stream Source Manager** uses the API base URL compiled with `--dart-define=CRICFY_API_BASE_URL=https://YOUR-API-HOST`. It lets an administrator list a match's sources, add/update a source, and disable a source. The admin token is entered at runtime and kept only in the current screen's memory; never compile it into the APK. Viewer requests do not need the admin token.
