@@ -35,7 +35,7 @@ class MatchModel {
         backupStreamUrls = List.unmodifiable(backupStreamUrls),
         qualityUrls = Map.unmodifiable({
           for (final entry in qualityUrls.entries)
-            if (_allowedQualities.contains(entry.key) && _isHttpUrl(entry.value))
+            if (MatchModel._allowedQualities.contains(entry.key) && MatchModel._isHttpUrl(entry.value))
               entry.key: entry.value.trim(),
         });
 
