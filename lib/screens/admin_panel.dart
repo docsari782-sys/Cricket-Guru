@@ -642,10 +642,15 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     approve: true,
                     note: 'Approved in Main Admin Panel',
                   );
-                  setDialogState(() => resultText =
-                      'Approved. Priorities updated for ${report['updated_sources']} sources. Load Sources to confirm the new order.');
-                  _streamAdminToken = token.text.trim();
-                  _showSnackBar('Priority proposal approved and applied.', Colors.green);
+                  if (report['status'] == 'expired') {
+                    setDialogState(() => resultText =
+                        'Proposal expired. Generate a fresh proposal; no priorities were changed.');
+                  } else {
+                    setDialogState(() => resultText =
+                        'Approved. Priorities updated for ${report['updated_sources']} sources. Load Sources to confirm the new order.');
+                    _streamAdminToken = token.text.trim();
+                    _showSnackBar('Priority proposal approved and applied.', Colors.green);
+                  }
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
                 } finally {
