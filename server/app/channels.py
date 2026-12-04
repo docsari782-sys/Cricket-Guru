@@ -306,8 +306,8 @@ def import_channels(payload: ChannelImport, authorization: str | None = Header(d
                          item.stream_url,json.dumps(item.backup_urls),json.dumps(headers),item.stream_type,int(item.enabled),stamp,stamp))
     with db_connect() as db:
         db.executemany("""
-          INSERT INTO channels(channel_id,name,country,category,logo_url,stream_url,backup_urls,stream_type,enabled,created_at,updated_at)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?)
+          INSERT INTO channels(channel_id,name,country,category,logo_url,stream_url,backup_urls,http_headers,stream_type,enabled,created_at,updated_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
           ON CONFLICT(channel_id) DO UPDATE SET
             name=excluded.name,country=excluded.country,category=excluded.category,
             logo_url=excluded.logo_url,stream_url=excluded.stream_url,
