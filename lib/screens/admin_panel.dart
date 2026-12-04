@@ -21,6 +21,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   String _streamAdminToken = '';
   Map<String, dynamic>? _serverHealth;
   Map<String, dynamic>? _streamHealth;
+  Map<String, dynamic>? _channelHealth;
+  bool _channelCheckBusy = false;
   Map<String, dynamic>? _botStatus;
   bool _botControlBusy = false;
   Duration? _serverPing;
@@ -50,6 +52,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   }
 
   int get _healthySourceCount => _sourceCount('healthy');
+  int get _channelHealthyCount => _channelCountByHealth('healthy_count');
+  int get _channelDegradedCount => _channelCountByHealth('degraded_count');
+  int get _channelUnhealthyCount => _channelCountByHealth('unhealthy_count');
   int get _unhealthySourceCount =>
       _sourceCount('probe_unhealthy') + _sourceCount('probe_degraded');
   String get _serverUptime {
@@ -85,9 +90,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           final botStatus = await StreamSourceService.fetchBotStatus(
             adminToken: _streamAdminToken,
           );
+          final channelSummary = await StreamSourceService.fetchChannelHealthAdmin(
+            adminToken: _streamAdminToken,
+          );
           if (!mounted) return;
           setState(() {
             _streamHealth = streamSummary;
+            _channelHealth = channelSummary;
             _botStatus = botStatus;
             isBotOnline = botStatus['enabled'] == true;
             isMaintenanceMode = botStatus['maintenance_mode'] == true;
@@ -104,6 +113,138 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       _healthBusy = false;
       if (mounted) setState(() {});
     }
+  }
+
+  int _channelCountByHealth(String field) {
+    final channels = _channelHealth?['channels'];
+    if (channels is! List) return 0;
+    var total = 0;
+    for (final item in channels) {
+      if (item is Map) {
+        final value = item[field];
+        if (value is num) total += value.toInt();
+      }
+    }
+    return total;
+  }
+
+  List<Map<String, dynamic>> _problemStreamSources() {
+    final sources = _streamHealth?['sources'];
+    if (sources is! List) return const [];
+    return sources.whereType<Map>().map((item) => Map<String, dynamic>.from(item))
+        .where((item) => item['reliability_label'] != 'healthy')
+        .take(8).toList();
+  }
+
+  List<Map<String, dynamic>> _problemChannels() {
+    final channels = _channelHealth?['channels'];
+    if (channels is! List) return const [];
+    return channels.whereType<Map>().map((item) => Map<String, dynamic>.from(item))
+        .where((item) {
+          final unhealthy = item['unhealthy_count'] is num ? (item['unhealthy_count'] as num).toInt() : 0;
+          final degraded = item['degraded_count'] is num ? (item['degraded_count'] as num).toInt() : 0;
+          return unhealthy > 0 || degraded > 0;
+        }).take(10).toList();
+  }
+
+  Future<void> _checkChannelsNow() async {
+    if (_streamAdminToken.isEmpty || _channelCheckBusy) return;
+    setState(() => _channelCheckBusy = true);
+    try {
+      await StreamSourceService.checkChannelHealthNow(adminToken: _streamAdminToken);
+      await _refreshServerHealth();
+      if (mounted) _showSnackBar('Channel health check completed.', Colors.green);
+    } catch (error) {
+      if (mounted) _showSnackBar('Channel health check failed: $error', Colors.red);
+    } finally {
+      if (mounted) setState(() => _channelCheckBusy = false);
+    }
+  }
+
+  Widget _buildStreamSourceHealthDetails() {
+    final issues = _problemStreamSources();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Live Match Stream Sources',
+            style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        _buildServerRow('Total enabled live sources',
+            (_streamHealth?['live_source_count'] ?? '—').toString(), Colors.white70),
+        _buildServerRow('Healthy',
+            _streamHealth == null ? '—' : '$_healthySourceCount', Colors.greenAccent),
+        _buildServerRow('Degraded / Unhealthy',
+            _streamHealth == null ? '—' : '$_unhealthySourceCount', Colors.redAccent),
+        const SizedBox(height: 6),
+        if (_streamHealth == null)
+          const Text('Connect admin API to load stream source monitoring.',
+              style: TextStyle(color: Colors.white38, fontSize: 11))
+        else if (issues.isEmpty)
+          const Text('No non-healthy live stream sources reported.',
+              style: TextStyle(color: Colors.greenAccent, fontSize: 11))
+        else
+          ...issues.map((source) {
+            final label = (source['label'] ?? source['source_id'] ?? 'Source').toString();
+            final match = (source['match_id'] ?? '').toString();
+            final state = (source['reliability_label'] ?? source['health'] ?? 'pending').toString();
+            final detail = (source['last_error'] ?? source['consecutive_failures'] ?? '').toString();
+            return Padding(
+              padding: const EdgeInsets.only(top: 7),
+              child: Text('$label • $match\n$state${detail.isEmpty ? '' : ' • $detail'}',
+                  style: TextStyle(color: state.contains('unhealthy') ? Colors.redAccent : Colors.orangeAccent, fontSize: 10)),
+            );
+          }),
+      ],
+    );
+  }
+
+  Widget _buildChannelHealthDetails() {
+    final issues = _problemChannels();
+    final channelItems = _channelHealth?['channels'];
+    final channelTotal = channelItems is List ? channelItems.length : 0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Country Channel Monitoring',
+            style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        _buildServerRow('Channels monitored',
+            _channelHealth == null ? '—' : '$channelTotal', Colors.white70),
+        _buildServerRow('Healthy sources', _channelHealth == null ? '—' : '$_channelHealthyCount', Colors.greenAccent),
+        _buildServerRow('Degraded sources', _channelHealth == null ? '—' : '$_channelDegradedCount', Colors.orangeAccent),
+        _buildServerRow('Unhealthy sources', _channelHealth == null ? '—' : '$_channelUnhealthyCount', Colors.redAccent),
+        const SizedBox(height: 6),
+        if (_channelHealth == null)
+          const Text('Connect admin API to load channel monitoring.',
+              style: TextStyle(color: Colors.white38, fontSize: 11))
+        else if (issues.isEmpty)
+          const Text('No channel with degraded or unhealthy sources reported.',
+              style: TextStyle(color: Colors.greenAccent, fontSize: 11))
+        else
+          ...issues.map((channel) {
+            final name = (channel['name'] ?? channel['channel_id'] ?? 'Channel').toString();
+            final country = (channel['country'] ?? '').toString();
+            final bad = channel['unhealthy_count'] ?? 0;
+            final degraded = channel['degraded_count'] ?? 0;
+            return Padding(
+              padding: const EdgeInsets.only(top: 7),
+              child: Text('$name${country.isEmpty ? '' : ' • $country'}\nUnhealthy: $bad • Degraded: $degraded',
+                  style: const TextStyle(color: Colors.orangeAccent, fontSize: 10)),
+            );
+          }),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: _channelCheckBusy || _healthBusy || _streamAdminToken.isEmpty
+                ? null : _checkChannelsNow,
+            icon: Icon(_channelCheckBusy ? Icons.sync : Icons.health_and_safety, color: Colors.amber),
+            label: Text(_channelCheckBusy ? 'Checking Channels...' : 'Run Channel Health Check Now',
+                style: const TextStyle(color: Colors.amber)),
+          ),
+        ),
+      ],
+    );
   }
 
   Future<void> _connectServerHealth() async {
@@ -733,6 +874,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   _buildServerRow('Healthy Live Sources', _streamHealth == null ? '—' : '$_healthySourceCount', Colors.greenAccent),
                   const Divider(color: Colors.white10, height: 20),
                   _buildServerRow('Unhealthy / Degraded Sources', _streamHealth == null ? '—' : '$_unhealthySourceCount', Colors.redAccent),
+                  const Divider(color: Colors.white10, height: 20),
+                  _buildStreamSourceHealthDetails(),
+                  const Divider(color: Colors.white10, height: 20),
+                  _buildChannelHealthDetails(),
                   const Divider(color: Colors.white10, height: 20),
                   _buildServerRow('Measured API Response', _serverPing == null ? '—' : '${_serverPing!.inMilliseconds}ms', Colors.amber),
                   const Divider(color: Colors.white10, height: 20),
