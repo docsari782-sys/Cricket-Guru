@@ -238,6 +238,7 @@ def import_channels(payload: ChannelImport, authorization: str | None = Header(d
           ON CONFLICT(channel_id) DO UPDATE SET
             name=excluded.name,country=excluded.country,category=excluded.category,
             logo_url=excluded.logo_url,stream_url=excluded.stream_url,
-            stream_type=excluded.stream_type,enabled=excluded.enabled,updated_at=excluded.updated_at
+            backup_urls=excluded.backup_urls,stream_type=excluded.stream_type,
+            enabled=excluded.enabled,updated_at=excluded.updated_at
         """, accepted)
     return {"ok": True, "imported": len(accepted)}
