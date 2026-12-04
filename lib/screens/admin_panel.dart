@@ -21,6 +21,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   String _streamAdminToken = '';
   Map<String, dynamic>? _serverHealth;
   Map<String, dynamic>? _streamHealth;
+  Map<String, dynamic>? _botStatus;
+  bool _botControlBusy = false;
   Duration? _serverPing;
   DateTime? _healthCheckedAt;
   bool _healthBusy = false;
@@ -76,11 +78,24 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         _healthError = null;
       });
       if (_streamAdminToken.isNotEmpty) {
-        final streamSummary = await StreamSourceService.fetchStreamHealthSummary(
-          adminToken: _streamAdminToken,
-        );
-        if (!mounted) return;
-        setState(() => _streamHealth = streamSummary);
+        try {
+          final streamSummary = await StreamSourceService.fetchStreamHealthSummary(
+            adminToken: _streamAdminToken,
+          );
+          final botStatus = await StreamSourceService.fetchBotStatus(
+            adminToken: _streamAdminToken,
+          );
+          if (!mounted) return;
+          setState(() {
+            _streamHealth = streamSummary;
+            _botStatus = botStatus;
+            isBotOnline = botStatus['enabled'] == true;
+            isMaintenanceMode = botStatus['maintenance_mode'] == true;
+          });
+        } catch (error) {
+          if (!mounted) return;
+          setState(() => _healthError = 'Server reachable; admin telemetry unavailable: $error');
+        }
       }
     } catch (error) {
       if (!mounted) return;
@@ -141,9 +156,109 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     );
   }
 
-  void _triggerBotAction(String action) {
-    // বাস্তবে এখানে আপনার টেলিগ্রাম বটের API-তে HTTP POST রিকোয়েস্ট যাবে
-    _showSnackBar("Bot Command Sent: $action", Colors.blueAccent);
+  Future<void> _setBotEnabled(bool enabled) async {
+    if (_streamAdminToken.isEmpty) {
+      _showSnackBar('Connect Server Health and enter the admin token first.', Colors.orange);
+      return;
+    }
+    if (_botControlBusy) return;
+    setState(() => _botControlBusy = true);
+    try {
+      await StreamSourceService.controlBot(
+        adminToken: _streamAdminToken,
+        action: enabled ? 'start' : 'stop',
+      );
+      await _refreshServerHealth();
+      if (mounted) {
+        _showSnackBar(enabled ? 'Automation Bot enabled on server.' : 'Automation Bot disabled on server.',
+            enabled ? Colors.green : Colors.orange);
+      }
+    } catch (error) {
+      if (mounted) _showSnackBar('Bot control failed: $error', Colors.red);
+    } finally {
+      if (mounted) setState(() => _botControlBusy = false);
+    }
+  }
+
+  String _formatEventTime(Object? value) {
+    if (value == null) return 'Time unavailable';
+    final parsed = DateTime.tryParse(value.toString());
+    if (parsed == null) return value.toString();
+    return parsed.toLocal().toString();
+  }
+
+  Widget _buildWorkerActivity() {
+    final status = _botStatus;
+    final events = status?['recent_events'] is List
+        ? status!['recent_events'] as List
+        : const <dynamic>[];
+    final cycleAt = status?['last_cycle_at'];
+    final cycleCount = status?['cycle_count'] ?? 0;
+    final interval = status?['worker_interval_seconds'] ?? 0;
+    final duration = status?['last_cycle_duration_ms'];
+    final age = status?['seconds_since_last_cycle'];
+    final running = status?['worker_running'] == true;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF10151e),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Background Worker Activity',
+              style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          _buildServerRow('Worker Process', status == null ? '—' : (running ? 'Running' : 'Stopped'),
+              running ? Colors.greenAccent : Colors.redAccent),
+          _buildServerRow('Completed Cycles', cycleCount.toString(), Colors.white70),
+          _buildServerRow('Cycle Interval', '${interval}s', Colors.white70),
+          _buildServerRow('Last Cycle Duration', duration == null ? '—' : '${duration}ms', Colors.white70),
+          _buildServerRow('Last Cycle Age', age == null ? '—' : '${age}s ago', Colors.white70),
+          _buildServerRow('Pending Match Verification',
+              (status?['finished_waiting_for_verification'] ?? '—').toString(), Colors.orangeAccent),
+          if (cycleAt != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('Last completed: ${_formatEventTime(cycleAt)}',
+                  style: const TextStyle(color: Colors.white38, fontSize: 10)),
+            ),
+          if (status?['last_error'] != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('Last worker error: ${status!['last_error']}',
+                  style: const TextStyle(color: Colors.redAccent, fontSize: 11)),
+            ),
+          const SizedBox(height: 12),
+          const Text('Latest Server Events',
+              style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          if (events.isEmpty)
+            const Text('No server events recorded yet.',
+                style: TextStyle(color: Colors.white54, fontSize: 11)),
+          ...events.take(8).map((event) {
+            if (event is! Map) return const SizedBox.shrink();
+            final level = (event['level'] ?? 'INFO').toString();
+            final color = level == 'ERROR' ? Colors.redAccent :
+                level == 'WARNING' ? Colors.orangeAccent : Colors.white70;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 7),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${event['event'] ?? 'event'} • $level',
+                      style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600)),
+                  Text('${event['details'] ?? ''} • ${_formatEventTime(event['created_at'])}',
+                      style: const TextStyle(color: Colors.white38, fontSize: 10)),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
   }
 
 
@@ -655,22 +770,21 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             const SizedBox(height: 24),
 
             // ==========================================
-            // 🌟 ৩. টেলিগ্রাম বট কন্ট্রোল
+            // 🌟 ৩. Server Automation Bot
             // ==========================================
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text(
-                  'Telegram Bot Control',
+                  'Server Automation Bot',
                   style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 Switch(
                   value: isBotOnline,
                   activeColor: Colors.green,
-                  onChanged: (value) {
-                    setState(() => isBotOnline = value);
-                    _showSnackBar(value ? "Bot Turned ON" : "Bot Turned OFF", value ? Colors.green : Colors.red);
-                  },
+                  onChanged: (_botControlBusy || _botStatus == null)
+                      ? null
+                      : _setBotEnabled,
                 ),
               ],
             ),
@@ -683,47 +797,47 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 border: Border.all(color: isBotOnline ? Colors.blueAccent.withOpacity(0.5) : Colors.grey.withOpacity(0.3)),
               ),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
                       Icon(Icons.smart_toy, color: isBotOnline ? Colors.blueAccent : Colors.grey),
                       const SizedBox(width: 10),
-                      Text(
-                        isBotOnline ? 'Bot is Active & Monitoring Links' : 'Bot is Offline',
-                        style: TextStyle(color: isBotOnline ? Colors.white : Colors.grey, fontSize: 13),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 15),
-                  Row(
-                    children: [
                       Expanded(
-                        child: _buildActionButton(Icons.add_task, 'Add Match', Colors.blueAccent, () => _triggerBotAction('Add New Match')),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _buildActionButton(Icons.link_off, 'Check Links', Colors.greenAccent, () => _triggerBotAction('Check All Stream Links')),
+                        child: Text(
+                          _botStatus == null
+                              ? 'Connect to load actual worker status'
+                              : (isBotOnline ? 'Automation is enabled' : 'Automation is disabled'),
+                          style: TextStyle(color: isBotOnline ? Colors.white : Colors.grey, fontSize: 13),
+                        ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildActionButton(Icons.delete_sweep, 'Clear 24h Data', Colors.orangeAccent, () => _triggerBotAction('Clear Old Data')),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _buildActionButton(Icons.warning_amber_rounded, 'Test Alert', Colors.redAccent, () => _triggerBotAction('Send Emergency Alert')),
-                      ),
-                    ],
+                  _buildServerRow('Match Records', (_botStatus?['matches'] ?? '—').toString(), Colors.white70),
+                  _buildServerRow('Maintenance Mode',
+                      _botStatus == null ? '—' : (isMaintenanceMode ? 'Enabled' : 'Disabled'),
+                      isMaintenanceMode ? Colors.orangeAccent : Colors.white70),
+                  const SizedBox(height: 12),
+                  _buildWorkerActivity(),
+                  const SizedBox(height: 10),
+                  if (_botStatus == null)
+                    const Text('Bot telemetry requires a valid Admin API Token and a running server.',
+                        style: TextStyle(color: Colors.white38, fontSize: 10)),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _healthBusy ? null : _connectServerHealth,
+                      icon: const Icon(Icons.refresh, color: Colors.amber),
+                      label: const Text('Refresh Worker Status',
+                          style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+                    ),
                   ),
                 ],
               ),
             ),
 
             const SizedBox(height: 24),
-
 
             const SizedBox(height: 24),
             const Text(
