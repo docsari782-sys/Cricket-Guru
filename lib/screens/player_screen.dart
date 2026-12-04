@@ -15,7 +15,7 @@ class PlayerScreen extends StatefulWidget {
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
 
-class _PlayerScreenState extends State<PlayerScreen> {
+class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver {
   late BetterPlayerController _controller;
   late List<String> _sources;
   int _sourceIndex = 0;
@@ -23,6 +23,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _allSourcesFailed = false;
   bool _isLoadingRemoteSources = false;
   bool _isRefreshingChannelHealth = false;
+  bool _isAppInForeground = true;
   Timer? _bufferingTimer;
   Timer? _playbackWatchdog;
   Timer? _channelHealthRefreshTimer;
@@ -49,6 +50,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _sources = widget.match.orderedStreamUrls.toList();
     _isLoadingRemoteSources = _sources.isEmpty;
     if (_sources.isNotEmpty) _attemptedSources.add(_sources.first);
@@ -195,6 +197,37 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (!resumed) {
+      _isAppInForeground = false;
+      _bufferingTimer?.cancel();
+      _bufferingTimer = null;
+      _playbackWatchdog?.cancel();
+      _playbackWatchdog = null;
+      _channelHealthRefreshTimer?.cancel();
+      _channelHealthRefreshTimer = null;
+      return;
+    }
+
+    _isAppInForeground = true;
+    _resetPlaybackWatchdog();
+    _startPlaybackWatchdog();
+    if (_isChannelMatch) _startChannelHealthRefresh();
+
+    // Re-arm the buffering timeout only when the decoder still reports an
+    // active buffering state after the app returns to the foreground.
+    if (_isCurrentlyBuffering() && !_isSwitching) {
+      _bufferingTimer?.cancel();
+      _bufferingTimer = Timer(const Duration(seconds: 14), () {
+        if (mounted && _isAppInForeground && !_isSwitching) {
+          _recoverFromStall('buffering_timeout');
+        }
+      });
+    }
+  }
+
   void _startChannelHealthRefresh() {
     _channelHealthRefreshTimer?.cancel();
     // Re-check server-side source health periodically while a channel is open.
@@ -207,7 +240,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _refreshChannelSourceHealth() async {
-    if (!mounted || !_isChannelMatch || _isSwitching || _allSourcesFailed || _isRefreshingChannelHealth) return;
+    if (!mounted || !_isAppInForeground || !_isChannelMatch || _isSwitching || _allSourcesFailed || _isRefreshingChannelHealth) return;
     _isRefreshingChannelHealth = true;
     try {
       final records = await ChannelService.fetchChannelSources(_channelId);
@@ -412,7 +445,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _startPlaybackWatchdog() {
     _playbackWatchdog?.cancel();
     _playbackWatchdog = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (!mounted || _isSwitching || _allSourcesFailed) return;
+      if (!mounted || !_isAppInForeground || _isSwitching || _allSourcesFailed) return;
       try {
         // BetterPlayer wraps video_player; read the actual decoded playback
         // position rather than treating an HTTP response as proof of playback.
@@ -467,7 +500,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       // A long buffering episode is treated as a possible stalled source.
       _bufferingTimer?.cancel();
       _bufferingTimer = Timer(const Duration(seconds: 14), () {
-        if (mounted && !_isSwitching) {
+        if (mounted && _isAppInForeground && !_isSwitching) {
           _recoverFromStall('buffering_timeout');
         }
       });
@@ -632,6 +665,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _bufferingTimer?.cancel();
     _playbackWatchdog?.cancel();
     _channelHealthRefreshTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _controller.removeEventsListener(_handlePlayerEvent);
     _controller.dispose();
     super.dispose();
