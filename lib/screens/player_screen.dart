@@ -165,7 +165,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         } else {
           final known = _sources.toSet();
           final additions = remote.where((url) => known.add(url))
-              .take((20 - _sources.length).clamp(0, 20)).toList();
+              .take((20 - _sources.length).clamp(0, 20).toInt()).toList();
           if (additions.isNotEmpty) {
             setState(() {
               _sources = [..._sources, ...additions];
