@@ -47,6 +47,57 @@ class HttpMediaProbeTests(unittest.IsolatedAsyncioTestCase):
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False) as client:
             self.assertEqual(await probe_http_media(client, "https://cdn.example/live.m3u8"), (True, ""))
 
+    async def test_hls_probe_checks_referenced_segment(self):
+        playlist = b"#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nsegment.ts\n"
+        requests = []
+
+        def handler(request):
+            requests.append(request)
+            if request.url.path.endswith("live.m3u8"):
+                return httpx.Response(200, headers={"content-type": "application/vnd.apple.mpegurl"}, content=playlist)
+            return httpx.Response(206, headers={"content-type": "video/mp2t"}, content=b"\x47" * 188)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False) as client:
+            self.assertEqual(await probe_http_media(client, "https://cdn.example/live.m3u8"), (True, ""))
+        self.assertEqual(len(requests), 2)
+        self.assertTrue(requests[1].url.path.endswith("segment.ts"))
+        self.assertEqual(requests[1].headers.get("range"), "bytes=0-1023")
+
+    async def test_hls_probe_fails_when_segment_is_missing(self):
+        playlist = b"#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nmissing.ts\n"
+
+        def handler(request):
+            if request.url.path.endswith("live.m3u8"):
+                return httpx.Response(200, content=playlist)
+            return httpx.Response(404)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False) as client:
+            self.assertEqual(await probe_http_media(client, "https://cdn.example/live.m3u8"), (False, "segment_http_404"))
+
+    async def test_dash_probe_checks_explicit_segment_url(self):
+        manifest = b'<MPD><Period><AdaptationSet><Representation><SegmentList><SegmentURL media="chunk-1.m4s" /></SegmentList></Representation></AdaptationSet></Period></MPD>'
+        requests = []
+
+        def handler(request):
+            requests.append(request)
+            if request.url.path.endswith("live.mpd"):
+                return httpx.Response(200, headers={"content-type": "application/dash+xml"}, content=manifest)
+            return httpx.Response(206, content=b"segment-bytes")
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False) as client:
+            self.assertEqual(await probe_http_media(client, "https://cdn.example/live.mpd"), (True, ""))
+        self.assertEqual(len(requests), 2)
+        self.assertTrue(requests[1].url.path.endswith("chunk-1.m4s"))
+
+    async def test_manifest_private_segment_reference_is_rejected(self):
+        playlist = b"#EXTM3U\n#EXTINF:6.0,\nhttp://127.0.0.1/private.ts\n"
+
+        def handler(request):
+            return httpx.Response(200, content=playlist)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False) as client:
+            self.assertEqual(await probe_http_media(client, "https://cdn.example/live.m3u8"), (False, "unsafe_manifest_reference"))
+
     async def test_probe_rejects_http_error(self):
         def handler(request):
             return httpx.Response(503)
