@@ -34,6 +34,8 @@ class _HomeScreenState extends State<HomeScreen> {
       team2: 'ENGLAND',
       isLive: true,
       time: '04:25:51',
+      sport: 'Cricket',
+      scheduledAt: DateTime.now(),
       streamUrl: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
     ),
     MatchModel(
@@ -42,6 +44,8 @@ class _HomeScreenState extends State<HomeScreen> {
       team2: 'LEVANTE',
       isLive: false,
       time: 'Starts in 2h',
+      sport: 'Football',
+      scheduledAt: DateTime.now().add(const Duration(hours: 2)),
       streamUrl: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
     ),
   ];
