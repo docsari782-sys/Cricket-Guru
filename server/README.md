@@ -176,3 +176,14 @@ A first failed probe marks a source `degraded`; two consecutive failures mark it
 - Public `GET /v1/channels` omits sources confirmed unhealthy; when the primary is unhealthy it promotes the first remaining source for that channel. Channels with all known feeds unhealthy are hidden from the public directory until a later successful probe restores a feed.
 
 Health records are retained independently of channel records. A probe timeout or one failed check does not immediately remove a feed; the two-failure threshold reduces false positives during transient network problems.
+
+
+## Main Admin Panel: separate stream and channel health
+
+The main Flutter Admin Panel now loads three independent authenticated monitoring views after the server connection is established:
+
+- **Live Match Stream Sources** uses `GET /v1/streams/health-summary` and shows enabled sources for live matches, reliability state, match/source identifiers, and the latest probe error or failure count. Viewer playback reports marked `viewer_reports_weak` are shown as advisory issues; they do not disable or reclassify a source.
+- **Country Channel Monitoring** uses `GET /v1/channels/health/admin` and aggregates the returned per-channel primary/backup source counts into healthy, degraded, and unhealthy totals. It lists channels with degraded or unhealthy feeds.
+- **Run Channel Health Check Now** invokes authenticated `POST /v1/channels/health/check`, then refreshes the dashboard data. The check is bounded by the server worker's existing batch/concurrency controls; it is not a media-decoding playback test.
+
+The dashboard refreshes the reports on its existing 30-second health interval. A missing report is displayed as unavailable rather than as zero. The health probes establish bounded HTTP reachability only; they cannot guarantee that a video decodes or that a stream remains playable for a full match.
