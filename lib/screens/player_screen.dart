@@ -187,7 +187,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     } else if (type == BetterPlayerEventType.exception) {
       _reportCurrentSource('failed', errorCode: 'player_exception');
       _bufferingTimer?.cancel();
-      _switchToNextSource();
+      if (_isSwitching) {
+        _setupFailedDuringSwitch = true;
+      } else {
+        _switchToNextSource();
+      }
     }
   }
 
