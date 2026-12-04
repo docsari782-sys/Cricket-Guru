@@ -47,3 +47,14 @@ The worker runs independently of the mobile app and checks on a schedule. It onl
 The external match-result verifier adapter is now implemented. Configure `CRICFY_VERIFIER_URL` only after selecting a trusted provider. The provider must return JSON with the exact `match_id`, `status: "finished"`, `verified: true`, and a non-empty `source` (at least 2 characters). A mismatch, timeout, invalid response, or missing provider is treated as unverified; the match is retained. The adapter sends `match_id`, `title`, and `sport` as query parameters and never accepts a provider URL from an app request.
 
 Firebase synchronization, Telegram integration, ChatGPT API integration, stream checker, and production deployment remain separate next steps. Until a provider and server are configured and deployed, this service does not claim to independently discover or verify real-world match results. A server process must be deployed on an always-on host for true 24/7 operation.
+
+
+## Per-match stream registry and monitoring
+
+- `POST /v1/matches/{match_id}/streams` (admin): register or update a source with `source_id`, `label`, `url`, `priority`, and `approved`.
+- `GET /v1/matches/{match_id}/streams` (viewer): returns only approved, enabled sources whose latest health state is healthy, ordered by priority (maximum 10).
+- `GET /v1/matches/{match_id}/streams/admin` (admin): inspect all sources and their health/failure history.
+
+The worker checks sources attached to live matches on its normal cycle, with a concurrency limit. It uses a short bounded HTTP range request, does not follow redirects, and rejects local/private/reserved network destinations. Three consecutive probe failures mark a source unhealthy; records are retained for audit and can be re-enabled by an admin update. A successful HTTP probe confirms endpoint reachability only, not that a media decoder can play the stream; client playback feedback and real end-to-end playback tests are still needed.
+
+Register only URLs belonging to the exact match ID. A source must be explicitly approved before it can be returned to viewers. The current registry does not automatically discover new provider URLs or integrate with a particular IPTV panel; those require that provider's documented API and credentials configured securely on the server.
