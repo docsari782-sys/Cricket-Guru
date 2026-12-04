@@ -321,6 +321,62 @@ def admin_streams(match_id: str, authorization: str | None = Header(default=None
     return {"match_id": match_id, "sources": sources}
 
 
+@router.get("/v1/matches/{match_id}/streams/recommendations")
+def match_stream_recommendations(
+    match_id: str,
+    authorization: str | None = Header(default=None),
+):
+    """Return advisory failover order for one match; never changes stored priorities."""
+    admin(authorization)
+    cutoff = (datetime.now(timezone.utc) - timedelta(seconds=180)).isoformat()
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        exists = db.execute("SELECT 1 FROM matches WHERE id=?", (match_id,)).fetchone()
+        if not exists:
+            raise HTTPException(404, detail="Match not found")
+        rows = db.execute("""
+            SELECT source_id,label,url,priority,approved,enabled,health,
+                   consecutive_failures,checked_at,last_error
+            FROM stream_sources
+            WHERE match_id=? AND enabled=1
+            ORDER BY priority ASC
+            LIMIT 50
+        """, (match_id,)).fetchall()
+        candidates = [enrich_source(db, match_id, row) for row in rows]
+
+    health_rank = {"healthy": 0, "degraded": 1, "pending": 2, "unhealthy": 3}
+    for item in candidates:
+        item["viewer_eligible"] = bool(
+            item["approved"] and item["enabled"] and item["health"] == "healthy"
+            and item["checked_at"] and item["checked_at"] >= cutoff
+        )
+        if not item["approved"]:
+            item["failover_advice"] = "requires_admin_approval"
+        elif item["health"] == "unhealthy":
+            item["failover_advice"] = "exclude_until_probe_recovers"
+        elif item["health"] == "degraded":
+            item["failover_advice"] = "backup_candidate_after_recheck"
+        elif item["health"] == "healthy" and item["viewer_eligible"]:
+            item["failover_advice"] = "eligible_for_viewer_failover"
+        else:
+            item["failover_advice"] = "await_fresh_server_probe"
+    candidates.sort(key=lambda item: (
+        0 if item["viewer_eligible"] else 1,
+        health_rank.get(str(item["health"]), 4),
+        -int(item["reliability_score"]),
+        int(item["priority"]),
+        str(item["source_id"]),
+    ))
+    return {
+        "match_id": match_id,
+        "candidate_count": len(candidates),
+        "viewer_eligible_count": sum(1 for item in candidates if item["viewer_eligible"]),
+        "recommendations": candidates,
+        "ordering_is_advisory": True,
+        "stored_priorities_changed": False,
+    }
+
+
 @router.post("/v1/matches/{match_id}/streams/check-now")
 async def check_match_streams_now(match_id: str, authorization: str | None = Header(default=None)):
     """Run a bounded, authenticated health recheck for one exact match."""
