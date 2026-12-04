@@ -4,6 +4,7 @@ import '../models/match_model.dart';
 import '../widgets/side_drawer.dart';
 import 'player_screen.dart';
 import 'multi_screen.dart';
+import 'channel_manager_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -13,10 +14,18 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  static const Color orange = Color(0xFFFF6B00);
+  static const Color background = Color(0xFF080B11);
+  static const Color panel = Color(0xFF151B26);
+
   int _liveSeconds = 5100;
   late Timer _timer;
+  String _matchFilter = 'All';
+  String _category = 'All Sports';
+  String _searchText = '';
+  bool _favoritesOnly = false;
 
-  List<MatchModel> matches = [
+  final List<MatchModel> matches = [
     MatchModel(
       title: 'CRICKET || T20 WORLD CUP',
       team1: 'BANGLADESH',
@@ -35,11 +44,13 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   ];
 
+  final Set<String> _favoriteMatches = {};
+
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      setState(() => _liveSeconds++);
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _liveSeconds++);
     });
   }
 
@@ -50,99 +61,375 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   String get _formattedTime {
-    int h = _liveSeconds ~/ 3600;
-    int m = (_liveSeconds % 3600) ~/ 60;
-    int s = _liveSeconds % 60;
-    return '${h.toString().padLeft(2, "0")}:${m.toString().padLeft(2, "0")}:${s.toString().padLeft(2, "0")}';
+    final h = _liveSeconds ~/ 3600;
+    final m = (_liveSeconds % 3600) ~/ 60;
+    final s = _liveSeconds % 60;
+    return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+  }
+
+  bool _isCricket(MatchModel match) =>
+      match.title.toLowerCase().contains('cricket');
+  bool _isFootball(MatchModel match) =>
+      match.title.toLowerCase().contains('football');
+
+  List<MatchModel> get _visibleMatches {
+    return matches.where((match) {
+      final categoryMatches = _category == 'All Sports' ||
+          (_category == 'Cricket' && _isCricket(match)) ||
+          (_category == 'Football' && _isFootball(match));
+      final filterMatches = _matchFilter == 'All' ||
+          (_matchFilter == 'Live' && match.isLive) ||
+          (_matchFilter == 'Upcoming' && !match.isLive) ||
+          (_matchFilter == 'Today' && !match.isLive) ||
+          (_matchFilter == 'Finished' && false);
+      final searchMatches = _searchText.isEmpty ||
+          match.title.toLowerCase().contains(_searchText.toLowerCase()) ||
+          match.team1.toLowerCase().contains(_searchText.toLowerCase()) ||
+          match.team2.toLowerCase().contains(_searchText.toLowerCase());
+      final favoriteMatches = !_favoritesOnly ||
+          _favoriteMatches.contains(match.title);
+      return categoryMatches && filterMatches && searchMatches && favoriteMatches;
+    }).toList();
+  }
+
+  Future<void> _search() async {
+    final controller = TextEditingController(text: _searchText);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: panel,
+        title: const Text('Search matches', style: TextStyle(color: Colors.white)),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(
+            hintText: 'Team or tournament name',
+            hintStyle: TextStyle(color: Colors.white54),
+          ),
+          onSubmitted: (value) => Navigator.pop(dialogContext, value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, ''),
+            child: const Text('Clear'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('Search'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (result != null) setState(() => _searchText = result.trim());
+  }
+
+  void _openChannels() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const ChannelManagerScreen()),
+    );
+  }
+
+  Widget _filterChip(String label, IconData? icon) {
+    final selected = _matchFilter == label;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: ChoiceChip(
+        selected: selected,
+        onSelected: (_) => setState(() => _matchFilter = label),
+        avatar: icon == null
+            ? null
+            : Icon(icon, size: 16, color: selected ? Colors.white : Colors.white70),
+        label: Text(label),
+        labelStyle: TextStyle(
+          color: selected ? Colors.white : Colors.white70,
+          fontWeight: FontWeight.bold,
+        ),
+        selectedColor: orange,
+        backgroundColor: panel,
+        side: BorderSide(color: selected ? orange : Colors.white24),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+      ),
+    );
+  }
+
+  Widget _sectionTitle(String title, IconData icon) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 18, 4, 10),
+      child: Row(
+        children: [
+          Icon(icon, color: orange, size: 25),
+          const SizedBox(width: 8),
+          Text(title, style: const TextStyle(
+            color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+          const Spacer(),
+          TextButton(
+            onPressed: () => setState(() {
+              _matchFilter = title.startsWith('Live') ? 'Live' : 'Upcoming';
+            }),
+            child: const Text('View All  →',
+                style: TextStyle(color: orange, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _matchCard(MatchModel match) {
+    final live = match.isLive;
+    final favorite = _favoriteMatches.contains(match.title);
+    return GestureDetector(
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => PlayerScreen(match: match)),
+      ),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(13),
+        decoration: BoxDecoration(
+          color: panel,
+          borderRadius: BorderRadius.circular(17),
+          border: Border.all(
+            color: live ? Colors.redAccent : const Color(0xFF00C8F0),
+            width: 2,
+          ),
+        ),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                if (live)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: Colors.red,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Text('● LIVE', style: TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.bold)),
+                  ),
+                const Spacer(),
+                Flexible(
+                  child: Text(match.title,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white,
+                      fontWeight: FontWeight.bold, fontSize: 13)),
+                ),
+                const Spacer(),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => setState(() {
+                    if (favorite) {
+                      _favoriteMatches.remove(match.title);
+                    } else {
+                      _favoriteMatches.add(match.title);
+                    }
+                  }),
+                  icon: Icon(favorite ? Icons.favorite : Icons.favorite_border,
+                    color: favorite ? Colors.redAccent : Colors.white70),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(child: Text(match.team1,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white,
+                    fontWeight: FontWeight.bold, fontSize: 14))),
+                Expanded(
+                  child: Column(
+                    children: [
+                      Text(live ? _formattedTime : '08:00 PM',
+                        style: TextStyle(color: live ? Colors.redAccent : orange,
+                          fontSize: 17, fontWeight: FontWeight.bold)),
+                      Text(live ? 'LIVE NOW' : 'UPCOMING',
+                        style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                    ],
+                  ),
+                ),
+                Expanded(child: Text(match.team2,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white,
+                    fontWeight: FontWeight.bold, fontSize: 14))),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _bottomItem(String label, IconData icon) {
+    final selected = _category == label;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () {
+          if (label == 'Channel') {
+            _openChannels();
+          } else {
+            setState(() {
+              _category = label;
+              _matchFilter = 'All';
+            });
+          }
+        },
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 3),
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 2),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFF21170F) : panel,
+            border: Border.all(color: orange, width: selected ? 2.2 : 1.4),
+            borderRadius: BorderRadius.circular(17),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: selected ? orange : Colors.white, size: 25),
+              const SizedBox(height: 3),
+              FittedBox(
+                child: Text(label, style: const TextStyle(
+                  color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final liveMatches = _visibleMatches.where((m) => m.isLive).toList();
+    final upcomingMatches = _visibleMatches.where((m) => !m.isLive).toList();
+
     return Scaffold(
+      backgroundColor: background,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF10141d),
+        backgroundColor: background,
         leading: Builder(
           builder: (context) => IconButton(
             icon: const Icon(Icons.menu, color: Colors.white),
             onPressed: () => Scaffold.of(context).openDrawer(),
           ),
         ),
-        title: const Text('CRICFY TV', style: TextStyle(color: Colors.white)),
+        title: RichText(text: const TextSpan(children: [
+          TextSpan(text: 'CRICFY ', style: TextStyle(
+            color: Colors.white, fontWeight: FontWeight.w900, fontSize: 22)),
+          TextSpan(text: 'TV', style: TextStyle(
+            color: orange, fontWeight: FontWeight.w900, fontSize: 22)),
+        ])),
         actions: [
           IconButton(
-            icon: const Icon(Icons.grid_view, color: Color(0xFFff6b00)),
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const MultiScreen())),
-          )
+            tooltip: 'Notifications',
+            icon: const Icon(Icons.notifications_none, color: Colors.white),
+            onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('No new notifications.'))),
+          ),
+          IconButton(
+            tooltip: 'Favorites',
+            icon: Icon(_favoritesOnly ? Icons.favorite : Icons.favorite_border,
+              color: _favoritesOnly ? Colors.redAccent : Colors.white),
+            onPressed: () => setState(() => _favoritesOnly = !_favoritesOnly),
+          ),
+          IconButton(
+            tooltip: 'Refresh',
+            icon: const Icon(Icons.refresh, color: Colors.white),
+            onPressed: () => setState(() {
+              _matchFilter = 'All';
+              _category = 'All Sports';
+              _searchText = '';
+              _favoritesOnly = false;
+            }),
+          ),
+          IconButton(
+            tooltip: 'Search',
+            icon: const Icon(Icons.search, color: Colors.white),
+            onPressed: _search,
+          ),
+          IconButton(
+            tooltip: 'Multi screen',
+            icon: const Icon(Icons.grid_view, color: orange),
+            onPressed: () => Navigator.push(context,
+              MaterialPageRoute(builder: (_) => const MultiScreen())),
+          ),
         ],
       ),
       drawer: const SideDrawer(),
       body: Column(
         children: [
           Container(
-            margin: const EdgeInsets.all(12),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            margin: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
             decoration: BoxDecoration(
-              color: const Color(0xFFff6b00).withOpacity(0.1),
-              border: Border.all(color: const Color(0xFFff6b00)),
-              borderRadius: BorderRadius.circular(8),
+              color: orange.withOpacity(0.08),
+              border: Border.all(color: orange, width: 1.6),
+              borderRadius: BorderRadius.circular(13),
+              boxShadow: [BoxShadow(color: orange.withOpacity(0.18), blurRadius: 9)],
             ),
-            child: const Row(
-              children: [
-                Icon(Icons.campaign, color: Color(0xFFff6b00), size: 18),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text('Update your app CRICFY NEW v7.5', style: TextStyle(color: Colors.white70, fontSize: 12), overflow: TextOverflow.ellipsis),
-                ),
-              ],
+            child: const Row(children: [
+              Icon(Icons.campaign, color: orange, size: 22),
+              SizedBox(width: 10),
+              Expanded(child: Text(
+                'Update your app CRICFY NEW v7.5 for better experience...',
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600))),
+              Icon(Icons.chevron_right, color: Colors.white),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                _filterChip('All', null),
+                _filterChip('Live', Icons.circle),
+                _filterChip('Upcoming', Icons.calendar_month),
+                _filterChip('Today', Icons.today),
+                _filterChip('Finished', Icons.check_circle),
+              ]),
             ),
           ),
           Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              itemCount: matches.length,
-              itemBuilder: (context, index) {
-                final match = matches[index];
-                return GestureDetector(
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (context) => PlayerScreen(match: match)),
-                  ),
-                  child: Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1a202c),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: match.isLive ? Colors.redAccent : const Color(0xFF00d2ff), width: 1.5),
-                    ),
-                    child: Column(
-                      children: [
-                        Text(match.title, style: const TextStyle(color: Colors.white, fontSize: 12)),
-                        const SizedBox(height: 10),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(match.team1, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                            Column(
-                              children: [
-                                if (match.isLive) ...[
-                                  const Icon(Icons.wifi_tethering, color: Colors.redAccent, size: 14),
-                                  const Text('LIVE', style: TextStyle(color: Colors.redAccent, fontSize: 10)),
-                                  const SizedBox(height: 4),
-                                  Text(_formattedTime, style: const TextStyle(color: Colors.white70, fontSize: 12)),
-                                ] else ...[
-                                  const Text('08:00 PM', style: TextStyle(color: Color(0xFFff6b00), fontSize: 13, fontWeight: FontWeight.bold)),
-                                ]
-                              ],
-                            ),
-                            Text(match.team2, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                          ],
-                        )
+            child: _category == 'Channel'
+                ? const Center(child: Text('Open Channel to manage your channels.',
+                    style: TextStyle(color: Colors.white70)))
+                : ListView(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                    children: [
+                      if (liveMatches.isNotEmpty) ...[
+                        _sectionTitle('Live Matches', Icons.local_fire_department),
+                        ...liveMatches.map(_matchCard),
                       ],
-                    ),
+                      if (upcomingMatches.isNotEmpty) ...[
+                        _sectionTitle('Upcoming Matches', Icons.local_fire_department),
+                        ...upcomingMatches.map(_matchCard),
+                      ],
+                      if (_visibleMatches.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 60),
+                          child: Center(child: Text('No matches found.',
+                            style: TextStyle(color: Colors.white60, fontSize: 15))),
+                        ),
+                    ],
                   ),
-                );
-              },
+          ),
+          SafeArea(
+            top: false,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(5, 5, 5, 7),
+              decoration: const BoxDecoration(
+                color: background,
+                border: Border(top: BorderSide(color: Colors.white10)),
+              ),
+              child: Row(children: [
+                _bottomItem('All Sports', Icons.emoji_events),
+                _bottomItem('Cricket', Icons.sports_cricket),
+                _bottomItem('Football', Icons.sports_soccer),
+                _bottomItem('Channel', Icons.live_tv),
+              ]),
             ),
           ),
         ],
