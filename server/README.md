@@ -83,3 +83,12 @@ The Flutter player now watches decoded playback position in addition to Better P
 When no local URL exists, the player waits for the remote source API and starts the first returned healthy source automatically. The viewer endpoint returns sources only for live matches and only when their last bot health check is no older than 180 seconds. This freshness window assumes the server worker runs regularly; stale results are intentionally withheld.
 
 These checks improve recovery but are not proof of uninterrupted playback. Actual stream decoding, adaptive bitrate behavior, and source switching must still be validated on Android devices against the provider's real HLS/DASH streams and weak-network conditions.
+
+
+## Viewer playback feedback
+
+The player reports source-specific `started`, `stalled`, and `failed` events to:
+
+`POST /v1/matches/{match_id}/streams/{source_id}/playback-feedback`
+
+The endpoint accepts an optional bounded `error_code` and `duration_ms`. Source IDs are returned with the healthy source list and are restricted to URL-safe identifier characters. Feedback is stored in a capped diagnostic table, with a five-second per-match/source/event cooldown. It is not used by itself to mark a source unhealthy or disable it; the server-side health probe remains authoritative. Feedback requests are best-effort and never block playback.
