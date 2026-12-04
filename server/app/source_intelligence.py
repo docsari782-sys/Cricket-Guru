@@ -84,7 +84,7 @@ def failover_recommendation_key(item: dict) -> tuple:
 
 def playback_duration_metrics(rows) -> dict:
     """Summarize bounded per-event duration aggregates for operator diagnostics."""
-    by_event = {str(row["event"]): row for row in rows}
+    by_event = {str(row["event"]): dict(row) for row in rows}
     recovered = by_event.get("recovered")
     failed = by_event.get("failed")
     stalled = by_event.get("stalled")
