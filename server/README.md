@@ -22,6 +22,9 @@ On Windows, activate the virtual environment with `.venv\\Scripts\\activate`.
 - `CRICFY_ADMIN_TOKEN`: long random secret; never commit it or put it in the Flutter app.
 - `CRICFY_DB_PATH`: persistent disk path for SQLite, e.g. `/var/lib/cricfy/bot.sqlite3`.
 - `CRICFY_WORKER_INTERVAL_SECONDS`: worker interval (minimum 15 seconds).
+- `CRICFY_VERIFIER_URL`: HTTPS endpoint for a trusted match-verification provider. Leave unset until a provider is selected.
+- `CRICFY_VERIFIER_TOKEN`: optional bearer token for that provider.
+- `CRICFY_VERIFIER_CHECK_INTERVAL_SECONDS`: retry interval for unverified finished matches (minimum 60 seconds; default 300).
 
 Use a process manager/container restart policy (systemd, Docker restart policy, or the host's equivalent) so the service restarts after a crash or server reboot. Use HTTPS via a reverse proxy. Back up the persistent database.
 
@@ -32,6 +35,7 @@ Use a process manager/container restart policy (systemd, Docker restart policy, 
 - `POST /v1/bot/control`: authenticated start/stop/maintenance commands.
 - `PUT /v1/matches`: authenticated match upsert.
 - `POST /v1/matches/{id}/verification`: authenticated explicit finished-match verification.
+- `POST /v1/matches/{id}/verify-now`: ask the configured trusted provider to verify this exact finished match.
 - `GET /v1/events`: authenticated audit log.
 
 Send admin requests with `Authorization: Bearer <CRICFY_ADMIN_TOKEN>`.
@@ -40,4 +44,6 @@ Send admin requests with `Authorization: Bearer <CRICFY_ADMIN_TOKEN>`.
 
 The worker runs independently of the mobile app and checks on a schedule. It only removes a finished match when all conditions hold: it is older than 24 hours, has an explicit verified flag, has a verification source, and that verification is no older than six hours. Unverified or ambiguous matches are retained and logged.
 
-The external match-result verifier, Firebase synchronization, Telegram integration, ChatGPT API integration, stream checker, and production deployment are intentionally separate next steps. Until those are connected and configured, this service does not claim to independently discover or verify real-world match results. A server process must be deployed on an always-on host for true 24/7 operation.
+The external match-result verifier adapter is now implemented. Configure `CRICFY_VERIFIER_URL` only after selecting a trusted provider. The provider must return JSON with the exact `match_id`, `status: "finished"`, `verified: true`, and a non-empty `source` (at least 2 characters). A mismatch, timeout, invalid response, or missing provider is treated as unverified; the match is retained. The adapter sends `match_id`, `title`, and `sport` as query parameters and never accepts a provider URL from an app request.
+
+Firebase synchronization, Telegram integration, ChatGPT API integration, stream checker, and production deployment remain separate next steps. Until a provider and server are configured and deployed, this service does not claim to independently discover or verify real-world match results. A server process must be deployed on an always-on host for true 24/7 operation.
