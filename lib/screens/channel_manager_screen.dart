@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/match_model.dart';
+import '../services/channel_service.dart';
+import 'player_screen.dart';
 
 class ChannelManagerScreen extends StatefulWidget {
   const ChannelManagerScreen({super.key});
@@ -11,14 +14,24 @@ class ChannelManagerScreen extends StatefulWidget {
 
 class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
   static const _storageKey = 'cricfy_tv_channels_v1';
+  static const _favoritesKey = 'cricfy_tv_channel_favorites_v1';
   final List<Map<String, String>> _channels = [];
+  final Set<String> _favorites = {};
   bool _loading = true;
+  bool _remoteAvailable = false;
+  String _search = '';
+  String _country = 'All Countries';
+  String _category = 'All Categories';
+  String _adminToken = '';
 
   final _nameController = TextEditingController();
-  final _categoryController = TextEditingController();
+  final _countryController = TextEditingController(text: 'Bangladesh');
+  final _categoryController = TextEditingController(text: 'Sports');
   final _logoController = TextEditingController();
   final _urlController = TextEditingController();
+  final _idController = TextEditingController();
   final _playlistController = TextEditingController();
+  final _searchController = TextEditingController();
 
   @override
   void initState() {
@@ -28,22 +41,81 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
 
   @override
   void dispose() {
-    _nameController.dispose();
-    _categoryController.dispose();
-    _logoController.dispose();
-    _urlController.dispose();
-    _playlistController.dispose();
+    for (final controller in [
+      _nameController, _countryController, _categoryController,
+      _logoController, _urlController, _idController,
+      _playlistController, _searchController,
+    ]) {
+      controller.dispose();
+    }
     super.dispose();
   }
+
+  String _channelId(Map<String, String> channel) =>
+      channel['id'] ?? channel['url'] ?? channel['name'] ?? '';
+
+  Map<String, String> _normalize(Map item) => {
+    'id': (item['channel_id'] ?? item['id'] ?? '').toString(),
+    'name': (item['name'] ?? '').toString(),
+    'country': (item['country'] ?? 'Bangladesh').toString(),
+    'category': (item['category'] ?? 'Other').toString(),
+    'logo': (item['logo_url'] ?? item['logo'] ?? '').toString(),
+    'url': (item['stream_url'] ?? item['url'] ?? '').toString(),
+    'stream_type': (item['stream_type'] ?? 'auto').toString(),
+  };
 
   Future<void> _loadChannels() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_storageKey);
     if (raw != null) {
-      final decoded = jsonDecode(raw) as List<dynamic>;
-      _channels.addAll(decoded.map((e) => Map<String, String>.from(e as Map)));
+      try {
+        final decoded = jsonDecode(raw) as List<dynamic>;
+        _channels.addAll(decoded.map((e) => _normalize(Map<String, dynamic>.from(e as Map))));
+      } catch (_) {
+        // Keep the screen usable if an older local cache is malformed.
+      }
+    }
+    _favorites.addAll(prefs.getStringList(_favoritesKey) ?? const []);
+    if (ChannelService.isConfigured) {
+      try {
+        final remote = await ChannelService.fetchChannels();
+        if (remote.isNotEmpty) {
+          _channels
+            ..clear()
+            ..addAll(remote.map(_normalize));
+          _remoteAvailable = true;
+          await _saveChannels();
+        } else {
+          _remoteAvailable = true;
+        }
+      } catch (_) {
+        _remoteAvailable = false;
+      }
     }
     if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _refreshRemote() async {
+    if (!ChannelService.isConfigured) {
+      _message('Server API URL is not configured.');
+      return;
+    }
+    setState(() => _loading = true);
+    try {
+      final remote = await ChannelService.fetchChannels();
+      setState(() {
+        _channels
+          ..clear()
+          ..addAll(remote.map(_normalize));
+        _remoteAvailable = true;
+      });
+      await _saveChannels();
+      _message('${remote.length} channels synced from server.');
+    } catch (error) {
+      _message('Server sync failed: $error');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   Future<void> _saveChannels() async {
@@ -51,9 +123,63 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     await prefs.setString(_storageKey, jsonEncode(_channels));
   }
 
+  Future<void> _saveFavorites() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_favoritesKey, _favorites.toList());
+  }
+
+  void _message(String value) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
+  }
+
+  Future<void> _adminLogin() async {
+    final controller = TextEditingController(text: _adminToken);
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF1c222d),
+        title: const Text('Channel Admin Access', style: TextStyle(color: Colors.white)),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(labelText: 'Server Admin Token'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Continue')),
+        ],
+      ),
+    );
+    if (accepted == true) {
+      _adminToken = controller.text.trim();
+      if (_adminToken.isNotEmpty) {
+        try {
+          final data = await ChannelService.adminRequest(token: _adminToken, action: 'list');
+          final items = (data['channels'] as List? ?? const []);
+          setState(() {
+            _channels
+              ..clear()
+              ..addAll(items.whereType<Map>().map(_normalize));
+            _remoteAvailable = true;
+          });
+          await _saveChannels();
+          _message('Admin connected. ${_channels.length} channels loaded.');
+        } catch (error) {
+          _adminToken = '';
+          _message('Admin login failed: $error');
+        }
+      }
+    }
+    controller.dispose();
+  }
+
   Future<void> _showChannelForm({int? editIndex}) async {
     final old = editIndex == null ? null : _channels[editIndex];
+    _idController.text = old?['id'] ?? '';
     _nameController.text = old?['name'] ?? '';
+    _countryController.text = old?['country'] ?? 'Bangladesh';
     _categoryController.text = old?['category'] ?? 'Sports';
     _logoController.text = old?['logo'] ?? '';
     _urlController.text = old?['url'] ?? '';
@@ -64,25 +190,29 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         backgroundColor: const Color(0xFF1c222d),
         title: Text(old == null ? 'Add Channel' : 'Edit Channel',
             style: const TextStyle(color: Colors.white)),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              _field(_idController, 'Unique Channel ID *'),
               _field(_nameController, 'Channel name *'),
+              _field(_countryController, 'Country *'),
               _field(_categoryController, 'Category (Sports, News, Movies...)'),
               _field(_logoController, 'Logo image URL (optional)'),
               _field(_urlController, 'Stream URL (M3U8 / MPD / URL) *'),
-            ],
+              if (_adminToken.isEmpty)
+                const Text('No admin token: changes will be saved on this device only.',
+                    style: TextStyle(color: Colors.amber, fontSize: 11)),
+            ]),
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
           ElevatedButton(
             onPressed: () {
-              if (_nameController.text.trim().isEmpty ||
+              if (_idController.text.trim().isEmpty ||
+                  _nameController.text.trim().isEmpty ||
+                  _countryController.text.trim().isEmpty ||
                   _urlController.text.trim().isEmpty) return;
               Navigator.pop(dialogContext, true);
             },
@@ -92,38 +222,59 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       ),
     );
 
-    if (result == true) {
-      final channel = <String, String>{
-        'name': _nameController.text.trim(),
-        'category': _categoryController.text.trim().isEmpty
-            ? 'Other' : _categoryController.text.trim(),
-        'logo': _logoController.text.trim(),
-        'url': _urlController.text.trim(),
-      };
-      setState(() {
-        if (editIndex == null) {
-          _channels.add(channel);
-        } else {
-          _channels[editIndex] = channel;
-        }
-      });
-      await _saveChannels();
+    if (result != true) return;
+    final channel = <String, String>{
+      'id': _idController.text.trim(),
+      'name': _nameController.text.trim(),
+      'country': _countryController.text.trim(),
+      'category': _categoryController.text.trim().isEmpty ? 'Other' : _categoryController.text.trim(),
+      'logo': _logoController.text.trim(),
+      'url': _urlController.text.trim(),
+      'stream_type': _urlController.text.trim().toLowerCase().contains('.mpd') ? 'dash' :
+          _urlController.text.trim().toLowerCase().contains('.m3u8') ? 'hls' : 'auto',
+    };
+    if (_adminToken.isNotEmpty && ChannelService.isConfigured) {
+      try {
+        await ChannelService.adminRequest(
+          token: _adminToken,
+          action: 'save',
+          channel: {
+            'channel_id': channel['id'],
+            'name': channel['name'],
+            'country': channel['country'],
+            'category': channel['category'],
+            'logo_url': channel['logo'],
+            'stream_url': channel['url'],
+            'stream_type': channel['stream_type'],
+            'enabled': true,
+          },
+        );
+      } catch (error) {
+        _message('Server save failed: $error');
+        return;
+      }
     }
+    setState(() {
+      if (editIndex == null) {
+        _channels.add(channel);
+      } else {
+        _channels[editIndex] = channel;
+      }
+    });
+    await _saveChannels();
   }
 
   Widget _field(TextEditingController controller, String label) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 10),
       child: TextField(
         controller: controller,
         style: const TextStyle(color: Colors.white),
         decoration: InputDecoration(
           labelText: label,
           labelStyle: const TextStyle(color: Colors.white60),
-          enabledBorder: const OutlineInputBorder(
-              borderSide: BorderSide(color: Colors.white24)),
-          focusedBorder: const OutlineInputBorder(
-              borderSide: BorderSide(color: Color(0xFFff6b00))),
+          enabledBorder: const OutlineInputBorder(borderSide: BorderSide(color: Colors.white24)),
+          focusedBorder: const OutlineInputBorder(borderSide: BorderSide(color: Color(0xFFff6b00))),
         ),
       ),
     );
@@ -135,8 +286,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: const Color(0xFF1c222d),
-        title: const Text('Import M3U Playlist',
-            style: TextStyle(color: Colors.white)),
+        title: const Text('Import M3U Playlist', style: TextStyle(color: Colors.white)),
         content: SizedBox(
           width: double.maxFinite,
           child: TextField(
@@ -151,74 +301,136 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Import'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Import')),
         ],
       ),
     );
-
     if (result != true) return;
+
     final lines = _playlistController.text.split(RegExp(r'\r?\n'));
     String? name;
     String category = 'Other';
+    String logo = '';
+    String country = 'Bangladesh';
     final imported = <Map<String, String>>[];
-
     for (final rawLine in lines) {
       final line = rawLine.trim();
       if (line.startsWith('#EXTINF')) {
         final comma = line.lastIndexOf(',');
         name = comma >= 0 ? line.substring(comma + 1).trim() : 'Unnamed Channel';
-        final group = RegExp(r'group-title="([^"]*)"').firstMatch(line);
-        category = group?.group(1) ?? 'Other';
-      } else if (line.isNotEmpty && !line.startsWith('#') &&
-          (line.startsWith('http://') || line.startsWith('https://'))) {
+        category = RegExp(r'group-title="([^"]*)"').firstMatch(line)?.group(1) ?? 'Other';
+        logo = RegExp(r'tvg-logo="([^"]*)"').firstMatch(line)?.group(1) ?? '';
+        country = RegExp(r'tvg-country="([^"]*)"').firstMatch(line)?.group(1) ?? 'Bangladesh';
+      } else if (line.startsWith('http://') || line.startsWith('https://')) {
+        final channelName = (name == null || name!.isEmpty) ? 'Unnamed Channel' : name!;
         imported.add({
-          'name': (name == null || name!.isEmpty) ? 'Unnamed Channel' : name!,
-          'category': category,
-          'logo': '',
-          'url': line,
+          'id': 'ch-${channelName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}-${imported.length}',
+          'name': channelName, 'country': country, 'category': category,
+          'logo': logo, 'url': line,
+          'stream_type': line.toLowerCase().contains('.mpd') ? 'dash' :
+              line.toLowerCase().contains('.m3u8') ? 'hls' : 'auto',
         });
-        name = null;
-        category = 'Other';
+        name = null; category = 'Other'; logo = ''; country = 'Bangladesh';
       }
     }
-
     if (imported.isEmpty) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No valid M3U channels found.')),
-        );
-      }
+      _message('No valid M3U channels found.');
       return;
+    }
+    if (_adminToken.isNotEmpty && ChannelService.isConfigured) {
+      try {
+        await ChannelService.adminRequest(
+          token: _adminToken,
+          action: 'import',
+          channels: imported.map((channel) => <String, dynamic>{
+            'channel_id': channel['id'], 'name': channel['name'],
+            'country': channel['country'], 'category': channel['category'],
+            'logo_url': channel['logo'], 'stream_url': channel['url'],
+            'stream_type': channel['stream_type'], 'enabled': true,
+          }).toList(),
+        );
+      } catch (error) {
+        _message('Server import failed: $error');
+        return;
+      }
     }
     setState(() => _channels.addAll(imported));
     await _saveChannels();
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${imported.length} channels imported.')),
-      );
-    }
+    _message('${imported.length} channels imported.');
   }
 
   Future<void> _deleteChannel(int index) async {
+    final channel = _channels[index];
+    if (_adminToken.isNotEmpty && ChannelService.isConfigured) {
+      try {
+        await ChannelService.adminRequest(
+          token: _adminToken, action: 'delete', channelId: channel['id'],
+        );
+      } catch (error) {
+        _message('Server delete failed: $error');
+        return;
+      }
+    }
     setState(() => _channels.removeAt(index));
     await _saveChannels();
   }
 
+  Future<void> _toggleFavorite(Map<String, String> channel) async {
+    final id = _channelId(channel);
+    setState(() {
+      if (!_favorites.add(id)) _favorites.remove(id);
+    });
+    await _saveFavorites();
+  }
+
+  List<Map<String, String>> get _visibleChannels {
+    return _channels.where((channel) {
+      final matchesCountry = _country == 'All Countries' || channel['country'] == _country;
+      final matchesCategory = _category == 'All Categories' || channel['category'] == _category;
+      final query = _search.toLowerCase();
+      final matchesSearch = query.isEmpty ||
+          (channel['name'] ?? '').toLowerCase().contains(query) ||
+          (channel['country'] ?? '').toLowerCase().contains(query) ||
+          (channel['category'] ?? '').toLowerCase().contains(query);
+      return matchesCountry && matchesCategory && matchesSearch;
+    }).toList();
+  }
+
+  void _playChannel(Map<String, String> channel) {
+    final uri = Uri.tryParse(channel['url'] ?? '');
+    if (uri == null || !{'http', 'https'}.contains(uri.scheme) || uri.host.isEmpty) {
+      _message('Invalid channel URL.');
+      return;
+    }
+    Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerScreen(
+      match: MatchModel(
+        id: 'channel-${channel['id']}',
+        title: channel['name'] ?? 'Live Channel',
+        team1: channel['country'] ?? 'Channel',
+        team2: channel['category'] ?? 'Live TV',
+        isLive: true,
+        time: 'LIVE',
+        streamUrl: channel['url'] ?? '',
+        sport: 'Channel',
+      ),
+    )));
+  }
+
   @override
   Widget build(BuildContext context) {
+    final countries = ['All Countries', ..._channels.map((e) => e['country'] ?? 'Other').toSet().toList()..sort()];
+    final categories = ['All Categories', ..._channels.map((e) => e['category'] ?? 'Other').toSet().toList()..sort()];
+    final visible = _visibleChannels;
     return Scaffold(
       backgroundColor: const Color(0xFF0a0d14),
       appBar: AppBar(
         backgroundColor: const Color(0xFF1c222d),
-        title: const Text('Channel Manager',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        title: const Text('Channel Directory', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        actions: [
+          IconButton(tooltip: 'Refresh', onPressed: _loading ? null : _refreshRemote, icon: const Icon(Icons.refresh)),
+          IconButton(tooltip: 'Admin Access', onPressed: _adminLogin, icon: const Icon(Icons.admin_panel_settings)),
+        ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: const Color(0xFFff6b00),
@@ -226,81 +438,113 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         icon: const Icon(Icons.add),
         label: const Text('Add Channel'),
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : Column(
-              children: [
-                Container(
-                  width: double.infinity,
-                  margin: const EdgeInsets.all(12),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1c222d),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Colors.white12),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('${_channels.length} channels added',
-                          style: const TextStyle(color: Colors.white,
-                              fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 5),
-                      const Text(
-                        'Add channels one by one or import an M3U playlist.',
-                        style: TextStyle(color: Colors.white60, fontSize: 12)),
-                      const SizedBox(height: 10),
-                      OutlinedButton.icon(
-                        onPressed: _importM3u,
-                        icon: const Icon(Icons.playlist_add),
-                        label: const Text('Import M3U Playlist'),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: _channels.isEmpty
-                      ? const Center(
-                          child: Text('No channels added yet.',
-                              style: TextStyle(color: Colors.white54)))
-                      : ListView.builder(
-                          itemCount: _channels.length,
-                          itemBuilder: (context, index) {
-                            final channel = _channels[index];
-                            return Card(
-                              color: const Color(0xFF1c222d),
-                              margin: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 4),
-                              child: ListTile(
-                                leading: const Icon(Icons.live_tv,
-                                    color: Color(0xFFff6b00)),
-                                title: Text(channel['name'] ?? '',
-                                    style: const TextStyle(color: Colors.white)),
-                                subtitle: Text(
-                                  '${channel['category']} • ${channel['url']}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: Colors.white54)),
-                                trailing: PopupMenuButton<String>(
-                                  onSelected: (value) {
-                                    if (value == 'edit') {
-                                      _showChannelForm(editIndex: index);
-                                    } else if (value == 'delete') {
-                                      _deleteChannel(index);
-                                    }
-                                  },
-                                  itemBuilder: (_) => const [
-                                    PopupMenuItem(value: 'edit', child: Text('Edit')),
-                                    PopupMenuItem(value: 'delete', child: Text('Delete')),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                ),
-              ],
+      body: _loading ? const Center(child: CircularProgressIndicator()) : Column(
+        children: [
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFF1c222d),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Colors.white12),
             ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${_channels.length} channels • ${countries.length - 1} countries',
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              Text(_remoteAvailable ? 'Server directory connected' : 'Local directory / server not connected',
+                  style: const TextStyle(color: Colors.white54, fontSize: 11)),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _searchController,
+                onChanged: (value) => setState(() => _search = value.trim()),
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search), hintText: 'Search channel, country or category',
+                  isDense: true, border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(child: DropdownButtonFormField<String>(
+                  value: _country, isExpanded: true,
+                  dropdownColor: const Color(0xFF1c222d),
+                  items: countries.map((value) => DropdownMenuItem(value: value, child: Text(value, overflow: TextOverflow.ellipsis))).toList(),
+                  onChanged: (value) => setState(() => _country = value ?? 'All Countries'),
+                  decoration: const InputDecoration(labelText: 'Country', isDense: true),
+                )),
+                const SizedBox(width: 8),
+                Expanded(child: DropdownButtonFormField<String>(
+                  value: _category, isExpanded: true,
+                  dropdownColor: const Color(0xFF1c222d),
+                  items: categories.map((value) => DropdownMenuItem(value: value, child: Text(value, overflow: TextOverflow.ellipsis))).toList(),
+                  onChanged: (value) => setState(() => _category = value ?? 'All Categories'),
+                  decoration: const InputDecoration(labelText: 'Category', isDense: true),
+                )),
+              ]),
+              const SizedBox(height: 4),
+              Wrap(spacing: 8, children: [
+                OutlinedButton.icon(onPressed: _importM3u, icon: const Icon(Icons.playlist_add), label: const Text('Import M3U')),
+                OutlinedButton.icon(
+                  onPressed: () => setState(() {
+                    _country = 'All Countries'; _category = 'All Categories'; _search = ''; _searchController.clear();
+                  }),
+                  icon: const Icon(Icons.filter_alt_off), label: const Text('Clear filters'),
+                ),
+              ]),
+            ]),
+          ),
+          Expanded(
+            child: visible.isEmpty
+                ? const Center(child: Text('No channels match your filters.', style: TextStyle(color: Colors.white54)))
+                : ListView.builder(
+                    itemCount: visible.length,
+                    itemBuilder: (context, index) {
+                      final channel = visible[index];
+                      final id = _channelId(channel);
+                      final isFavorite = _favorites.contains(id);
+                      return Card(
+                        color: const Color(0xFF1c222d),
+                        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                        child: ListTile(
+                          onTap: () => _playChannel(channel),
+                          leading: (channel['logo'] ?? '').isNotEmpty
+                              ? ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: Image.network(channel['logo']!, width: 44, height: 44, fit: BoxFit.contain,
+                                    errorBuilder: (_, __, ___) => const Icon(Icons.live_tv, color: Color(0xFFff6b00))),
+                                )
+                              : const Icon(Icons.live_tv, color: Color(0xFFff6b00), size: 30),
+                          title: Text(channel['name'] ?? '', style: const TextStyle(color: Colors.white)),
+                          subtitle: Text('${channel['country']} • ${channel['category']}',
+                              maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white54)),
+                          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                            IconButton(
+                              tooltip: 'Favorite',
+                              onPressed: () => _toggleFavorite(channel),
+                              icon: Icon(isFavorite ? Icons.favorite : Icons.favorite_border,
+                                  color: isFavorite ? Colors.redAccent : Colors.white54),
+                            ),
+                            PopupMenuButton<String>(
+                              onSelected: (value) {
+                                final originalIndex = _channels.indexOf(channel);
+                                if (value == 'edit') _showChannelForm(editIndex: originalIndex);
+                                if (value == 'delete') _deleteChannel(originalIndex);
+                              },
+                              itemBuilder: (_) => const [
+                                PopupMenuItem(value: 'edit', child: Text('Edit')),
+                                PopupMenuItem(value: 'delete', child: Text('Delete')),
+                              ],
+                            ),
+                          ]),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
     );
   }
 }
