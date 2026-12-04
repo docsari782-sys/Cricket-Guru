@@ -140,11 +140,13 @@ async def verify_pending_matches() -> None:
         rows = db.execute(
             """
             SELECT id,title,sport,finished_at FROM matches
-            WHERE status='finished' AND status_verified=0
+            WHERE status='finished'
+              AND (status_verified=0 OR verified_at IS NULL OR verified_at <= ?)
               AND (verification_checked_at IS NULL OR verification_checked_at <= ?)
             ORDER BY finished_at ASC LIMIT 20
             """,
-            (datetime.fromtimestamp(retry_before, timezone.utc).isoformat(),),
+            (datetime.fromtimestamp(now.timestamp() - VERIFY_MAX_AGE_SECONDS, timezone.utc).isoformat(),
+             datetime.fromtimestamp(retry_before, timezone.utc).isoformat()),
         ).fetchall()
 
     for row in rows:
