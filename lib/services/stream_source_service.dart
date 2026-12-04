@@ -161,6 +161,35 @@ class StreamSourceService {
     }
   }
 
+  static Future<Map<String, dynamic>> fetchFailureAnalytics({
+    required String adminToken,
+    int hours = 24,
+  }) async {
+    if (hours < 1 || hours > 168) {
+      throw ArgumentError.value(hours, 'hours', 'Must be between 1 and 168.');
+    }
+    final uri = _endpoint('/v1/streams/failure-analytics?hours=$hours');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.getUrl(uri).timeout(const Duration(seconds: 6));
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(const Duration(seconds: 10));
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = body.isEmpty ? <String, dynamic>{} : jsonDecode(body);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final message = decoded is Map ? decoded['detail'] : null;
+        throw Exception(message ?? 'Analytics request failed (${response.statusCode}).');
+      }
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('Invalid analytics response.');
+      }
+      return decoded;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   static Future<Map<String, dynamic>> controlSource({
     required String matchId,
     required String sourceId,
