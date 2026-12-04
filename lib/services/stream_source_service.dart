@@ -161,6 +161,53 @@ class StreamSourceService {
     }
   }
 
+  static Future<Map<String, dynamic>> fetchChannelHealthAdmin({
+    required String adminToken,
+  }) async {
+    final uri = _endpoint('/v1/channels/health/admin');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.getUrl(uri).timeout(const Duration(seconds: 6));
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(const Duration(seconds: 12));
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = body.isEmpty ? <String, dynamic>{} : jsonDecode(body);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final message = decoded is Map ? decoded['detail'] : null;
+        throw Exception(message ?? 'Channel health request failed (${response.statusCode}).');
+      }
+      if (decoded is! Map<String, dynamic> || decoded['channels'] is! List) {
+        throw const FormatException('Invalid channel health response.');
+      }
+      return decoded;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<Map<String, dynamic>> checkChannelHealthNow({
+    required String adminToken,
+  }) async {
+    final uri = _endpoint('/v1/channels/health/check');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.postUrl(uri).timeout(const Duration(seconds: 6));
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(const Duration(seconds: 20));
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = body.isEmpty ? <String, dynamic>{} : jsonDecode(body);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final message = decoded is Map ? decoded['detail'] : null;
+        throw Exception(message ?? 'Channel health check failed (${response.statusCode}).');
+      }
+      return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   static Future<Map<String, dynamic>> fetchBotStatus({
     required String adminToken,
   }) async {
