@@ -10,7 +10,6 @@ workflows:
           if [ ! -d android ]; then
             flutter create --platforms=android --no-pub .
           fi
-          # Remove Flutter's generated sample test; this app has no matching MyApp widget.
           rm -f test/widget_test.dart
       - name: Set Android compile SDK to 36
         script: |
@@ -18,43 +17,19 @@ workflows:
           from pathlib import Path
           import re
 
-          candidates = [
-              Path("android/app/build.gradle.kts"),
-              Path("android/app/build.gradle"),
-          ]
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
           build_file = next((p for p in candidates if p.exists()), None)
           if build_file is None:
               raise SystemExit("Android app Gradle build file was not generated")
-
           content = build_file.read_text()
           if build_file.suffix == ".kts":
-              updated, count = re.subn(
-                  r"compileSdk\\s*=\\s*flutter\\.compileSdkVersion",
-                  "compileSdk = 36",
-                  content,
-                  count=1,
-              )
+              updated, count = re.subn(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 36", content, count=1)
               if count == 0:
-                  updated, count = re.subn(
-                      r"compileSdk\\s*=\\s*\\d+",
-                      "compileSdk = 36",
-                      content,
-                      count=1,
-                  )
+                  updated, count = re.subn(r"compileSdk\s*=\s*\d+", "compileSdk = 36", content, count=1)
           else:
-              updated, count = re.subn(
-                  r"compileSdkVersion\\s+flutter\\.compileSdkVersion",
-                  "compileSdkVersion 36",
-                  content,
-                  count=1,
-              )
+              updated, count = re.subn(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 36", content, count=1)
               if count == 0:
-                  updated, count = re.subn(
-                      r"compileSdkVersion\\s+\\d+",
-                      "compileSdkVersion 36",
-                      content,
-                      count=1,
-                  )
+                  updated, count = re.subn(r"compileSdkVersion\s+\d+", "compileSdkVersion 36", content, count=1)
           if count == 0:
               raise SystemExit("Could not find compileSdk setting in " + str(build_file))
           build_file.write_text(updated)
@@ -74,10 +49,10 @@ workflows:
           ]
           missing = [p for p in permissions if p.split('"')[1] not in content]
           if missing:
-              match = re.search(r'<manifest\\b[^>]*>', content)
+              match = re.search(r'<manifest\b[^>]*>', content)
               if not match:
                   raise SystemExit("AndroidManifest.xml has no manifest opening tag")
-              content = content[:match.end()] + "\\n" + "\\n".join(missing) + content[match.end():]
+              content = content[:match.end()] + "\n" + "\n".join(missing) + content[match.end():]
               manifest.write_text(content)
           PY
       - name: Install Flutter dependencies
@@ -92,27 +67,15 @@ workflows:
           package_dirs = sorted(cache.glob("better_player_enhanced-*"))
           if not package_dirs:
               raise SystemExit("better_player_enhanced package was not found in Pub cache")
-
           changed = []
           for package_dir in package_dirs:
-              for gradle_file in (
-                  package_dir / "android" / "build.gradle",
-                  package_dir / "android" / "build.gradle.kts",
-              ):
+              for gradle_file in (package_dir / "android" / "build.gradle", package_dir / "android" / "build.gradle.kts"):
                   if not gradle_file.exists():
                       continue
                   source = gradle_file.read_text()
-                  updated, count = re.subn(
-                      r"compileSdkVersion\\s+(?:flutter\\.compileSdkVersion|\\d+)",
-                      "compileSdkVersion 36",
-                      source,
-                  )
+                  updated, count = re.subn(r"compileSdkVersion\s+(?:flutter\.compileSdkVersion|\d+)", "compileSdkVersion 36", source)
                   if count == 0:
-                      updated, count = re.subn(
-                          r"compileSdk\\s*=\\s*(?:flutter\\.compileSdkVersion|\\d+)",
-                          "compileSdk = 36",
-                          source,
-                      )
+                      updated, count = re.subn(r"compileSdk\s*=\s*(?:flutter\.compileSdkVersion|\d+)", "compileSdk = 36", source)
                   if count:
                       gradle_file.write_text(updated)
                       changed.append(str(gradle_file))
