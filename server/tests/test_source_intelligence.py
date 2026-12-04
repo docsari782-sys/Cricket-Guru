@@ -2,6 +2,7 @@ import unittest
 
 from app.source_intelligence import (
     annotate_failover_candidate,
+    build_priority_proposal,
     failover_recommendation_key,
     playback_duration_metrics,
     source_intelligence,
@@ -103,6 +104,38 @@ class SourceIntelligenceTests(unittest.TestCase):
         self.assertIsNone(result["feedback_recovered_average_duration_ms"])
         self.assertEqual(result["feedback_failure_total_duration_ms"], 0)
         self.assertIsNone(result["feedback_failure_average_duration_ms"])
+
+
+    def test_priority_proposal_requires_two_qualified_viewer_sources(self):
+        candidates = [
+            {"viewer_eligible": True, "feedback_sample_count": 5,
+             "source_id": "a", "priority": 100, "health": "healthy",
+             "reliability_score": 90, "checked_at": "fresh"},
+            {"viewer_eligible": True, "feedback_sample_count": 4,
+             "source_id": "b", "priority": 200, "health": "healthy",
+             "reliability_score": 99, "checked_at": "fresh"},
+            {"viewer_eligible": False, "feedback_sample_count": 10,
+             "source_id": "c", "priority": 300, "health": "degraded",
+             "reliability_score": 100, "checked_at": "fresh"},
+        ]
+        self.assertEqual(build_priority_proposal(candidates), [])
+
+    def test_priority_proposal_ranks_qualified_sources_and_preserves_slots(self):
+        candidates = [
+            {"viewer_eligible": True, "feedback_sample_count": 8,
+             "source_id": "lower", "label": "Lower", "priority": 100,
+             "health": "healthy", "reliability_score": 72, "checked_at": "fresh"},
+            {"viewer_eligible": True, "feedback_sample_count": 12,
+             "source_id": "higher", "label": "Higher", "priority": 300,
+             "health": "healthy", "reliability_score": 94, "checked_at": "fresh"},
+            {"viewer_eligible": False, "feedback_sample_count": 20,
+             "source_id": "excluded", "priority": 200, "health": "degraded",
+             "reliability_score": 99, "checked_at": "fresh"},
+        ]
+        proposal = build_priority_proposal(candidates)
+        self.assertEqual([item["source_id"] for item in proposal], ["higher", "lower"])
+        self.assertEqual([item["proposed_priority"] for item in proposal], [100, 300])
+        self.assertEqual([item["previous_priority"] for item in proposal], [300, 100])
 
 
 if __name__ == "__main__":
