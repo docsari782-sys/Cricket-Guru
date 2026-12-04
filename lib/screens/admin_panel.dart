@@ -77,6 +77,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final sourceId = TextEditingController();
     final label = TextEditingController();
     final url = TextEditingController();
+    final quality240 = TextEditingController();
+    final quality360 = TextEditingController();
+    final quality480 = TextEditingController();
+    final quality720 = TextEditingController();
+    final quality1080 = TextEditingController();
     final priority = TextEditingController(text: '100');
     final token = TextEditingController(text: _streamAdminToken);
     final disableSourceId = TextEditingController();
@@ -102,6 +107,15 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   _streamField(sourceId, 'Source ID (e.g. tsports-backup)'),
                   _streamField(label, 'Source Label'),
                   _streamField(url, 'Stream URL (HTTP/HTTPS)'),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Optional manual quality URLs', style: TextStyle(color: Colors.amber, fontSize: 12, fontWeight: FontWeight.bold)),
+                  ),
+                  _streamField(quality240, '240p URL (optional)'),
+                  _streamField(quality360, '360p URL (optional)'),
+                  _streamField(quality480, '480p URL (optional)'),
+                  _streamField(quality720, '720p HD URL (optional)'),
+                  _streamField(quality1080, '1080p Full HD URL (optional)'),
                   _streamField(priority, 'Priority (1 = highest)', keyboard: TextInputType.number),
                   _streamField(disableSourceId, 'Source ID to disable'),
                   CheckboxListTile(
@@ -193,6 +207,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     url: url.text.trim(),
                     priority: p,
                     approved: approved,
+                    qualityUrls: {
+                      if (quality240.text.trim().isNotEmpty) '240p': quality240.text.trim(),
+                      if (quality360.text.trim().isNotEmpty) '360p': quality360.text.trim(),
+                      if (quality480.text.trim().isNotEmpty) '480p': quality480.text.trim(),
+                      if (quality720.text.trim().isNotEmpty) '720p': quality720.text.trim(),
+                      if (quality1080.text.trim().isNotEmpty) '1080p': quality1080.text.trim(),
+                    },
                   );
                   _streamAdminToken = token.text.trim();
                   setDialogState(() => resultText = 'Source saved. Bot will check it on its next cycle.');
@@ -214,6 +235,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     sourceId.dispose();
     label.dispose();
     url.dispose();
+    quality240.dispose();
+    quality360.dispose();
+    quality480.dispose();
+    quality720.dispose();
+    quality1080.dispose();
     priority.dispose();
     token.dispose();
     disableSourceId.dispose();
