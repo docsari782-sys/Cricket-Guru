@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import ipaddress
+import json
 import os
 import socket
 import sqlite3
@@ -61,6 +62,7 @@ class StreamSourceInput(BaseModel):
     url: str = Field(min_length=8, max_length=2048)
     priority: int = Field(default=100, ge=1, le=10000)
     approved: bool = False
+    quality_urls: dict[str, str] = Field(default_factory=dict)
 
 
 class StreamSourceControl(BaseModel):
@@ -154,20 +156,29 @@ def add_stream(match_id: str, payload: StreamSourceInput,
                authorization: str | None = Header(default=None)):
     admin(authorization)
     validate_public_url(payload.url)
+    allowed_qualities = {"240p", "360p", "480p", "720p", "1080p"}
+    if len(payload.quality_urls) > 5 or any(
+        key not in allowed_qualities or not isinstance(value, str) or len(value) > 2048
+        for key, value in payload.quality_urls.items()
+    ):
+        raise HTTPException(422, detail="Quality URLs must use 240p, 360p, 480p, 720p or 1080p labels")
+    for quality_url in payload.quality_urls.values():
+        validate_public_url(quality_url)
     with db_connect() as db:
         if not db.execute("SELECT 1 FROM matches WHERE id=?", (match_id,)).fetchone():
             raise HTTPException(404, "Match not found; create the match first")
         db.execute("""
             INSERT INTO stream_sources
-              (match_id,source_id,label,url,priority,approved,enabled,health,updated_at)
-            VALUES(?,?,?,?,?,?,1,'pending',?)
+              (match_id,source_id,label,url,priority,approved,enabled,health,quality_urls,updated_at)
+            VALUES(?,?,?,?,?,?,1,'pending',?,?)
             ON CONFLICT(match_id,source_id) DO UPDATE SET
               label=excluded.label,url=excluded.url,priority=excluded.priority,
               approved=excluded.approved,enabled=1,health='pending',
+              quality_urls=excluded.quality_urls,
               consecutive_failures=0,last_error=NULL,checked_at=NULL,
               updated_at=excluded.updated_at
         """, (match_id, payload.source_id, payload.label, payload.url,
-              payload.priority, int(payload.approved), now()))
+              payload.priority, int(payload.approved), json.dumps(payload.quality_urls), now()))
     return {"ok": True, "match_id": match_id, "source_id": payload.source_id, "health": "pending"}
 
 
@@ -181,13 +192,21 @@ def viewer_streams(match_id: str):
         if match["status"] != "live":
             return {"match_id": match_id, "sources": []}
         rows = db.execute("""
-            SELECT source_id,label,url,priority,health,checked_at
+            SELECT source_id,label,url,priority,health,checked_at,quality_urls
             FROM stream_sources
             WHERE match_id=? AND approved=1 AND enabled=1 AND health='healthy'
               AND checked_at IS NOT NULL AND checked_at>=?
             ORDER BY priority ASC,checked_at DESC LIMIT 10
         """, (match_id, cutoff)).fetchall()
-    return {"match_id": match_id, "sources": [dict(row) for row in rows]}
+    sources = []
+    for row in rows:
+        item = dict(row)
+        try:
+            item["quality_urls"] = json.loads(item.pop("quality_urls") or "{}")
+        except (TypeError, ValueError):
+            item["quality_urls"] = {}
+        sources.append(item)
+    return {"match_id": match_id, "sources": sources}
 
 
 @router.patch("/v1/matches/{match_id}/streams/{source_id}")
@@ -254,10 +273,15 @@ def admin_streams(match_id: str, authorization: str | None = Header(default=None
     with db_connect() as db:
         rows = db.execute("""
             SELECT source_id,label,url,priority,approved,enabled,health,consecutive_failures,
-                   checked_at,last_error
+                   checked_at,last_error,quality_urls
             FROM stream_sources WHERE match_id=? ORDER BY priority
         """, (match_id,)).fetchall()
         sources = [enrich_source(db, match_id, row) for row in rows]
+        for source in sources:
+            try:
+                source["quality_urls"] = json.loads(source.pop("quality_urls") or "{}")
+            except (TypeError, ValueError):
+                source["quality_urls"] = {}
     return {"match_id": match_id, "sources": sources}
 
 
