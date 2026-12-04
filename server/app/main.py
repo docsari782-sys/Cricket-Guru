@@ -20,6 +20,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from .verifier import verify_with_provider
+from .streams import router as streams_router, check_live_sources
 
 APP_STARTED = time.time()
 DB_PATH = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
@@ -71,6 +72,24 @@ def initialize_database() -> None:
         if "verification_error" not in columns:
             db.execute("ALTER TABLE matches ADD COLUMN verification_error TEXT")
         db.executescript("""
+        CREATE TABLE IF NOT EXISTS stream_sources (
+          match_id TEXT NOT NULL,
+          source_id TEXT NOT NULL,
+          label TEXT NOT NULL,
+          url TEXT NOT NULL,
+          priority INTEGER NOT NULL DEFAULT 100,
+          approved INTEGER NOT NULL DEFAULT 0,
+          enabled INTEGER NOT NULL DEFAULT 1,
+          health TEXT NOT NULL DEFAULT 'pending',
+          consecutive_failures INTEGER NOT NULL DEFAULT 0,
+          checked_at TEXT,
+          last_error TEXT,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY(match_id,source_id),
+          FOREIGN KEY(match_id) REFERENCES matches(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_stream_sources_health
+          ON stream_sources(match_id,enabled,approved,health,priority);
         CREATE TABLE IF NOT EXISTS events (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           level TEXT NOT NULL,
@@ -227,6 +246,7 @@ async def worker_loop() -> None:
         try:
             if get_setting("bot_enabled", "1") == "1":
                 await automation_cycle()
+                await check_live_sources()
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -252,7 +272,8 @@ async def lifespan(app: FastAPI):
         record_event("INFO", "server_stopped", "Automation service stopped")
 
 
-app = FastAPI(title="CRICFY TV Automation API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="CRICFY TV Automation API", version="0.2.0", lifespan=lifespan)
+app.include_router(streams_router)
 
 
 @app.get("/health")
