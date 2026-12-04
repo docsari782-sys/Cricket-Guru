@@ -53,7 +53,7 @@ class _HomeScreenState extends State<HomeScreen> {
     int h = _liveSeconds ~/ 3600;
     int m = (_liveSeconds % 3600) ~/ 60;
     int s = _liveSeconds % 60;
-    return '\${h.toString().padLeft(2, '0')}:\${m.toString().padLeft(2, '0')}:\${s.toString().padLeft(2, '0')}';
+    return '${h.toString().padLeft(2, "0")}:${m.toString().padLeft(2, "0")}:${s.toString().padLeft(2, "0")}';
   }
 
   @override
