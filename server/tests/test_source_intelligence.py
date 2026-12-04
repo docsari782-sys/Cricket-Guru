@@ -1,6 +1,10 @@
 import unittest
 
-from app.source_intelligence import source_intelligence
+from app.source_intelligence import (
+    annotate_failover_candidate,
+    failover_recommendation_key,
+    source_intelligence,
+)
 
 
 class SourceIntelligenceTests(unittest.TestCase):
@@ -34,6 +38,51 @@ class SourceIntelligenceTests(unittest.TestCase):
         high = source_intelligence("healthy", 100, 0, 0, 1000)
         self.assertGreaterEqual(low["reliability_score"], 0)
         self.assertLessEqual(high["reliability_score"], 100)
+
+
+    def test_only_approved_enabled_fresh_healthy_source_is_viewer_eligible(self):
+        cutoff = "2026-12-05T00:00:00+00:00"
+        item = {
+            "approved": 1, "enabled": 1, "health": "healthy",
+            "checked_at": "2026-12-05T00:01:00+00:00",
+        }
+        result = annotate_failover_candidate(item, cutoff)
+        self.assertTrue(result["viewer_eligible"])
+        self.assertEqual(result["failover_advice"], "eligible_for_viewer_failover")
+
+    def test_stale_or_unapproved_source_is_not_viewer_eligible(self):
+        cutoff = "2026-12-05T00:00:00+00:00"
+        stale = annotate_failover_candidate({
+            "approved": 1, "enabled": 1, "health": "healthy",
+            "checked_at": "2026-12-04T23:00:00+00:00",
+        }, cutoff)
+        unapproved = annotate_failover_candidate({
+            "approved": 0, "enabled": 1, "health": "healthy",
+            "checked_at": "2026-12-05T00:01:00+00:00",
+        }, cutoff)
+        self.assertFalse(stale["viewer_eligible"])
+        self.assertEqual(stale["failover_advice"], "await_fresh_server_probe")
+        self.assertFalse(unapproved["viewer_eligible"])
+        self.assertEqual(unapproved["failover_advice"], "requires_admin_approval")
+
+    def test_recommendation_order_prefers_eligible_then_health_and_score(self):
+        eligible_low_score = {
+            "viewer_eligible": True, "health": "healthy",
+            "reliability_score": 40, "priority": 9, "source_id": "b",
+        }
+        eligible_high_score = {
+            "viewer_eligible": True, "health": "healthy",
+            "reliability_score": 90, "priority": 10, "source_id": "a",
+        }
+        degraded_high_score = {
+            "viewer_eligible": False, "health": "degraded",
+            "reliability_score": 99, "priority": 1, "source_id": "c",
+        }
+        ordered = sorted(
+            [degraded_high_score, eligible_low_score, eligible_high_score],
+            key=failover_recommendation_key,
+        )
+        self.assertEqual([x["source_id"] for x in ordered], ["a", "b", "c"])
 
 
 if __name__ == "__main__":
