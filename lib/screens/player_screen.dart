@@ -114,7 +114,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return BetterPlayerDataSource(
       BetterPlayerDataSourceType.network,
       url,
-      headers: widget.match.httpHeaders.isEmpty ? null : widget.match.httpHeaders,
+      headers: {
+        ...widget.match.httpHeaders,
+        ...(widget.match.sourceHeaders[url] ?? const <String, String>{}),
+      }.isEmpty ? null : {
+        ...widget.match.httpHeaders,
+        ...(widget.match.sourceHeaders[url] ?? const <String, String>{}),
+      },
       liveStream: widget.match.isLive,
       useAsmsTracks: true,
       useAsmsAudioTracks: true,
