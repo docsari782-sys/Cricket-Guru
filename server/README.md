@@ -92,3 +92,13 @@ The player reports source-specific `started`, `stalled`, and `failed` events to:
 `POST /v1/matches/{match_id}/streams/{source_id}/playback-feedback`
 
 The endpoint accepts an optional bounded `error_code` and `duration_ms`. Source IDs are returned with the healthy source list and are restricted to URL-safe identifier characters. Feedback is stored in a capped diagnostic table, with a five-second per-match/source/event cooldown. It is not used by itself to mark a source unhealthy or disable it; the server-side health probe remains authoritative. Feedback requests are best-effort and never block playback.
+
+
+
+## Stream source health intelligence
+
+The authenticated admin endpoint `GET /v1/streams/health-summary` provides a cross-match overview of live sources. The per-match admin endpoint also includes a rolling 15-minute summary of viewer `started`, `stalled`, `failed`, and `recovered` events, a sample count, an advisory feedback score, and a reliability label.
+
+Reliability labels distinguish server probe outcomes (`healthy`, `probe_degraded`, `probe_unhealthy`) from advisory viewer signals (`viewer_reports_weak`). Viewer feedback is anonymous and can be noisy: it never directly changes a source's enabled state or authoritative probe health. A viewer-warning label requires at least five reports and at least four failure/stall reports comprising 60% or more of the sample. Server probes remain the authoritative reachability signal, and the admin should inspect both before changing a source.
+
+Feedback history is bounded to the latest 5,000 events. The score is diagnostic rather than a guarantee of media playback quality; HTTP reachability does not prove that a player can decode the stream. The current probe also does not follow redirects. Use end-to-end device playback checks before treating a source as production-ready.
