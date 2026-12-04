@@ -187,3 +187,22 @@ The main Flutter Admin Panel now loads three independent authenticated monitorin
 - **Run Channel Health Check Now** invokes authenticated `POST /v1/channels/health/check`, then refreshes the dashboard data. The check is bounded by the server worker's existing batch/concurrency controls; it is not a media-decoding playback test.
 
 The dashboard refreshes the reports on its existing 30-second health interval. A missing report is displayed as unavailable rather than as zero. The health probes establish bounded HTTP reachability only; they cannot guarantee that a video decodes or that a stream remains playable for a full match.
+
+
+## Media-aware stream and channel health probes
+
+The live-match and country-channel workers share `app/media_probe.py`:
+
+- Each HTTP probe reads at most 64 KiB, uses a bounded timeout, and does not follow redirects.
+- HLS URLs/MIME types are checked for the `#EXTM3U` header and at least one recognized playlist structure tag (variant, segment, or target duration).
+- DASH URLs/MIME types are checked for well-formed XML with an `MPD` root element.
+- Direct media URLs retain a bounded non-empty HTTP response check; their codecs and actual decoder playback are not tested.
+- Invalid/empty manifests and HTTP/network errors are counted as probe failures and follow the existing consecutive-failure health thresholds.
+
+Run the server unit tests from the `server` directory with:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+These checks improve detection of broken HLS/DASH manifests but are not a substitute for device playback tests, segment-by-segment validation, or a real decoder.
