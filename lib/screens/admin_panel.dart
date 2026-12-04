@@ -161,8 +161,33 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     }
   }
 
+  String _formatHealthCheckTime(Object? value) {
+    if (value == null || value.toString().isEmpty) return 'Not checked yet';
+    final parsed = DateTime.tryParse(value.toString());
+    if (parsed == null) return value.toString();
+    return parsed.toLocal().toString().split('.').first;
+  }
+
+  List<Map<String, dynamic>> _streamHealthRows() {
+    final raw = _streamHealth?['sources'];
+    if (raw is! List) return const [];
+    final rows = raw.whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item)).toList();
+    rows.sort((left, right) {
+      int rank(Map<String, dynamic> item) {
+        final state = (item['reliability_label'] ?? item['health'] ?? 'pending').toString();
+        if (state == 'probe_unhealthy' || state == 'probe_degraded' ||
+            state == 'viewer_reports_weak') return 0;
+        if (state == 'pending') return 1;
+        return 2;
+      }
+      return rank(left).compareTo(rank(right));
+    });
+    return rows.take(12).toList();
+  }
+
   Widget _buildStreamSourceHealthDetails() {
-    final issues = _problemStreamSources();
+    final sources = _streamHealthRows();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -175,25 +200,79 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             _streamHealth == null ? '—' : '$_healthySourceCount', Colors.greenAccent),
         _buildServerRow('Degraded / Unhealthy',
             _streamHealth == null ? '—' : '$_unhealthySourceCount', Colors.redAccent),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         if (_streamHealth == null)
           const Text('Connect admin API to load stream source monitoring.',
               style: TextStyle(color: Colors.white38, fontSize: 11))
-        else if (issues.isEmpty)
-          const Text('No non-healthy live stream sources reported.',
-              style: TextStyle(color: Colors.greenAccent, fontSize: 11))
-        else
-          ...issues.map((source) {
-            final label = (source['label'] ?? source['source_id'] ?? 'Source').toString();
-            final match = (source['match_id'] ?? '').toString();
-            final state = (source['reliability_label'] ?? source['health'] ?? 'pending').toString();
-            final detail = (source['last_error'] ?? source['consecutive_failures'] ?? '').toString();
-            return Padding(
-              padding: const EdgeInsets.only(top: 7),
-              child: Text('$label • $match\n$state${detail.isEmpty ? '' : ' • $detail'}',
-                  style: TextStyle(color: state.contains('unhealthy') ? Colors.redAccent : Colors.orangeAccent, fontSize: 10)),
-            );
-          }),
+        else if (sources.isEmpty)
+          const Text('No enabled live match sources are currently reported.',
+              style: TextStyle(color: Colors.white54, fontSize: 11))
+        else ...sources.map((source) {
+          final label = (source['label'] ?? source['source_id'] ?? 'Source').toString();
+          final sourceId = (source['source_id'] ?? '').toString();
+          final match = (source['match_id'] ?? '').toString();
+          final state = (source['reliability_label'] ?? source['health'] ?? 'pending').toString();
+          final failures = source['consecutive_failures'] ?? 0;
+          final lastError = (source['last_error'] ?? '').toString();
+          final checkedAt = _formatHealthCheckTime(source['checked_at']);
+          final started = source['feedback_started'] ?? 0;
+          final stalled = source['feedback_stalled'] ?? 0;
+          final failed = source['feedback_failed'] ?? 0;
+          final recovered = source['feedback_recovered'] ?? 0;
+          final samples = source['feedback_sample_count'] ?? 0;
+          final score = source['feedback_score'];
+          final stateColor = state == 'healthy' ? Colors.greenAccent
+              : state == 'probe_unhealthy' ? Colors.redAccent
+              : state == 'probe_degraded' || state == 'viewer_reports_weak'
+                  ? Colors.orangeAccent : Colors.white54;
+          return Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(top: 7),
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              color: const Color(0xFF10151e),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: stateColor.withValues(alpha: 0.35)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text('$label • $match',
+                        style: const TextStyle(color: Colors.white, fontSize: 11,
+                            fontWeight: FontWeight.w600))),
+                    Text(state, style: TextStyle(color: stateColor, fontSize: 10,
+                        fontWeight: FontWeight.bold)),
+                  ],
+                ),
+                if (sourceId.isNotEmpty)
+                  Text('Source ID: $sourceId',
+                      style: const TextStyle(color: Colors.white38, fontSize: 9)),
+                const SizedBox(height: 4),
+                Text('Probe failures: $failures • Last check: $checkedAt',
+                    style: const TextStyle(color: Colors.white60, fontSize: 10)),
+                if (lastError.isNotEmpty)
+                  Text('Latest probe error: $lastError',
+                      style: const TextStyle(color: Colors.redAccent, fontSize: 10)),
+                const Divider(color: Colors.white10, height: 12),
+                Text('Player reports (15 min): Started $started • Stalled $stalled • Failed $failed • Recovered $recovered',
+                    style: const TextStyle(color: Colors.white70, fontSize: 9)),
+                Text('Feedback samples: $samples'
+                    '${score == null ? '' : ' • Advisory score: $score'}',
+                    style: const TextStyle(color: Colors.white38, fontSize: 9)),
+              ],
+            ),
+          );
+        }),
+        if (_streamHealth != null)
+          const Padding(
+            padding: EdgeInsets.only(top: 7),
+            child: Text(
+              'Viewer reports are diagnostic hints only; they do not automatically disable a source or override server probe health.',
+              style: TextStyle(color: Colors.white38, fontSize: 9),
+            ),
+          ),
       ],
     );
   }
