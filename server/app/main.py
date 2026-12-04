@@ -19,11 +19,14 @@ from typing import Literal
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from .verifier import verify_with_provider
+
 APP_STARTED = time.time()
 DB_PATH = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
 ADMIN_TOKEN = os.getenv("CRICFY_ADMIN_TOKEN", "")
 WORKER_INTERVAL = max(15, int(os.getenv("CRICFY_WORKER_INTERVAL_SECONDS", "60")))
 VERIFY_MAX_AGE_SECONDS = 6 * 60 * 60
+VERIFIER_CHECK_INTERVAL_SECONDS = max(60, int(os.getenv("CRICFY_VERIFIER_CHECK_INTERVAL_SECONDS", "300")))
 logger = logging.getLogger("cricfy.bot")
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 
@@ -61,6 +64,13 @@ def initialize_database() -> None:
         );
         INSERT OR IGNORE INTO settings(key,value) VALUES ('bot_enabled','1');
         INSERT OR IGNORE INTO settings(key,value) VALUES ('maintenance_mode','0');
+        """)
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(matches)").fetchall()}
+        if "verification_checked_at" not in columns:
+            db.execute("ALTER TABLE matches ADD COLUMN verification_checked_at TEXT")
+        if "verification_error" not in columns:
+            db.execute("ALTER TABLE matches ADD COLUMN verification_error TEXT")
+        db.executescript("""
         CREATE TABLE IF NOT EXISTS events (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           level TEXT NOT NULL,
@@ -122,10 +132,56 @@ class BotControlInput(BaseModel):
     action: Literal["start", "stop", "maintenance_on", "maintenance_off"]
 
 
-async def automation_cycle() -> None:
-    """Perform safe, repeatable maintenance; external verifiers plug in later."""
+async def verify_pending_matches() -> None:
+    """Ask the configured trusted provider about finished matches; fail closed."""
     now = datetime.now(timezone.utc)
-    cutoff = (now.timestamp() - 24 * 60 * 60)
+    retry_before = (now.timestamp() - VERIFIER_CHECK_INTERVAL_SECONDS)
+    with connect() as db:
+        rows = db.execute(
+            """
+            SELECT id,title,sport,finished_at FROM matches
+            WHERE status='finished' AND status_verified=0
+              AND (verification_checked_at IS NULL OR verification_checked_at <= ?)
+            ORDER BY finished_at ASC LIMIT 20
+            """,
+            (datetime.fromtimestamp(retry_before, timezone.utc).isoformat(),),
+        ).fetchall()
+
+    for row in rows:
+        result = await verify_with_provider(
+            row["id"], row["title"], row["sport"], row["finished_at"]
+        )
+        checked_at = utc_now()
+        if result.get("verified") is True:
+            with connect() as db:
+                db.execute(
+                    """
+                    UPDATE matches
+                    SET status_verified=1,verification_source=?,verified_at=?,
+                        verification_checked_at=?,verification_error=NULL,updated_at=?
+                    WHERE id=? AND status='finished'
+                    """,
+                    (result["source"], checked_at, checked_at, checked_at, row["id"]),
+                )
+            record_event("INFO", "provider_verified_finished_match",
+                         f'{row["id"]};source={result["source"]}')
+        else:
+            reason = str(result.get("reason", "verification_not_confirmed"))[:500]
+            with connect() as db:
+                db.execute(
+                    "UPDATE matches SET verification_checked_at=?,verification_error=?,updated_at=? WHERE id=?",
+                    (checked_at, reason, checked_at, row["id"]),
+                )
+            if reason != "verifier_not_configured":
+                record_event("WARNING", "match_verification_not_confirmed",
+                             f'{row["id"]};reason={reason}')
+
+
+async def automation_cycle() -> None:
+    """Verify finished matches first, then apply conservative 24-hour cleanup."""
+    await verify_pending_matches()
+    now = datetime.now(timezone.utc)
+    cutoff = now.timestamp() - 24 * 60 * 60
     verify_cutoff = now.timestamp() - VERIFY_MAX_AGE_SECONDS
     with connect() as db:
         rows = db.execute(
@@ -162,7 +218,6 @@ async def automation_cycle() -> None:
                 "INSERT INTO events(level,event,details,created_at) VALUES(?,?,?,?)",
                 ("WARNING", "finished_matches_waiting_for_verification", str(awaiting), utc_now()),
             )
-
 
 async def worker_loop() -> None:
     logger.info("CRICFY automation worker started")
@@ -279,6 +334,39 @@ def verify_match(match_id: str, payload: VerificationInput):
     record_event("INFO", "match_verification_updated",
                  f"{match_id}:verified={payload.verified};source={payload.source};note={payload.note}")
     return {"ok": True, "id": match_id, "verified": payload.verified}
+
+
+@app.post("/v1/matches/{match_id}/verify-now", dependencies=[Depends(require_admin)])
+async def verify_match_now(match_id: str):
+    with connect() as db:
+        row = db.execute(
+            "SELECT id,title,sport,finished_at,status FROM matches WHERE id=?", (match_id,)
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Match not found")
+    if row["status"] != "finished":
+        raise HTTPException(status_code=409, detail="Only finished matches can be verified")
+    result = await verify_with_provider(row["id"], row["title"], row["sport"], row["finished_at"])
+    checked_at = utc_now()
+    if result.get("verified") is True:
+        with connect() as db:
+            db.execute(
+                "UPDATE matches SET status_verified=1,verification_source=?,verified_at=?,"
+                "verification_checked_at=?,verification_error=NULL,updated_at=? WHERE id=?",
+                (result["source"], checked_at, checked_at, checked_at, match_id),
+            )
+        record_event("INFO", "manual_provider_verification_confirmed",
+                     f'{match_id};source={result["source"]}')
+        return {"ok": True, "id": match_id, "verified": True, "source": result["source"]}
+    reason = str(result.get("reason", "verification_not_confirmed"))[:500]
+    with connect() as db:
+        db.execute(
+            "UPDATE matches SET verification_checked_at=?,verification_error=?,updated_at=? WHERE id=?",
+            (checked_at, reason, checked_at, match_id),
+        )
+    record_event("WARNING", "manual_provider_verification_not_confirmed",
+                 f"{match_id};reason={reason}")
+    return {"ok": True, "id": match_id, "verified": False, "reason": reason}
 
 
 @app.get("/v1/events", dependencies=[Depends(require_admin)])
