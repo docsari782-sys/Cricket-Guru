@@ -28,6 +28,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Timer? _channelHealthRefreshTimer;
   Duration? _lastPlaybackPosition;
   DateTime _lastPlaybackProgressAt = DateTime.now();
+  DateTime? _lastRecoveryAttemptAt;
+  int _consecutiveStallSignals = 0;
   final Set<String> _attemptedSources = <String>{};
   final Map<String, String> _sourceIdsByUrl = <String, String>{};
   final Map<String, Map<String, String>> _runtimeHeadersByUrl = <String, Map<String, String>>{};
@@ -358,6 +360,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           throw StateError('Lower quality rendition failed during setup');
         }
         _activePlaybackUrls[sourceUrl] = targetUrl;
+        _pendingRecoveryReport = true;
         _resetPlaybackWatchdog();
         if (mounted) setState(() => _allSourcesFailed = false);
         if (_pendingSeekPosition != null && !widget.match.isLive) {
@@ -373,9 +376,36 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return false;
   }
 
+  bool _isCurrentlyBuffering() {
+    try {
+      final dynamic value = _controller.videoPlayerController?.value;
+      return value != null && value.isBuffering == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> _recoverFromStall(String errorCode) async {
     if (!mounted || _isSwitching) return;
+
+    // Buffering can clear just before the timer callback runs. Re-check the
+    // decoder state so a recovered connection does not trigger needless
+    // quality changes or source switching.
+    if (errorCode == 'buffering_timeout' && !_isCurrentlyBuffering()) {
+      _consecutiveStallSignals = 0;
+      return;
+    }
+
+    final now = DateTime.now();
+    final lastAttempt = _lastRecoveryAttemptAt;
+    if (lastAttempt != null &&
+        now.difference(lastAttempt) < const Duration(seconds: 12)) {
+      return;
+    }
+    _lastRecoveryAttemptAt = now;
+    _consecutiveStallSignals += 1;
     _reportCurrentSource('stalled', errorCode: errorCode);
+
     final recoveredAtLowerQuality = await _tryLowerQualityForCurrentSource();
     if (!recoveredAtLowerQuality && mounted) {
       await _switchToNextSource();
