@@ -1,0 +1,222 @@
+"""Server-backed country and category channel directory."""
+from __future__ import annotations
+
+import hmac
+import ipaddress
+import os
+import socket
+import sqlite3
+from datetime import datetime, timezone
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, Header, HTTPException, Query
+from pydantic import BaseModel, Field
+
+DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
+ADMIN_TOKEN = os.getenv("CRICFY_ADMIN_TOKEN", "")
+router = APIRouter()
+
+
+def db_connect():
+    db = sqlite3.connect(DB_PATH, timeout=20)
+    db.row_factory = sqlite3.Row
+    return db
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def require_admin(authorization: str | None):
+    if not ADMIN_TOKEN:
+        raise HTTPException(503, "Server admin token is not configured")
+    supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
+    if not hmac.compare_digest(supplied, ADMIN_TOKEN):
+        raise HTTPException(401, "Unauthorized")
+
+
+def validate_public_url(value: str):
+    parsed = urlsplit(value.strip())
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise HTTPException(422, "Channel URL must be HTTP(S)")
+    if parsed.username or parsed.password:
+        raise HTTPException(422, "Embedded URL credentials are not allowed")
+    host = parsed.hostname.lower()
+    if host in {"localhost"} or host.endswith(".localhost") or host.endswith(".local"):
+        raise HTTPException(422, "Local network hosts are not allowed")
+    try:
+        addresses = {ipaddress.ip_address(host)}
+    except ValueError:
+        try:
+            addresses = {ipaddress.ip_address(item[4][0]) for item in socket.getaddrinfo(host, None)}
+        except OSError:
+            raise HTTPException(422, "Channel host could not be resolved")
+    if not addresses or any(not item.is_global for item in addresses):
+        raise HTTPException(422, "Private or reserved network addresses are not allowed")
+
+
+class ChannelInput(BaseModel):
+    channel_id: str = Field(min_length=1, max_length=120, pattern=r"^[A-Za-z0-9._-]+$")
+    name: str = Field(min_length=1, max_length=160)
+    country: str = Field(min_length=2, max_length=100)
+    category: str = Field(default="Other", min_length=1, max_length=80)
+    logo_url: str = Field(default="", max_length=2048)
+    stream_url: str = Field(min_length=8, max_length=2048)
+    stream_type: str = Field(default="auto", pattern=r"^(auto|hls|dash|mp4)$")
+    enabled: bool = True
+
+
+class ChannelPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    country: str | None = Field(default=None, min_length=2, max_length=100)
+    category: str | None = Field(default=None, min_length=1, max_length=80)
+    logo_url: str | None = Field(default=None, max_length=2048)
+    stream_url: str | None = Field(default=None, min_length=8, max_length=2048)
+    stream_type: str | None = Field(default=None, pattern=r"^(auto|hls|dash|mp4)$")
+    enabled: bool | None = None
+
+
+class ChannelImport(BaseModel):
+    channels: list[ChannelInput] = Field(min_length=1, max_length=500)
+
+
+def ensure_schema():
+    with db_connect() as db:
+        db.execute("""
+          CREATE TABLE IF NOT EXISTS channels (
+            channel_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            country TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'Other',
+            logo_url TEXT NOT NULL DEFAULT '',
+            stream_url TEXT NOT NULL,
+            stream_type TEXT NOT NULL DEFAULT 'auto',
+            enabled INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          )
+        """)
+        db.execute("CREATE INDEX IF NOT EXISTS idx_channels_directory ON channels(enabled,country,category,name)")
+
+
+def channel_dict(row):
+    item = dict(row)
+    item["enabled"] = bool(item["enabled"])
+    return item
+
+
+@router.get("/v1/channels")
+def list_channels(
+    country: str | None = Query(default=None, max_length=100),
+    category: str | None = Query(default=None, max_length=80),
+    search: str | None = Query(default=None, max_length=120),
+    limit: int = Query(default=500, ge=1, le=1000),
+):
+    ensure_schema()
+    clauses = ["enabled=1"]
+    args: list[object] = []
+    if country:
+        clauses.append("country=?")
+        args.append(country)
+    if category:
+        clauses.append("category=?")
+        args.append(category)
+    if search:
+        clauses.append("(name LIKE ? OR country LIKE ? OR category LIKE ?)")
+        term = f"%{search}%"
+        args.extend([term, term, term])
+    with db_connect() as db:
+        rows = db.execute(
+            f"SELECT * FROM channels WHERE {' AND '.join(clauses)} ORDER BY country,category,name LIMIT ?",
+            (*args, limit),
+        ).fetchall()
+    return {"channels": [channel_dict(row) for row in rows]}
+
+
+@router.get("/v1/channels/admin")
+def list_channels_admin(authorization: str | None = Header(default=None)):
+    require_admin(authorization)
+    ensure_schema()
+    with db_connect() as db:
+        rows = db.execute("SELECT * FROM channels ORDER BY country,category,name LIMIT 1000").fetchall()
+    return {"channels": [channel_dict(row) for row in rows]}
+
+
+@router.post("/v1/channels")
+def upsert_channel(payload: ChannelInput, authorization: str | None = Header(default=None)):
+    require_admin(authorization)
+    ensure_schema()
+    validate_public_url(payload.stream_url)
+    if payload.logo_url:
+        validate_public_url(payload.logo_url)
+    stamp = now()
+    with db_connect() as db:
+        db.execute("""
+          INSERT INTO channels(channel_id,name,country,category,logo_url,stream_url,stream_type,enabled,created_at,updated_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?)
+          ON CONFLICT(channel_id) DO UPDATE SET
+            name=excluded.name,country=excluded.country,category=excluded.category,
+            logo_url=excluded.logo_url,stream_url=excluded.stream_url,
+            stream_type=excluded.stream_type,enabled=excluded.enabled,updated_at=excluded.updated_at
+        """, (payload.channel_id,payload.name,payload.country,payload.category,payload.logo_url,
+              payload.stream_url,payload.stream_type,int(payload.enabled),stamp,stamp))
+    return {"ok": True, "channel_id": payload.channel_id}
+
+
+@router.patch("/v1/channels/{channel_id}")
+def patch_channel(channel_id: str, payload: ChannelPatch, authorization: str | None = Header(default=None)):
+    require_admin(authorization)
+    ensure_schema()
+    values = payload.model_dump(exclude_unset=True)
+    if "stream_url" in values:
+        validate_public_url(values["stream_url"])
+    if values.get("logo_url"):
+        validate_public_url(values["logo_url"])
+    if not values:
+        raise HTTPException(400, "No channel changes supplied")
+    if "enabled" in values:
+        values["enabled"] = int(values["enabled"])
+    values["updated_at"] = now()
+    with db_connect() as db:
+        cursor = db.execute(
+            f"UPDATE channels SET {','.join(f'{key}=?' for key in values)} WHERE channel_id=?",
+            (*values.values(), channel_id),
+        )
+        if cursor.rowcount == 0:
+            raise HTTPException(404, "Channel not found")
+    return {"ok": True, "channel_id": channel_id}
+
+
+@router.delete("/v1/channels/{channel_id}")
+def delete_channel(channel_id: str, authorization: str | None = Header(default=None)):
+    require_admin(authorization)
+    ensure_schema()
+    with db_connect() as db:
+        cursor = db.execute("DELETE FROM channels WHERE channel_id=?", (channel_id,))
+        if cursor.rowcount == 0:
+            raise HTTPException(404, "Channel not found")
+    return {"ok": True, "channel_id": channel_id}
+
+
+@router.post("/v1/channels/import")
+def import_channels(payload: ChannelImport, authorization: str | None = Header(default=None)):
+    require_admin(authorization)
+    ensure_schema()
+    stamp = now()
+    accepted = []
+    for item in payload.channels:
+        validate_public_url(item.stream_url)
+        if item.logo_url:
+            validate_public_url(item.logo_url)
+        accepted.append((item.channel_id,item.name,item.country,item.category,item.logo_url,
+                         item.stream_url,item.stream_type,int(item.enabled),stamp,stamp))
+    with db_connect() as db:
+        db.executemany("""
+          INSERT INTO channels(channel_id,name,country,category,logo_url,stream_url,stream_type,enabled,created_at,updated_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?)
+          ON CONFLICT(channel_id) DO UPDATE SET
+            name=excluded.name,country=excluded.country,category=excluded.category,
+            logo_url=excluded.logo_url,stream_url=excluded.stream_url,
+            stream_type=excluded.stream_type,enabled=excluded.enabled,updated_at=excluded.updated_at
+        """, accepted)
+    return {"ok": True, "imported": len(accepted)}
