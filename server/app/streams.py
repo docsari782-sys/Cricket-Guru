@@ -478,6 +478,9 @@ def decide_stream_priority_proposal(
     admin(authorization)
     with db_connect() as db:
         ensure_feedback_schema(db)
+        # Serialize approval decisions so two admins cannot apply the same
+        # pending proposal concurrently or race a source update during checks.
+        db.execute("BEGIN IMMEDIATE")
         proposal_row = db.execute("""
             SELECT status,proposal_json,expires_at
             FROM stream_priority_proposals
