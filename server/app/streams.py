@@ -492,7 +492,13 @@ def decide_stream_priority_proposal(
                 UPDATE stream_priority_proposals SET status='expired',decided_at=?
                 WHERE proposal_id=? AND match_id=?
             """, (now(), proposal_id, match_id))
-            raise HTTPException(409, detail="Priority proposal expired; generate a new proposal")
+            return {
+                "ok": False,
+                "proposal_id": proposal_id,
+                "status": "expired",
+                "priorities_changed": False,
+                "detail": "Priority proposal expired; generate a new proposal",
+            }
         if payload.decision == "reject":
             db.execute("""
                 UPDATE stream_priority_proposals
