@@ -567,9 +567,18 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           final qualities = item['quality_urls'] is Map
                               ? (item['quality_urls'] as Map).keys.join(', ')
                               : '';
+                          final history = item['health_history'] is List
+                              ? (item['health_history'] as List).take(3).map((event) {
+                                  if (event is! Map) return '';
+                                  return '  ${event['previous_health']} → ${event['current_health']} • ${event['checked_at']}'
+                                      '${(event['reason'] ?? '').toString().isEmpty ? '' : ' • ${event['reason']}'}';
+                                }).join('\n')
+                              : '';
                           return '${item['label']} • ${item['health']} • priority ${item['priority']}'
-                              '${qualities.isEmpty ? '' : ' • Quality: $qualities'}';
-                        }).join('\n'));
+                              ' • ${item['enabled'] == true ? 'Enabled' : 'Disabled'}'
+                              '${qualities.isEmpty ? '' : ' • Quality: $qualities'}'
+                              '${history.isEmpty ? '' : '\nRecent health changes:\n$history'}';
+                        }).join('\n\n'));
                   _streamAdminToken = token.text.trim();
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
@@ -578,6 +587,60 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 }
               },
               child: const Text('Load Sources'),
+            ),
+            TextButton(
+              onPressed: busy ? null : () async {
+                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty ||
+                    disableSourceId.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Enter Match ID, admin token and Source ID to enable.');
+                  return;
+                }
+                setDialogState(() { busy = true; resultText = 'Enabling source...'; });
+                try {
+                  await StreamSourceService.controlSource(
+                    matchId: matchId.text.trim(),
+                    sourceId: disableSourceId.text.trim(),
+                    adminToken: token.text.trim(),
+                    enabled: true,
+                  );
+                  _streamAdminToken = token.text.trim();
+                  setDialogState(() => resultText = 'Source enabled. It must pass a server health probe before viewers receive it.');
+                  _showSnackBar('Stream source enabled.', Colors.green);
+                } catch (error) {
+                  setDialogState(() => resultText = error.toString());
+                } finally {
+                  setDialogState(() => busy = false);
+                }
+              },
+              child: const Text('Enable Source'),
+            ),
+            TextButton(
+              onPressed: busy ? null : () async {
+                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Enter Match ID and admin token to run a health recheck.');
+                  return;
+                }
+                setDialogState(() { busy = true; resultText = 'Checking up to 20 enabled sources for this match...'; });
+                try {
+                  final report = await StreamSourceService.checkMatchStreamsNow(
+                    matchId: matchId.text.trim(),
+                    adminToken: token.text.trim(),
+                  );
+                  final checked = report['checked'] ?? 0;
+                  final healthy = report['healthy'] ?? 0;
+                  final degraded = report['degraded'] ?? 0;
+                  final unhealthy = report['unhealthy'] ?? 0;
+                  setDialogState(() => resultText =
+                      'Recheck complete: $checked checked • $healthy healthy • $degraded degraded • $unhealthy unhealthy.\nLoad Sources to view updated health history.');
+                  _streamAdminToken = token.text.trim();
+                  _showSnackBar('Match stream health recheck completed.', Colors.green);
+                } catch (error) {
+                  setDialogState(() => resultText = error.toString());
+                } finally {
+                  setDialogState(() => busy = false);
+                }
+              },
+              child: const Text('Recheck This Match'),
             ),
             TextButton(
               onPressed: busy ? null : () async {
