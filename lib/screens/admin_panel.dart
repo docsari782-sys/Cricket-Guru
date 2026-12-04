@@ -79,6 +79,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final url = TextEditingController();
     final priority = TextEditingController(text: '100');
     final token = TextEditingController(text: _streamAdminToken);
+    final disableSourceId = TextEditingController();
     bool approved = false;
     String resultText = '';
     bool busy = false;
@@ -102,6 +103,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   _streamField(label, 'Source Label'),
                   _streamField(url, 'Stream URL (HTTP/HTTPS)'),
                   _streamField(priority, 'Priority (1 = highest)', keyboard: TextInputType.number),
+                  _streamField(disableSourceId, 'Source ID to disable'),
                   CheckboxListTile(
                     value: approved,
                     onChanged: (value) => setDialogState(() => approved = value ?? false),
@@ -147,6 +149,31 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               },
               child: const Text('Load Sources'),
             ),
+            TextButton(
+              onPressed: busy ? null : () async {
+                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty ||
+                    disableSourceId.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Enter Match ID, admin token and Source ID to disable.');
+                  return;
+                }
+                setDialogState(() { busy = true; resultText = 'Disabling source...'; });
+                try {
+                  await StreamSourceService.controlSource(
+                    matchId: matchId.text.trim(),
+                    sourceId: disableSourceId.text.trim(),
+                    adminToken: token.text.trim(),
+                    enabled: false,
+                  );
+                  setDialogState(() => resultText = 'Source disabled; it will no longer be sent to viewers.');
+                  _showSnackBar('Stream source disabled.', Colors.orange);
+                } catch (error) {
+                  setDialogState(() => resultText = error.toString());
+                } finally {
+                  setDialogState(() => busy = false);
+                }
+              },
+              child: const Text('Disable Source'),
+            ),
             ElevatedButton(
               onPressed: busy ? null : () async {
                 final p = int.tryParse(priority.text.trim());
@@ -189,6 +216,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     url.dispose();
     priority.dispose();
     token.dispose();
+    disableSourceId.dispose();
   }
 
   Widget _streamField(TextEditingController controller, String hint,
