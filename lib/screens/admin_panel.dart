@@ -506,6 +506,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final priority = TextEditingController(text: '100');
     final token = TextEditingController(text: _streamAdminToken);
     final disableSourceId = TextEditingController();
+    final priorityProposalId = TextEditingController();
     bool approved = false;
     String resultText = '';
     bool busy = false;
@@ -539,6 +540,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   _streamField(quality1080, '1080p Full HD URL (optional)'),
                   _streamField(priority, 'Priority (1 = highest)', keyboard: TextInputType.number),
                   _streamField(disableSourceId, 'Source ID to disable'),
+                  _streamField(priorityProposalId, 'Priority Proposal ID (generated below)'),
                   CheckboxListTile(
                     value: approved,
                     onChanged: (value) => setDialogState(() => approved = value ?? false),
@@ -556,6 +558,127 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
           ),
           actions: [
+            TextButton(
+              onPressed: busy ? null : () async {
+                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Match ID and admin token are required.');
+                  return;
+                }
+                setDialogState(() { busy = true; resultText = 'Building a priority proposal from qualified sources...'; });
+                try {
+                  final report = await StreamSourceService.createPriorityProposal(
+                    matchId: matchId.text.trim(),
+                    adminToken: token.text.trim(),
+                  );
+                  final proposalId = (report['proposal_id'] ?? '').toString();
+                  priorityProposalId.text = proposalId;
+                  final items = report['items'] as List? ?? const [];
+                  final lines = items.map((item) {
+                    if (item is! Map) return '';
+                    return '${item['label']} • score ${item['reliability_score']}/100 • ${item['previous_priority']} → ${item['proposed_priority']}';
+                  }).join('\n');
+                  setDialogState(() => resultText =
+                      'Pending Admin Approval • Proposal: $proposalId\n'
+                      'Expires: ${report['expires_at']}\n'
+                      'No priorities have changed. Review the order, then explicitly approve.\n\n$lines');
+                  _streamAdminToken = token.text.trim();
+                } catch (error) {
+                  setDialogState(() => resultText = error.toString());
+                } finally {
+                  setDialogState(() => busy = false);
+                }
+              },
+              child: const Text('Generate Priority Proposal'),
+            ),
+            TextButton(
+              onPressed: busy ? null : () async {
+                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Match ID and admin token are required.');
+                  return;
+                }
+                setDialogState(() { busy = true; resultText = 'Loading latest priority proposal...'; });
+                try {
+                  final report = await StreamSourceService.fetchPriorityProposals(
+                    matchId: matchId.text.trim(),
+                    adminToken: token.text.trim(),
+                  );
+                  final proposals = report['proposals'] as List? ?? const [];
+                  final pending = proposals.where((item) =>
+                      item is Map && item['status'] == 'pending').toList();
+                  if (pending.isEmpty) {
+                    setDialogState(() => resultText = 'No pending priority proposal exists.');
+                  } else {
+                    final proposal = pending.first as Map;
+                    priorityProposalId.text = (proposal['proposal_id'] ?? '').toString();
+                    final items = proposal['items'] as List? ?? const [];
+                    final lines = items.map((item) {
+                      if (item is! Map) return '';
+                      return '${item['label']} • ${item['previous_priority']} → ${item['proposed_priority']}';
+                    }).join('\n');
+                    setDialogState(() => resultText =
+                        'Pending proposal: ${priorityProposalId.text}\nExpires: ${proposal['expires_at']}\n$lines');
+                  }
+                } catch (error) {
+                  setDialogState(() => resultText = error.toString());
+                } finally {
+                  setDialogState(() => busy = false);
+                }
+              },
+              child: const Text('Load Pending Proposal'),
+            ),
+            TextButton(
+              onPressed: busy ? null : () async {
+                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty ||
+                    priorityProposalId.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Match ID, admin token and Proposal ID are required.');
+                  return;
+                }
+                setDialogState(() { busy = true; resultText = 'Rechecking proposal snapshot and applying approved priorities...'; });
+                try {
+                  final report = await StreamSourceService.decidePriorityProposal(
+                    matchId: matchId.text.trim(),
+                    proposalId: priorityProposalId.text.trim(),
+                    adminToken: token.text.trim(),
+                    approve: true,
+                    note: 'Approved in Main Admin Panel',
+                  );
+                  setDialogState(() => resultText =
+                      'Approved. Priorities updated for ${report['updated_sources']} sources. Load Sources to confirm the new order.');
+                  _streamAdminToken = token.text.trim();
+                  _showSnackBar('Priority proposal approved and applied.', Colors.green);
+                } catch (error) {
+                  setDialogState(() => resultText = error.toString());
+                } finally {
+                  setDialogState(() => busy = false);
+                }
+              },
+              child: const Text('Approve & Apply Proposal'),
+            ),
+            TextButton(
+              onPressed: busy ? null : () async {
+                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty ||
+                    priorityProposalId.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Match ID, admin token and Proposal ID are required.');
+                  return;
+                }
+                setDialogState(() { busy = true; resultText = 'Rejecting proposal...'; });
+                try {
+                  await StreamSourceService.decidePriorityProposal(
+                    matchId: matchId.text.trim(),
+                    proposalId: priorityProposalId.text.trim(),
+                    adminToken: token.text.trim(),
+                    approve: false,
+                    note: 'Rejected in Main Admin Panel',
+                  );
+                  setDialogState(() => resultText = 'Proposal rejected. No source priority was changed.');
+                } catch (error) {
+                  setDialogState(() => resultText = error.toString());
+                } finally {
+                  setDialogState(() => busy = false);
+                }
+              },
+              child: const Text('Reject Proposal'),
+            ),
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty || token.text.trim().isEmpty) {
