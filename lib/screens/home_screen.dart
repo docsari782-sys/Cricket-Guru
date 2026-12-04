@@ -192,7 +192,13 @@ class _HomeScreenState extends State<HomeScreen> {
           const Spacer(),
           TextButton(
             onPressed: () => setState(() {
-              _matchFilter = title.startsWith('Live') ? 'Live' : 'Upcoming';
+              if (title.startsWith('Live')) {
+                _matchFilter = 'Live';
+              } else if (title.startsWith('Finished')) {
+                _matchFilter = 'Finished';
+              } else {
+                _matchFilter = 'Upcoming';
+              }
             }),
             child: const Text('View All  →',
                 style: TextStyle(color: orange, fontWeight: FontWeight.bold)),
