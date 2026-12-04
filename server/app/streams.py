@@ -126,12 +126,33 @@ def validate_public_url(url: str):
 def feedback_metrics(db, match_id: str, source_id: str):
     cutoff = (datetime.now(timezone.utc) - timedelta(minutes=15)).isoformat()
     rows = db.execute("""
-        SELECT event, COUNT(*) AS amount
+        SELECT event, COUNT(*) AS amount,
+               AVG(duration_ms) AS average_duration_ms,
+               SUM(duration_ms) AS total_duration_ms
         FROM playback_feedback
         WHERE match_id=? AND source_id=? AND created_at>=?
         GROUP BY event
     """, (match_id, source_id, cutoff)).fetchall()
     counts = {row["event"]: int(row["amount"]) for row in rows}
+    duration = {row["event"]: row for row in rows}
+    recovered_row = duration.get("recovered")
+    failed_row = duration.get("failed")
+    stalled_row = duration.get("stalled")
+    successful_duration_ms = int(recovered_row["total_duration_ms"] or 0) if recovered_row else 0
+    failure_duration_ms = sum(
+        int(item["total_duration_ms"] or 0)
+        for item in (failed_row, stalled_row) if item is not None
+    )
+    recovered_average_ms = (
+        round(float(recovered_row["average_duration_ms"]))
+        if recovered_row and recovered_row["average_duration_ms"] is not None else None
+    )
+    failure_durations = [
+        float(item["average_duration_ms"])
+        for item in (failed_row, stalled_row)
+        if item is not None and item["average_duration_ms"] is not None
+    ]
+    failure_average_ms = round(sum(failure_durations) / len(failure_durations)) if failure_durations else None
     started = counts.get("started", 0)
     stalled = counts.get("stalled", 0)
     failed = counts.get("failed", 0)
@@ -149,6 +170,10 @@ def feedback_metrics(db, match_id: str, source_id: str):
         "feedback_recovered": recovered,
         "feedback_sample_count": denominator,
         "feedback_score": score,
+        "feedback_recovered_total_duration_ms": successful_duration_ms,
+        "feedback_recovered_average_duration_ms": recovered_average_ms,
+        "feedback_failure_total_duration_ms": failure_duration_ms,
+        "feedback_failure_average_duration_ms": failure_average_ms,
     }
 
 
