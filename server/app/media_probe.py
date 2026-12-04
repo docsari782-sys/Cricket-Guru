@@ -118,8 +118,9 @@ async def _probe_referenced_media(
                 return False, child_kind
             if not _validate_public_child_url(child_url):
                 return False, "unsafe_manifest_reference"
+            child_limit = MAX_PROBE_BYTES if child_kind == "variant" else MAX_SEGMENT_PROBE_BYTES
             ok, error, child_body, child_mime = await _read_bounded(
-                client, child_url, headers, MAX_PROBE_BYTES
+                client, child_url, headers, child_limit
             )
             if not ok:
                 return False, f"{child_kind}_{error}"
