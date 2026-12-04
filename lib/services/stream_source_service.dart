@@ -335,6 +335,34 @@ class StreamSourceService {
     }
   }
 
+  static Future<Map<String, dynamic>> checkMatchStreamsNow({
+    required String matchId,
+    required String adminToken,
+  }) async {
+    final uri = _endpoint(
+      '/v1/matches/${Uri.encodeComponent(matchId)}/streams/check-now',
+    );
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.postUrl(uri).timeout(const Duration(seconds: 6));
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(const Duration(seconds: 45));
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = body.isEmpty ? <String, dynamic>{} : jsonDecode(body);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final message = decoded is Map ? decoded['detail'] : null;
+        throw Exception(message ?? 'Match stream recheck failed (${response.statusCode}).');
+      }
+      if (decoded is! Map<String, dynamic> || decoded['sources'] is! List) {
+        throw const FormatException('Invalid match stream recheck response.');
+      }
+      return decoded;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   static Future<Map<String, dynamic>> controlSource({
     required String matchId,
     required String sourceId,
