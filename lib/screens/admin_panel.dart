@@ -181,7 +181,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   }
 
   String _formatEventTime(Object? value) {
-    if (value == null) return 'Time unavailable';
+    if (value == null) return '—';
     final parsed = DateTime.tryParse(value.toString());
     if (parsed == null) return value.toString();
     return parsed.toLocal().toString();
