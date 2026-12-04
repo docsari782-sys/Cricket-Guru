@@ -26,6 +26,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Duration? _lastPlaybackPosition;
   DateTime _lastPlaybackProgressAt = DateTime.now();
   final Set<String> _attemptedSources = <String>{};
+  final Map<String, String> _sourceIdsByUrl = <String, String>{};
+  final Set<String> _startedReported = <String>{};
 
   @override
   void initState() {
@@ -58,12 +60,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _loadRemoteSources() async {
-    final remote = await StreamSourceService.fetchHealthySources(widget.match.id);
+    final records = await StreamSourceService.fetchHealthySourceRecords(widget.match.id);
     if (!mounted) return;
-    if (remote.isNotEmpty) {
+    if (records.isNotEmpty) {
+      for (final record in records) {
+        final url = record['url'];
+        final sourceId = record['source_id'];
+        if (url != null && sourceId != null) _sourceIdsByUrl[url] = sourceId;
+      }
+      final remote = records.map((record) => record['url']!).toList();
       final hadNoSources = _sources.isEmpty;
       final known = _sources.toSet();
-      final additions = remote.where((url) => known.add(url)).take(10 - _sources.length).toList();
+      final additions = remote.where((url) => known.add(url)).take((10 - _sources.length).clamp(0, 10)).toList();
       if (additions.isNotEmpty) {
         setState(() {
           _sources = [..._sources, ...additions];
@@ -116,6 +124,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         if (now.difference(_lastPlaybackProgressAt) >=
             const Duration(seconds: 18)) {
           _lastPlaybackProgressAt = now;
+          _reportCurrentSource('stalled', errorCode: 'playback_position_stalled');
           _switchToNextSource();
         }
       } catch (_) {
@@ -123,6 +132,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
         // the next watchdog tick rather than failing over on an unknown state.
       }
     });
+  }
+
+  void _reportCurrentSource(String event, {String errorCode = ''}) {
+    if (_sourceIndex < 0 || _sourceIndex >= _sources.length) return;
+    final sourceId = _sourceIdsByUrl[_sources[_sourceIndex]];
+    if (sourceId == null) return; // Bundled URLs are not registered server sources.
+    if (event == 'started' && !_startedReported.add(sourceId)) return;
+    unawaited(StreamSourceService.reportPlaybackFeedback(
+      matchId: widget.match.id,
+      sourceId: sourceId,
+      event: event,
+      errorCode: errorCode,
+    ));
   }
 
   void _resetPlaybackWatchdog() {
@@ -136,14 +158,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
       // A long buffering episode is treated as a possible stalled source.
       _bufferingTimer?.cancel();
       _bufferingTimer = Timer(const Duration(seconds: 14), () {
-        if (mounted && !_isSwitching) _switchToNextSource();
+        if (mounted && !_isSwitching) {
+          _reportCurrentSource('stalled', errorCode: 'buffering_timeout');
+          _switchToNextSource();
+        }
       });
     } else if (type == BetterPlayerEventType.bufferingEnd ||
         type == BetterPlayerEventType.play ||
         type == BetterPlayerEventType.initialized) {
+      if (type == BetterPlayerEventType.play) _reportCurrentSource('started');
       _bufferingTimer?.cancel();
       _resetPlaybackWatchdog();
     } else if (type == BetterPlayerEventType.exception) {
+      _reportCurrentSource('failed', errorCode: 'player_exception');
       _bufferingTimer?.cancel();
       _switchToNextSource();
     }
@@ -177,9 +204,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (nextIndex >= _sources.length) {
       // Ask the server again: the monitoring bot may have approved a newly
       // healthy backup since playback started.
-      final refreshed = await StreamSourceService.fetchHealthySources(widget.match.id);
-      final fresh = refreshed.where((url) => !_attemptedSources.contains(url));
-      _sources = [..._sources, ...fresh];
+      final refreshed = await StreamSourceService.fetchHealthySourceRecords(widget.match.id);
+      for (final record in refreshed) {
+        final url = record['url'];
+        final sourceId = record['source_id'];
+        if (url != null && sourceId != null) _sourceIdsByUrl[url] = sourceId;
+      }
+      final fresh = refreshed.map((record) => record['url']!).where((url) => !_attemptedSources.contains(url));
+      _sources = [..._sources, ...fresh].take(10).toList();
     }
     if (nextIndex >= _sources.length) {
       _isSwitching = false;
@@ -191,6 +223,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // the same failed source recursively.
     _sourceIndex = nextIndex;
     _attemptedSources.add(_sources[nextIndex]);
+    _resetPlaybackWatchdog();
     try {
       await _controller.setupDataSource(_buildDataSource(_sources[nextIndex]));
       _resetPlaybackWatchdog();
