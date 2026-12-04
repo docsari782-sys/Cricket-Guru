@@ -194,9 +194,11 @@ The dashboard refreshes the reports on its existing 30-second health interval. A
 The live-match and country-channel workers share `app/media_probe.py`:
 
 - Each HTTP probe reads at most 64 KiB, uses a bounded timeout, and does not follow redirects.
-- HLS URLs/MIME types are checked for the `#EXTM3U` header and at least one recognized playlist structure tag (variant, segment, or target duration).
-- DASH URLs/MIME types are checked for well-formed XML with an `MPD` root element.
+- HLS URLs/MIME types are checked for the `#EXTM3U` header and playlist structure. The probe follows one selected variant when the URL is a master playlist, then requests one referenced media segment. A missing/unavailable segment marks the probe as failed.
+- DASH URLs/MIME types are checked for well-formed XML with an `MPD` root element. An explicit `SegmentURL` or initialization `sourceURL` is requested when present. Dynamic `SegmentTemplate` placeholders are not expanded because their values depend on live MPD timing/representation state; those manifests receive structural validation only.
+- Manifest child URLs are resolved relative to the manifest and checked for public HTTP(S) destinations before requests. Redirects remain disabled.
 - Direct media URLs retain a bounded non-empty HTTP response check; their codecs and actual decoder playback are not tested.
+- Each probe reads at most 64 KiB for a manifest and 1 KiB for a media segment, with the existing request timeout and bounded worker concurrency.
 - Invalid/empty manifests and HTTP/network errors are counted as probe failures and follow the existing consecutive-failure health thresholds.
 
 Run the server unit tests from the `server` directory with:
