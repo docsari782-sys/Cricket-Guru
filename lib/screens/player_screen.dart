@@ -129,15 +129,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
             remote.first != currentUrl && !_isSwitching) {
           // A newly healthy backup is promoted ahead of a degraded primary.
           _isSwitching = true;
+          _setupFailedDuringSwitch = false;
           _sourceIndex = _sources.indexOf(remote.first);
           _attemptedSources.add(remote.first);
           try {
             await _controller.setupDataSource(_buildDataSource(remote.first));
+            if (_setupFailedDuringSwitch) {
+              throw StateError('Promoted channel source failed during setup');
+            }
             _resetPlaybackWatchdog();
             if (mounted) setState(() => _allSourcesFailed = false);
           } catch (_) {
             _isSwitching = false;
             await _switchToNextSource();
+            return;
           }
           _isSwitching = false;
         }
