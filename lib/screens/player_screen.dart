@@ -78,86 +78,56 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _loadRemoteSources() async {
-    final records = _isChannelMatch
-        ? await ChannelService.fetchChannelSources(_channelId)
-        : await StreamSourceService.fetchHealthySourceRecords(widget.match.id);
-    if (!mounted) return;
-    if (records.isNotEmpty) {
-      for (final record in records) {
-        final url = record['url'];
-        final sourceId = record['source_id'];
-        if (url != null && sourceId != null) _sourceIdsByUrl[url] = sourceId;
-        if (url != null) {
-          final qualities = <String, String>{};
-          for (final label in const ['240p', '360p', '480p', '720p', '1080p']) {
-            final qualityUrl = record['quality:$label'];
-            if (qualityUrl != null) qualities[label] = qualityUrl;
+    try {
+      final records = _isChannelMatch
+          ? await ChannelService.fetchChannelSources(_channelId)
+          : await StreamSourceService.fetchHealthySourceRecords(widget.match.id);
+      if (!mounted) return;
+      if (records.isNotEmpty) {
+        for (final record in records) {
+          final url = record['url'];
+          final sourceId = record['source_id'];
+          if (url is String && sourceId is String) {
+            _sourceIdsByUrl[url] = sourceId;
           }
-          if (qualities.isNotEmpty) _qualityUrlsBySourceUrl[url] = qualities;
-        }
-      }
-      for (final record in records) {
-        final url = record['url'];
-        final headers = record['headers'];
-        if (url is String && headers is Map) {
-          _runtimeHeadersByUrl[url] = {
-            for (final entry in headers.entries)
-              if (entry.key is String && entry.value is String)
-                entry.key as String: entry.value as String,
-          };
-        }
-      }
-      final remote = records
-          .map((record) => record['url'])
-          .whereType<String>()
-          .toList();
-      final hadNoSources = _sources.isEmpty;
-      if (_isChannelMatch && remote.isNotEmpty) {
-        final currentUrl = _sourceIndex >= 0 && _sourceIndex < _sources.length
-            ? _sources[_sourceIndex] : '';
-        final known = remote.toSet();
-        final remainder = _sources.where((url) => !known.contains(url));
-        _sources = [...remote, ...remainder].take(10).toList();
-        if (hadNoSources) {
-          _sourceIndex = 0;
-          _attemptedSources.add(_sources.first);
-          try {
-            await _controller.setupDataSource(_buildDataSource(_sources.first));
-            _resetPlaybackWatchdog();
-          } catch (_) {
-            await _switchToNextSource();
-          }
-        } else if (records.first['health'] == 'healthy' &&
-            remote.first != currentUrl && !_isSwitching) {
-          // A newly healthy backup is promoted ahead of a degraded primary.
-          _isSwitching = true;
-          _setupFailedDuringSwitch = false;
-          _sourceIndex = _sources.indexOf(remote.first);
-          _attemptedSources.add(remote.first);
-          try {
-            await _controller.setupDataSource(_buildDataSource(remote.first));
-            if (_setupFailedDuringSwitch) {
-              throw StateError('Promoted channel source failed during setup');
+          if (url is String) {
+            final qualities = <String, String>{};
+            for (final label in const ['240p', '360p', '480p', '720p', '1080p']) {
+              final qualityUrl = record['quality:$label'];
+              if (qualityUrl is String) qualities[label] = qualityUrl;
             }
-            _resetPlaybackWatchdog();
-            if (mounted) setState(() => _allSourcesFailed = false);
-          } catch (_) {
-            _isSwitching = false;
-            await _switchToNextSource();
-            return;
+            if (qualities.isNotEmpty) _qualityUrlsBySourceUrl[url] = qualities;
           }
-          _isSwitching = false;
+          final headers = record['headers'];
+          if (url is String && headers is Map) {
+            _runtimeHeadersByUrl[url] = {
+              for (final entry in headers.entries)
+                if (entry.key is String && entry.value is String)
+                  entry.key as String: entry.value as String,
+            };
+          }
         }
-      } else {
-        final known = _sources.toSet();
-        final additions = remote.where((url) => known.add(url))
-            .take((10 - _sources.length).clamp(0, 10)).toList();
-        if (additions.isNotEmpty) {
-          setState(() {
-            _sources = [..._sources, ...additions];
-            _allSourcesFailed = false;
-          });
-          if (hadNoSources && _sources.isNotEmpty) {
+
+        final remote = records
+            .map((record) => record['url'])
+            .whereType<String>()
+            .where((url) => url.isNotEmpty)
+            .toList();
+        final hadNoSources = _sources.isEmpty;
+        if (_isChannelMatch && remote.isNotEmpty) {
+          final currentUrl = _sourceIndex >= 0 && _sourceIndex < _sources.length
+              ? _sources[_sourceIndex] : '';
+          final healthByUrl = <String, String>{
+            for (final record in records)
+              if (record['url'] is String)
+                record['url'] as String: (record['health'] ?? 'pending').toString(),
+          };
+          final known = remote.toSet();
+          final remainder = _sources.where((url) => !known.contains(url));
+          _sources = [...remote, ...remainder].take(20).toList();
+          if (currentUrl.isNotEmpty) _sourceIndex = _sources.indexOf(currentUrl);
+
+          if (hadNoSources) {
             _sourceIndex = 0;
             _attemptedSources.add(_sources.first);
             try {
@@ -166,11 +136,59 @@ class _PlayerScreenState extends State<PlayerScreen> {
             } catch (_) {
               await _switchToNextSource();
             }
+          } else if (currentUrl.isNotEmpty &&
+              currentUrl != remote.first &&
+              healthByUrl[currentUrl] != 'healthy' &&
+              healthByUrl[remote.first] == 'healthy' &&
+              !_isSwitching) {
+            // Promote only when the active source is no longer healthy;
+            // avoid bouncing between two healthy feeds.
+            _isSwitching = true;
+            _setupFailedDuringSwitch = false;
+            _sourceIndex = _sources.indexOf(remote.first);
+            _attemptedSources.add(remote.first);
+            try {
+              await _controller.setupDataSource(_buildDataSource(remote.first));
+              if (_setupFailedDuringSwitch) {
+                throw StateError('Promoted channel source failed during setup');
+              }
+              _resetPlaybackWatchdog();
+              if (mounted) setState(() => _allSourcesFailed = false);
+              _pendingRecoveryReport = true;
+            } catch (_) {
+              _isSwitching = false;
+              await _switchToNextSource();
+              return;
+            }
+            _isSwitching = false;
+          }
+        } else {
+          final known = _sources.toSet();
+          final additions = remote.where((url) => known.add(url))
+              .take((20 - _sources.length).clamp(0, 20)).toList();
+          if (additions.isNotEmpty) {
+            setState(() {
+              _sources = [..._sources, ...additions];
+              _allSourcesFailed = false;
+            });
+            if (hadNoSources && _sources.isNotEmpty) {
+              _sourceIndex = 0;
+              _attemptedSources.add(_sources.first);
+              try {
+                await _controller.setupDataSource(_buildDataSource(_sources.first));
+                _resetPlaybackWatchdog();
+              } catch (_) {
+                await _switchToNextSource();
+              }
+            }
           }
         }
       }
+    } catch (_) {
+      // Keep bundled/current sources playable if the server is unreachable.
+    } finally {
+      if (mounted) setState(() => _isLoadingRemoteSources = false);
     }
-    if (mounted) setState(() => _isLoadingRemoteSources = false);
   }
 
   void _startChannelHealthRefresh() {
