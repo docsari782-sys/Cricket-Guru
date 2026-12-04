@@ -62,6 +62,36 @@ def viewer_streams(match_id:str):
         ORDER BY priority ASC,checked_at DESC LIMIT 10""",(match_id,)).fetchall()
     return {"match_id":match_id,"sources":[dict(r) for r in rows]}
 
+class StreamSourceControl(BaseModel):
+    enabled: bool | None = None
+    approved: bool | None = None
+    priority: int | None = Field(default=None, ge=1, le=10000)
+
+
+@router.patch("/v1/matches/{match_id}/streams/{source_id}")
+def control_stream(match_id: str, source_id: str, payload: StreamSourceControl,
+                   authorization: str | None = Header(default=None)):
+    admin(authorization)
+    fields = []
+    values = []
+    for key in ("enabled", "approved", "priority"):
+        value = getattr(payload, key)
+        if value is not None:
+            fields.append(f"{key}=?")
+            values.append(int(value) if key in ("enabled", "approved") else value)
+    if not fields:
+        raise HTTPException(422, detail="At least one control field is required")
+    values.extend([match_id, source_id])
+    with db_connect() as db:
+        cursor = db.execute(
+            f"UPDATE stream_sources SET {','.join(fields)},updated_at=? WHERE match_id=? AND source_id=?",
+            [*values[:-2], now(), *values[-2:]],
+        )
+        if cursor.rowcount == 0:
+            raise HTTPException(404, detail="Stream source not found")
+    return {"ok": True, "match_id": match_id, "source_id": source_id}
+
+
 @router.get("/v1/matches/{match_id}/streams/admin")
 def admin_streams(match_id:str,authorization:str|None=Header(default=None)):
     admin(authorization)
