@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
-import 'channel_manager_screen.dart';
 
 class AdminPanelScreen extends StatefulWidget {
   const AdminPanelScreen({super.key});
@@ -19,10 +18,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   int activeServers = 12;
   int deadServers = 2;
   String serverPing = "24ms";
-
+  
   bool isBotOnline = true;
   bool isMaintenanceMode = false;
-
+  
   Timer? _statsTimer;
 
   @override
@@ -35,7 +34,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           totalAppOnline += Random().nextInt(15) - 5;
           totalWatchingStream += Random().nextInt(25) - 10;
           serverPing = "${Random().nextInt(20) + 15}ms";
-
+          
           // সংখ্যা যেন নেগেটিভ না হয়
           if (totalAppOnline < 0) totalAppOnline = 0;
           if (totalWatchingStream < 0) totalWatchingStream = 0;
@@ -102,7 +101,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-
+            
             // ==========================================
             // 🌟 ১. লাইভ স্ট্যাটস কার্ড
             // ==========================================
@@ -220,53 +219,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             const SizedBox(height: 24),
 
             // ==========================================
-            // ==========================================
-            // 📺 চ্যানেল ম্যানেজমেন্ট
-            // ==========================================
-            const Text(
-              'Channel Management',
-              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1c222d),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white12),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Manage T Sports, Willow and 300+ IPTV channels',
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 6),
-                  const Text('Add channel URLs manually or import an M3U playlist.',
-                      style: TextStyle(color: Colors.white60, fontSize: 12)),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const ChannelManagerScreen()),
-                      ),
-                      icon: const Icon(Icons.live_tv),
-                      label: const Text('Open Channel Manager'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFff6b00),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
             // 🌟 ৪. অ্যাপ সেটিংস
             // ==========================================
             const Text(
@@ -320,7 +272,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 ],
               ),
             ),
-
+            
             const SizedBox(height: 30),
           ],
         ),
@@ -331,7 +283,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   // ==========================================
   // 🛠️ UI হেল্পার মেথডস
   // ==========================================
-
+  
   Widget _buildStatCard(String title, String value, IconData icon, Color color) {
     return Expanded(
       child: Container(
