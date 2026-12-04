@@ -164,6 +164,9 @@ A first failed probe marks a source `degraded`; two consecutive failures mark it
 
 - `GET /v1/channels/health/admin` — authenticated per-channel source-health summary.
 - `POST /v1/channels/health/check` — authenticated manual bounded health-check batch.
+- `GET /v1/channels/{channel_id}/sources` — public, read-only, live refresh of one enabled channel's usable source list and per-source health/header metadata.
+- Viewer channel lists and the per-channel refresh endpoint prioritize `healthy` feeds first, then `pending`, then `degraded`, preserving the original primary/backup order within each state. Sources marked `unhealthy` are excluded; if every checked source is unhealthy, the endpoint returns an empty list.
+- The Channel Player refreshes this endpoint on entry and when its current candidates are exhausted. If the server reports a healthy backup ahead of a degraded primary, it promotes that backup and applies its URL-specific headers. Player error/buffering/stall detection continues to fail over locally between same-channel sources.
 - The admin health response now includes each source URL, primary/backup role, current health, consecutive failure count, last check time, and latest failure reason. Each channel also includes its recent status-transition/recovery history.
 - The Channel Directory's info icon opens the per-source health detail view; use its Refresh action to reload the server report.
 - Status-transition history records only changes (including recovery), not every repeated probe, and is capped to the newest 5,000 events to limit database growth.
