@@ -12,7 +12,7 @@ workflows:
           fi
           # Remove Flutter's generated sample test; this app has no matching MyApp widget.
           rm -f test/widget_test.dart
-      - name: Set Android compile SDK to 35
+      - name: Set Android compile SDK to 36
         script: |
           python3 - <<'PY'
           from pathlib import Path
@@ -30,35 +30,35 @@ workflows:
           if build_file.suffix == ".kts":
               updated, count = re.subn(
                   r"compileSdk\s*=\s*flutter\.compileSdkVersion",
-                  "compileSdk = 35",
+                  "compileSdk = 36",
                   content,
                   count=1,
               )
               if count == 0:
                   updated, count = re.subn(
                       r"compileSdk\s*=\s*\d+",
-                      "compileSdk = 35",
+                      "compileSdk = 36",
                       content,
                       count=1,
                   )
           else:
               updated, count = re.subn(
                   r"compileSdkVersion\s+flutter\.compileSdkVersion",
-                  "compileSdkVersion 35",
+                  "compileSdkVersion 36",
                   content,
                   count=1,
               )
               if count == 0:
                   updated, count = re.subn(
                       r"compileSdkVersion\s+\d+",
-                      "compileSdkVersion 35",
+                      "compileSdkVersion 36",
                       content,
                       count=1,
                   )
           if count == 0:
               raise SystemExit("Could not find compileSdk setting in " + str(build_file))
           build_file.write_text(updated)
-          print("Configured Android compile SDK 35 in", build_file)
+          print("Configured Android compile SDK 36 in", build_file)
           PY
       - name: Add Android network permissions
         script: |
