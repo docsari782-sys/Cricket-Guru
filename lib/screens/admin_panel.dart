@@ -250,6 +250,200 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     disableSourceId.dispose();
   }
 
+  Future<void> _showStreamFailureAnalytics() async {
+    final token = TextEditingController(text: _streamAdminToken);
+    int hours = 24;
+    bool busy = false;
+    String? errorText;
+    Map<String, dynamic>? report;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final totals = report?['totals'] is Map
+              ? report!['totals'] as Map
+              : const <dynamic, dynamic>{};
+          final errors = report?['failed_by_error_code'] is List
+              ? report!['failed_by_error_code'] as List
+              : const <dynamic>[];
+          final sources = report?['sources'] is List
+              ? report!['sources'] as List
+              : const <dynamic>[];
+          final hourly = report?['hourly'] is List
+              ? report!['hourly'] as List
+              : const <dynamic>[];
+
+          Widget metric(String label, Object? value, Color color) => Expanded(
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF10151e),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${value ?? 0}',
+                          style: TextStyle(color: color, fontSize: 20, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 3),
+                      Text(label, style: const TextStyle(color: Colors.white60, fontSize: 10)),
+                    ],
+                  ),
+                ),
+              );
+
+          return AlertDialog(
+            backgroundColor: const Color(0xFF1c222d),
+            title: const Text('Stream Failure Analytics',
+                style: TextStyle(color: Colors.white)),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _streamField(token, 'Admin API Token', obscure: true),
+                    DropdownButtonFormField<int>(
+                      value: hours,
+                      dropdownColor: const Color(0xFF10151e),
+                      style: const TextStyle(color: Colors.white),
+                      decoration: const InputDecoration(
+                        labelText: 'Report window',
+                        labelStyle: TextStyle(color: Colors.white70),
+                      ),
+                      items: const [1, 6, 12, 24, 48, 72, 168]
+                          .map((value) => DropdownMenuItem(
+                                value: value,
+                                child: Text('$value hours'),
+                              ))
+                          .toList(),
+                      onChanged: busy
+                          ? null
+                          : (value) => setDialogState(() => hours = value ?? 24),
+                    ),
+                    const SizedBox(height: 12),
+                    if (errorText != null)
+                      Text(errorText!, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+                    if (report != null) ...[
+                      Row(
+                        children: [
+                          metric('Events', totals['total_events'], Colors.white),
+                          const SizedBox(width: 6),
+                          metric('Failed', totals['failed'], Colors.redAccent),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          metric('Stalled', totals['stalled'], Colors.orangeAccent),
+                          const SizedBox(width: 6),
+                          metric('Recovered', totals['recovered'], Colors.greenAccent),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      const Text('Failure by error type',
+                          style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 6),
+                      if (errors.isEmpty)
+                        const Text('No classified failures in this period.',
+                            style: TextStyle(color: Colors.white60, fontSize: 12)),
+                      ...errors.map((item) {
+                        if (item is! Map) return const SizedBox.shrink();
+                        return _buildServerRow(
+                          (item['error_code'] ?? 'unknown').toString(),
+                          (item['count'] ?? 0).toString(),
+                          Colors.orangeAccent,
+                        );
+                      }),
+                      const SizedBox(height: 14),
+                      const Text('Most affected sources',
+                          style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 6),
+                      if (sources.isEmpty)
+                        const Text('No source feedback recorded.',
+                            style: TextStyle(color: Colors.white60, fontSize: 12)),
+                      ...sources.take(10).map((item) {
+                        if (item is! Map) return const SizedBox.shrink();
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${item['label'] ?? item['source_id'] ?? 'Source'}',
+                                  style: const TextStyle(color: Colors.white, fontSize: 12)),
+                              Text(
+                                'Match: ${item['match_id'] ?? '-'} • Failed: ${item['failed'] ?? 0} • Stalled: ${item['stalled'] ?? 0} • Recovered: ${item['recovered'] ?? 0}',
+                                style: const TextStyle(color: Colors.white60, fontSize: 10),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                      const SizedBox(height: 10),
+                      const Text('Hourly activity',
+                          style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 5),
+                      ...hourly.reversed.take(8).map((item) {
+                        if (item is! Map) return const SizedBox.shrink();
+                        return Text(
+                          '${item['hour'] ?? ''}  •  Failed ${item['failed'] ?? 0}  •  Stalled ${item['stalled'] ?? 0}  •  Recovered ${item['recovered'] ?? 0}',
+                          style: const TextStyle(color: Colors.white60, fontSize: 10),
+                        );
+                      }),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Viewer reports are diagnostic only; they do not automatically disable sources.',
+                        style: TextStyle(color: Colors.white38, fontSize: 10),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: busy ? null : () => Navigator.pop(dialogContext),
+                child: const Text('Close'),
+              ),
+              ElevatedButton(
+                onPressed: busy
+                    ? null
+                    : () async {
+                        if (token.text.trim().isEmpty) {
+                          setDialogState(() => errorText = 'Admin API token is required.');
+                          return;
+                        }
+                        setDialogState(() {
+                          busy = true;
+                          errorText = null;
+                        });
+                        try {
+                          final data = await StreamSourceService.fetchFailureAnalytics(
+                            adminToken: token.text.trim(),
+                            hours: hours,
+                          );
+                          _streamAdminToken = token.text.trim();
+                          setDialogState(() => report = data);
+                        } catch (error) {
+                          setDialogState(() => errorText = error.toString());
+                        } finally {
+                          setDialogState(() => busy = false);
+                        }
+                      },
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
+                child: Text(busy ? 'Loading...' : 'Load Report',
+                    style: const TextStyle(color: Colors.black)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    token.dispose();
+  }
+
   Widget _streamField(TextEditingController controller, String hint,
       {bool obscure = false, TextInputType keyboard = TextInputType.text}) {
     return Padding(
@@ -460,6 +654,44 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   const Text(
                     'Admin token শুধু এই সেশনে মেমোরিতে থাকে; অ্যাপের কোডে সংরক্ষণ করা হয় না।',
                     style: TextStyle(color: Colors.white38, fontSize: 10),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 20),
+            const Text(
+              'Stream Failure & Recovery Analytics',
+              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1c222d),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.white12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'ম্যাচভিত্তিক Source Failure, Buffering, Recovery এবং Error Code-এর সার্ভার রিপোর্ট দেখুন।',
+                    style: TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: _showStreamFailureAnalytics,
+                      icon: const Icon(Icons.analytics, color: Colors.black),
+                      label: const Text('View Stream Analytics',
+                          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.amber,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                      ),
+                    ),
                   ),
                 ],
               ),
