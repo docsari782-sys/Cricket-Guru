@@ -10,6 +10,8 @@ class MatchModel {
   /// Additional sources for this exact match, ordered by failover priority.
   /// Sources must be authorized and verified before being supplied to the player.
   final List<String> backupStreamUrls;
+  /// Optional direct quality variants for the primary source (240p-1080p).
+  final Map<String, String> qualityUrls;
   final String sport;
   final DateTime? scheduledAt;
   final DateTime? finishedAt;
@@ -24,12 +26,29 @@ class MatchModel {
     required this.time,
     required this.streamUrl,
     List<String> backupStreamUrls = const [],
+    Map<String, String> qualityUrls = const {},
     this.sport = '',
     this.scheduledAt,
     this.finishedAt,
   })  : id = id ??
             '${title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}-${team1.toLowerCase()}-${team2.toLowerCase()}',
-        backupStreamUrls = List.unmodifiable(backupStreamUrls);
+        backupStreamUrls = List.unmodifiable(backupStreamUrls),
+        qualityUrls = Map.unmodifiable({
+          for (final entry in qualityUrls.entries)
+            if (_allowedQualities.contains(entry.key) && _isHttpUrl(entry.value))
+              entry.key: entry.value.trim(),
+        });
+
+  static const Set<String> _allowedQualities = {
+    '240p', '360p', '480p', '720p', '1080p',
+  };
+
+  static bool _isHttpUrl(String value) {
+    final uri = Uri.tryParse(value.trim());
+    return uri != null &&
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        uri.host.isNotEmpty;
+  }
 
   /// Primary plus unique backup URLs. The primary always has first priority.
   List<String> get orderedStreamUrls {
