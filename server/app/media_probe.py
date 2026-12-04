@@ -18,7 +18,7 @@ def _manifest_kind(url: str, content_type: str, body: bytes) -> str:
             "mpegurl" in mime or prefix.startswith(b"#extm3u")):
         return "hls"
     if (path.endswith(".mpd") or "dash+xml" in mime or
-            (prefix.startswith(b"<?xml") and b"<mpd" in body[:2048].lower())):
+            (prefix.startswith(b"<?xml") and b"<mpd" in body[:2048].lower()) or\n            prefix.startswith(b"<mpd")):
         return "dash"
     return "media"
 
