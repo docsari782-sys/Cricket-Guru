@@ -8,6 +8,7 @@ import json
 import os
 import socket
 import sqlite3
+import uuid
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
@@ -18,6 +19,7 @@ from pydantic import BaseModel, Field
 from .media_probe import probe_http_media
 from .source_intelligence import (
     annotate_failover_candidate,
+    build_priority_proposal,
     failover_recommendation_key,
     playback_duration_metrics,
     source_intelligence,
@@ -68,6 +70,22 @@ def ensure_feedback_schema(db):
     db.execute("""
         CREATE INDEX IF NOT EXISTS idx_stream_health_events_source
         ON stream_health_events(match_id, source_id, id DESC)
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS stream_priority_proposals (
+          proposal_id TEXT PRIMARY KEY,
+          match_id TEXT NOT NULL,
+          status TEXT NOT NULL,
+          proposal_json TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          expires_at TEXT NOT NULL,
+          decided_at TEXT,
+          decision_note TEXT NOT NULL DEFAULT ''
+        )
+    """)
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_stream_priority_proposals_match
+        ON stream_priority_proposals(match_id, created_at DESC)
     """)
 
 
@@ -362,6 +380,165 @@ def match_stream_recommendations(
         "recommendations": candidates,
         "ordering_is_advisory": True,
         "stored_priorities_changed": False,
+    }
+
+
+
+@router.post("/v1/matches/{match_id}/streams/priority-proposals")
+def create_stream_priority_proposal(
+    match_id: str,
+    authorization: str | None = Header(default=None),
+):
+    """Create a short-lived, review-only proposal; never change source priorities here."""
+    admin(authorization)
+    cutoff = (datetime.now(timezone.utc) - timedelta(seconds=180)).isoformat()
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        exists = db.execute("SELECT 1 FROM matches WHERE id=?", (match_id,)).fetchone()
+        if not exists:
+            raise HTTPException(404, detail="Match not found")
+        rows = db.execute("""
+            SELECT source_id,label,url,priority,approved,enabled,health,
+                   consecutive_failures,checked_at,last_error
+            FROM stream_sources
+            WHERE match_id=? AND enabled=1
+            ORDER BY priority ASC
+            LIMIT 50
+        """, (match_id,)).fetchall()
+        candidates = [enrich_source(db, match_id, row) for row in rows]
+        candidates = [annotate_failover_candidate(item, cutoff) for item in candidates]
+        proposal = build_priority_proposal(candidates, minimum_feedback_samples=5)
+        if len(proposal) < 2:
+            raise HTTPException(
+                409,
+                detail="At least two approved, enabled, healthy sources with fresh probes and five feedback samples each are required.",
+            )
+        proposal_id = uuid.uuid4().hex
+        created_at = now()
+        expires_at = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
+        db.execute("""
+            INSERT INTO stream_priority_proposals
+              (proposal_id,match_id,status,proposal_json,created_at,expires_at)
+            VALUES(?,?, 'pending', ?, ?, ?)
+        """, (proposal_id, match_id, json.dumps(proposal), created_at, expires_at))
+    return {
+        "proposal_id": proposal_id,
+        "match_id": match_id,
+        "status": "pending",
+        "expires_at": expires_at,
+        "minimum_feedback_samples": 5,
+        "items": proposal,
+        "priorities_changed": False,
+        "approval_required": True,
+    }
+
+
+@router.get("/v1/matches/{match_id}/streams/priority-proposals")
+def list_stream_priority_proposals(
+    match_id: str,
+    authorization: str | None = Header(default=None),
+):
+    admin(authorization)
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        exists = db.execute("SELECT 1 FROM matches WHERE id=?", (match_id,)).fetchone()
+        if not exists:
+            raise HTTPException(404, detail="Match not found")
+        rows = db.execute("""
+            SELECT proposal_id,status,proposal_json,created_at,expires_at,decided_at,decision_note
+            FROM stream_priority_proposals
+            WHERE match_id=?
+            ORDER BY created_at DESC LIMIT 10
+        """, (match_id,)).fetchall()
+    proposals = []
+    for row in rows:
+        item = dict(row)
+        try:
+            item["items"] = json.loads(item.pop("proposal_json") or "[]")
+        except (TypeError, ValueError):
+            item["items"] = []
+            item.pop("proposal_json", None)
+        proposals.append(item)
+    return {"match_id": match_id, "proposals": proposals}
+
+
+class PriorityProposalDecision(BaseModel):
+    decision: str = Field(pattern=r"^(approve|reject)$")
+    note: str = Field(default="", max_length=300)
+
+
+@router.post("/v1/matches/{match_id}/streams/priority-proposals/{proposal_id}/decision")
+def decide_stream_priority_proposal(
+    match_id: str,
+    proposal_id: str,
+    payload: PriorityProposalDecision,
+    authorization: str | None = Header(default=None),
+):
+    """Apply a proposal only after admin approval and a complete stale-snapshot check."""
+    admin(authorization)
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        proposal_row = db.execute("""
+            SELECT status,proposal_json,expires_at
+            FROM stream_priority_proposals
+            WHERE proposal_id=? AND match_id=?
+        """, (proposal_id, match_id)).fetchone()
+        if not proposal_row:
+            raise HTTPException(404, detail="Priority proposal not found")
+        if proposal_row["status"] != "pending":
+            raise HTTPException(409, detail="Priority proposal is no longer pending")
+        if datetime.fromisoformat(proposal_row["expires_at"]) <= datetime.now(timezone.utc):
+            db.execute("""
+                UPDATE stream_priority_proposals SET status='expired',decided_at=?
+                WHERE proposal_id=? AND match_id=?
+            """, (now(), proposal_id, match_id))
+            raise HTTPException(409, detail="Priority proposal expired; generate a new proposal")
+        if payload.decision == "reject":
+            db.execute("""
+                UPDATE stream_priority_proposals
+                SET status='rejected',decided_at=?,decision_note=?
+                WHERE proposal_id=? AND match_id=? AND status='pending'
+            """, (now(), payload.note, proposal_id, match_id))
+            return {"ok": True, "proposal_id": proposal_id, "status": "rejected", "priorities_changed": False}
+
+        try:
+            items = json.loads(proposal_row["proposal_json"])
+        except (TypeError, ValueError):
+            raise HTTPException(500, detail="Stored priority proposal is invalid")
+        cutoff = (datetime.now(timezone.utc) - timedelta(seconds=180)).isoformat()
+        # Validate every source before writing any priority (all-or-nothing).
+        for item in items:
+            current = db.execute("""
+                SELECT priority,approved,enabled,health,checked_at
+                FROM stream_sources WHERE match_id=? AND source_id=?
+            """, (match_id, item["source_id"])).fetchone()
+            if not current:
+                raise HTTPException(409, detail="A proposed source no longer exists; generate a new proposal")
+            if (
+                int(current["priority"]) != int(item["previous_priority"])
+                or not current["approved"] or not current["enabled"]
+                or current["health"] != "healthy"
+                or not current["checked_at"] or current["checked_at"] < cutoff
+                or current["checked_at"] != item["checked_at"]
+            ):
+                raise HTTPException(409, detail="Source state changed or health check is stale; generate a new proposal")
+        stamp = now()
+        for item in items:
+            db.execute("""
+                UPDATE stream_sources SET priority=?,updated_at=?
+                WHERE match_id=? AND source_id=?
+            """, (int(item["proposed_priority"]), stamp, match_id, item["source_id"]))
+        db.execute("""
+            UPDATE stream_priority_proposals
+            SET status='approved',decided_at=?,decision_note=?
+            WHERE proposal_id=? AND match_id=? AND status='pending'
+        """, (stamp, payload.note, proposal_id, match_id))
+    return {
+        "ok": True,
+        "proposal_id": proposal_id,
+        "status": "approved",
+        "priorities_changed": True,
+        "updated_sources": len(items),
     }
 
 
