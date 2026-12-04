@@ -27,6 +27,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   DateTime _lastPlaybackProgressAt = DateTime.now();
   final Set<String> _attemptedSources = <String>{};
   final Map<String, String> _sourceIdsByUrl = <String, String>{};
+  final Map<String, Map<String, String>> _qualityUrlsBySourceUrl = <String, Map<String, String>>{};
   final Set<String> _startedReported = <String>{};
   int _failoverCount = 0;
   bool _pendingRecoveryReport = false;
@@ -39,6 +40,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _sources = widget.match.orderedStreamUrls.toList();
     _isLoadingRemoteSources = _sources.isEmpty;
     if (_sources.isNotEmpty) _attemptedSources.add(_sources.first);
+    if (widget.match.qualityUrls.isNotEmpty) {
+      _qualityUrlsBySourceUrl[_sources.isNotEmpty ? _sources.first : widget.match.streamUrl] =
+          Map<String, String>.from(widget.match.qualityUrls);
+    }
     final config = const BetterPlayerConfiguration(
       aspectRatio: 16 / 9,
       fit: BoxFit.contain,
@@ -71,6 +76,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
         final url = record['url'];
         final sourceId = record['source_id'];
         if (url != null && sourceId != null) _sourceIdsByUrl[url] = sourceId;
+        if (url != null) {
+          final qualities = <String, String>{};
+          for (final label in const ['240p', '360p', '480p', '720p', '1080p']) {
+            final qualityUrl = record['quality:$label'];
+            if (qualityUrl != null) qualities[label] = qualityUrl;
+          }
+          if (qualities.isNotEmpty) _qualityUrlsBySourceUrl[url] = qualities;
+        }
       }
       final remote = records.map((record) => record['url']!).toList();
       final hadNoSources = _sources.isEmpty;
@@ -97,9 +110,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   BetterPlayerDataSource _buildDataSource(String url) {
+    final qualityUrls = _qualityUrlsBySourceUrl[url];
     return BetterPlayerDataSource(
       BetterPlayerDataSourceType.network,
       url,
+      liveStream: widget.match.isLive,
+      useAsmsTracks: true,
+      useAsmsAudioTracks: true,
+      resolutions: qualityUrls == null || qualityUrls.isEmpty ? null : qualityUrls,
     );
   }
 
@@ -255,6 +273,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
           final url = record['url'];
           final sourceId = record['source_id'];
           if (url != null && sourceId != null) _sourceIdsByUrl[url] = sourceId;
+          if (url != null) {
+            final qualities = <String, String>{};
+            for (final label in const ['240p', '360p', '480p', '720p', '1080p']) {
+              final qualityUrl = record['quality:$label'];
+              if (qualityUrl != null) qualities[label] = qualityUrl;
+            }
+            if (qualities.isNotEmpty) _qualityUrlsBySourceUrl[url] = qualities;
+          }
         }
         final fresh = refreshed
             .map((record) => record['url']!)
