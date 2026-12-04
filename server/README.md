@@ -74,3 +74,12 @@ The player requests `GET /v1/matches/{match_id}/streams` and appends returned he
 - `PATCH /v1/matches/{match_id}/streams/{source_id}` (admin): enable/disable a source, change approval, or change priority.
 
 The Flutter Admin Panel's **Match Stream Source Manager** uses the API base URL compiled with `--dart-define=CRICFY_API_BASE_URL=https://YOUR-API-HOST`. It lets an administrator list a match's sources, add/update a source, and disable a source. The admin token is entered at runtime and kept only in the current screen's memory; never compile it into the APK. Viewer requests do not need the admin token.
+
+
+## Player-side playback recovery
+
+The Flutter player now watches decoded playback position in addition to Better Player buffering/error events. If playback is reported as active but the decoded position does not advance for 18 seconds, it attempts the next match-specific source. A buffering episode lasting 14 seconds also triggers failover. If every known source fails, the viewer can manually retry; the player refreshes the server-approved list before retrying.
+
+When no local URL exists, the player waits for the remote source API and starts the first returned healthy source automatically. The viewer endpoint returns sources only for live matches and only when their last bot health check is no older than 180 seconds. This freshness window assumes the server worker runs regularly; stale results are intentionally withheld.
+
+These checks improve recovery but are not proof of uninterrupted playback. Actual stream decoding, adaptive bitrate behavior, and source switching must still be validated on Android devices against the provider's real HLS/DASH streams and weak-network conditions.
