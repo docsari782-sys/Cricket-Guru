@@ -28,6 +28,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   final Set<String> _attemptedSources = <String>{};
   final Map<String, String> _sourceIdsByUrl = <String, String>{};
   final Set<String> _startedReported = <String>{};
+  int _failoverCount = 0;
+  bool _pendingRecoveryReport = false;
+  Duration? _pendingSeekPosition;
 
   @override
   void initState() {
@@ -166,7 +169,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
     } else if (type == BetterPlayerEventType.bufferingEnd ||
         type == BetterPlayerEventType.play ||
         type == BetterPlayerEventType.initialized) {
-      if (type == BetterPlayerEventType.play) _reportCurrentSource('started');
+      if (type == BetterPlayerEventType.play) {
+        _reportCurrentSource('started');
+        if (_pendingRecoveryReport) {
+          _reportCurrentSource('recovered');
+          _pendingRecoveryReport = false;
+        }
+        _failoverCount = 0;
+      }
+      if (type == BetterPlayerEventType.initialized &&
+          _pendingSeekPosition != null && !widget.match.isLive) {
+        unawaited(_restorePlaybackPosition());
+      }
       _bufferingTimer?.cancel();
       _resetPlaybackWatchdog();
     } else if (type == BetterPlayerEventType.exception) {
@@ -196,24 +210,54 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
+  Duration? _capturePlaybackPosition() {
+    try {
+      final dynamic value = _controller.videoPlayerController?.value;
+      final dynamic position = value?.position;
+      return position is Duration && position > Duration.zero ? position : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _restorePlaybackPosition() async {
+    final position = _pendingSeekPosition;
+    if (position == null || widget.match.isLive || !mounted) return;
+    _pendingSeekPosition = null;
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (!mounted || _isSwitching) return;
+      await _controller.seekTo(position);
+    } catch (_) {
+      // Some streams are live/DVR-only or do not support seeking.
+    }
+  }
+
   Future<void> _switchToNextSource() async {
     if (_isSwitching || !mounted) return;
     _isSwitching = true;
     _bufferingTimer?.cancel();
+    _pendingSeekPosition ??= widget.match.isLive ? null : _capturePlaybackPosition();
     _resetPlaybackWatchdog();
 
     var nextIndex = _sourceIndex + 1;
     if (nextIndex >= _sources.length) {
-      // Ask the server again: the monitoring bot may have approved a newly
-      // healthy backup since playback started.
-      final refreshed = await StreamSourceService.fetchHealthySourceRecords(widget.match.id);
-      for (final record in refreshed) {
-        final url = record['url'];
-        final sourceId = record['source_id'];
-        if (url != null && sourceId != null) _sourceIdsByUrl[url] = sourceId;
+      // Refresh once the current list is exhausted; newly approved healthy
+      // backups may have appeared while the viewer was watching.
+      try {
+        final refreshed = await StreamSourceService.fetchHealthySourceRecords(widget.match.id);
+        for (final record in refreshed) {
+          final url = record['url'];
+          final sourceId = record['source_id'];
+          if (url != null && sourceId != null) _sourceIdsByUrl[url] = sourceId;
+        }
+        final fresh = refreshed
+            .map((record) => record['url']!)
+            .where((url) => !_attemptedSources.contains(url));
+        _sources = [..._sources, ...fresh].take(20).toList();
+      } catch (_) {
+        // Keep the already-known backup list if the API is temporarily offline.
       }
-      final fresh = refreshed.map((record) => record['url']!).where((url) => !_attemptedSources.contains(url));
-      _sources = [..._sources, ...fresh].take(10).toList();
     }
     if (nextIndex >= _sources.length) {
       _isSwitching = false;
@@ -221,10 +265,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return;
     }
 
-    // Advance before setup so an exception emitted during setup cannot retry
-    // the same failed source recursively.
+    // Exponential backoff limits rapid repeated reconnect attempts.
+    _failoverCount += 1;
+    final delayMs = _failoverCount >= 4 ? 4000 : 500 * (1 << (_failoverCount - 1));
+    await Future<void>.delayed(Duration(milliseconds: delayMs));
+    if (!mounted) {
+      _isSwitching = false;
+      return;
+    }
+
+    // Advance before setup so an exception during setup cannot retry the
+    // same source recursively.
     _sourceIndex = nextIndex;
     _attemptedSources.add(_sources[nextIndex]);
+    _pendingRecoveryReport = true;
     _resetPlaybackWatchdog();
     try {
       await _controller.setupDataSource(_buildDataSource(_sources[nextIndex]));
