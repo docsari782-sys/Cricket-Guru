@@ -15,6 +15,8 @@ import httpx
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from .media_probe import probe_http_media
+
 DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
 ADMIN_TOKEN = os.getenv("CRICFY_ADMIN_TOKEN", "")
 router = APIRouter()
@@ -391,13 +393,11 @@ async def probe_source(url: str):
     try:
         validate_public_url(url)
         async with httpx.AsyncClient(
-            timeout=httpx.Timeout(8.0, connect=4.0), follow_redirects=False
+            timeout=httpx.Timeout(8.0, connect=4.0),
+            limits=httpx.Limits(max_connections=8, max_keepalive_connections=4),
+            follow_redirects=False,
         ) as client:
-            async with client.stream(
-                "GET", url,
-                headers={"Range": "bytes=0-1023", "User-Agent": "CRICFY-TV-Health/1.0"},
-            ) as response:
-                return (True, "") if response.status_code in (200, 206) else (False, f"http_{response.status_code}")
+            return await probe_http_media(client, url)
     except Exception as exc:
         return False, type(exc).__name__
 
