@@ -133,3 +133,19 @@ The stream registration endpoint accepts an optional `quality_urls` object with 
 ```
 
 The player exposes manual quality choices when these direct variant URLs are supplied. For HLS/DASH master manifests, adaptive track selection is enabled and the playback engine can select among renditions advertised by the manifest. Do not invent missing variants: provide only qualities actually published by the provider. A single-bitrate stream cannot be upscaled into genuine HD/Full HD. Every variant must represent the same exact match and source entitlement; a backup source has its own quality map. Existing databases are migrated by adding the optional `quality_urls` column at server startup.
+
+
+## Country channel directory API
+
+The server-backed channel catalogue is available at:
+
+- `GET /v1/channels` — enabled viewer channels; optional `country`, `category`, and `search` query filters.
+- `GET /v1/channels/admin` — full catalogue for authenticated administrators.
+- `POST /v1/channels` — add or update one channel.
+- `PATCH /v1/channels/{channel_id}` — update channel metadata or enable/disable it.
+- `DELETE /v1/channels/{channel_id}` — remove a channel.
+- `POST /v1/channels/import` — bulk import up to 500 channel records.
+
+All write and admin-list endpoints require `Authorization: Bearer $CRICFY_ADMIN_TOKEN`. A channel record contains a stable `channel_id`, name, country, category, optional logo URL, stream URL, stream type (`auto`, `hls`, `dash`, or `mp4`), and enabled state. Stream and logo URLs are restricted to public HTTP(S) hosts; embedded credentials and private/reserved network destinations are rejected.
+
+The Android Channel Directory supports country/category filters, text search, local favorites, channel playback, local storage fallback, M3U text import (including group-title, tvg-logo, and tvg-country metadata), and optional authenticated server save/import/delete. Configure the app's `CRICFY_API_BASE_URL` build-time value to enable server sync. A directory with 300+ entries is supported by the API/UI, but actual channel records must be imported from the administrator's authorized provider playlist or entered by an administrator; no placeholder stream URLs are seeded.
