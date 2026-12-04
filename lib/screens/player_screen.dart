@@ -22,6 +22,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _isSwitching = false;
   bool _allSourcesFailed = false;
   bool _isLoadingRemoteSources = false;
+  bool _isRefreshingChannelHealth = false;
   Timer? _bufferingTimer;
   Timer? _playbackWatchdog;
   Timer? _channelHealthRefreshTimer;
@@ -203,7 +204,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _refreshChannelSourceHealth() async {
-    if (!mounted || !_isChannelMatch || _isSwitching || _allSourcesFailed) return;
+    if (!mounted || !_isChannelMatch || _isSwitching || _allSourcesFailed || _isRefreshingChannelHealth) return;
+    _isRefreshingChannelHealth = true;
     try {
       final records = await ChannelService.fetchChannelSources(_channelId);
       if (!mounted || records.isEmpty || _isSwitching) return;
@@ -248,7 +250,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         return;
       }
 
-      final previousIndex = _sourceIndex;
+      final previousUrl = currentUrl;
       _pendingSeekPosition ??= widget.match.isLive ? null : _capturePlaybackPosition();
       _isSwitching = true;
       _setupFailedDuringSwitch = false;
@@ -263,7 +265,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         if (mounted) setState(() => _allSourcesFailed = false);
         _pendingRecoveryReport = true;
       } catch (_) {
-        _sourceIndex = previousIndex;
+        _sourceIndex = _sources.indexOf(previousUrl);
         _isSwitching = false;
         await _switchToNextSource();
         return;
@@ -275,6 +277,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }
     } catch (_) {
       // A temporary API/network failure must not interrupt a working stream.
+    } finally {
+      _isRefreshingChannelHealth = false;
     }
   }
 
