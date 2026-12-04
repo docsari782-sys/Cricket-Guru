@@ -55,11 +55,19 @@ def add_stream(match_id:str,payload:StreamSourceInput,authorization:str|None=Hea
 
 @router.get("/v1/matches/{match_id}/streams")
 def viewer_streams(match_id:str):
+    # Do not serve old health results: if the bot is offline or monitoring is
+    # stale, the player must not be told that an unverified source is healthy.
+    freshness_cutoff = datetime.now(timezone.utc).timestamp() - 180
+    cutoff = datetime.fromtimestamp(freshness_cutoff, timezone.utc).isoformat()
     with db_connect() as db:
-        if not db.execute("SELECT 1 FROM matches WHERE id=?",(match_id,)).fetchone(): raise HTTPException(404,"Match not found")
+        match = db.execute("SELECT status FROM matches WHERE id=?",(match_id,)).fetchone()
+        if not match: raise HTTPException(404,"Match not found")
+        if match["status"] != "live":
+            return {"match_id":match_id,"sources":[]}
         rows=db.execute("""SELECT source_id,label,url,priority,health,checked_at FROM stream_sources
         WHERE match_id=? AND approved=1 AND enabled=1 AND health='healthy'
-        ORDER BY priority ASC,checked_at DESC LIMIT 10""",(match_id,)).fetchall()
+          AND checked_at IS NOT NULL AND checked_at >= ?
+        ORDER BY priority ASC,checked_at DESC LIMIT 10""",(match_id,cutoff)).fetchall()
     return {"match_id":match_id,"sources":[dict(r) for r in rows]}
 
 class StreamSourceControl(BaseModel):
