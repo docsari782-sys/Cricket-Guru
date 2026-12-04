@@ -1,6 +1,7 @@
 """Server-backed country and category channel directory."""
 from __future__ import annotations
 
+import asyncio
 import hmac
 import ipaddress
 import json
@@ -9,6 +10,8 @@ import socket
 import sqlite3
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
+
+import httpx
 
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -104,6 +107,19 @@ def ensure_schema():
         if "backup_urls" not in columns:
             db.execute("ALTER TABLE channels ADD COLUMN backup_urls TEXT NOT NULL DEFAULT '[]'")
         db.execute("CREATE INDEX IF NOT EXISTS idx_channels_directory ON channels(enabled,country,category,name)")
+        db.execute("""
+          CREATE TABLE IF NOT EXISTS channel_stream_health (
+            channel_id TEXT NOT NULL,
+            stream_url TEXT NOT NULL,
+            health TEXT NOT NULL DEFAULT 'pending',
+            consecutive_failures INTEGER NOT NULL DEFAULT 0,
+            checked_at TEXT,
+            last_error TEXT,
+            PRIMARY KEY(channel_id,stream_url)
+          )
+        """)
+        db.execute("CREATE INDEX IF NOT EXISTS idx_channel_health_status ON channel_stream_health(health,checked_at)")
+
 
 
 def channel_dict(row):
@@ -242,3 +258,123 @@ def import_channels(payload: ChannelImport, authorization: str | None = Header(d
             enabled=excluded.enabled,updated_at=excluded.updated_at
         """, accepted)
     return {"ok": True, "imported": len(accepted)}
+
+
+async def _probe_channel_url(client: httpx.AsyncClient, url: str) -> tuple[bool, str]:
+    try:
+        async with client.stream(
+            "GET", url, headers={"Range": "bytes=0-1023", "Accept": "*/*"}
+        ) as response:
+            if response.status_code < 200 or response.status_code >= 300:
+                return False, f"http_{response.status_code}"
+            first_chunk = b""
+            async for chunk in response.aiter_bytes():
+                first_chunk = chunk[:1024]
+                break
+            if not first_chunk:
+                return False, "empty_response"
+            return True, ""
+    except httpx.TimeoutException:
+        return False, "timeout"
+    except httpx.HTTPError as exc:
+        return False, f"network_error:{type(exc).__name__}"
+    except Exception:
+        return False, "probe_error"
+
+
+async def check_channel_sources() -> dict[str, int]:
+    """Probe enabled channel primary/backups with bounded concurrency."""
+    ensure_schema()
+    with db_connect() as db:
+        rows = db.execute(
+            "SELECT channel_id,stream_url,backup_urls FROM channels WHERE enabled=1 "
+            "ORDER BY updated_at DESC LIMIT 200"
+        ).fetchall()
+    semaphore = asyncio.Semaphore(8)
+    timeout = httpx.Timeout(8.0, connect=4.0)
+    limits = httpx.Limits(max_connections=8, max_keepalive_connections=4)
+    results: list[tuple[str, str, bool, str]] = []
+
+    async with httpx.AsyncClient(
+        timeout=timeout, limits=limits, follow_redirects=False
+    ) as client:
+        async def run_one(channel_id: str, url: str):
+            async with semaphore:
+                ok, error = await _probe_channel_url(client, url)
+                results.append((channel_id, url, ok, error))
+
+        tasks = []
+        for row in rows:
+            try:
+                backups = json.loads(row["backup_urls"] or "[]")
+            except (TypeError, ValueError):
+                backups = []
+            urls = [row["stream_url"], *[item for item in backups if isinstance(item, str)]]
+            for url in dict.fromkeys(urls):
+                if url:
+                    tasks.append(run_one(row["channel_id"], url))
+        if tasks:
+            await asyncio.gather(*tasks)
+
+    checked_at = now()
+    healthy = unhealthy = degraded = 0
+    with db_connect() as db:
+        for channel_id, url, ok, error in results:
+            old = db.execute(
+                "SELECT consecutive_failures FROM channel_stream_health "
+                "WHERE channel_id=? AND stream_url=?",
+                (channel_id, url),
+            ).fetchone()
+            failures = 0 if ok else (old["consecutive_failures"] if old else 0) + 1
+            state = "healthy" if ok else ("unhealthy" if failures >= 2 else "degraded")
+            db.execute("""
+              INSERT INTO channel_stream_health(
+                channel_id,stream_url,health,consecutive_failures,checked_at,last_error
+              ) VALUES(?,?,?,?,?,?)
+              ON CONFLICT(channel_id,stream_url) DO UPDATE SET
+                health=excluded.health,
+                consecutive_failures=excluded.consecutive_failures,
+                checked_at=excluded.checked_at,last_error=excluded.last_error
+            """, (channel_id, url, state, failures, checked_at, error))
+            if state == "healthy":
+                healthy += 1
+            elif state == "degraded":
+                degraded += 1
+            else:
+                unhealthy += 1
+
+    if results:
+        record = f"checked={len(results)};healthy={healthy};degraded={degraded};unhealthy={unhealthy}"
+        # Avoid flooding the event log; one summary per monitoring cycle.
+        with db_connect() as db:
+            db.execute(
+                "INSERT INTO events(level,event,details,created_at) VALUES(?,?,?,?)",
+                ("INFO" if unhealthy == 0 else "WARNING",
+                 "channel_stream_health_cycle", record, checked_at),
+            )
+    return {"checked": len(results), "healthy": healthy,
+            "degraded": degraded, "unhealthy": unhealthy}
+
+
+@router.get("/v1/channels/health/admin")
+def channel_health_admin(authorization: str | None = Header(default=None)):
+    require_admin(authorization)
+    ensure_schema()
+    with db_connect() as db:
+        rows = db.execute("""
+          SELECT c.channel_id,c.name,c.country,c.enabled,
+                 COUNT(h.stream_url) AS source_count,
+                 SUM(CASE WHEN h.health='healthy' THEN 1 ELSE 0 END) AS healthy_count,
+                 SUM(CASE WHEN h.health='degraded' THEN 1 ELSE 0 END) AS degraded_count,
+                 SUM(CASE WHEN h.health='unhealthy' THEN 1 ELSE 0 END) AS unhealthy_count,
+                 MAX(h.checked_at) AS checked_at
+          FROM channels c LEFT JOIN channel_stream_health h ON h.channel_id=c.channel_id
+          GROUP BY c.channel_id ORDER BY c.country,c.name LIMIT 1000
+        """).fetchall()
+    return {"channels": [dict(row) for row in rows]}
+
+
+@router.post("/v1/channels/health/check")
+async def check_channel_health_now(authorization: str | None = Header(default=None)):
+    require_admin(authorization)
+    return {"ok": True, **(await check_channel_sources())}
