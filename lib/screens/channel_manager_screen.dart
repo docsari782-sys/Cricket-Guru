@@ -19,6 +19,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
   final Set<String> _favorites = {};
   bool _loading = true;
   bool _remoteAvailable = false;
+  bool _favoritesOnly = false;
   String _search = '';
   String _country = 'All Countries';
   String _category = 'All Categories';
@@ -393,7 +394,8 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
           (channel['name'] ?? '').toLowerCase().contains(query) ||
           (channel['country'] ?? '').toLowerCase().contains(query) ||
           (channel['category'] ?? '').toLowerCase().contains(query);
-      return matchesCountry && matchesCategory && matchesSearch;
+      final matchesFavorite = !_favoritesOnly || _favorites.contains(_channelId(channel));
+      return matchesCountry && matchesCategory && matchesSearch && matchesFavorite;
     }).toList();
   }
 
@@ -419,8 +421,10 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final countries = ['All Countries', ..._channels.map((e) => e['country'] ?? 'Other').toSet().toList()..sort()];
-    final categories = ['All Categories', ..._channels.map((e) => e['category'] ?? 'Other').toSet().toList()..sort()];
+    final countryValues = _channels.map((e) => e['country'] ?? 'Other').toSet().toList()..sort();
+    final categoryValues = _channels.map((e) => e['category'] ?? 'Other').toSet().toList()..sort();
+    final countries = ['All Countries', ...countryValues];
+    final categories = ['All Categories', ...categoryValues];
     final visible = _visibleChannels;
     return Scaffold(
       backgroundColor: const Color(0xFF0a0d14),
@@ -485,6 +489,11 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               const SizedBox(height: 4),
               Wrap(spacing: 8, children: [
                 OutlinedButton.icon(onPressed: _importM3u, icon: const Icon(Icons.playlist_add), label: const Text('Import M3U')),
+                OutlinedButton.icon(
+                  onPressed: () => setState(() => _favoritesOnly = !_favoritesOnly),
+                  icon: Icon(_favoritesOnly ? Icons.favorite : Icons.favorite_border),
+                  label: Text(_favoritesOnly ? 'All channels' : 'Favorites'),
+                ),
                 OutlinedButton.icon(
                   onPressed: () => setState(() {
                     _country = 'All Countries'; _category = 'All Categories'; _search = ''; _searchController.clear();
