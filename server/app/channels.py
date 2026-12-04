@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hmac
 import ipaddress
+import json
 import os
 import socket
 import sqlite3
@@ -62,6 +63,7 @@ class ChannelInput(BaseModel):
     category: str = Field(default="Other", min_length=1, max_length=80)
     logo_url: str = Field(default="", max_length=2048)
     stream_url: str = Field(min_length=8, max_length=2048)
+    backup_urls: list[str] = Field(default_factory=list, max_length=9)
     stream_type: str = Field(default="auto", pattern=r"^(auto|hls|dash|mp4)$")
     enabled: bool = True
 
@@ -72,6 +74,7 @@ class ChannelPatch(BaseModel):
     category: str | None = Field(default=None, min_length=1, max_length=80)
     logo_url: str | None = Field(default=None, max_length=2048)
     stream_url: str | None = Field(default=None, min_length=8, max_length=2048)
+    backup_urls: list[str] | None = Field(default=None, max_length=9)
     stream_type: str | None = Field(default=None, pattern=r"^(auto|hls|dash|mp4)$")
     enabled: bool | None = None
 
@@ -90,18 +93,26 @@ def ensure_schema():
             category TEXT NOT NULL DEFAULT 'Other',
             logo_url TEXT NOT NULL DEFAULT '',
             stream_url TEXT NOT NULL,
+            backup_urls TEXT NOT NULL DEFAULT '[]',
             stream_type TEXT NOT NULL DEFAULT 'auto',
             enabled INTEGER NOT NULL DEFAULT 1,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
           )
         """)
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(channels)").fetchall()}
+        if "backup_urls" not in columns:
+            db.execute("ALTER TABLE channels ADD COLUMN backup_urls TEXT NOT NULL DEFAULT '[]'")
         db.execute("CREATE INDEX IF NOT EXISTS idx_channels_directory ON channels(enabled,country,category,name)")
 
 
 def channel_dict(row):
     item = dict(row)
     item["enabled"] = bool(item["enabled"])
+    try:
+        item["backup_urls"] = json.loads(item.get("backup_urls") or "[]")
+    except (TypeError, ValueError):
+        item["backup_urls"] = []
     return item
 
 
@@ -147,19 +158,21 @@ def upsert_channel(payload: ChannelInput, authorization: str | None = Header(def
     require_admin(authorization)
     ensure_schema()
     validate_public_url(payload.stream_url)
+    for backup_url in payload.backup_urls:
+        validate_public_url(backup_url)
     if payload.logo_url:
         validate_public_url(payload.logo_url)
     stamp = now()
     with db_connect() as db:
         db.execute("""
-          INSERT INTO channels(channel_id,name,country,category,logo_url,stream_url,stream_type,enabled,created_at,updated_at)
-          VALUES(?,?,?,?,?,?,?,?,?,?)
+          INSERT INTO channels(channel_id,name,country,category,logo_url,stream_url,backup_urls,stream_type,enabled,created_at,updated_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?)
           ON CONFLICT(channel_id) DO UPDATE SET
             name=excluded.name,country=excluded.country,category=excluded.category,
             logo_url=excluded.logo_url,stream_url=excluded.stream_url,
-            stream_type=excluded.stream_type,enabled=excluded.enabled,updated_at=excluded.updated_at
+            backup_urls=excluded.backup_urls,stream_type=excluded.stream_type,enabled=excluded.enabled,updated_at=excluded.updated_at
         """, (payload.channel_id,payload.name,payload.country,payload.category,payload.logo_url,
-              payload.stream_url,payload.stream_type,int(payload.enabled),stamp,stamp))
+              payload.stream_url,json.dumps(payload.backup_urls),payload.stream_type,int(payload.enabled),stamp,stamp))
     return {"ok": True, "channel_id": payload.channel_id}
 
 
@@ -170,6 +183,12 @@ def patch_channel(channel_id: str, payload: ChannelPatch, authorization: str | N
     values = payload.model_dump(exclude_unset=True)
     if "stream_url" in values:
         validate_public_url(values["stream_url"])
+    if "backup_urls" in values:
+        if len(values["backup_urls"]) > 9:
+            raise HTTPException(422, "At most nine backup URLs are allowed")
+        for backup_url in values["backup_urls"]:
+            validate_public_url(backup_url)
+        values["backup_urls"] = json.dumps(values["backup_urls"])
     if values.get("logo_url"):
         validate_public_url(values["logo_url"])
     if not values:
@@ -206,14 +225,16 @@ def import_channels(payload: ChannelImport, authorization: str | None = Header(d
     accepted = []
     for item in payload.channels:
         validate_public_url(item.stream_url)
+        for backup_url in item.backup_urls:
+            validate_public_url(backup_url)
         if item.logo_url:
             validate_public_url(item.logo_url)
         accepted.append((item.channel_id,item.name,item.country,item.category,item.logo_url,
-                         item.stream_url,item.stream_type,int(item.enabled),stamp,stamp))
+                         item.stream_url,json.dumps(item.backup_urls),item.stream_type,int(item.enabled),stamp,stamp))
     with db_connect() as db:
         db.executemany("""
-          INSERT INTO channels(channel_id,name,country,category,logo_url,stream_url,stream_type,enabled,created_at,updated_at)
-          VALUES(?,?,?,?,?,?,?,?,?,?)
+          INSERT INTO channels(channel_id,name,country,category,logo_url,stream_url,backup_urls,stream_type,enabled,created_at,updated_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?)
           ON CONFLICT(channel_id) DO UPDATE SET
             name=excluded.name,country=excluded.country,category=excluded.category,
             logo_url=excluded.logo_url,stream_url=excluded.stream_url,
