@@ -1,0 +1,292 @@
+"""CRICFY TV server-side automation service.
+
+The service is intentionally conservative: a finished match is never deleted
+unless an administrator/source has recorded a recent, explicit verification.
+"""
+from __future__ import annotations
+
+import asyncio
+import hmac
+import logging
+import os
+import sqlite3
+import time
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+from fastapi import Depends, FastAPI, Header, HTTPException
+from pydantic import BaseModel, Field
+
+APP_STARTED = time.time()
+DB_PATH = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
+ADMIN_TOKEN = os.getenv("CRICFY_ADMIN_TOKEN", "")
+WORKER_INTERVAL = max(15, int(os.getenv("CRICFY_WORKER_INTERVAL_SECONDS", "60")))
+VERIFY_MAX_AGE_SECONDS = 6 * 60 * 60
+logger = logging.getLogger("cricfy.bot")
+logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def connect() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(DB_PATH, timeout=20)
+    db.row_factory = sqlite3.Row
+    return db
+
+
+def initialize_database() -> None:
+    with connect() as db:
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS matches (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          sport TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL CHECK(status IN ('upcoming','live','finished')),
+          scheduled_at TEXT,
+          finished_at TEXT,
+          stream_url TEXT NOT NULL DEFAULT '',
+          status_verified INTEGER NOT NULL DEFAULT 0,
+          verification_source TEXT NOT NULL DEFAULT '',
+          verified_at TEXT,
+          updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        );
+        INSERT OR IGNORE INTO settings(key,value) VALUES ('bot_enabled','1');
+        INSERT OR IGNORE INTO settings(key,value) VALUES ('maintenance_mode','0');
+        CREATE TABLE IF NOT EXISTS events (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          level TEXT NOT NULL,
+          event TEXT NOT NULL,
+          details TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        );
+        """)
+
+
+def record_event(level: str, event: str, details: str = "") -> None:
+    with connect() as db:
+        db.execute(
+            "INSERT INTO events(level,event,details,created_at) VALUES(?,?,?,?)",
+            (level, event, details[:2000], utc_now()),
+        )
+
+
+def get_setting(key: str, default: str = "") -> str:
+    with connect() as db:
+        row = db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def set_setting(key: str, value: str) -> None:
+    with connect() as db:
+        db.execute(
+            "INSERT INTO settings(key,value) VALUES(?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, value),
+        )
+
+
+def require_admin(authorization: str | None = Header(default=None)) -> None:
+    if not ADMIN_TOKEN:
+        raise HTTPException(status_code=503, detail="Server admin token is not configured")
+    supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
+    if not hmac.compare_digest(supplied, ADMIN_TOKEN):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+class MatchInput(BaseModel):
+    id: str = Field(min_length=1, max_length=180)
+    title: str = Field(min_length=1, max_length=240)
+    sport: str = Field(default="", max_length=80)
+    status: Literal["upcoming", "live", "finished"]
+    scheduled_at: str | None = None
+    finished_at: str | None = None
+    stream_url: str = Field(default="", max_length=2048)
+
+
+class VerificationInput(BaseModel):
+    verified: bool
+    source: str = Field(min_length=2, max_length=160)
+    note: str = Field(default="", max_length=1000)
+
+
+class BotControlInput(BaseModel):
+    action: Literal["start", "stop", "maintenance_on", "maintenance_off"]
+
+
+async def automation_cycle() -> None:
+    """Perform safe, repeatable maintenance; external verifiers plug in later."""
+    now = datetime.now(timezone.utc)
+    cutoff = (now.timestamp() - 24 * 60 * 60)
+    verify_cutoff = now.timestamp() - VERIFY_MAX_AGE_SECONDS
+    with connect() as db:
+        rows = db.execute(
+            "SELECT id, finished_at, status_verified, verification_source, verified_at "
+            "FROM matches WHERE status='finished'"
+        ).fetchall()
+        deleted = 0
+        awaiting = 0
+        for row in rows:
+            try:
+                finished = datetime.fromisoformat(row["finished_at"]).timestamp() if row["finished_at"] else 0
+                verified_at = datetime.fromisoformat(row["verified_at"]).timestamp() if row["verified_at"] else 0
+            except (TypeError, ValueError):
+                finished, verified_at = 0, 0
+            eligible = (
+                finished > 0
+                and finished <= cutoff
+                and bool(row["status_verified"])
+                and bool(row["verification_source"])
+                and verified_at >= verify_cutoff
+            )
+            if eligible:
+                db.execute("DELETE FROM matches WHERE id=?", (row["id"],))
+                deleted += 1
+            elif finished > 0 and finished <= cutoff:
+                awaiting += 1
+        if deleted:
+            db.execute(
+                "INSERT INTO events(level,event,details,created_at) VALUES(?,?,?,?)",
+                ("INFO", "verified_finished_matches_deleted", str(deleted), utc_now()),
+            )
+        if awaiting:
+            db.execute(
+                "INSERT INTO events(level,event,details,created_at) VALUES(?,?,?,?)",
+                ("WARNING", "finished_matches_waiting_for_verification", str(awaiting), utc_now()),
+            )
+
+
+async def worker_loop() -> None:
+    logger.info("CRICFY automation worker started")
+    while True:
+        try:
+            if get_setting("bot_enabled", "1") == "1":
+                await automation_cycle()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Automation cycle failed")
+            record_event("ERROR", "automation_cycle_failed", "See server log for details")
+        await asyncio.sleep(WORKER_INTERVAL)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    initialize_database()
+    task = asyncio.create_task(worker_loop())
+    app.state.worker_task = task
+    record_event("INFO", "server_started", "Automation service initialized")
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        record_event("INFO", "server_stopped", "Automation service stopped")
+
+
+app = FastAPI(title="CRICFY TV Automation API", version="0.1.0", lifespan=lifespan)
+
+
+@app.get("/health")
+def health():
+    return {
+        "service": "cricfy-tv-automation",
+        "status": "ok",
+        "bot_enabled": get_setting("bot_enabled", "1") == "1",
+        "maintenance_mode": get_setting("maintenance_mode", "0") == "1",
+        "uptime_seconds": int(time.time() - APP_STARTED),
+        "checked_at": utc_now(),
+    }
+
+
+@app.get("/v1/bot/status", dependencies=[Depends(require_admin)])
+def bot_status():
+    with connect() as db:
+        match_count = db.execute("SELECT COUNT(*) AS n FROM matches").fetchone()["n"]
+        pending = db.execute(
+            "SELECT COUNT(*) AS n FROM matches WHERE status='finished' AND status_verified=0"
+        ).fetchone()["n"]
+        recent_events = db.execute(
+            "SELECT level,event,details,created_at FROM events ORDER BY id DESC LIMIT 20"
+        ).fetchall()
+    return {
+        "enabled": get_setting("bot_enabled", "1") == "1",
+        "maintenance_mode": get_setting("maintenance_mode", "0") == "1",
+        "worker_interval_seconds": WORKER_INTERVAL,
+        "matches": match_count,
+        "finished_waiting_for_verification": pending,
+        "recent_events": [dict(row) for row in recent_events],
+    }
+
+
+@app.post("/v1/bot/control", dependencies=[Depends(require_admin)])
+def bot_control(payload: BotControlInput):
+    if payload.action == "start":
+        set_setting("bot_enabled", "1")
+    elif payload.action == "stop":
+        set_setting("bot_enabled", "0")
+    elif payload.action == "maintenance_on":
+        set_setting("maintenance_mode", "1")
+    else:
+        set_setting("maintenance_mode", "0")
+    record_event("INFO", "bot_control", payload.action)
+    return {"ok": True, "action": payload.action}
+
+
+@app.put("/v1/matches", dependencies=[Depends(require_admin)])
+def upsert_match(payload: MatchInput):
+    finished_at = payload.finished_at
+    if payload.status == "finished" and not finished_at:
+        finished_at = utc_now()
+    with connect() as db:
+        db.execute("""
+          INSERT INTO matches(id,title,sport,status,scheduled_at,finished_at,stream_url,updated_at)
+          VALUES(?,?,?,?,?,?,?,?)
+          ON CONFLICT(id) DO UPDATE SET
+            title=excluded.title, sport=excluded.sport, status=excluded.status,
+            scheduled_at=excluded.scheduled_at, finished_at=excluded.finished_at,
+            stream_url=excluded.stream_url, updated_at=excluded.updated_at
+        """, (payload.id, payload.title, payload.sport, payload.status,
+              payload.scheduled_at, finished_at, payload.stream_url, utc_now()))
+    record_event("INFO", "match_upserted", f"{payload.id}:{payload.status}")
+    return {"ok": True, "id": payload.id}
+
+
+@app.post("/v1/matches/{match_id}/verification", dependencies=[Depends(require_admin)])
+def verify_match(match_id: str, payload: VerificationInput):
+    with connect() as db:
+        row = db.execute("SELECT id,status FROM matches WHERE id=?", (match_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Match not found")
+        if row["status"] != "finished":
+            raise HTTPException(status_code=409, detail="Only finished matches can be verified")
+        db.execute(
+            "UPDATE matches SET status_verified=?,verification_source=?,verified_at=?,updated_at=? WHERE id=?",
+            (1 if payload.verified else 0, payload.source if payload.verified else "",
+             utc_now() if payload.verified else None, utc_now(), match_id),
+        )
+    record_event("INFO", "match_verification_updated",
+                 f"{match_id}:verified={payload.verified};source={payload.source};note={payload.note}")
+    return {"ok": True, "id": match_id, "verified": payload.verified}
+
+
+@app.get("/v1/events", dependencies=[Depends(require_admin)])
+def events(limit: int = 50):
+    limit = min(max(limit, 1), 200)
+    with connect() as db:
+        rows = db.execute(
+            "SELECT level,event,details,created_at FROM events ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return {"events": [dict(row) for row in rows]}
