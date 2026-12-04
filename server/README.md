@@ -58,3 +58,14 @@ Firebase synchronization, Telegram integration, ChatGPT API integration, stream 
 The worker checks sources attached to live matches on its normal cycle, with a concurrency limit. It uses a short bounded HTTP range request, does not follow redirects, and rejects local/private/reserved network destinations. Three consecutive probe failures mark a source unhealthy; records are retained for audit and can be re-enabled by an admin update. A successful HTTP probe confirms endpoint reachability only, not that a media decoder can play the stream; client playback feedback and real end-to-end playback tests are still needed.
 
 Register only URLs belonging to the exact match ID. A source must be explicitly approved before it can be returned to viewers. The current registry does not automatically discover new provider URLs or integrate with a particular IPTV panel; those require that provider's documented API and credentials configured securely on the server.
+
+
+## Flutter player source endpoint
+
+Build the Android app with the deployed public API base URL supplied at build time, for example:
+
+```bash
+flutter build apk --release --dart-define=CRICFY_API_BASE_URL=https://YOUR-API-HOST
+```
+
+The player requests `GET /v1/matches/{match_id}/streams` and appends returned healthy URLs to that match's local primary/backup list. The API base URL must be the HTTPS origin (or a configured path prefix), without a trailing endpoint path. If it is not configured or the server is unavailable, the player continues with its locally supplied URLs. Do not put the admin token in the app; the viewer endpoint is read-only and exposes only approved healthy sources.
