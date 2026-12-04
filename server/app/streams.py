@@ -16,6 +16,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from .media_probe import probe_http_media
+from .source_intelligence import source_intelligence
 
 DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
 ADMIN_TOKEN = os.getenv("CRICFY_ADMIN_TOKEN", "")
@@ -164,7 +165,13 @@ def enrich_source(db, match_id: str, row):
     else:
         label = "pending"
     item["reliability_label"] = label
-    # Never mutate enabled/health from anonymous playback reports.
+    item.update(source_intelligence(
+        str(probe_health), sample_count,
+        item["feedback_failed"], item["feedback_stalled"],
+        item["feedback_recovered"],
+    ))
+    # This score is advisory only: it never mutates stored priority,
+    # approval, enabled state, or server probe health.
     return item
 
 
@@ -490,6 +497,7 @@ async def probe_source(url: str):
 
 async def check_live_sources():
     with db_connect() as db:
+        ensure_feedback_schema(db)
         rows = db.execute("""
             SELECT s.match_id,s.source_id,s.url
             FROM stream_sources s JOIN matches m ON m.id=s.match_id
@@ -503,13 +511,14 @@ async def check_live_sources():
             ok, error = await probe_source(row["url"])
             stamp = now()
             with db_connect() as db:
-                old = db.execute(
-                    "SELECT consecutive_failures FROM stream_sources WHERE match_id=? AND source_id=?",
+                previous = db.execute(
+                    "SELECT health,consecutive_failures FROM stream_sources WHERE match_id=? AND source_id=?",
                     (row["match_id"], row["source_id"]),
                 ).fetchone()
-                if old is None:
+                if previous is None:
                     return
-                failures = 0 if ok else int(old["consecutive_failures"]) + 1
+                old_health = str(previous["health"] or "pending")
+                failures = 0 if ok else int(previous["consecutive_failures"] or 0) + 1
                 health = "healthy" if ok else ("unhealthy" if failures >= 3 else "degraded")
                 db.execute("""
                     UPDATE stream_sources
@@ -517,5 +526,16 @@ async def check_live_sources():
                     WHERE match_id=? AND source_id=?
                 """, (health, failures, stamp, error or None, stamp,
                       row["match_id"], row["source_id"]))
+                if health != old_health:
+                    db.execute("""
+                        INSERT INTO stream_health_events
+                        (match_id,source_id,previous_health,current_health,reason,checked_at)
+                        VALUES(?,?,?,?,?,?)
+                    """, (row["match_id"], row["source_id"], old_health, health,
+                          error or ("probe_recovered" if health == "healthy" else "probe_failed"), stamp))
+                db.execute("""
+                    DELETE FROM stream_health_events
+                    WHERE id NOT IN (SELECT id FROM stream_health_events ORDER BY id DESC LIMIT 5000)
+                """)
 
     await asyncio.gather(*(check(row) for row in rows), return_exceptions=True)
