@@ -132,15 +132,9 @@ def channel_dict(row):
         item["backup_urls"] = []
     return item
 
-def viewer_channel_dict(row):
+def viewer_channel_dict(row, health):
     item = channel_dict(row)
     urls = [item["stream_url"], *item["backup_urls"]]
-    with db_connect() as db:
-        health_rows = db.execute(
-            "SELECT stream_url,health FROM channel_stream_health WHERE channel_id=?",
-            (item["channel_id"],),
-        ).fetchall()
-    health = {entry["stream_url"]: entry["health"] for entry in health_rows}
     available = [url for url in dict.fromkeys(urls) if health.get(url) != "unhealthy"]
     if health and not available:
         return None
@@ -179,7 +173,16 @@ def list_channels(
             f"SELECT * FROM channels WHERE {' AND '.join(clauses)} ORDER BY country,category,name LIMIT ?",
             (*args, limit),
         ).fetchall()
-    return {"channels": [item for row in rows if (item := viewer_channel_dict(row)) is not None]}
+        health_rows = db.execute(
+            "SELECT channel_id,stream_url,health FROM channel_stream_health"
+        ).fetchall()
+    health_by_channel: dict[str, dict[str, str]] = {}
+    for entry in health_rows:
+        health_by_channel.setdefault(entry["channel_id"], {})[entry["stream_url"]] = entry["health"]
+    return {"channels": [
+        item for row in rows
+        if (item := viewer_channel_dict(row, health_by_channel.get(row["channel_id"], {}))) is not None
+    ]}
 
 
 @router.get("/v1/channels/admin")
