@@ -133,6 +133,25 @@ def playback_feedback(match_id: str, source_id: str, payload: PlaybackFeedbackIn
             )
         """)
         db.execute("""
+            CREATE INDEX IF NOT EXISTS idx_playback_feedback_source
+            ON playback_feedback(match_id,source_id,event,created_at)
+        """)
+        # Global per-source/event cooldown prevents an untrusted viewer from
+        # flooding telemetry. Reports never directly change source health.
+        previous = db.execute("""
+            SELECT created_at FROM playback_feedback
+            WHERE match_id=? AND source_id=? AND event=?
+            ORDER BY id DESC LIMIT 1
+        """, (match_id, source_id, payload.event)).fetchone()
+        if previous:
+            try:
+                elapsed = (datetime.fromisoformat(stamp) -
+                           datetime.fromisoformat(previous["created_at"])).total_seconds()
+            except ValueError:
+                elapsed = 999
+            if elapsed < 5:
+                return {"ok": True, "accepted": False, "reason": "cooldown"}
+        db.execute("""
             INSERT INTO playback_feedback(match_id,source_id,event,error_code,duration_ms,created_at)
             VALUES(?,?,?,?,?,?)
         """, (match_id, source_id, payload.event, payload.error_code,
