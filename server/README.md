@@ -164,6 +164,9 @@ A first failed probe marks a source `degraded`; two consecutive failures mark it
 
 - `GET /v1/channels/health/admin` — authenticated per-channel source-health summary.
 - `POST /v1/channels/health/check` — authenticated manual bounded health-check batch.
+- The admin health response now includes each source URL, primary/backup role, current health, consecutive failure count, last check time, and latest failure reason. Each channel also includes its recent status-transition/recovery history.
+- The Channel Directory's info icon opens the per-source health detail view; use its Refresh action to reload the server report.
+- Status-transition history records only changes (including recovery), not every repeated probe, and is capped to the newest 5,000 events to limit database growth.
 - Public `GET /v1/channels` omits sources confirmed unhealthy; when the primary is unhealthy it promotes the first remaining source for that channel. Channels with all known feeds unhealthy are hidden from the public directory until a later successful probe restores a feed.
 
 Health records are retained independently of channel records. A probe timeout or one failed check does not immediately remove a feed; the two-failure threshold reduces false positives during transient network problems.
