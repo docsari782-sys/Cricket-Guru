@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import '../services/stream_source_service.dart';
 
 class AdminPanelScreen extends StatefulWidget {
   const AdminPanelScreen({super.key});
@@ -23,6 +24,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   bool isMaintenanceMode = false;
   
   Timer? _statsTimer;
+  bool _streamRequestBusy = false;
+  String _streamAdminToken = '';
 
   @override
   void initState() {
@@ -66,6 +69,147 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   void _triggerBotAction(String action) {
     // বাস্তবে এখানে আপনার টেলিগ্রাম বটের API-তে HTTP POST রিকোয়েস্ট যাবে
     _showSnackBar("Bot Command Sent: $action", Colors.blueAccent);
+  }
+
+
+  Future<void> _manageMatchStreams() async {
+    final matchId = TextEditingController();
+    final sourceId = TextEditingController();
+    final label = TextEditingController();
+    final url = TextEditingController();
+    final priority = TextEditingController(text: '100');
+    final token = TextEditingController(text: _streamAdminToken);
+    bool approved = false;
+    String resultText = '';
+    bool busy = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xFF1c222d),
+          title: const Text('Match Stream Sources', style: TextStyle(color: Colors.white)),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _streamField(matchId, 'Exact Match ID'),
+                  _streamField(token, 'Admin API Token', obscure: true),
+                  const Divider(color: Colors.white24),
+                  _streamField(sourceId, 'Source ID (e.g. tsports-backup)'),
+                  _streamField(label, 'Source Label'),
+                  _streamField(url, 'Stream URL (HTTP/HTTPS)'),
+                  _streamField(priority, 'Priority (1 = highest)', keyboard: TextInputType.number),
+                  CheckboxListTile(
+                    value: approved,
+                    onChanged: (value) => setDialogState(() => approved = value ?? false),
+                    title: const Text('Approve for viewers', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                    activeColor: Colors.green,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                  if (resultText.isNotEmpty)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(resultText, style: const TextStyle(color: Colors.amber, fontSize: 12)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () async {
+                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Match ID and admin token are required.');
+                  return;
+                }
+                setDialogState(() { busy = true; resultText = 'Loading source list...'; });
+                try {
+                  final data = await StreamSourceService.adminRequest(
+                    matchId: matchId.text.trim(),
+                    adminToken: token.text.trim(),
+                  );
+                  final items = (data['sources'] as List? ?? const []);
+                  setDialogState(() => resultText = items.isEmpty
+                      ? 'No sources registered for this match.'
+                      : items.map((item) {
+                          if (item is! Map) return '';
+                          return '${item['label']} • ${item['health']} • priority ${item['priority']}';
+                        }).join('\n'));
+                  _streamAdminToken = token.text.trim();
+                } catch (error) {
+                  setDialogState(() => resultText = error.toString());
+                } finally {
+                  setDialogState(() => busy = false);
+                }
+              },
+              child: const Text('Load Sources'),
+            ),
+            ElevatedButton(
+              onPressed: busy ? null : () async {
+                final p = int.tryParse(priority.text.trim());
+                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty ||
+                    sourceId.text.trim().isEmpty || label.text.trim().isEmpty ||
+                    url.text.trim().isEmpty || p == null) {
+                  setDialogState(() => resultText = 'Fill all source fields and enter a valid priority.');
+                  return;
+                }
+                setDialogState(() { busy = true; resultText = 'Saving source...'; });
+                try {
+                  await StreamSourceService.adminRequest(
+                    matchId: matchId.text.trim(),
+                    adminToken: token.text.trim(),
+                    sourceId: sourceId.text.trim(),
+                    label: label.text.trim(),
+                    url: url.text.trim(),
+                    priority: p,
+                    approved: approved,
+                  );
+                  _streamAdminToken = token.text.trim();
+                  setDialogState(() => resultText = 'Source saved. Bot will check it on its next cycle.');
+                  _showSnackBar('Stream source saved for exact match.', Colors.green);
+                } catch (error) {
+                  setDialogState(() => resultText = error.toString());
+                } finally {
+                  setDialogState(() => busy = false);
+                }
+              },
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
+              child: const Text('Add / Update Source', style: TextStyle(color: Colors.black)),
+            ),
+          ],
+        ),
+      ),
+    );
+    matchId.dispose();
+    sourceId.dispose();
+    label.dispose();
+    url.dispose();
+    priority.dispose();
+    token.dispose();
+  }
+
+  Widget _streamField(TextEditingController controller, String hint,
+      {bool obscure = false, TextInputType keyboard = TextInputType.text}) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 9),
+      child: TextField(
+        controller: controller,
+        obscureText: obscure,
+        keyboardType: keyboard,
+        style: const TextStyle(color: Colors.white, fontSize: 13),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: const TextStyle(color: Colors.white54, fontSize: 12),
+          filled: true,
+          fillColor: const Color(0xFF10151e),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+        ),
+      ),
+    );
   }
 
   @override
@@ -217,6 +361,50 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
 
             const SizedBox(height: 24),
+
+
+            const SizedBox(height: 24),
+            const Text(
+              'Match Stream Source Manager',
+              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1c222d),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.white12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'প্রতিটি ম্যাচের Primary ও Backup URL আলাদাভাবে যোগ করুন। Match ID না মিললে সোর্স যোগ হবে না।',
+                    style: TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: _manageMatchStreams,
+                      icon: const Icon(Icons.playlist_add_link, color: Colors.black),
+                      label: const Text('Manage Match Sources',
+                          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.amber,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  const Text(
+                    'Admin token শুধু এই সেশনে মেমোরিতে থাকে; অ্যাপের কোডে সংরক্ষণ করা হয় না।',
+                    style: TextStyle(color: Colors.white38, fontSize: 10),
+                  ),
+                ],
+              ),
+            ),
 
             // ==========================================
             // 🌟 ৪. অ্যাপ সেটিংস
