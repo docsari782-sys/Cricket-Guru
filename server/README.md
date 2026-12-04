@@ -178,6 +178,13 @@ A first failed probe marks a source `degraded`; two consecutive failures mark it
 Health records are retained independently of channel records. A probe timeout or one failed check does not immediately remove a feed; the two-failure threshold reduces false positives during transient network problems.
 
 
+## Detailed live stream health and recovery diagnostics
+
+The Main Admin Panel's Live Match Stream Sources section now lists up to 12 enabled live sources, prioritizing degraded/unhealthy or viewer-warning entries. Each source card shows its match and source identifiers, reliability label, consecutive server-probe failures, last probe timestamp, and latest probe error. It also displays the rolling 15-minute player telemetry counts for started, stalled, failed, and recovered events, plus the sample count and advisory feedback score when available.
+
+Server probe state and player feedback remain separate signals. The feedback score is diagnostic only; anonymous viewer reports do not automatically disable a source, change approval, or override the authoritative server probe. The dashboard refreshes through the existing authenticated health-summary request. This view is limited to the first 12 rows returned by the API and is not a complete historical event log; use the bounded failure-analytics report for longer-window aggregates.
+
+
 ## Main Admin Panel: separate stream and channel health
 
 The main Flutter Admin Panel now loads three independent authenticated monitoring views after the server connection is established:
