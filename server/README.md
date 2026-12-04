@@ -154,3 +154,16 @@ The Android Channel Directory supports country/category filters, text search, lo
 ### Channel primary and backup playback
 
 Each channel may store one primary `stream_url` and up to nine channel-specific `backup_urls`. Backup URLs are returned with the viewer channel record and can be entered in the Android Channel Directory as one URL per line. The Player tries the primary first, then the channel's own backups using its bounded retry/backoff and playback-stall detection. Do not mix URLs from different channels or events. Backups must be valid, publicly reachable HTTP(S) feeds for the same channel and service entitlement. Existing channel databases are migrated automatically with an empty backup list.
+
+
+### Channel stream health monitoring
+
+The 24/7 worker probes enabled channel primary and backup feeds on each automation cycle. Checks use a short bounded HTTP GET with a byte-range request, an 8-second timeout, no redirects, and concurrency limited to eight requests. The worker rotates through the least-recently-checked feeds in bounded batches (`CRICFY_CHANNEL_PROBE_BATCH_SIZE`, default 40, maximum 200) so a large directory does not create an unbounded burst of requests.
+
+A first failed probe marks a source `degraded`; two consecutive failures mark it `unhealthy`. A successful probe restores it to `healthy`. This is a reachability check, not proof that a video decoder can play the feed or that the channel content is correct. The player still performs playback-level stall/error detection and same-channel backup failover.
+
+- `GET /v1/channels/health/admin` — authenticated per-channel source-health summary.
+- `POST /v1/channels/health/check` — authenticated manual bounded health-check batch.
+- Public `GET /v1/channels` omits sources confirmed unhealthy; when the primary is unhealthy it promotes the first remaining source for that channel. Channels with all known feeds unhealthy are hidden from the public directory until a later successful probe restores a feed.
+
+Health records are retained independently of channel records. A probe timeout or one failed check does not immediately remove a feed; the two-failure threshold reduces false positives during transient network problems.
