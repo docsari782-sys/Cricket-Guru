@@ -32,6 +32,15 @@ VERIFIER_CHECK_INTERVAL_SECONDS = max(60, int(os.getenv("CRICFY_VERIFIER_CHECK_I
 logger = logging.getLogger("cricfy.bot")
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 
+WORKER_STATE = {
+    "running": False,
+    "cycle_count": 0,
+    "cycle_started_at": None,
+    "last_cycle_at": None,
+    "last_cycle_duration_ms": None,
+    "last_error": None,
+}
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -246,18 +255,35 @@ async def automation_cycle() -> None:
 
 async def worker_loop() -> None:
     logger.info("CRICFY automation worker started")
-    while True:
-        try:
-            if get_setting("bot_enabled", "1") == "1":
-                await automation_cycle()
-                await check_live_sources()
-                await check_channel_sources()
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("Automation cycle failed")
-            record_event("ERROR", "automation_cycle_failed", "See server log for details")
-        await asyncio.sleep(WORKER_INTERVAL)
+    WORKER_STATE["running"] = True
+    record_event("INFO", "worker_started", "Background automation worker is running")
+    try:
+        while True:
+            try:
+                if get_setting("bot_enabled", "1") == "1":
+                    started = time.monotonic()
+                    WORKER_STATE["cycle_started_at"] = utc_now()
+                    await automation_cycle()
+                    await check_live_sources()
+                    await check_channel_sources()
+                    WORKER_STATE["cycle_count"] += 1
+                    WORKER_STATE["last_cycle_at"] = utc_now()
+                    WORKER_STATE["last_cycle_duration_ms"] = int((time.monotonic() - started) * 1000)
+                    WORKER_STATE["last_error"] = None
+                    record_event("INFO", "worker_cycle_completed",
+                                 f"cycle={WORKER_STATE['cycle_count']};duration_ms={WORKER_STATE['last_cycle_duration_ms']}")
+                else:
+                    WORKER_STATE["cycle_started_at"] = None
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                WORKER_STATE["last_error"] = type(exc).__name__
+                logger.exception("Automation cycle failed")
+                record_event("ERROR", "automation_cycle_failed", "See server log for details")
+            await asyncio.sleep(WORKER_INTERVAL)
+    finally:
+        WORKER_STATE["running"] = False
+        record_event("WARNING", "worker_stopped", "Background automation worker stopped")
 
 
 @asynccontextmanager
@@ -304,10 +330,27 @@ def bot_status():
         recent_events = db.execute(
             "SELECT level,event,details,created_at FROM events ORDER BY id DESC LIMIT 20"
         ).fetchall()
+    last_cycle_at = WORKER_STATE["last_cycle_at"]
+    seconds_since_last_cycle = None
+    if last_cycle_at:
+        try:
+            seconds_since_last_cycle = max(
+                0, int((datetime.now(timezone.utc) -
+                        datetime.fromisoformat(last_cycle_at)).total_seconds())
+            )
+        except ValueError:
+            pass
     return {
         "enabled": get_setting("bot_enabled", "1") == "1",
         "maintenance_mode": get_setting("maintenance_mode", "0") == "1",
+        "worker_running": WORKER_STATE["running"],
         "worker_interval_seconds": WORKER_INTERVAL,
+        "cycle_count": WORKER_STATE["cycle_count"],
+        "cycle_started_at": WORKER_STATE["cycle_started_at"],
+        "last_cycle_at": last_cycle_at,
+        "last_cycle_duration_ms": WORKER_STATE["last_cycle_duration_ms"],
+        "seconds_since_last_cycle": seconds_since_last_cycle,
+        "last_error": WORKER_STATE["last_error"],
         "matches": match_count,
         "finished_waiting_for_verification": pending,
         "recent_events": [dict(row) for row in recent_events],
