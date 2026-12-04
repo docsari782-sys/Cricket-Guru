@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/match_model.dart';
 import '../widgets/side_drawer.dart';
 import 'player_screen.dart';
@@ -24,6 +25,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String _category = 'All Sports';
   String _searchText = '';
   bool _favoritesOnly = false;
+  static const String _favoritesStorageKey = 'cricfy_tv_favorite_match_ids_v1';
 
   final List<MatchModel> matches = [
     MatchModel(
@@ -46,9 +48,28 @@ class _HomeScreenState extends State<HomeScreen> {
 
   final Set<String> _favoriteMatches = {};
 
+  Future<void> _loadFavorites() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList(_favoritesStorageKey) ?? <String>[];
+    if (!mounted) return;
+    setState(() {
+      _favoriteMatches
+        ..clear()
+        ..addAll(saved);
+    });
+  }
+
+  Future<void> _saveFavorites() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_favoritesStorageKey, _favoriteMatches.toList());
+  }
+
+  bool _isToday(MatchModel match) => match.occursOn(DateTime.now());
+
   @override
   void initState() {
     super.initState();
+    _loadFavorites();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() => _liveSeconds++);
     });
@@ -68,9 +89,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   bool _isCricket(MatchModel match) =>
-      match.title.toLowerCase().contains('cricket');
+      (match.sport.isNotEmpty ? match.sport : match.title).toLowerCase().contains('cricket');
   bool _isFootball(MatchModel match) =>
-      match.title.toLowerCase().contains('football');
+      (match.sport.isNotEmpty ? match.sport : match.title).toLowerCase().contains('football');
 
   List<MatchModel> get _visibleMatches {
     return matches.where((match) {
@@ -78,16 +99,16 @@ class _HomeScreenState extends State<HomeScreen> {
           (_category == 'Cricket' && _isCricket(match)) ||
           (_category == 'Football' && _isFootball(match));
       final filterMatches = _matchFilter == 'All' ||
-          (_matchFilter == 'Live' && match.isLive) ||
-          (_matchFilter == 'Upcoming' && !match.isLive) ||
-          (_matchFilter == 'Today' && !match.isLive) ||
-          (_matchFilter == 'Finished' && false);
+          (_matchFilter == 'Live' && match.isLive && !match.isFinished) ||
+          (_matchFilter == 'Upcoming' && match.isUpcoming) ||
+          (_matchFilter == 'Today' && _isToday(match)) ||
+          (_matchFilter == 'Finished' && match.isFinished);
       final searchMatches = _searchText.isEmpty ||
           match.title.toLowerCase().contains(_searchText.toLowerCase()) ||
           match.team1.toLowerCase().contains(_searchText.toLowerCase()) ||
           match.team2.toLowerCase().contains(_searchText.toLowerCase());
       final favoriteMatches = !_favoritesOnly ||
-          _favoriteMatches.contains(match.title);
+          _favoriteMatches.contains(match.id);
       return categoryMatches && filterMatches && searchMatches && favoriteMatches;
     }).toList();
   }
@@ -178,8 +199,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _matchCard(MatchModel match) {
-    final live = match.isLive;
-    final favorite = _favoriteMatches.contains(match.title);
+    final live = match.isLive && !match.isFinished;
+    final favorite = _favoriteMatches.contains(match.id);
     return GestureDetector(
       onTap: () => Navigator.push(
         context,
@@ -220,13 +241,16 @@ class _HomeScreenState extends State<HomeScreen> {
                 const Spacer(),
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  onPressed: () => setState(() {
-                    if (favorite) {
-                      _favoriteMatches.remove(match.title);
-                    } else {
-                      _favoriteMatches.add(match.title);
-                    }
-                  }),
+                  onPressed: () async {
+                    setState(() {
+                      if (favorite) {
+                        _favoriteMatches.remove(match.id);
+                      } else {
+                        _favoriteMatches.add(match.id);
+                      }
+                    });
+                    await _saveFavorites();
+                  },
                   icon: Icon(favorite ? Icons.favorite : Icons.favorite_border,
                     color: favorite ? Colors.redAccent : Colors.white70),
                 ),
@@ -242,10 +266,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 Expanded(
                   child: Column(
                     children: [
-                      Text(live ? _formattedTime : '08:00 PM',
-                        style: TextStyle(color: live ? Colors.redAccent : orange,
-                          fontSize: 17, fontWeight: FontWeight.bold)),
-                      Text(live ? 'LIVE NOW' : 'UPCOMING',
+                      Text(match.isFinished ? 'FINISHED' : (live ? _formattedTime : match.time),
+                        style: TextStyle(color: match.isFinished ? Colors.white54 : (live ? Colors.redAccent : orange),
+                          fontSize: 15, fontWeight: FontWeight.bold)),
+                      Text(match.isFinished ? 'FULL TIME' : (live ? 'LIVE NOW' : 'UPCOMING'),
                         style: const TextStyle(color: Colors.white70, fontSize: 10)),
                     ],
                   ),
@@ -302,8 +326,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final liveMatches = _visibleMatches.where((m) => m.isLive).toList();
-    final upcomingMatches = _visibleMatches.where((m) => !m.isLive).toList();
+    final liveMatches = _visibleMatches.where((m) => m.isLive && !m.isFinished).toList();
+    final upcomingMatches = _visibleMatches.where((m) => m.isUpcoming).toList();
+    final finishedMatches = _visibleMatches.where((m) => m.isFinished).toList();
 
     return Scaffold(
       backgroundColor: background,
@@ -406,6 +431,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       if (upcomingMatches.isNotEmpty) ...[
                         _sectionTitle('Upcoming Matches', Icons.local_fire_department),
                         ...upcomingMatches.map(_matchCard),
+                      ],
+                      if (finishedMatches.isNotEmpty) ...[
+                        _sectionTitle('Finished Matches', Icons.check_circle),
+                        ...finishedMatches.map(_matchCard),
                       ],
                       if (_visibleMatches.isEmpty)
                         const Padding(
