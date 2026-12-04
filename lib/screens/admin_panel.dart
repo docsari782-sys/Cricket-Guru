@@ -63,29 +63,31 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   Future<void> _refreshServerHealth() async {
     if (_healthBusy) return;
     _healthBusy = true;
+    if (mounted) setState(() {});
     final stopwatch = Stopwatch()..start();
     try {
       final health = await StreamSourceService.fetchServerHealth();
       stopwatch.stop();
-      Map<String, dynamic>? streamSummary;
-      if (_streamAdminToken.isNotEmpty) {
-        streamSummary = await StreamSourceService.fetchStreamHealthSummary(
-          adminToken: _streamAdminToken,
-        );
-      }
       if (!mounted) return;
       setState(() {
         _serverHealth = health;
-        if (streamSummary != null) _streamHealth = streamSummary;
         _serverPing = stopwatch.elapsed;
         _healthCheckedAt = DateTime.now();
         _healthError = null;
       });
+      if (_streamAdminToken.isNotEmpty) {
+        final streamSummary = await StreamSourceService.fetchStreamHealthSummary(
+          adminToken: _streamAdminToken,
+        );
+        if (!mounted) return;
+        setState(() => _streamHealth = streamSummary);
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() => _healthError = error.toString());
     } finally {
       _healthBusy = false;
+      if (mounted) setState(() {});
     }
   }
 
