@@ -381,7 +381,7 @@ async def check_channel_sources() -> dict[str, int]:
     ensure_schema()
     with db_connect() as db:
         rows = db.execute(
-            "SELECT channel_id,stream_url,backup_urls,http_headers FROM channels WHERE enabled=1 "
+            "SELECT channel_id,stream_url,backup_urls,http_headers,source_headers FROM channels WHERE enabled=1 "
             "ORDER BY updated_at DESC LIMIT 1000"
         ).fetchall()
     semaphore = asyncio.Semaphore(8)
