@@ -93,7 +93,7 @@ The player reports source-specific `started`, `stalled`, and `failed` events to:
 
 `POST /v1/matches/{match_id}/streams/{source_id}/playback-feedback`
 
-The endpoint accepts an optional bounded `error_code` and `duration_ms`. Source IDs are returned with the healthy source list and are restricted to URL-safe identifier characters. Feedback is stored in a capped diagnostic table, with a five-second per-match/source/event cooldown. It is not used by itself to mark a source unhealthy or disable it; the server-side health probe remains authoritative. Feedback requests are best-effort and never block playback.
+The endpoint accepts an optional bounded `error_code` and `duration_ms`. Source IDs are returned with the healthy source list and are restricted to URL-safe identifier characters. Feedback is stored in a capped diagnostic table, with a five-second per-match/source/event cooldown. It is not used by itself to mark a source unhealthy or disable it; the server-side health probe remains authoritative. The Flutter player classifies exposed player exception text into bounded diagnostic codes: `network_timeout`, `server_http_error`, `invalid_media`, `decoder_error`, or `unknown_player_error`. These labels are best-effort hints based on platform/player error text, not definitive root-cause diagnosis; platform versions may expose incomplete or different messages. They are telemetry only and do not automatically disable sources or override server health probes. Feedback requests are best-effort and never block playback.
 
 
 
