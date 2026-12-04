@@ -21,11 +21,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _isSwitching = false;
   bool _allSourcesFailed = false;
   Timer? _bufferingTimer;
+  final Set<String> _attemptedSources = <String>{};
 
   @override
   void initState() {
     super.initState();
     _sources = widget.match.orderedStreamUrls.toList();
+    if (_sources.isNotEmpty) _attemptedSources.add(_sources.first);
     final config = const BetterPlayerConfiguration(
       aspectRatio: 16 / 9,
       fit: BoxFit.contain,
@@ -92,7 +94,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _isSwitching = true;
     _bufferingTimer?.cancel();
 
-    final nextIndex = _sourceIndex + 1;
+    var nextIndex = _sourceIndex + 1;
+    if (nextIndex >= _sources.length) {
+      // Ask the server again: the monitoring bot may have approved a newly
+      // healthy backup since playback started.
+      final refreshed = await StreamSourceService.fetchHealthySources(widget.match.id);
+      final fresh = refreshed.where((url) => !_attemptedSources.contains(url));
+      _sources = [..._sources, ...fresh];
+    }
     if (nextIndex >= _sources.length) {
       _isSwitching = false;
       if (mounted) setState(() => _allSourcesFailed = true);
@@ -102,6 +111,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // Advance before setup so an exception emitted during setup cannot retry
     // the same failed source recursively.
     _sourceIndex = nextIndex;
+    _attemptedSources.add(_sources[nextIndex]);
     try {
       await _controller.setupDataSource(_buildDataSource(_sources[nextIndex]));
       if (mounted) setState(() => _allSourcesFailed = false);
