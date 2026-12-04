@@ -44,7 +44,7 @@ class MatchModel {
         httpHeaders = Map.unmodifiable({
           for (final entry in httpHeaders.entries)
             if (const {'User-Agent', 'Referer', 'Origin', 'Accept'}.contains(entry.key) &&
-                entry.value.length <= 512 && !entry.value.contains('\\r') && !entry.value.contains('\\n') && entry.value.trim().isNotEmpty)
+                entry.value.length <= 512 && !entry.value.contains('\r') && !entry.value.contains('\n') && entry.value.trim().isNotEmpty)
               entry.key: entry.value.trim(),
         });
 
