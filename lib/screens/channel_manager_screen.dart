@@ -71,9 +71,9 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     'url': (item['stream_url'] ?? item['url'] ?? '').toString(),
     'stream_type': (item['stream_type'] ?? 'auto').toString(),
     'backup_urls': item['backup_urls'] is List ? (item['backup_urls'] as List).whereType<String>().join('\n') : (item['backup_urls'] ?? '').toString(),
-    'user_agent': ((item['http_headers'] is Map ? item['http_headers'] as Map : const {})['User-Agent'] ?? '').toString(),
-    'referer': ((item['http_headers'] is Map ? item['http_headers'] as Map : const {})['Referer'] ?? '').toString(),
-    'origin': ((item['http_headers'] is Map ? item['http_headers'] as Map : const {})['Origin'] ?? '').toString(),
+    'user_agent': ((item['http_headers'] is Map ? item['http_headers'] as Map : const {})['User-Agent'] ?? item['user_agent'] ?? '').toString(),
+    'referer': ((item['http_headers'] is Map ? item['http_headers'] as Map : const {})['Referer'] ?? item['referer'] ?? '').toString(),
+    'origin': ((item['http_headers'] is Map ? item['http_headers'] as Map : const {})['Origin'] ?? item['origin'] ?? '').toString(),
   };
 
   Future<void> _loadChannels() async {
