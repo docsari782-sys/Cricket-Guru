@@ -21,6 +21,7 @@ from .source_intelligence import (
     annotate_failover_candidate,
     build_priority_proposal,
     failover_recommendation_key,
+    historical_domain_metrics,
     playback_duration_metrics,
     source_intelligence,
 )
@@ -51,6 +52,14 @@ def ensure_feedback_schema(db):
           duration_ms INTEGER,
           created_at TEXT NOT NULL
         )
+    """)
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(playback_feedback)")}
+    if "source_host" not in columns:
+        # Do not attribute old rows: the URL may have changed since their event.
+        db.execute("ALTER TABLE playback_feedback ADD COLUMN source_host TEXT")
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_playback_feedback_host
+        ON playback_feedback(source_host,created_at)
     """)
     db.execute("""
         CREATE INDEX IF NOT EXISTS idx_playback_feedback_source
@@ -175,9 +184,34 @@ def feedback_metrics(db, match_id: str, source_id: str):
     }
 
 
-def enrich_source(db, match_id: str, row):
+def historical_domain_index(db):
+    """Build a bounded 90-day domain history from feedback URL snapshots."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
+    rows = db.execute("""
+        SELECT source_host,match_id,event,COUNT(*) AS amount
+        FROM playback_feedback
+        WHERE source_host IS NOT NULL AND source_host!='' AND created_at>=?
+        GROUP BY source_host,match_id,event
+        LIMIT 5000
+    """, (cutoff,)).fetchall()
+    index = {}
+    for row in rows:
+        index.setdefault(str(row["source_host"]).lower(), []).append({
+            "match_id": row["match_id"],
+            "event": row["event"],
+            "amount": int(row["amount"] or 0),
+        })
+    return index
+
+
+def enrich_source(db, match_id: str, row, history_index=None):
     item = dict(row)
     item.update(feedback_metrics(db, match_id, item["source_id"]))
+    parsed_host = urlsplit(str(item.get("url") or "")).hostname
+    history = historical_domain_metrics(
+        history_index or {}, parsed_host.lower() if parsed_host else None, match_id,
+    )
+    item.update(history)
     probe_health = item.get("health", "pending")
     sample_count = item["feedback_sample_count"]
     failures = item["feedback_failed"] + item["feedback_stalled"]
@@ -196,6 +230,9 @@ def enrich_source(db, match_id: str, row):
         str(probe_health), sample_count,
         item["feedback_failed"], item["feedback_stalled"],
         item["feedback_recovered"],
+        historical_domain_score=history["historical_domain_score"],
+        historical_domain_sample_count=history["historical_domain_sample_count"],
+        historical_domain_match_count=history["historical_domain_match_count"],
     ))
     # This score is advisory only: it never mutates stored priority,
     # approval, enabled state, or server probe health.
@@ -292,12 +329,14 @@ def playback_feedback(match_id: str, source_id: str, payload: PlaybackFeedbackIn
     stamp = now()
     with db_connect() as db:
         row = db.execute(
-            "SELECT 1 FROM stream_sources WHERE match_id=? AND source_id=? AND enabled=1",
+            "SELECT url FROM stream_sources WHERE match_id=? AND source_id=? AND enabled=1",
             (match_id, source_id),
         ).fetchone()
         if not row:
             raise HTTPException(404, detail="Stream source not found")
         ensure_feedback_schema(db)
+        parsed_host = urlsplit(str(row["url"])).hostname
+        source_host = parsed_host.lower().rstrip(".") if parsed_host else None
         previous = db.execute("""
             SELECT created_at FROM playback_feedback
             WHERE match_id=? AND source_id=? AND event=?
@@ -312,9 +351,11 @@ def playback_feedback(match_id: str, source_id: str, payload: PlaybackFeedbackIn
             if elapsed < 5:
                 return {"ok": True, "accepted": False, "reason": "cooldown"}
         db.execute("""
-            INSERT INTO playback_feedback(match_id,source_id,event,error_code,duration_ms,created_at)
-            VALUES(?,?,?,?,?,?)
-        """, (match_id, source_id, payload.event, payload.error_code, payload.duration_ms, stamp))
+            INSERT INTO playback_feedback
+              (match_id,source_id,event,error_code,duration_ms,created_at,source_host)
+            VALUES(?,?,?,?,?,?,?)
+        """, (match_id, source_id, payload.event, payload.error_code,
+              payload.duration_ms, stamp, source_host))
         db.execute("""
             DELETE FROM playback_feedback
             WHERE id NOT IN (SELECT id FROM playback_feedback ORDER BY id DESC LIMIT 5000)
@@ -332,7 +373,8 @@ def admin_streams(match_id: str, authorization: str | None = Header(default=None
                    checked_at,last_error,quality_urls
             FROM stream_sources WHERE match_id=? ORDER BY priority
         """, (match_id,)).fetchall()
-        sources = [enrich_source(db, match_id, row) for row in rows]
+        history_index = historical_domain_index(db)
+        sources = [enrich_source(db, match_id, row, history_index) for row in rows]
         for source in sources:
             try:
                 source["quality_urls"] = json.loads(source.pop("quality_urls") or "{}")
@@ -369,7 +411,8 @@ def match_stream_recommendations(
             ORDER BY priority ASC
             LIMIT 50
         """, (match_id,)).fetchall()
-        candidates = [enrich_source(db, match_id, row) for row in rows]
+        history_index = historical_domain_index(db)
+        candidates = [enrich_source(db, match_id, row, history_index) for row in rows]
 
     candidates = [annotate_failover_candidate(item, cutoff) for item in candidates]
     candidates.sort(key=failover_recommendation_key)
@@ -405,7 +448,8 @@ def create_stream_priority_proposal(
             ORDER BY priority ASC
             LIMIT 50
         """, (match_id,)).fetchall()
-        candidates = [enrich_source(db, match_id, row) for row in rows]
+        history_index = historical_domain_index(db)
+        candidates = [enrich_source(db, match_id, row, history_index) for row in rows]
         candidates = [annotate_failover_candidate(item, cutoff) for item in candidates]
         proposal = build_priority_proposal(candidates, minimum_feedback_samples=5)
         if len(proposal) < 2:
@@ -616,7 +660,7 @@ def stream_health_summary(authorization: str | None = Header(default=None)):
     admin(authorization)
     with db_connect() as db:
         rows = db.execute("""
-            SELECT s.match_id,s.source_id,s.label,s.priority,s.enabled,s.health,
+            SELECT s.match_id,s.source_id,s.label,s.url,s.priority,s.enabled,s.health,
                    s.consecutive_failures,s.checked_at,s.last_error
             FROM stream_sources s
             JOIN matches m ON m.id=s.match_id
@@ -624,7 +668,8 @@ def stream_health_summary(authorization: str | None = Header(default=None)):
             ORDER BY s.match_id,s.priority
             LIMIT 500
         """).fetchall()
-        sources = [enrich_source(db, row["match_id"], row) for row in rows]
+        history_index = historical_domain_index(db)
+        sources = [enrich_source(db, row["match_id"], row, history_index) for row in rows]
     counts = {}
     for source in sources:
         label = source["reliability_label"]
