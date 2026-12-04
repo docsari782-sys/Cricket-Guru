@@ -17,6 +17,7 @@ from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
+CHANNEL_PROBE_BATCH_SIZE = max(1, min(200, int(os.getenv("CRICFY_CHANNEL_PROBE_BATCH_SIZE", "40"))))
 ADMIN_TOKEN = os.getenv("CRICFY_ADMIN_TOKEN", "")
 router = APIRouter()
 
@@ -131,6 +132,27 @@ def channel_dict(row):
         item["backup_urls"] = []
     return item
 
+def viewer_channel_dict(row):
+    item = channel_dict(row)
+    urls = [item["stream_url"], *item["backup_urls"]]
+    with db_connect() as db:
+        health_rows = db.execute(
+            "SELECT stream_url,health FROM channel_stream_health WHERE channel_id=?",
+            (item["channel_id"],),
+        ).fetchall()
+    health = {entry["stream_url"]: entry["health"] for entry in health_rows}
+    available = [url for url in dict.fromkeys(urls) if health.get(url) != "unhealthy"]
+    if health and not available:
+        return None
+    if available:
+        item["stream_url"] = available[0]
+        item["backup_urls"] = available[1:]
+    item["health_status"] = (
+        "healthy" if any(health.get(url) == "healthy" for url in available)
+        else "pending"
+    )
+    return item
+
 
 @router.get("/v1/channels")
 def list_channels(
@@ -157,7 +179,7 @@ def list_channels(
             f"SELECT * FROM channels WHERE {' AND '.join(clauses)} ORDER BY country,category,name LIMIT ?",
             (*args, limit),
         ).fetchall()
-    return {"channels": [channel_dict(row) for row in rows]}
+    return {"channels": [item for row in rows if (item := viewer_channel_dict(row)) is not None]}
 
 
 @router.get("/v1/channels/admin")
@@ -288,12 +310,31 @@ async def check_channel_sources() -> dict[str, int]:
     with db_connect() as db:
         rows = db.execute(
             "SELECT channel_id,stream_url,backup_urls FROM channels WHERE enabled=1 "
-            "ORDER BY updated_at DESC LIMIT 200"
+            "ORDER BY updated_at DESC LIMIT 1000"
         ).fetchall()
     semaphore = asyncio.Semaphore(8)
     timeout = httpx.Timeout(8.0, connect=4.0)
     limits = httpx.Limits(max_connections=8, max_keepalive_connections=4)
     results: list[tuple[str, str, bool, str]] = []
+    candidates: list[tuple[str, str, str | None]] = []
+    with db_connect() as db:
+        checked = {
+            (entry["channel_id"], entry["stream_url"]): entry["checked_at"]
+            for entry in db.execute(
+                "SELECT channel_id,stream_url,checked_at FROM channel_stream_health"
+            ).fetchall()
+        }
+    for row in rows:
+        try:
+            backups = json.loads(row["backup_urls"] or "[]")
+        except (TypeError, ValueError):
+            backups = []
+        urls = [row["stream_url"], *[item for item in backups if isinstance(item, str)]]
+        for url in dict.fromkeys(urls):
+            if url:
+                candidates.append((row["channel_id"], url, checked.get((row["channel_id"], url))))
+    candidates.sort(key=lambda item: item[2] or "")
+    candidates = candidates[:CHANNEL_PROBE_BATCH_SIZE]
 
     async with httpx.AsyncClient(
         timeout=timeout, limits=limits, follow_redirects=False
@@ -303,18 +344,7 @@ async def check_channel_sources() -> dict[str, int]:
                 ok, error = await _probe_channel_url(client, url)
                 results.append((channel_id, url, ok, error))
 
-        tasks = []
-        for row in rows:
-            try:
-                backups = json.loads(row["backup_urls"] or "[]")
-            except (TypeError, ValueError):
-                backups = []
-            urls = [row["stream_url"], *[item for item in backups if isinstance(item, str)]]
-            for url in dict.fromkeys(urls):
-                if url:
-                    tasks.append(run_one(row["channel_id"], url))
-        if tasks:
-            await asyncio.gather(*tasks)
+        await asyncio.gather(*(run_one(channel_id, url) for channel_id, url, _ in candidates))
 
     checked_at = now()
     healthy = unhealthy = degraded = 0
