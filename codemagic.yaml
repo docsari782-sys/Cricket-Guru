@@ -94,9 +94,9 @@ workflows:
           -keep class * extends androidx.work.InputMerger { <init>(); }
           """
           existing = rules.read_text() if rules.exists() else ""
-          for line in required.splitlines():
-              if line and line not in existing:
-                  existing += line + "\\n"
+          for rule in required.splitlines():
+              if rule and rule not in existing:
+                  existing += rule + "\n"
           rules.write_text(existing)
 
           candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
@@ -104,12 +104,12 @@ workflows:
           if build_file is None:
               raise SystemExit("Android app Gradle build file was not found")
           source = build_file.read_text()
-          release = re.search(r"release\\s*\\{", source)
+          release = re.search(r"release\s*\{", source)
           if not release:
               raise SystemExit("Could not find release buildType in " + str(build_file))
           tail = source[release.end():]
           if "proguardFiles" not in tail.split("}", 1)[0]:
-              line = '\\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")'
+              line = '\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")'
               source = source[:release.end()] + line + source[release.end():]
               build_file.write_text(source)
           print("Added WorkManager/Room constructor keep rules")
