@@ -223,6 +223,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           final score = source['feedback_score'];
           final reliabilityScore = source['reliability_score'] ?? '—';
           final priorityAdvice = (source['priority_advice'] ?? 'collect_more_health_data').toString();
+          final recoveredAverageMs = source['feedback_recovered_average_duration_ms'];
+          final failureAverageMs = source['feedback_failure_average_duration_ms'];
           final stateColor = state == 'healthy' ? Colors.greenAccent
               : state == 'probe_unhealthy' ? Colors.redAccent
               : state == 'probe_degraded' || state == 'viewer_reports_weak'
@@ -262,6 +264,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     style: const TextStyle(color: Colors.white70, fontSize: 9)),
                 Text('Feedback samples: $samples'
                     '${score == null ? '' : ' • Feedback score: $score'}',
+                    style: const TextStyle(color: Colors.white38, fontSize: 9)),
+                Text('Avg playback before recovery: ${recoveredAverageMs ?? '—'} ms'
+                    ' • Before failure/stall: ${failureAverageMs ?? '—'} ms',
                     style: const TextStyle(color: Colors.white38, fontSize: 9)),
                 Text('Reliability score: $reliabilityScore / 100 • $priorityAdvice',
                     style: const TextStyle(color: Colors.amberAccent, fontSize: 9)),
