@@ -555,6 +555,29 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     });
   }
 
+  String _classifyPlayerError(Object error) {
+    final message = error.toString().toLowerCase();
+    if (message.contains('timeout') || message.contains('timed out') ||
+        message.contains('socketexception') || message.contains('connection reset') ||
+        message.contains('connection refused') || message.contains('network is unreachable')) {
+      return 'network_timeout';
+    }
+    if (message.contains('http 4') || message.contains('http 5') ||
+        message.contains('status code') || message.contains('responsecode')) {
+      return 'server_http_error';
+    }
+    if (message.contains('format') || message.contains('demux') ||
+        message.contains('no stream') || message.contains('invalid data') ||
+        message.contains('unsupported container')) {
+      return 'invalid_media';
+    }
+    if (message.contains('decoder') || message.contains('codec') ||
+        message.contains('mediacodec') || message.contains('render')) {
+      return 'decoder_error';
+    }
+    return 'unknown_player_error';
+  }
+
   void _reportCurrentSource(String event, {String errorCode = ''}) {
     if (_sourceIndex < 0 || _sourceIndex >= _sources.length) return;
     final sourceId = _sourceIdsByUrl[_sources[_sourceIndex]];
@@ -605,7 +628,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _bufferingTimer?.cancel();
       _resetPlaybackWatchdog();
     } else if (type == BetterPlayerEventType.exception) {
-      _reportCurrentSource('failed', errorCode: 'player_exception');
+      _reportCurrentSource('failed', errorCode: _classifyPlayerError(event));
       _bufferingTimer?.cancel();
       if (_isSwitching) {
         _setupFailedDuringSwitch = true;
