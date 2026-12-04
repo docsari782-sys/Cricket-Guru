@@ -46,6 +46,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   final Map<String, String> _activePlaybackUrls = <String, String>{};
   final Map<String, Set<String>> _qualityFallbackAttempts = <String, Set<String>>{};
   final Set<String> _startedReported = <String>{};
+  final Map<String, DateTime> _sourcePlaybackStartedAt = <String, DateTime>{};
   int _failoverCount = 0;
   bool _pendingRecoveryReport = false;
   bool _setupFailedDuringSwitch = false;
@@ -285,6 +286,12 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       // A source that has played continuously for 45 seconds is considered
       // recovered. Permit previously failed same-match sources to be retried
       // later, in case the network/provider endpoint has recovered too.
+      if (_pendingRecoveryReport) {
+        // Count recovery only after the replacement source/rendition has
+        // played continuously for the full stability window.
+        _reportCurrentSource('recovered');
+        _pendingRecoveryReport = false;
+      }
       _attemptedSources
         ..clear()
         ..addAll(currentUrl == null ? const <String>[] : <String>[currentUrl]);
@@ -582,12 +589,24 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (_sourceIndex < 0 || _sourceIndex >= _sources.length) return;
     final sourceId = _sourceIdsByUrl[_sources[_sourceIndex]];
     if (sourceId == null) return; // Bundled URLs are not registered server sources.
-    if (event == 'started' && !_startedReported.add(sourceId)) return;
+    if (event == 'started') {
+      _sourcePlaybackStartedAt.putIfAbsent(sourceId, DateTime.now);
+      if (!_startedReported.add(sourceId)) return;
+    }
+    int? durationMs;
+    if (event == 'failed' || event == 'stalled' || event == 'recovered') {
+      final startedAt = _sourcePlaybackStartedAt.remove(sourceId);
+      if (startedAt != null) {
+        durationMs = DateTime.now().difference(startedAt).inMilliseconds
+            .clamp(0, 600000).toInt();
+      }
+    }
     unawaited(StreamSourceService.reportPlaybackFeedback(
       matchId: widget.match.id,
       sourceId: sourceId,
       event: event,
       errorCode: errorCode,
+      durationMs: durationMs,
     ));
   }
 
@@ -614,10 +633,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         _cancelNetworkRecovery();
         _scheduleStablePlaybackReset();
         _reportCurrentSource('started');
-        if (_pendingRecoveryReport) {
-          _reportCurrentSource('recovered');
-          _pendingRecoveryReport = false;
-        }
         _failoverCount = 0;
         _lastRecoveryAttemptAt = null;
       }
