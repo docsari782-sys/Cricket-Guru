@@ -109,3 +109,27 @@ Feedback history is bounded to the latest 5,000 events. The score is diagnostic 
 The Android player now applies bounded exponential reconnect delays (500 ms, 1 s, 2 s, then up to 4 s) between backup attempts, refreshes the approved healthy source list when its current candidates are exhausted, and records a recovery event when playback resumes on a backup. For non-live/on-demand playback, it attempts to restore the previous playback position after a source switch when the replacement stream supports seeking. Live streams do not receive a blind seek because independent live playlists can have different timeline offsets.
 
 A source setup exception is tracked during the switch so the player can move on to the next candidate instead of treating a failed setup as success. These are client-side recovery improvements, not a guarantee of gapless switching. Validate with real provider HLS/DASH streams and Android devices; no build or device playback test is implied by this code change.
+
+
+## Stream quality profiles (240p–1080p)
+
+The stream registration endpoint accepts an optional `quality_urls` object with only these labels: `240p`, `360p`, `480p`, `720p`, and `1080p`. Each value must be a public HTTP(S) URL. Example request body:
+
+```json
+{
+  "source_id": "match-primary",
+  "label": "Primary licensed feed",
+  "url": "https://provider.example/live/master.m3u8",
+  "priority": 1,
+  "approved": true,
+  "quality_urls": {
+    "240p": "https://provider.example/live/240.m3u8",
+    "360p": "https://provider.example/live/360.m3u8",
+    "480p": "https://provider.example/live/480.m3u8",
+    "720p": "https://provider.example/live/720.m3u8",
+    "1080p": "https://provider.example/live/1080.m3u8"
+  }
+}
+```
+
+The player exposes manual quality choices when these direct variant URLs are supplied. For HLS/DASH master manifests, adaptive track selection is enabled and the playback engine can select among renditions advertised by the manifest. Do not invent missing variants: provide only qualities actually published by the provider. A single-bitrate stream cannot be upscaled into genuine HD/Full HD. Every variant must represent the same exact match and source entitlement; a backup source has its own quality map. Existing databases are migrated by adding the optional `quality_urls` column at server startup.
