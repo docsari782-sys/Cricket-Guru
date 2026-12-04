@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 import 'package:flutter/material.dart';
 import '../services/stream_source_service.dart';
 import 'channel_manager_screen.dart';
@@ -15,42 +14,115 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   // ==========================================
   // 🚀 ১. রিয়েল-টাইম ডাটা ভেরিয়েবল
   // ==========================================
-  int totalAppOnline = 4521;
-  int totalWatchingStream = 12450;
-  int activeServers = 12;
-  int deadServers = 2;
-  String serverPing = "24ms";
-  
   bool isBotOnline = true;
   bool isMaintenanceMode = false;
-  
-  Timer? _statsTimer;
-  bool _streamRequestBusy = false;
+
+  Timer? _healthTimer;
   String _streamAdminToken = '';
+  Map<String, dynamic>? _serverHealth;
+  Map<String, dynamic>? _streamHealth;
+  Duration? _serverPing;
+  DateTime? _healthCheckedAt;
+  bool _healthBusy = false;
+  String? _healthError;
 
   @override
   void initState() {
     super.initState();
-    // ডাটা আপডেট সিমুলেশন (বাস্তবে Firebase/API StreamBuilder ব্যবহার করবেন)
-    _statsTimer = Timer.periodic(const Duration(seconds: 2), (timer) {
-      if (mounted) {
-        setState(() {
-          totalAppOnline += Random().nextInt(15) - 5;
-          totalWatchingStream += Random().nextInt(25) - 10;
-          serverPing = "${Random().nextInt(20) + 15}ms";
-          
-          // সংখ্যা যেন নেগেটিভ না হয়
-          if (totalAppOnline < 0) totalAppOnline = 0;
-          if (totalWatchingStream < 0) totalWatchingStream = 0;
-        });
-      }
+    _healthTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (_streamAdminToken.isNotEmpty) _refreshServerHealth();
     });
   }
 
   @override
   void dispose() {
-    _statsTimer?.cancel();
+    _healthTimer?.cancel();
     super.dispose();
+  }
+
+  int _sourceCount(String key) {
+    final counts = _streamHealth?['by_reliability'];
+    if (counts is! Map) return 0;
+    final value = counts[key];
+    return value is num ? value.toInt() : int.tryParse('$value') ?? 0;
+  }
+
+  int get _healthySourceCount => _sourceCount('healthy');
+  int get _unhealthySourceCount =>
+      _sourceCount('probe_unhealthy') + _sourceCount('probe_degraded');
+  String get _serverUptime {
+    final raw = _serverHealth?['uptime_seconds'];
+    if (raw is! num) return '—';
+    final duration = Duration(seconds: raw.toInt());
+    final hours = duration.inHours;
+    final minutes = duration.inMinutes.remainder(60);
+    final seconds = duration.inSeconds.remainder(60);
+    return hours > 0 ? '${hours}h ${minutes}m' : '${minutes}m ${seconds}s';
+  }
+
+  Future<void> _refreshServerHealth() async {
+    if (_healthBusy) return;
+    _healthBusy = true;
+    final stopwatch = Stopwatch()..start();
+    try {
+      final health = await StreamSourceService.fetchServerHealth();
+      stopwatch.stop();
+      Map<String, dynamic>? streamSummary;
+      if (_streamAdminToken.isNotEmpty) {
+        streamSummary = await StreamSourceService.fetchStreamHealthSummary(
+          adminToken: _streamAdminToken,
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        _serverHealth = health;
+        if (streamSummary != null) _streamHealth = streamSummary;
+        _serverPing = stopwatch.elapsed;
+        _healthCheckedAt = DateTime.now();
+        _healthError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _healthError = error.toString());
+    } finally {
+      _healthBusy = false;
+    }
+  }
+
+  Future<void> _connectServerHealth() async {
+    if (_streamAdminToken.isNotEmpty) {
+      await _refreshServerHealth();
+      return;
+    }
+    final token = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF1c222d),
+        title: const Text('Connect Server Health', style: TextStyle(color: Colors.white)),
+        content: _streamField(token, 'Admin API Token', obscure: true),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              if (token.text.trim().isEmpty) {
+                _showSnackBar('Admin API token is required.', Colors.orange);
+                return;
+              }
+              _streamAdminToken = token.text.trim();
+              Navigator.pop(dialogContext);
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
+            child: const Text('Connect', style: TextStyle(color: Colors.black)),
+          ),
+        ],
+      ),
+    );
+    token.dispose();
+    if (_streamAdminToken.isNotEmpty) await _refreshServerHealth();
   }
 
   // ==========================================
@@ -503,15 +575,20 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             // 🌟 ১. লাইভ স্ট্যাটস কার্ড
             // ==========================================
             const Text(
-              'Live App Statistics',
+              'System Overview',
               style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 12),
             Row(
               children: [
-                _buildStatCard('App Online', '$totalAppOnline', Icons.people, Colors.blueAccent),
+                _buildStatCard(
+                  'API Status',
+                  (_serverHealth?['status'] ?? 'Not connected').toString().toUpperCase(),
+                  Icons.cloud_done,
+                  _serverHealth?['status'] == 'ok' ? Colors.greenAccent : Colors.orangeAccent,
+                ),
                 const SizedBox(width: 12),
-                _buildStatCard('Watching Stream', '$totalWatchingStream', Icons.live_tv, Colors.redAccent),
+                _buildStatCard('Server Uptime', _serverUptime, Icons.timer, Colors.blueAccent),
               ],
             ),
 
@@ -534,11 +611,41 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               ),
               child: Column(
                 children: [
-                  _buildServerRow('Active Stream Servers', '$activeServers', Colors.greenAccent),
+                  _buildServerRow('Healthy Live Sources', _streamHealth == null ? '—' : '$_healthySourceCount', Colors.greenAccent),
                   const Divider(color: Colors.white10, height: 20),
-                  _buildServerRow('Dead Servers (Auto Removed)', '$deadServers', Colors.redAccent),
+                  _buildServerRow('Unhealthy / Degraded Sources', _streamHealth == null ? '—' : '$_unhealthySourceCount', Colors.redAccent),
                   const Divider(color: Colors.white10, height: 20),
-                  _buildServerRow('API Response Ping', serverPing, Colors.amber),
+                  _buildServerRow('Measured API Response', _serverPing == null ? '—' : '${_serverPing!.inMilliseconds}ms', Colors.amber),
+                  const Divider(color: Colors.white10, height: 20),
+                  _buildServerRow('Automation Bot', _serverHealth == null ? '—' : (_serverHealth!['bot_enabled'] == true ? 'Enabled' : 'Disabled'), Colors.blueAccent),
+                  if (_healthCheckedAt != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text('Last checked: ${_healthCheckedAt!.toLocal()}',
+                            style: const TextStyle(color: Colors.white38, fontSize: 10)),
+                      ),
+                    ),
+                  if (_healthError != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(_healthError!, style: const TextStyle(color: Colors.redAccent, fontSize: 11)),
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: _healthBusy ? null : _connectServerHealth,
+                      icon: Icon(_healthBusy ? Icons.sync : Icons.cloud_sync, color: Colors.black),
+                      label: Text(_healthBusy ? 'Checking...' : (_streamAdminToken.isEmpty ? 'Connect / Check Server' : 'Refresh Server Health'),
+                          style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+                      style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
+                    ),
+                  ),
                 ],
               ),
             ),
