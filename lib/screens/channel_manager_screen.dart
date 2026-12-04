@@ -30,6 +30,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
   final _categoryController = TextEditingController(text: 'Sports');
   final _logoController = TextEditingController();
   final _urlController = TextEditingController();
+  final _backupUrlsController = TextEditingController();
   final _idController = TextEditingController();
   final _playlistController = TextEditingController();
   final _searchController = TextEditingController();
@@ -44,7 +45,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
   void dispose() {
     for (final controller in [
       _nameController, _countryController, _categoryController,
-      _logoController, _urlController, _idController,
+      _logoController, _urlController, _backupUrlsController, _idController,
       _playlistController, _searchController,
     ]) {
       controller.dispose();
@@ -63,6 +64,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     'logo': (item['logo_url'] ?? item['logo'] ?? '').toString(),
     'url': (item['stream_url'] ?? item['url'] ?? '').toString(),
     'stream_type': (item['stream_type'] ?? 'auto').toString(),
+    'backup_urls': item['backup_urls'] is List ? (item['backup_urls'] as List).whereType<String>().join('\\n') : (item['backup_urls'] ?? '').toString(),
   };
 
   Future<void> _loadChannels() async {
@@ -184,6 +186,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     _categoryController.text = old?['category'] ?? 'Sports';
     _logoController.text = old?['logo'] ?? '';
     _urlController.text = old?['url'] ?? '';
+    _backupUrlsController.text = old?['backup_urls'] ?? '';
 
     final result = await showDialog<bool>(
       context: context,
@@ -200,7 +203,8 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               _field(_countryController, 'Country *'),
               _field(_categoryController, 'Category (Sports, News, Movies...)'),
               _field(_logoController, 'Logo image URL (optional)'),
-              _field(_urlController, 'Stream URL (M3U8 / MPD / URL) *'),
+              _field(_urlController, 'Primary Stream URL (M3U8 / MPD / URL) *'),
+              _field(_backupUrlsController, 'Backup URLs (one URL per line, max 9)'),
               if (_adminToken.isEmpty)
                 const Text('No admin token: changes will be saved on this device only.',
                     style: TextStyle(color: Colors.amber, fontSize: 11)),
@@ -231,6 +235,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       'category': _categoryController.text.trim().isEmpty ? 'Other' : _categoryController.text.trim(),
       'logo': _logoController.text.trim(),
       'url': _urlController.text.trim(),
+      'backup_urls': _backupUrlsController.text.split(RegExp(r'\\r?\\n')).map((value) => value.trim()).where((value) => value.isNotEmpty).take(9).join('\\n'),
       'stream_type': _urlController.text.trim().toLowerCase().contains('.mpd') ? 'dash' :
           _urlController.text.trim().toLowerCase().contains('.m3u8') ? 'hls' : 'auto',
     };
@@ -246,6 +251,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
             'category': channel['category'],
             'logo_url': channel['logo'],
             'stream_url': channel['url'],
+            'backup_urls': (channel['backup_urls'] ?? '').split('\\n').where((value) => value.isNotEmpty).toList(),
             'stream_type': channel['stream_type'],
             'enabled': true,
           },
@@ -414,6 +420,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         isLive: true,
         time: 'LIVE',
         streamUrl: channel['url'] ?? '',
+        backupStreamUrls: (channel['backup_urls'] ?? '').split('\\n').where((value) => value.trim().isNotEmpty).toList(),
         sport: 'Channel',
       ),
     )));
