@@ -79,3 +79,33 @@ def failover_recommendation_key(item: dict) -> tuple:
         int(item.get("priority") or 0),
         str(item.get("source_id") or ""),
     )
+
+
+
+def playback_duration_metrics(rows) -> dict:
+    """Summarize bounded per-event duration aggregates for operator diagnostics."""
+    by_event = {str(row["event"]): row for row in rows}
+    recovered = by_event.get("recovered")
+    failed = by_event.get("failed")
+    stalled = by_event.get("stalled")
+    recovered_total = int((recovered or {}).get("total_duration_ms") or 0)
+    failure_total = sum(
+        int((item or {}).get("total_duration_ms") or 0)
+        for item in (failed, stalled)
+    )
+    recovered_avg = (recovered or {}).get("average_duration_ms")
+    failure_avgs = [
+        float(item["average_duration_ms"])
+        for item in (failed, stalled)
+        if item is not None and item.get("average_duration_ms") is not None
+    ]
+    return {
+        "feedback_recovered_total_duration_ms": recovered_total,
+        "feedback_recovered_average_duration_ms": (
+            round(float(recovered_avg)) if recovered_avg is not None else None
+        ),
+        "feedback_failure_total_duration_ms": failure_total,
+        "feedback_failure_average_duration_ms": (
+            round(sum(failure_avgs) / len(failure_avgs)) if failure_avgs else None
+        ),
+    }
