@@ -83,6 +83,37 @@ workflows:
               raise SystemExit("Could not update compileSdk in better_player_enhanced Android Gradle file")
           print("Configured plugin compile SDK 36:", ", ".join(changed))
           PY
+      - name: Add WorkManager startup crash keep rules
+        script: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          rules = Path("android/app/proguard-rules.pro")
+          required = """-keep class * extends androidx.room.RoomDatabase { <init>(); }
+          -keep class * extends androidx.work.InputMerger { <init>(); }
+          """
+          existing = rules.read_text() if rules.exists() else ""
+          for line in required.splitlines():
+              if line and line not in existing:
+                  existing += line + "\\n"
+          rules.write_text(existing)
+
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          build_file = next((p for p in candidates if p.exists()), None)
+          if build_file is None:
+              raise SystemExit("Android app Gradle build file was not found")
+          source = build_file.read_text()
+          release = re.search(r"release\\s*\\{", source)
+          if not release:
+              raise SystemExit("Could not find release buildType in " + str(build_file))
+          tail = source[release.end():]
+          if "proguardFiles" not in tail.split("}", 1)[0]:
+              line = '\\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")'
+              source = source[:release.end()] + line + source[release.end():]
+              build_file.write_text(source)
+          print("Added WorkManager/Room constructor keep rules")
+          PY
       - name: Analyze Flutter project
         script: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Build release APK
