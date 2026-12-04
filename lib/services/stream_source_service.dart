@@ -363,6 +363,75 @@ class StreamSourceService {
     }
   }
 
+  static Future<Map<String, dynamic>> createPriorityProposal({
+    required String matchId,
+    required String adminToken,
+  }) async {
+    final uri = _endpoint(
+      '/v1/matches/${Uri.encodeComponent(matchId)}/streams/priority-proposals',
+    );
+    return _priorityProposalRequest(uri, adminToken, method: 'POST');
+  }
+
+  static Future<Map<String, dynamic>> fetchPriorityProposals({
+    required String matchId,
+    required String adminToken,
+  }) async {
+    final uri = _endpoint(
+      '/v1/matches/${Uri.encodeComponent(matchId)}/streams/priority-proposals',
+    );
+    return _priorityProposalRequest(uri, adminToken);
+  }
+
+  static Future<Map<String, dynamic>> decidePriorityProposal({
+    required String matchId,
+    required String proposalId,
+    required String adminToken,
+    required bool approve,
+    String note = '',
+  }) async {
+    final uri = _endpoint(
+      '/v1/matches/${Uri.encodeComponent(matchId)}/streams/priority-proposals/'
+      '${Uri.encodeComponent(proposalId)}/decision',
+    );
+    return _priorityProposalRequest(
+      uri,
+      adminToken,
+      method: 'POST',
+      body: {'decision': approve ? 'approve' : 'reject', 'note': note},
+    );
+  }
+
+  static Future<Map<String, dynamic>> _priorityProposalRequest(
+    Uri uri,
+    String adminToken, {
+    String method = 'GET',
+    Map<String, dynamic>? body,
+  }) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = method == 'POST'
+          ? await client.postUrl(uri).timeout(const Duration(seconds: 6))
+          : await client.getUrl(uri).timeout(const Duration(seconds: 6));
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      if (body != null) {
+        request.headers.contentType = ContentType.json;
+        request.write(jsonEncode(body));
+      }
+      final response = await request.close().timeout(const Duration(seconds: 20));
+      final responseBody = await response.transform(utf8.decoder).join();
+      final decoded = responseBody.isEmpty ? <String, dynamic>{} : jsonDecode(responseBody);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final message = decoded is Map ? decoded['detail'] : null;
+        throw Exception(message ?? 'Priority proposal request failed (${response.statusCode}).');
+      }
+      return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   static Future<Map<String, dynamic>> checkMatchStreamsNow({
     required String matchId,
     required String adminToken,
