@@ -50,6 +50,30 @@ class ChannelService {
     }
   }
 
+  static Future<List<Map<String, dynamic>>> fetchChannelSources(String channelId) async {
+    if (!isConfigured) return const [];
+    final uri = _endpoint('/v1/channels/${Uri.encodeComponent(channelId)}/sources');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.getUrl(uri).timeout(const Duration(seconds: 6));
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(const Duration(seconds: 10));
+      final body = await response.transform(utf8.decoder).join();
+      if (response.statusCode == 404) return const [];
+      if (response.statusCode != 200) {
+        throw Exception('Channel source refresh failed (${response.statusCode}).');
+      }
+      final decoded = jsonDecode(body);
+      if (decoded is! Map || decoded['sources'] is! List) return const [];
+      return (decoded['sources'] as List)
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList(growable: false);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   static Future<Map<String, dynamic>> adminRequest({
     required String token,
     required String action,
