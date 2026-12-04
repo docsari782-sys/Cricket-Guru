@@ -152,7 +152,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       ? 'No sources registered for this match.'
                       : items.map((item) {
                           if (item is! Map) return '';
-                          return '${item['label']} • ${item['health']} • priority ${item['priority']}';
+                          final qualities = item['quality_urls'] is Map
+                              ? (item['quality_urls'] as Map).keys.join(', ')
+                              : '';
+                          return '${item['label']} • ${item['health']} • priority ${item['priority']}'
+                              '${qualities.isEmpty ? '' : ' • Quality: $qualities'}';
                         }).join('\n'));
                   _streamAdminToken = token.text.trim();
                 } catch (error) {
