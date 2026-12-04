@@ -56,7 +56,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       channel['id'] ?? channel['url'] ?? channel['name'] ?? '';
 
   Map<String, String> _normalize(Map item) => {
-    'id': (item['channel_id'] ?? item['id'] ?? '').toString(),
+    'id': (item['channel_id'] ?? item['id'] ?? 'local-${(item['name'] ?? 'channel').toString().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}').toString(),
     'name': (item['name'] ?? '').toString(),
     'country': (item['country'] ?? 'Bangladesh').toString(),
     'category': (item['category'] ?? 'Other').toString(),
@@ -178,7 +178,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
 
   Future<void> _showChannelForm({int? editIndex}) async {
     final old = editIndex == null ? null : _channels[editIndex];
-    _idController.text = old?['id'] ?? '';
+    _idController.text = old?['id'] ?? 'local-${(old?['name'] ?? 'channel')!.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}';
     _nameController.text = old?['name'] ?? '';
     _countryController.text = old?['country'] ?? 'Bangladesh';
     _categoryController.text = old?['category'] ?? 'Sports';
