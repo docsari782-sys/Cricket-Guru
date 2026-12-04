@@ -100,6 +100,53 @@ def control_stream(match_id: str, source_id: str, payload: StreamSourceControl,
     return {"ok": True, "match_id": match_id, "source_id": source_id}
 
 
+
+class PlaybackFeedbackInput(BaseModel):
+    event: str = Field(pattern="^(started|stalled|failed|recovered)$")
+    error_code: str = Field(default="", max_length=80)
+    duration_ms: int | None = Field(default=None, ge=0, le=600000)
+
+
+@router.post("/v1/matches/{match_id}/streams/{source_id}/playback-feedback")
+def playback_feedback(match_id: str, source_id: str, payload: PlaybackFeedbackInput):
+    """Accept bounded anonymous telemetry; a single viewer cannot disable a source."""
+    stamp = now()
+    with db_connect() as db:
+        row = db.execute(
+            "SELECT 1 FROM stream_sources WHERE match_id=? AND source_id=? AND enabled=1",
+            (match_id, source_id),
+        ).fetchone()
+        if not row:
+            raise HTTPException(404, detail="Stream source not found")
+        # One report per source/event per client-network window is not possible
+        # without identity; aggregate only server-side and never alter health
+        # from client feedback alone. Store a capped event trail for diagnostics.
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS playback_feedback (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              match_id TEXT NOT NULL,
+              source_id TEXT NOT NULL,
+              event TEXT NOT NULL,
+              error_code TEXT NOT NULL DEFAULT '',
+              duration_ms INTEGER,
+              created_at TEXT NOT NULL
+            )
+        """)
+        db.execute("""
+            INSERT INTO playback_feedback(match_id,source_id,event,error_code,duration_ms,created_at)
+            VALUES(?,?,?,?,?,?)
+        """, (match_id, source_id, payload.event, payload.error_code,
+              payload.duration_ms, stamp))
+        db.execute("""
+            DELETE FROM playback_feedback
+            WHERE id NOT IN (
+              SELECT id FROM playback_feedback
+              ORDER BY id DESC LIMIT 5000
+            )
+        """)
+    return {"ok": True}
+
+
 @router.get("/v1/matches/{match_id}/streams/admin")
 def admin_streams(match_id:str,authorization:str|None=Header(default=None)):
     admin(authorization)
