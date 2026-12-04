@@ -161,6 +161,58 @@ class StreamSourceService {
     }
   }
 
+  static Future<Map<String, dynamic>> fetchBotStatus({
+    required String adminToken,
+  }) async {
+    final uri = _endpoint('/v1/bot/status');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.getUrl(uri).timeout(const Duration(seconds: 6));
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(const Duration(seconds: 10));
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = body.isEmpty ? <String, dynamic>{} : jsonDecode(body);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final message = decoded is Map ? decoded['detail'] : null;
+        throw Exception(message ?? 'Bot status request failed (${response.statusCode}).');
+      }
+      if (decoded is! Map<String, dynamic> || decoded['recent_events'] is! List) {
+        throw const FormatException('Invalid bot status response.');
+      }
+      return decoded;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<Map<String, dynamic>> controlBot({
+    required String adminToken,
+    required String action,
+  }) async {
+    if (!const {'start', 'stop', 'maintenance_on', 'maintenance_off'}.contains(action)) {
+      throw ArgumentError.value(action, 'action', 'Unsupported bot control action.');
+    }
+    final uri = _endpoint('/v1/bot/control');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.postUrl(uri).timeout(const Duration(seconds: 6));
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode({'action': action}));
+      final response = await request.close().timeout(const Duration(seconds: 10));
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = body.isEmpty ? <String, dynamic>{} : jsonDecode(body);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final message = decoded is Map ? decoded['detail'] : null;
+        throw Exception(message ?? 'Bot control failed (${response.statusCode}).');
+      }
+      return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   static Future<Map<String, dynamic>> fetchServerHealth() async {
     final uri = _endpoint('/health');
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
