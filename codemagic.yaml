@@ -29,28 +29,28 @@ workflows:
           content = build_file.read_text()
           if build_file.suffix == ".kts":
               updated, count = re.subn(
-                  r"compileSdk\s*=\s*flutter\.compileSdkVersion",
+                  r"compileSdk\\s*=\\s*flutter\\.compileSdkVersion",
                   "compileSdk = 36",
                   content,
                   count=1,
               )
               if count == 0:
                   updated, count = re.subn(
-                      r"compileSdk\s*=\s*\d+",
+                      r"compileSdk\\s*=\\s*\\d+",
                       "compileSdk = 36",
                       content,
                       count=1,
                   )
           else:
               updated, count = re.subn(
-                  r"compileSdkVersion\s+flutter\.compileSdkVersion",
+                  r"compileSdkVersion\\s+flutter\\.compileSdkVersion",
                   "compileSdkVersion 36",
                   content,
                   count=1,
               )
               if count == 0:
                   updated, count = re.subn(
-                      r"compileSdkVersion\s+\d+",
+                      r"compileSdkVersion\\s+\\d+",
                       "compileSdkVersion 36",
                       content,
                       count=1,
@@ -58,7 +58,7 @@ workflows:
           if count == 0:
               raise SystemExit("Could not find compileSdk setting in " + str(build_file))
           build_file.write_text(updated)
-          print("Configured Android compile SDK 36 in", build_file)
+          print("Configured app compile SDK 36 in", build_file)
           PY
       - name: Add Android network permissions
         script: |
@@ -74,14 +74,52 @@ workflows:
           ]
           missing = [p for p in permissions if p.split('"')[1] not in content]
           if missing:
-              match = re.search(r'<manifest\b[^>]*>', content)
+              match = re.search(r'<manifest\\b[^>]*>', content)
               if not match:
                   raise SystemExit("AndroidManifest.xml has no manifest opening tag")
-              content = content[:match.end()] + "\n" + "\n".join(missing) + content[match.end():]
+              content = content[:match.end()] + "\\n" + "\\n".join(missing) + content[match.end():]
               manifest.write_text(content)
           PY
       - name: Install Flutter dependencies
         script: flutter pub get
+      - name: Set better_player_enhanced compile SDK to 36
+        script: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+          package_dirs = sorted(cache.glob("better_player_enhanced-*"))
+          if not package_dirs:
+              raise SystemExit("better_player_enhanced package was not found in Pub cache")
+
+          changed = []
+          for package_dir in package_dirs:
+              for gradle_file in (
+                  package_dir / "android" / "build.gradle",
+                  package_dir / "android" / "build.gradle.kts",
+              ):
+                  if not gradle_file.exists():
+                      continue
+                  source = gradle_file.read_text()
+                  updated, count = re.subn(
+                      r"compileSdkVersion\\s+(?:flutter\\.compileSdkVersion|\\d+)",
+                      "compileSdkVersion 36",
+                      source,
+                  )
+                  if count == 0:
+                      updated, count = re.subn(
+                          r"compileSdk\\s*=\\s*(?:flutter\\.compileSdkVersion|\\d+)",
+                          "compileSdk = 36",
+                          source,
+                      )
+                  if count:
+                      gradle_file.write_text(updated)
+                      changed.append(str(gradle_file))
+          if not changed:
+              raise SystemExit("Could not update compileSdk in better_player_enhanced Android Gradle file")
+          print("Configured plugin compile SDK 36:", ", ".join(changed))
+          PY
       - name: Analyze Flutter project
         script: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Build release APK
