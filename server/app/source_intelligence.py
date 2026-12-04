@@ -109,3 +109,32 @@ def playback_duration_metrics(rows) -> dict:
             round(sum(failure_avgs) / len(failure_avgs)) if failure_avgs else None
         ),
     }
+
+
+def build_priority_proposal(candidates: list[dict], minimum_feedback_samples: int = 5) -> list[dict]:
+    """Build an admin-review proposal from fresh, approved, healthy exact-match sources."""
+    eligible = [
+        dict(item) for item in candidates
+        if item.get("viewer_eligible")
+        and int(item.get("feedback_sample_count") or 0) >= minimum_feedback_samples
+    ]
+    if len(eligible) < 2:
+        return []
+
+    ranked = sorted(eligible, key=failover_recommendation_key)
+    # Reuse the existing priority slots so excluded/unapproved sources retain
+    # their positions and no new priority collision is introduced.
+    slots = sorted(int(item.get("priority") or 0) for item in ranked)
+    proposal = []
+    for item, proposed_priority in zip(ranked, slots):
+        proposal.append({
+            "source_id": str(item["source_id"]),
+            "label": str(item.get("label") or item["source_id"]),
+            "previous_priority": int(item.get("priority") or 0),
+            "proposed_priority": proposed_priority,
+            "reliability_score": int(item.get("reliability_score") or 0),
+            "feedback_sample_count": int(item.get("feedback_sample_count") or 0),
+            "health": str(item.get("health") or "pending"),
+            "checked_at": str(item.get("checked_at") or ""),
+        })
+    return proposal
