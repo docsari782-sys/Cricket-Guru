@@ -142,7 +142,7 @@ async def _probe_referenced_media(
         if kind == "dash":
             child_url = _first_dash_child(manifest_body, manifest_url)
             if child_url is None:
-                return True, "dash_template_not_sampled"
+                return True, ""
             if not _validate_public_child_url(child_url):
                 return False, "unsafe_manifest_reference"
             ok, error, _, _ = await _read_bounded(
