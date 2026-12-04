@@ -132,6 +132,130 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     }
   }
 
+  Future<void> _loadChannelHealth({bool showMessage = false}) async {
+    if (_adminToken.isEmpty || !ChannelService.isConfigured) return;
+    try {
+      final report = await ChannelService.adminRequest(
+        token: _adminToken,
+        action: 'healthList',
+      );
+      final rows = (report['channels'] as List? ?? const []).whereType<Map>();
+      if (!mounted) return;
+      setState(() {
+        _healthByChannel
+          ..clear()
+          ..addEntries(rows.map((row) => MapEntry(
+            (row['channel_id'] ?? '').toString(),
+            Map<String, dynamic>.from(row),
+          )));
+      });
+      if (showMessage) _message('Per-source health details refreshed.');
+    } catch (error) {
+      if (showMessage) _message('Could not load source health: $error');
+    }
+  }
+
+  Future<void> _showChannelHealth(Map<String, String> channel) async {
+    final id = _channelId(channel);
+    if (!_healthByChannel.containsKey(id)) {
+      await _loadChannelHealth();
+    }
+    final report = _healthByChannel[id] ?? const <String, dynamic>{};
+    final sources = (report['sources'] as List? ?? const []).whereType<Map>().toList();
+    final allEvents = (report['recent_events'] as List? ?? const []);
+    final events = allEvents.whereType<Map>()
+        .where((event) => event['channel_id'] == id).take(30).toList();
+    if (!mounted) return;
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF1c222d),
+        title: Text('${channel['name'] ?? 'Channel'} • Source Health',
+            style: const TextStyle(color: Colors.white)),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (sources.isEmpty)
+                  const Text('No health check data yet.', style: TextStyle(color: Colors.white70)),
+                for (final raw in sources) ...[
+                  Builder(builder: (_) {
+                    final source = Map<String, dynamic>.from(raw);
+                    final state = (source['health'] ?? 'pending').toString();
+                    final failures = (source['consecutive_failures'] as num?)?.toInt() ?? 0;
+                    final checked = (source['checked_at'] ?? 'Not checked').toString();
+                    final reason = (source['last_error'] ?? '').toString();
+                    final url = (source['stream_url'] ?? '').toString();
+                    final color = state == 'healthy' ? Colors.greenAccent :
+                        state == 'unhealthy' ? Colors.redAccent :
+                        state == 'degraded' ? Colors.orangeAccent : Colors.white54;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${source['source_type'] ?? 'source'} • ${state.toUpperCase()}',
+                              style: TextStyle(color: color, fontWeight: FontWeight.bold)),
+                          SelectableText(url, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                          Text('Failures: $failures • Last checked: $checked',
+                              style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                          if (reason.isNotEmpty)
+                            Text('Last failure: $reason',
+                                style: const TextStyle(color: Colors.orangeAccent, fontSize: 11)),
+                          const Divider(color: Colors.white12),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+                const Text('Recent source changes / recoveries',
+                    style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                if (events.isEmpty)
+                  const Text('No status transitions recorded yet.',
+                      style: TextStyle(color: Colors.white54, fontSize: 11)),
+                for (final raw in events) ...[
+                  Builder(builder: (_) {
+                    final event = Map<String, dynamic>.from(raw);
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${event['event']} • ${event['health']}',
+                            style: const TextStyle(color: Colors.white, fontSize: 12)),
+                        Text('${event['created_at']}',
+                            style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                        if ((event['reason'] ?? '').toString().isNotEmpty)
+                          Text('Reason: ${event['reason']}',
+                              style: const TextStyle(color: Colors.orangeAccent, fontSize: 11)),
+                        Text((event['stream_url'] ?? '').toString(),
+                            maxLines: 2, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white38, fontSize: 10)),
+                      ]),
+                    );
+                  }),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              Navigator.pop(dialogContext);
+              await _loadChannelHealth(showMessage: true);
+            },
+            child: const Text('Refresh'),
+          ),
+          TextButton(onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Close')),
+        ],
+      ),
+    );
+  }
+
   Future<void> _runChannelHealthCheck() async {
     if (_adminToken.isEmpty || !ChannelService.isConfigured) {
       _message('Connect Channel Admin and configure the server API first.');
@@ -143,19 +267,8 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         token: _adminToken,
         action: 'healthCheck',
       );
-      final report = await ChannelService.adminRequest(
-        token: _adminToken,
-        action: 'healthList',
-      );
-      final rows = (report['channels'] as List? ?? const []).whereType<Map>();
-      _healthByChannel
-        ..clear()
-        ..addEntries(rows.map((row) => MapEntry(
-          (row['channel_id'] ?? '').toString(),
-          Map<String, dynamic>.from(row),
-        )));
+      await _loadChannelHealth();
       if (mounted) {
-        setState(() {});
         _message('Checked ${result['checked'] ?? 0} feeds • Healthy ${result['healthy'] ?? 0} • Degraded ${result['degraded'] ?? 0} • Unhealthy ${result['unhealthy'] ?? 0}');
       }
     } catch (error) {
@@ -647,6 +760,11 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                               style: TextStyle(color: bad > 0 ? Colors.orangeAccent : Colors.white54, fontSize: 11));
                           }),
                           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                            IconButton(
+                              tooltip: 'Source Health Details',
+                              onPressed: () => _showChannelHealth(channel),
+                              icon: const Icon(Icons.info_outline, color: Colors.lightBlueAccent),
+                            ),
                             IconButton(
                               tooltip: 'Favorite',
                               onPressed: () => _toggleFavorite(channel),
