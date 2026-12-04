@@ -185,6 +185,19 @@ The Main Admin Panel's Live Match Stream Sources section now lists up to 12 enab
 Server probe state and player feedback remain separate signals. The feedback score is diagnostic only; anonymous viewer reports do not automatically disable a source, change approval, or override the authoritative server probe. The dashboard refreshes through the existing authenticated health-summary request. This view is limited to the first 12 rows returned by the API and is not a complete historical event log; use the bounded failure-analytics report for longer-window aggregates.
 
 
+## Admin-approved automatic stream priority proposals
+
+The exact-match failover analyzer can now create a persisted priority proposal for review:
+
+- `POST /v1/matches/{match_id}/streams/priority-proposals` creates a pending proposal only when at least two sources for that exact match are enabled, approved, server-probe healthy, freshly checked (within 180 seconds), and each has at least five feedback samples in the current 15-minute window.
+- Candidate ranking uses the existing reliability score and stable failover ordering. The proposal only reassigns the existing priority slots occupied by qualifying sources; excluded, unapproved, unhealthy, stale, or insufficiently sampled sources are not changed.
+- `GET /v1/matches/{match_id}/streams/priority-proposals` lists the latest ten proposals.
+- `POST /v1/matches/{match_id}/streams/priority-proposals/{proposal_id}/decision` accepts `{"decision":"approve"|"reject","note":"..."}`. Rejection leaves priorities untouched. Approval revalidates every source as still present, enabled, approved, healthy, freshly checked, and unchanged from the proposal snapshot before applying any updates. The update is all-or-nothing.
+- Proposals expire after 15 minutes. A stale snapshot or expired proposal must be regenerated; an expired proposal is marked expired without changing priorities.
+- The Main Admin Panel includes Generate Priority Proposal, Load Pending Proposal, Approve & Apply Proposal, and Reject Proposal actions. Approval is an explicit Admin action; the background worker never auto-applies a priority proposal.
+
+Feedback is anonymous and can be noisy or incomplete. Five samples are only a minimum evidence threshold, not proof of unique viewers or statistically strong evidence. Server probe health and exact-match eligibility remain mandatory; viewer feedback cannot approve, enable, disable, or independently qualify a source. This workflow changes ordering only after Admin approval and never changes source URLs or match mapping.
+
 ## Playback recovery duration feedback loop
 
 The Player now includes a bounded `duration_ms` with `stalled`, `failed`, and `recovered` feedback when a registered source has a known playback start time. The duration is capped at 600,000 ms. A recovery is not reported immediately when the player emits `play`: the replacement source or rendition must remain actively playing through the existing 45-second stability window first. This reduces false-positive recovery reports from a source that starts and immediately stalls again.
