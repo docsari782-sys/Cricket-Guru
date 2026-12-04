@@ -30,6 +30,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   Timer? _playbackWatchdog;
   Timer? _channelHealthRefreshTimer;
   Timer? _networkRecoveryTimer;
+  Timer? _stablePlaybackTimer;
   Duration? _lastPlaybackPosition;
   DateTime _lastPlaybackProgressAt = DateTime.now();
   DateTime? _lastRecoveryAttemptAt;
@@ -220,6 +221,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _channelHealthRefreshTimer = null;
       _networkRecoveryTimer?.cancel();
       _networkRecoveryTimer = null;
+      _cancelStablePlaybackReset();
       return;
     }
 
@@ -228,6 +230,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _startPlaybackWatchdog();
     if (_isChannelMatch) _startChannelHealthRefresh();
     if (_allSourcesFailed) _scheduleNetworkRecovery();
+    if (_isCurrentlyPlaying()) _scheduleStablePlaybackReset();
 
     // Re-arm the buffering timeout only when the decoder still reports an
     // active buffering state after the app returns to the foreground.
@@ -261,6 +264,37 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   void _cancelNetworkRecovery() {
     _networkRecoveryTimer?.cancel();
     _networkRecoveryTimer = null;
+  }
+
+  bool _isCurrentlyPlaying() {
+    try {
+      final dynamic value = _controller.videoPlayerController?.value;
+      return value != null && value.isPlaying == true && value.isBuffering != true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _scheduleStablePlaybackReset() {
+    _stablePlaybackTimer?.cancel();
+    _stablePlaybackTimer = Timer(const Duration(seconds: 45), () {
+      _stablePlaybackTimer = null;
+      if (!mounted || !_isAppInForeground || !_isCurrentlyPlaying()) return;
+      final currentUrl = _sourceIndex >= 0 && _sourceIndex < _sources.length
+          ? _sources[_sourceIndex] : null;
+      // A source that has played continuously for 45 seconds is considered
+      // recovered. Permit previously failed same-match sources to be retried
+      // later, in case the network/provider endpoint has recovered too.
+      _attemptedSources
+        ..clear()
+        ..addAll(currentUrl == null ? const <String>[] : <String>[currentUrl]);
+      _failoverCount = 0;
+    });
+  }
+
+  void _cancelStablePlaybackReset() {
+    _stablePlaybackTimer?.cancel();
+    _stablePlaybackTimer = null;
   }
 
   void _startChannelHealthRefresh() {
@@ -555,6 +589,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         type == BetterPlayerEventType.initialized) {
       if (type == BetterPlayerEventType.play) {
         _cancelNetworkRecovery();
+        _scheduleStablePlaybackReset();
         _reportCurrentSource('started');
         if (_pendingRecoveryReport) {
           _reportCurrentSource('recovered');
@@ -724,6 +759,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _playbackWatchdog?.cancel();
     _channelHealthRefreshTimer?.cancel();
     _cancelNetworkRecovery();
+    _cancelStablePlaybackReset();
     WidgetsBinding.instance.removeObserver(this);
     _controller.removeEventsListener(_handlePlayerEvent);
     _controller.dispose();
