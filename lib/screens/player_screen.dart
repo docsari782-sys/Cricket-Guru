@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:better_player_enhanced/better_player.dart';
 import '../models/match_model.dart';
+import '../services/stream_source_service.dart';
 import 'admin_panel.dart';
 
 class PlayerScreen extends StatefulWidget {
@@ -15,7 +16,7 @@ class PlayerScreen extends StatefulWidget {
 
 class _PlayerScreenState extends State<PlayerScreen> {
   late BetterPlayerController _controller;
-  late final List<String> _sources;
+  late List<String> _sources;
   int _sourceIndex = 0;
   bool _isSwitching = false;
   bool _allSourcesFailed = false;
@@ -24,7 +25,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
-    _sources = widget.match.orderedStreamUrls;
+    _sources = widget.match.orderedStreamUrls.toList();
     final config = const BetterPlayerConfiguration(
       aspectRatio: 16 / 9,
       fit: BoxFit.contain,
@@ -45,6 +46,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
 
     _controller.addEventsListener(_handlePlayerEvent);
+    _loadRemoteSources();
+  }
+
+  Future<void> _loadRemoteSources() async {
+    final remote = await StreamSourceService.fetchHealthySources(widget.match.id);
+    if (!mounted || remote.isEmpty) return;
+    final known = _sources.toSet();
+    final additions = remote.where((url) => known.add(url)).take(10 - _sources.length);
+    if (additions.isNotEmpty) {
+      setState(() {
+        _sources = [..._sources, ...additions];
+        _allSourcesFailed = false;
+      });
+    }
   }
 
   BetterPlayerDataSource _buildDataSource(String url) {
