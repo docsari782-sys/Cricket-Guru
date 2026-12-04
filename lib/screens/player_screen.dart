@@ -29,6 +29,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   Timer? _bufferingTimer;
   Timer? _playbackWatchdog;
   Timer? _channelHealthRefreshTimer;
+  Timer? _networkRecoveryTimer;
   Duration? _lastPlaybackPosition;
   DateTime _lastPlaybackProgressAt = DateTime.now();
   DateTime? _lastRecoveryAttemptAt;
@@ -217,6 +218,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _playbackWatchdog = null;
       _channelHealthRefreshTimer?.cancel();
       _channelHealthRefreshTimer = null;
+      _networkRecoveryTimer?.cancel();
+      _networkRecoveryTimer = null;
       return;
     }
 
@@ -224,6 +227,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _resetPlaybackWatchdog();
     _startPlaybackWatchdog();
     if (_isChannelMatch) _startChannelHealthRefresh();
+    if (_allSourcesFailed) _scheduleNetworkRecovery();
 
     // Re-arm the buffering timeout only when the decoder still reports an
     // active buffering state after the app returns to the foreground.
@@ -235,6 +239,28 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         }
       });
     }
+  }
+
+  void _scheduleNetworkRecovery() {
+    if (!mounted || !_allSourcesFailed || !_isAppInForeground ||
+        _networkRecoveryTimer != null) return;
+    // A single delayed retry avoids tight loops and gives a transient network
+    // outage time to recover before the player refreshes approved sources.
+    _networkRecoveryTimer = Timer(const Duration(seconds: 30), () {
+      _networkRecoveryTimer = null;
+      if (!mounted || !_isAppInForeground || !_allSourcesFailed) return;
+      if (_isSwitching || _isRecoveringFromStall ||
+          _isLoadingRemoteSourceRecords || _isRefreshingChannelHealth) {
+        _scheduleNetworkRecovery();
+        return;
+      }
+      unawaited(_retryPlayback());
+    });
+  }
+
+  void _cancelNetworkRecovery() {
+    _networkRecoveryTimer?.cancel();
+    _networkRecoveryTimer = null;
   }
 
   void _startChannelHealthRefresh() {
@@ -528,6 +554,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         type == BetterPlayerEventType.play ||
         type == BetterPlayerEventType.initialized) {
       if (type == BetterPlayerEventType.play) {
+        _cancelNetworkRecovery();
         _reportCurrentSource('started');
         if (_pendingRecoveryReport) {
           _reportCurrentSource('recovered');
@@ -649,6 +676,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (nextIndex >= _sources.length) {
       _isSwitching = false;
       if (mounted) setState(() => _allSourcesFailed = true);
+      _scheduleNetworkRecovery();
       return;
     }
 
@@ -692,6 +720,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _bufferingTimer?.cancel();
     _playbackWatchdog?.cancel();
     _channelHealthRefreshTimer?.cancel();
+    _cancelNetworkRecovery();
     WidgetsBinding.instance.removeObserver(this);
     _controller.removeEventsListener(_handlePlayerEvent);
     _controller.dispose();
