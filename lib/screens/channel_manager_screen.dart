@@ -64,7 +64,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     'logo': (item['logo_url'] ?? item['logo'] ?? '').toString(),
     'url': (item['stream_url'] ?? item['url'] ?? '').toString(),
     'stream_type': (item['stream_type'] ?? 'auto').toString(),
-    'backup_urls': item['backup_urls'] is List ? (item['backup_urls'] as List).whereType<String>().join('\\n') : (item['backup_urls'] ?? '').toString(),
+    'backup_urls': item['backup_urls'] is List ? (item['backup_urls'] as List).whereType<String>().join('\n') : (item['backup_urls'] ?? '').toString(),
   };
 
   Future<void> _loadChannels() async {
@@ -235,7 +235,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       'category': _categoryController.text.trim().isEmpty ? 'Other' : _categoryController.text.trim(),
       'logo': _logoController.text.trim(),
       'url': _urlController.text.trim(),
-      'backup_urls': _backupUrlsController.text.split(RegExp(r'\\r?\\n')).map((value) => value.trim()).where((value) => value.isNotEmpty).take(9).join('\\n'),
+      'backup_urls': _backupUrlsController.text.split(RegExp(r'\r?\n')).map((value) => value.trim()).where((value) => value.isNotEmpty).take(9).join('\n'),
       'stream_type': _urlController.text.trim().toLowerCase().contains('.mpd') ? 'dash' :
           _urlController.text.trim().toLowerCase().contains('.m3u8') ? 'hls' : 'auto',
     };
@@ -251,7 +251,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
             'category': channel['category'],
             'logo_url': channel['logo'],
             'stream_url': channel['url'],
-            'backup_urls': (channel['backup_urls'] ?? '').split('\\n').where((value) => value.isNotEmpty).toList(),
+            'backup_urls': (channel['backup_urls'] ?? '').split('\n').where((value) => value.isNotEmpty).toList(),
             'stream_type': channel['stream_type'],
             'enabled': true,
           },
@@ -420,7 +420,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         isLive: true,
         time: 'LIVE',
         streamUrl: channel['url'] ?? '',
-        backupStreamUrls: (channel['backup_urls'] ?? '').split('\\n').where((value) => value.trim().isNotEmpty).toList(),
+        backupStreamUrls: (channel['backup_urls'] ?? '').split('\n').where((value) => value.trim().isNotEmpty).toList(),
         sport: 'Channel',
       ),
     )));
