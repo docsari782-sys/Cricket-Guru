@@ -43,3 +43,39 @@ def source_intelligence(probe_health: str, sample_count: int,
         "priority_advice": advice,
         "priority_is_advisory": True,
     }
+
+
+def annotate_failover_candidate(item: dict, freshness_cutoff: str) -> dict:
+    """Add exact-match viewer eligibility and an operator-facing next step."""
+    approved = bool(item.get("approved"))
+    enabled = bool(item.get("enabled"))
+    health = str(item.get("health") or "pending").lower()
+    checked_at = item.get("checked_at")
+    fresh = bool(checked_at and checked_at >= freshness_cutoff)
+    item["viewer_eligible"] = bool(
+        approved and enabled and health == "healthy" and fresh
+    )
+    if not approved:
+        advice = "requires_admin_approval"
+    elif health == "unhealthy":
+        advice = "exclude_until_probe_recovers"
+    elif health == "degraded":
+        advice = "backup_candidate_after_recheck"
+    elif item["viewer_eligible"]:
+        advice = "eligible_for_viewer_failover"
+    else:
+        advice = "await_fresh_server_probe"
+    item["failover_advice"] = advice
+    return item
+
+
+def failover_recommendation_key(item: dict) -> tuple:
+    """Stable advisory sort; does not persist or alter provider priority."""
+    health_rank = {"healthy": 0, "degraded": 1, "pending": 2, "unhealthy": 3}
+    return (
+        0 if item.get("viewer_eligible") else 1,
+        health_rank.get(str(item.get("health") or "pending").lower(), 4),
+        -int(item.get("reliability_score") or 0),
+        int(item.get("priority") or 0),
+        str(item.get("source_id") or ""),
+    )
