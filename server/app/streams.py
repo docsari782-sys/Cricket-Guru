@@ -307,6 +307,86 @@ def stream_health_summary(authorization: str | None = Header(default=None)):
     return {"live_source_count": len(sources), "by_reliability": counts, "sources": sources}
 
 
+@router.get("/v1/streams/failure-analytics")
+def stream_failure_analytics(
+    hours: int = 24,
+    authorization: str | None = Header(default=None),
+):
+    """Authenticated, bounded playback-failure analytics for live stream sources."""
+    admin(authorization)
+    if hours < 1 or hours > 168:
+        raise HTTPException(422, detail="hours must be between 1 and 168")
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        totals = db.execute("""
+            SELECT
+              COUNT(*) AS total_events,
+              SUM(CASE WHEN event='failed' THEN 1 ELSE 0 END) AS failed,
+              SUM(CASE WHEN event='stalled' THEN 1 ELSE 0 END) AS stalled,
+              SUM(CASE WHEN event='recovered' THEN 1 ELSE 0 END) AS recovered,
+              SUM(CASE WHEN event='started' THEN 1 ELSE 0 END) AS started
+            FROM playback_feedback WHERE created_at>=?
+        """, (cutoff,)).fetchone()
+        by_error = db.execute("""
+            SELECT error_code, COUNT(*) AS amount
+            FROM playback_feedback
+            WHERE created_at>=? AND event='failed'
+            GROUP BY error_code ORDER BY amount DESC, error_code LIMIT 20
+        """, (cutoff,)).fetchall()
+        by_source = db.execute("""
+            SELECT f.match_id,f.source_id,
+                   COALESCE(s.label, f.source_id) AS label,
+                   COUNT(*) AS events,
+                   SUM(CASE WHEN f.event='failed' THEN 1 ELSE 0 END) AS failed,
+                   SUM(CASE WHEN f.event='stalled' THEN 1 ELSE 0 END) AS stalled,
+                   SUM(CASE WHEN f.event='recovered' THEN 1 ELSE 0 END) AS recovered,
+                   MAX(f.created_at) AS last_event_at
+            FROM playback_feedback f
+            LEFT JOIN stream_sources s
+              ON s.match_id=f.match_id AND s.source_id=f.source_id
+            WHERE f.created_at>=?
+            GROUP BY f.match_id,f.source_id
+            ORDER BY failed DESC,stalled DESC,events DESC
+            LIMIT 50
+        """, (cutoff,)).fetchall()
+        hourly = db.execute("""
+            SELECT substr(created_at,1,13) AS hour,
+                   SUM(CASE WHEN event='failed' THEN 1 ELSE 0 END) AS failed,
+                   SUM(CASE WHEN event='stalled' THEN 1 ELSE 0 END) AS stalled,
+                   SUM(CASE WHEN event='recovered' THEN 1 ELSE 0 END) AS recovered
+            FROM playback_feedback
+            WHERE created_at>=?
+            GROUP BY substr(created_at,1,13)
+            ORDER BY hour
+            LIMIT 168
+        """, (cutoff,)).fetchall()
+    return {
+        "window_hours": hours,
+        "totals": {key: int(totals[key] or 0) for key in
+                   ("total_events", "started", "stalled", "failed", "recovered")},
+        "failed_by_error_code": [
+            {"error_code": row["error_code"] or "unspecified", "count": int(row["amount"])}
+            for row in by_error
+        ],
+        "sources": [
+            {**dict(row),
+             "events": int(row["events"] or 0),
+             "failed": int(row["failed"] or 0),
+             "stalled": int(row["stalled"] or 0),
+             "recovered": int(row["recovered"] or 0)}
+            for row in by_source
+        ],
+        "hourly": [
+            {"hour": row["hour"], "failed": int(row["failed"] or 0),
+             "stalled": int(row["stalled"] or 0),
+             "recovered": int(row["recovered"] or 0)}
+            for row in hourly
+        ],
+        "note": "Anonymous viewer feedback is diagnostic only and never changes source health or approval.",
+    }
+
+
 async def probe_source(url: str):
     try:
         validate_public_url(url)
