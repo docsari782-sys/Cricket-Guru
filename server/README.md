@@ -185,6 +185,14 @@ The Main Admin Panel's Live Match Stream Sources section now lists up to 12 enab
 Server probe state and player feedback remain separate signals. The feedback score is diagnostic only; anonymous viewer reports do not automatically disable a source, change approval, or override the authoritative server probe. The dashboard refreshes through the existing authenticated health-summary request. This view is limited to the first 12 rows returned by the API and is not a complete historical event log; use the bounded failure-analytics report for longer-window aggregates.
 
 
+## Playback recovery duration feedback loop
+
+The Player now includes a bounded `duration_ms` with `stalled`, `failed`, and `recovered` feedback when a registered source has a known playback start time. The duration is capped at 600,000 ms. A recovery is not reported immediately when the player emits `play`: the replacement source or rendition must remain actively playing through the existing 45-second stability window first. This reduces false-positive recovery reports from a source that starts and immediately stalls again.
+
+The 15-minute source feedback summary now includes total and average playback duration before confirmed recovery, and total and average duration before failure/stall. The Main Admin Panel displays the average durations alongside the event counts and advisory reliability score. These are anonymous, best-effort diagnostics; they are not unique-viewer counts, cannot establish audience size, and do not override authoritative server health or automatically change source approval/priority.
+
+The server continues to apply a per-match/source/event cooldown and a 5,000-record feedback retention cap. Missing client timestamps, app termination, network failure, and telemetry cooldown can cause incomplete duration samples. Duration metrics should therefore be treated as approximate operational signals, not precise playback QoE measurements.
+
 ## Exact-match failover candidate analysis
 
 The authenticated endpoint `GET /v1/matches/{match_id}/streams/recommendations` returns an advisory candidate order for one exact match. It never mixes sources between matches and never changes stored source priorities, approval, or enabled state.
