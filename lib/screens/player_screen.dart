@@ -582,6 +582,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   Future<void> _retryPlayback() async {
     if (_isSwitching || _isLoadingRemoteSourceRecords || !mounted) return;
+    _cancelNetworkRecovery();
     setState(() {
       _allSourcesFailed = false;
       _isLoadingRemoteSources = true;
@@ -597,6 +598,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       if (_sourceIndex < 0) await _switchToNextSource();
     } else {
       setState(() => _allSourcesFailed = true);
+      _scheduleNetworkRecovery();
     }
   }
 
@@ -703,6 +705,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         throw StateError('The selected backup source failed during setup');
       }
       _resetPlaybackWatchdog();
+      _cancelNetworkRecovery();
       if (mounted) setState(() => _allSourcesFailed = false);
     } catch (_) {
       _isSwitching = false;
