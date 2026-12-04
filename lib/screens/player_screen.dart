@@ -20,6 +20,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   int _sourceIndex = 0;
   bool _isSwitching = false;
   bool _allSourcesFailed = false;
+  bool _isLoadingRemoteSources = false;
   Timer? _bufferingTimer;
   Timer? _playbackWatchdog;
   Duration? _lastPlaybackPosition;
@@ -30,6 +31,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void initState() {
     super.initState();
     _sources = widget.match.orderedStreamUrls.toList();
+    _isLoadingRemoteSources = _sources.isEmpty;
     if (_sources.isNotEmpty) _attemptedSources.add(_sources.first);
     final config = const BetterPlayerConfiguration(
       aspectRatio: 16 / 9,
@@ -57,15 +59,29 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Future<void> _loadRemoteSources() async {
     final remote = await StreamSourceService.fetchHealthySources(widget.match.id);
-    if (!mounted || remote.isEmpty) return;
-    final known = _sources.toSet();
-    final additions = remote.where((url) => known.add(url)).take(10 - _sources.length);
-    if (additions.isNotEmpty) {
-      setState(() {
-        _sources = [..._sources, ...additions];
-        _allSourcesFailed = false;
-      });
+    if (!mounted) return;
+    if (remote.isNotEmpty) {
+      final hadNoSources = _sources.isEmpty;
+      final known = _sources.toSet();
+      final additions = remote.where((url) => known.add(url)).take(10 - _sources.length).toList();
+      if (additions.isNotEmpty) {
+        setState(() {
+          _sources = [..._sources, ...additions];
+          _allSourcesFailed = false;
+        });
+        if (hadNoSources && _sources.isNotEmpty) {
+          _sourceIndex = 0;
+          _attemptedSources.add(_sources.first);
+          try {
+            await _controller.setupDataSource(_buildDataSource(_sources.first));
+            _resetPlaybackWatchdog();
+          } catch (_) {
+            await _switchToNextSource();
+          }
+        }
+      }
     }
+    if (mounted) setState(() => _isLoadingRemoteSources = false);
   }
 
   BetterPlayerDataSource _buildDataSource(String url) {
@@ -207,11 +223,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
           AspectRatio(
             aspectRatio: 16 / 9,
             child: _sources.isEmpty
-                ? const Center(
-                    child: Text(
-                      'No valid stream source is available.',
-                      style: TextStyle(color: Colors.white70),
-                    ),
+                ? Center(
+                    child: _isLoadingRemoteSources
+                        ? const Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              CircularProgressIndicator(color: Colors.orange),
+                              SizedBox(height: 10),
+                              Text('সচল লাইভ সোর্স খোঁজা হচ্ছে...',
+                                  style: TextStyle(color: Colors.white70)),
+                            ],
+                          )
+                        : const Text(
+                            'No valid stream source is available.',
+                            style: TextStyle(color: Colors.white70),
+                          ),
                   )
                 : Stack(
                     fit: StackFit.expand,
