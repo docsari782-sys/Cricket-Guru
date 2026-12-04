@@ -50,7 +50,28 @@ class StreamSourceService {
         if (parsed != null &&
             (parsed.scheme == 'https' || parsed.scheme == 'http') &&
             parsed.host.isNotEmpty && seen.add(parsed.toString())) {
-          records.add({'source_id': rawId, 'url': parsed.toString()});
+          final record = <String, String>{
+            'source_id': rawId,
+            'url': parsed.toString(),
+          };
+          final rawQualities = item['quality_urls'];
+          if (rawQualities is Map) {
+            for (final entry in rawQualities.entries) {
+              final label = entry.key;
+              final qualityUrl = entry.value;
+              if (label is String &&
+                  const {'240p', '360p', '480p', '720p', '1080p'}.contains(label) &&
+                  qualityUrl is String) {
+                final qualityUri = Uri.tryParse(qualityUrl.trim());
+                if (qualityUri != null &&
+                    (qualityUri.scheme == 'https' || qualityUri.scheme == 'http') &&
+                    qualityUri.host.isNotEmpty) {
+                  record['quality:$label'] = qualityUri.toString();
+                }
+              }
+            }
+          }
+          records.add(record);
         }
       }
       return records.take(10).toList(growable: false);
@@ -103,6 +124,7 @@ class StreamSourceService {
     String? url,
     int priority = 100,
     bool approved = false,
+    Map<String, String> qualityUrls = const {},
   }) async {
     final suffix = sourceId == null
         ? '/v1/matches/${Uri.encodeComponent(matchId)}/streams/admin'
@@ -123,6 +145,7 @@ class StreamSourceService {
           'url': url,
           'priority': priority,
           'approved': approved,
+          'quality_urls': qualityUrls,
         }));
       }
       final response = await request.close().timeout(const Duration(seconds: 10));
