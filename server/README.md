@@ -185,6 +185,14 @@ The Main Admin Panel's Live Match Stream Sources section now lists up to 12 enab
 Server probe state and player feedback remain separate signals. The feedback score is diagnostic only; anonymous viewer reports do not automatically disable a source, change approval, or override the authoritative server probe. The dashboard refreshes through the existing authenticated health-summary request. This view is limited to the first 12 rows returned by the API and is not a complete historical event log; use the bounded failure-analytics report for longer-window aggregates.
 
 
+## Exact-match failover candidate analysis
+
+The authenticated endpoint `GET /v1/matches/{match_id}/streams/recommendations` returns an advisory candidate order for one exact match. It never mixes sources between matches and never changes stored source priorities, approval, or enabled state.
+
+The report marks a source viewer-eligible only when it is enabled, approved, has authoritative server health `healthy`, and was checked within the same 180-second freshness window used by the viewer source API. Stale, degraded, unhealthy, or unapproved sources remain visible to the admin with an explicit next-step recommendation, but are not marked viewer-eligible. Among eligible sources, the advisory order uses reliability score and then the existing admin priority as tie-breakers.
+
+The Main Admin Panel's Match Stream Sources dialog includes **Analyze Failover Order**. It displays up to 20 candidate recommendations for the entered match ID. This is an operator diagnostic: it does not apply the suggested order to stored priorities or force a player switch. The Player's existing same-match source failover remains responsible for runtime recovery.
+
 ## Stream source recovery intelligence and advisory priority
 
 The live-match worker now records health-state transitions for both degradation and recovery. When a probe changes a source from degraded/unhealthy back to healthy, the transition is recorded with its timestamp and reason in `stream_health_events`. The existing history retention cap keeps the newest 5,000 transitions. Repeated probes that do not change the health state are not logged.
