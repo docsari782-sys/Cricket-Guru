@@ -232,7 +232,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             decoration: BoxDecoration(
               color: const Color(0xFF10151e),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: stateColor.withValues(alpha: 0.35)),
+              border: Border.all(color: stateColor.withOpacity(0.35)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
