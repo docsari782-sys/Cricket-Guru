@@ -288,7 +288,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final qualityUrls = _qualityUrlsBySourceUrl[url];
     return BetterPlayerDataSource(
       BetterPlayerDataSourceType.network,
-      playbackUrl ?? url,
+      playbackUrl ?? _activePlaybackUrls[url] ?? url,
       headers: {
         ...widget.match.httpHeaders,
         ...(widget.match.sourceHeaders[url] ?? const <String, String>{}),
@@ -321,10 +321,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (available.isEmpty) return false;
 
     final activeUrl = _activePlaybackUrls[sourceUrl] ?? sourceUrl;
-    final activeLabel = qualityUrls.entries
-        .where((entry) => entry.value == activeUrl)
-        .map((entry) => entry.key)
-        .firstOrNull;
+    String? activeLabel;
+    for (final entry in qualityUrls.entries) {
+      if (entry.value == activeUrl) {
+        activeLabel = entry.key;
+        break;
+      }
+    }
     final attempts = _qualityFallbackAttempts.putIfAbsent(sourceUrl, () => <String>{});
 
     String? targetLabel;
