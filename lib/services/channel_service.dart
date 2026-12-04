@@ -59,7 +59,11 @@ class ChannelService {
   }) async {
     final path = action == 'list'
         ? '/v1/channels/admin'
-        : action == 'import'
+        : action == 'healthList'
+            ? '/v1/channels/health/admin'
+            : action == 'healthCheck'
+                ? '/v1/channels/health/check'
+                : action == 'import'
             ? '/v1/channels/import'
             : channelId != null
                 ? '/v1/channels/${Uri.encodeComponent(channelId)}'
@@ -67,7 +71,7 @@ class ChannelService {
     final uri = _endpoint(path);
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
-      final request = action == 'list'
+      final request = (action == 'list' || action == 'healthList')
           ? await client.getUrl(uri).timeout(const Duration(seconds: 6))
           : action == 'delete'
               ? await client.deleteUrl(uri).timeout(const Duration(seconds: 6))
