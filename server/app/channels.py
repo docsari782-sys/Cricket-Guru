@@ -255,6 +255,7 @@ def delete_channel(channel_id: str, authorization: str | None = Header(default=N
         cursor = db.execute("DELETE FROM channels WHERE channel_id=?", (channel_id,))
         if cursor.rowcount == 0:
             raise HTTPException(404, "Channel not found")
+        db.execute("DELETE FROM channel_stream_health WHERE channel_id=?", (channel_id,))
     return {"ok": True, "channel_id": channel_id}
 
 
