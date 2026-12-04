@@ -12,6 +12,54 @@ workflows:
           fi
           # Remove Flutter's generated sample test; this app has no matching MyApp widget.
           rm -f test/widget_test.dart
+      - name: Set Android compile SDK to 35
+        script: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          candidates = [
+              Path("android/app/build.gradle.kts"),
+              Path("android/app/build.gradle"),
+          ]
+          build_file = next((p for p in candidates if p.exists()), None)
+          if build_file is None:
+              raise SystemExit("Android app Gradle build file was not generated")
+
+          content = build_file.read_text()
+          if build_file.suffix == ".kts":
+              updated, count = re.subn(
+                  r"compileSdk\s*=\s*flutter\.compileSdkVersion",
+                  "compileSdk = 35",
+                  content,
+                  count=1,
+              )
+              if count == 0:
+                  updated, count = re.subn(
+                      r"compileSdk\s*=\s*\d+",
+                      "compileSdk = 35",
+                      content,
+                      count=1,
+                  )
+          else:
+              updated, count = re.subn(
+                  r"compileSdkVersion\s+flutter\.compileSdkVersion",
+                  "compileSdkVersion 35",
+                  content,
+                  count=1,
+              )
+              if count == 0:
+                  updated, count = re.subn(
+                      r"compileSdkVersion\s+\d+",
+                      "compileSdkVersion 35",
+                      content,
+                      count=1,
+                  )
+          if count == 0:
+              raise SystemExit("Could not find compileSdk setting in " + str(build_file))
+          build_file.write_text(updated)
+          print("Configured Android compile SDK 35 in", build_file)
+          PY
       - name: Add Android network permissions
         script: |
           python3 - <<'PY'
