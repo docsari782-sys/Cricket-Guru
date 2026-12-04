@@ -295,7 +295,7 @@ def stream_health_summary(authorization: str | None = Header(default=None)):
                    s.consecutive_failures,s.checked_at,s.last_error
             FROM stream_sources s
             JOIN matches m ON m.id=s.match_id
-            WHERE m.status='live'
+            WHERE m.status='live' AND s.enabled=1
             ORDER BY s.match_id,s.priority
             LIMIT 500
         """).fetchall()
