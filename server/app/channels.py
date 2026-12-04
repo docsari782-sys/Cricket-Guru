@@ -317,10 +317,10 @@ def import_channels(payload: ChannelImport, authorization: str | None = Header(d
     return {"ok": True, "imported": len(accepted)}
 
 
-async def _probe_channel_url(client: httpx.AsyncClient, url: str) -> tuple[bool, str]:
+async def _probe_channel_url(client: httpx.AsyncClient, url: str, headers: dict[str, str] | None = None) -> tuple[bool, str]:
     try:
         async with client.stream(
-            "GET", url, headers={"Range": "bytes=0-1023", "Accept": "*/*"}
+            "GET", url, headers={"Range": "bytes=0-1023", "Accept": "*/*", **(headers or {})}
         ) as response:
             if response.status_code < 200 or response.status_code >= 300:
                 return False, f"http_{response.status_code}"
@@ -344,14 +344,14 @@ async def check_channel_sources() -> dict[str, int]:
     ensure_schema()
     with db_connect() as db:
         rows = db.execute(
-            "SELECT channel_id,stream_url,backup_urls FROM channels WHERE enabled=1 "
+            "SELECT channel_id,stream_url,backup_urls,http_headers FROM channels WHERE enabled=1 "
             "ORDER BY updated_at DESC LIMIT 1000"
         ).fetchall()
     semaphore = asyncio.Semaphore(8)
     timeout = httpx.Timeout(8.0, connect=4.0)
     limits = httpx.Limits(max_connections=8, max_keepalive_connections=4)
     results: list[tuple[str, str, bool, str]] = []
-    candidates: list[tuple[str, str, str | None]] = []
+    candidates: list[tuple[str, str, str | None, dict[str, str]]] = []
     with db_connect() as db:
         checked = {
             (entry["channel_id"], entry["stream_url"]): entry["checked_at"]
@@ -364,22 +364,26 @@ async def check_channel_sources() -> dict[str, int]:
             backups = json.loads(row["backup_urls"] or "[]")
         except (TypeError, ValueError):
             backups = []
+        try:
+            headers = validate_channel_headers(json.loads(row["http_headers"] or "{}"))
+        except (TypeError, ValueError, HTTPException):
+            headers = {}
         urls = [row["stream_url"], *[item for item in backups if isinstance(item, str)]]
         for url in dict.fromkeys(urls):
             if url:
-                candidates.append((row["channel_id"], url, checked.get((row["channel_id"], url))))
+                candidates.append((row["channel_id"], url, checked.get((row["channel_id"], url)), headers))
     candidates.sort(key=lambda item: item[2] or "")
     candidates = candidates[:CHANNEL_PROBE_BATCH_SIZE]
 
     async with httpx.AsyncClient(
         timeout=timeout, limits=limits, follow_redirects=False
     ) as client:
-        async def run_one(channel_id: str, url: str):
+        async def run_one(channel_id: str, url: str, headers: dict[str, str]):
             async with semaphore:
-                ok, error = await _probe_channel_url(client, url)
+                ok, error = await _probe_channel_url(client, url, headers)
                 results.append((channel_id, url, ok, error))
 
-        await asyncio.gather(*(run_one(channel_id, url) for channel_id, url, _ in candidates))
+        await asyncio.gather(*(run_one(channel_id, url, headers) for channel_id, url, _, headers in candidates))
 
     checked_at = now()
     healthy = unhealthy = degraded = 0
