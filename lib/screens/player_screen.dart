@@ -45,6 +45,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   int _failoverCount = 0;
   bool _pendingRecoveryReport = false;
   bool _setupFailedDuringSwitch = false;
+  int _sourceSetupGeneration = 0;
   Duration? _pendingSeekPosition;
 
   @override
@@ -137,6 +138,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             _sourceIndex = 0;
             _attemptedSources.add(_sources.first);
             try {
+              _sourceSetupGeneration++;
               await _controller.setupDataSource(_buildDataSource(_sources.first));
               _resetPlaybackWatchdog();
             } catch (_) {
@@ -154,6 +156,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             _sourceIndex = _sources.indexOf(remote.first);
             _attemptedSources.add(remote.first);
             try {
+              _sourceSetupGeneration++;
               await _controller.setupDataSource(_buildDataSource(remote.first));
               if (_setupFailedDuringSwitch) {
                 throw StateError('Promoted channel source failed during setup');
@@ -293,7 +296,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _sourceIndex = _sources.indexOf(bestUrl);
       _attemptedSources.add(bestUrl);
       try {
-        await _controller.setupDataSource(_buildDataSource(bestUrl));
+        _sourceSetupGeneration++;
+              await _controller.setupDataSource(_buildDataSource(bestUrl));
         if (_setupFailedDuringSwitch) {
           throw StateError('Recovered channel source failed during setup');
         }
@@ -385,7 +389,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _setupFailedDuringSwitch = false;
       _bufferingTimer?.cancel();
       try {
-        await _controller.setupDataSource(
+        _sourceSetupGeneration++;
+              await _controller.setupDataSource(
           _buildDataSource(sourceUrl, playbackUrl: targetUrl),
         );
         if (_setupFailedDuringSwitch) {
@@ -566,14 +571,20 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   Future<void> _restorePlaybackPosition() async {
     final position = _pendingSeekPosition;
+    final setupGeneration = _sourceSetupGeneration;
     if (position == null || widget.match.isLive || !mounted) return;
     try {
       await Future<void>.delayed(const Duration(milliseconds: 350));
-      if (!mounted || _isSwitching) return;
-      _pendingSeekPosition = null;
+      // A newer source/quality setup may have completed during this delay.
+      // Never apply an old source's position to a different playback session.
+      if (!mounted || _isSwitching ||
+          setupGeneration != _sourceSetupGeneration) return;
       await _controller.seekTo(position);
+      if (setupGeneration == _sourceSetupGeneration) {
+        _pendingSeekPosition = null;
+      }
     } catch (_) {
-      // Some streams are live/DVR-only or do not support seeking.
+      // Keep the pending position for a later safe retry if seeking is unsupported.
     }
   }
 
@@ -644,7 +655,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _setupFailedDuringSwitch = false;
     _resetPlaybackWatchdog();
     try {
-      await _controller.setupDataSource(_buildDataSource(_sources[nextIndex]));
+      _sourceSetupGeneration++;
+              await _controller.setupDataSource(_buildDataSource(_sources[nextIndex]));
       if (_setupFailedDuringSwitch) {
         throw StateError('The selected backup source failed during setup');
       }
