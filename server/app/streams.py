@@ -1,74 +1,67 @@
-"""Per-match stream registry and conservative source health checks."""
+"""Per-match stream registry and conservative source health intelligence."""
 from __future__ import annotations
-import asyncio, hmac, ipaddress, os, socket, sqlite3
-from datetime import datetime, timezone
+
+import asyncio
+import hmac
+import ipaddress
+import os
+import socket
+import sqlite3
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
+
 import httpx
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
-DB_PATH=os.getenv("CRICFY_DB_PATH","data/cricfy_bot.sqlite3")
-ADMIN_TOKEN=os.getenv("CRICFY_ADMIN_TOKEN","")
-router=APIRouter()
+DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
+ADMIN_TOKEN = os.getenv("CRICFY_ADMIN_TOKEN", "")
+router = APIRouter()
 
-def now(): return datetime.now(timezone.utc).isoformat()
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
 def db_connect():
-    db=sqlite3.connect(DB_PATH,timeout=20); db.row_factory=sqlite3.Row; return db
+    db = sqlite3.connect(DB_PATH, timeout=20)
+    db.row_factory = sqlite3.Row
+    return db
+
+
+def ensure_feedback_schema(db):
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS playback_feedback (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          match_id TEXT NOT NULL,
+          source_id TEXT NOT NULL,
+          event TEXT NOT NULL,
+          error_code TEXT NOT NULL DEFAULT '',
+          duration_ms INTEGER,
+          created_at TEXT NOT NULL
+        )
+    """)
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_playback_feedback_source
+        ON playback_feedback(match_id, source_id, created_at)
+    """)
+
+
 def admin(authorization):
-    if not ADMIN_TOKEN: raise HTTPException(503,"Server admin token is not configured")
-    supplied=authorization.removeprefix("Bearer ").strip() if authorization else ""
-    if not hmac.compare_digest(supplied,ADMIN_TOKEN): raise HTTPException(401,"Unauthorized")
+    if not ADMIN_TOKEN:
+        raise HTTPException(503, "Server admin token is not configured")
+    supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
+    if not hmac.compare_digest(supplied, ADMIN_TOKEN):
+        raise HTTPException(401, "Unauthorized")
+
 
 class StreamSourceInput(BaseModel):
-    source_id: str=Field(min_length=1,max_length=120,pattern=r'^[A-Za-z0-9._-]+
-    label: str=Field(min_length=1,max_length=160)
-    url: str=Field(min_length=8,max_length=2048)
-    priority: int=Field(default=100,ge=1,le=10000)
-    approved: bool=False
+    source_id: str = Field(min_length=1, max_length=120, pattern=r"^[A-Za-z0-9._-]+$")
+    label: str = Field(min_length=1, max_length=160)
+    url: str = Field(min_length=8, max_length=2048)
+    priority: int = Field(default=100, ge=1, le=10000)
+    approved: bool = False
 
-def validate_public_url(url):
-    try:
-        u=urlsplit(url)
-        if u.scheme not in ("http","https") or not u.hostname or u.username or u.password:
-            raise ValueError("A valid HTTP(S) URL without embedded credentials is required")
-        host=u.hostname.rstrip(".").lower()
-        if host=="localhost" or host.endswith((".localhost",".local")): raise ValueError("Local hosts are blocked")
-        try: ips={ipaddress.ip_address(host)}
-        except ValueError:
-            ips={ipaddress.ip_address(x[4][0]) for x in socket.getaddrinfo(host,u.port or (443 if u.scheme=="https" else 80),type=socket.SOCK_STREAM)}
-        if not ips or any(not ip.is_global for ip in ips): raise ValueError("Private or reserved network addresses are blocked")
-    except (ValueError,OSError,socket.gaierror) as e:
-        raise HTTPException(422,detail=f"Unsafe or invalid source URL: {e}") from e
-
-@router.post("/v1/matches/{match_id}/streams")
-def add_stream(match_id:str,payload:StreamSourceInput,authorization:str|None=Header(default=None)):
-    admin(authorization); validate_public_url(payload.url)
-    with db_connect() as db:
-        if not db.execute("SELECT 1 FROM matches WHERE id=?",(match_id,)).fetchone():
-            raise HTTPException(404,"Match not found; create the match first")
-        db.execute("""INSERT INTO stream_sources(match_id,source_id,label,url,priority,approved,enabled,health,updated_at)
-        VALUES(?,?,?,?,?,?,1,'pending',?) ON CONFLICT(match_id,source_id) DO UPDATE SET
-        label=excluded.label,url=excluded.url,priority=excluded.priority,approved=excluded.approved,
-        enabled=1,health='pending',consecutive_failures=0,last_error=NULL,updated_at=excluded.updated_at""",
-        (match_id,payload.source_id,payload.label,payload.url,payload.priority,int(payload.approved),now()))
-    return {"ok":True,"match_id":match_id,"source_id":payload.source_id,"health":"pending"}
-
-@router.get("/v1/matches/{match_id}/streams")
-def viewer_streams(match_id:str):
-    # Do not serve old health results: if the bot is offline or monitoring is
-    # stale, the player must not be told that an unverified source is healthy.
-    freshness_cutoff = datetime.now(timezone.utc).timestamp() - 180
-    cutoff = datetime.fromtimestamp(freshness_cutoff, timezone.utc).isoformat()
-    with db_connect() as db:
-        match = db.execute("SELECT status FROM matches WHERE id=?",(match_id,)).fetchone()
-        if not match: raise HTTPException(404,"Match not found")
-        if match["status"] != "live":
-            return {"match_id":match_id,"sources":[]}
-        rows=db.execute("""SELECT source_id,label,url,priority,health,checked_at FROM stream_sources
-        WHERE match_id=? AND approved=1 AND enabled=1 AND health='healthy'
-          AND checked_at IS NOT NULL AND checked_at >= ?
-        ORDER BY priority ASC,checked_at DESC LIMIT 10""",(match_id,cutoff)).fetchall()
-    return {"match_id":match_id,"sources":[dict(r) for r in rows]}
 
 class StreamSourceControl(BaseModel):
     enabled: bool | None = None
@@ -76,12 +69,132 @@ class StreamSourceControl(BaseModel):
     priority: int | None = Field(default=None, ge=1, le=10000)
 
 
+class PlaybackFeedbackInput(BaseModel):
+    event: str = Field(pattern=r"^(started|stalled|failed|recovered)$")
+    error_code: str = Field(default="", max_length=80)
+    duration_ms: int | None = Field(default=None, ge=0, le=600000)
+
+
+def validate_public_url(url: str):
+    try:
+        parsed = urlsplit(url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError("A valid HTTP(S) URL without embedded credentials is required")
+        host = parsed.hostname.rstrip(".").lower()
+        if host == "localhost" or host.endswith((".localhost", ".local")):
+            raise ValueError("Local hosts are blocked")
+        try:
+            addresses = {ipaddress.ip_address(host)}
+        except ValueError:
+            addresses = {
+                ipaddress.ip_address(item[4][0])
+                for item in socket.getaddrinfo(
+                    host, parsed.port or (443 if parsed.scheme == "https" else 80),
+                    type=socket.SOCK_STREAM,
+                )
+            }
+        if not addresses or any(not address.is_global for address in addresses):
+            raise ValueError("Private or reserved network addresses are blocked")
+    except (ValueError, OSError, socket.gaierror) as exc:
+        raise HTTPException(422, detail=f"Unsafe or invalid source URL: {exc}") from exc
+
+
+def feedback_metrics(db, match_id: str, source_id: str):
+    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=15)).isoformat()
+    rows = db.execute("""
+        SELECT event, COUNT(*) AS amount
+        FROM playback_feedback
+        WHERE match_id=? AND source_id=? AND created_at>=?
+        GROUP BY event
+    """, (match_id, source_id, cutoff)).fetchall()
+    counts = {row["event"]: int(row["amount"]) for row in rows}
+    started = counts.get("started", 0)
+    stalled = counts.get("stalled", 0)
+    failed = counts.get("failed", 0)
+    recovered = counts.get("recovered", 0)
+    # Viewer reports are anonymous and can be noisy. This score is advisory only.
+    denominator = started + stalled + failed + recovered
+    score = None
+    if denominator:
+        score = round(max(0, min(100, 100 * (started + recovered) / denominator)), 1)
+    return {
+        "feedback_window_minutes": 15,
+        "feedback_started": started,
+        "feedback_stalled": stalled,
+        "feedback_failed": failed,
+        "feedback_recovered": recovered,
+        "feedback_sample_count": denominator,
+        "feedback_score": score,
+    }
+
+
+def enrich_source(db, match_id: str, row):
+    item = dict(row)
+    item.update(feedback_metrics(db, match_id, item["source_id"]))
+    probe_health = item.get("health", "pending")
+    sample_count = item["feedback_sample_count"]
+    failures = item["feedback_failed"] + item["feedback_stalled"]
+    if probe_health == "unhealthy":
+        label = "probe_unhealthy"
+    elif probe_health == "degraded":
+        label = "probe_degraded"
+    elif sample_count >= 5 and failures >= 4 and failures / sample_count >= 0.6:
+        label = "viewer_reports_weak"
+    elif probe_health == "healthy":
+        label = "healthy"
+    else:
+        label = "pending"
+    item["reliability_label"] = label
+    # Never mutate enabled/health from anonymous playback reports.
+    return item
+
+
+@router.post("/v1/matches/{match_id}/streams")
+def add_stream(match_id: str, payload: StreamSourceInput,
+               authorization: str | None = Header(default=None)):
+    admin(authorization)
+    validate_public_url(payload.url)
+    with db_connect() as db:
+        if not db.execute("SELECT 1 FROM matches WHERE id=?", (match_id,)).fetchone():
+            raise HTTPException(404, "Match not found; create the match first")
+        db.execute("""
+            INSERT INTO stream_sources
+              (match_id,source_id,label,url,priority,approved,enabled,health,updated_at)
+            VALUES(?,?,?,?,?,?,1,'pending',?)
+            ON CONFLICT(match_id,source_id) DO UPDATE SET
+              label=excluded.label,url=excluded.url,priority=excluded.priority,
+              approved=excluded.approved,enabled=1,health='pending',
+              consecutive_failures=0,last_error=NULL,checked_at=NULL,
+              updated_at=excluded.updated_at
+        """, (match_id, payload.source_id, payload.label, payload.url,
+              payload.priority, int(payload.approved), now()))
+    return {"ok": True, "match_id": match_id, "source_id": payload.source_id, "health": "pending"}
+
+
+@router.get("/v1/matches/{match_id}/streams")
+def viewer_streams(match_id: str):
+    cutoff = (datetime.now(timezone.utc) - timedelta(seconds=180)).isoformat()
+    with db_connect() as db:
+        match = db.execute("SELECT status FROM matches WHERE id=?", (match_id,)).fetchone()
+        if not match:
+            raise HTTPException(404, "Match not found")
+        if match["status"] != "live":
+            return {"match_id": match_id, "sources": []}
+        rows = db.execute("""
+            SELECT source_id,label,url,priority,health,checked_at
+            FROM stream_sources
+            WHERE match_id=? AND approved=1 AND enabled=1 AND health='healthy'
+              AND checked_at IS NOT NULL AND checked_at>=?
+            ORDER BY priority ASC,checked_at DESC LIMIT 10
+        """, (match_id, cutoff)).fetchall()
+    return {"match_id": match_id, "sources": [dict(row) for row in rows]}
+
+
 @router.patch("/v1/matches/{match_id}/streams/{source_id}")
 def control_stream(match_id: str, source_id: str, payload: StreamSourceControl,
                    authorization: str | None = Header(default=None)):
     admin(authorization)
-    fields = []
-    values = []
+    fields, values = [], []
     for key in ("enabled", "approved", "priority"):
         value = getattr(payload, key)
         if value is not None:
@@ -89,27 +202,19 @@ def control_stream(match_id: str, source_id: str, payload: StreamSourceControl,
             values.append(int(value) if key in ("enabled", "approved") else value)
     if not fields:
         raise HTTPException(422, detail="At least one control field is required")
-    values.extend([match_id, source_id])
     with db_connect() as db:
         cursor = db.execute(
             f"UPDATE stream_sources SET {','.join(fields)},updated_at=? WHERE match_id=? AND source_id=?",
-            [*values[:-2], now(), *values[-2:]],
+            [*values, now(), match_id, source_id],
         )
         if cursor.rowcount == 0:
             raise HTTPException(404, detail="Stream source not found")
     return {"ok": True, "match_id": match_id, "source_id": source_id}
 
 
-
-class PlaybackFeedbackInput(BaseModel):
-    event: str = Field(pattern="^(started|stalled|failed|recovered)$")
-    error_code: str = Field(default="", max_length=80)
-    duration_ms: int | None = Field(default=None, ge=0, le=600000)
-
-
 @router.post("/v1/matches/{match_id}/streams/{source_id}/playback-feedback")
 def playback_feedback(match_id: str, source_id: str, payload: PlaybackFeedbackInput):
-    """Accept bounded anonymous telemetry; a single viewer cannot disable a source."""
+    """Store bounded anonymous diagnostics; feedback never directly disables a source."""
     stamp = now()
     with db_connect() as db:
         row = db.execute(
@@ -118,26 +223,7 @@ def playback_feedback(match_id: str, source_id: str, payload: PlaybackFeedbackIn
         ).fetchone()
         if not row:
             raise HTTPException(404, detail="Stream source not found")
-        # One report per source/event per client-network window is not possible
-        # without identity; aggregate only server-side and never alter health
-        # from client feedback alone. Store a capped event trail for diagnostics.
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS playback_feedback (
-              id INTEGER PRIMARY KEY AUTOINCREMENT,
-              match_id TEXT NOT NULL,
-              source_id TEXT NOT NULL,
-              event TEXT NOT NULL,
-              error_code TEXT NOT NULL DEFAULT '',
-              duration_ms INTEGER,
-              created_at TEXT NOT NULL
-            )
-        """)
-        db.execute("""
-            CREATE INDEX IF NOT EXISTS idx_playback_feedback_source
-            ON playback_feedback(match_id,source_id,event,created_at)
-        """)
-        # Global per-source/event cooldown prevents an untrusted viewer from
-        # flooding telemetry. Reports never directly change source health.
+        ensure_feedback_schema(db)
         previous = db.execute("""
             SELECT created_at FROM playback_feedback
             WHERE match_id=? AND source_id=? AND event=?
@@ -154,227 +240,92 @@ def playback_feedback(match_id: str, source_id: str, payload: PlaybackFeedbackIn
         db.execute("""
             INSERT INTO playback_feedback(match_id,source_id,event,error_code,duration_ms,created_at)
             VALUES(?,?,?,?,?,?)
-        """, (match_id, source_id, payload.event, payload.error_code,
-              payload.duration_ms, stamp))
+        """, (match_id, source_id, payload.event, payload.error_code, payload.duration_ms, stamp))
         db.execute("""
             DELETE FROM playback_feedback
-            WHERE id NOT IN (
-              SELECT id FROM playback_feedback
-              ORDER BY id DESC LIMIT 5000
-            )
+            WHERE id NOT IN (SELECT id FROM playback_feedback ORDER BY id DESC LIMIT 5000)
         """)
-    return {"ok": True}
+    return {"ok": True, "accepted": True}
 
 
 @router.get("/v1/matches/{match_id}/streams/admin")
-def admin_streams(match_id:str,authorization:str|None=Header(default=None)):
+def admin_streams(match_id: str, authorization: str | None = Header(default=None)):
     admin(authorization)
     with db_connect() as db:
-        rows=db.execute("""SELECT source_id,label,url,priority,approved,enabled,health,consecutive_failures,checked_at,last_error
-        FROM stream_sources WHERE match_id=? ORDER BY priority""",(match_id,)).fetchall()
-    return {"match_id":match_id,"sources":[dict(r) for r in rows]}
+        rows = db.execute("""
+            SELECT source_id,label,url,priority,approved,enabled,health,consecutive_failures,
+                   checked_at,last_error
+            FROM stream_sources WHERE match_id=? ORDER BY priority
+        """, (match_id,)).fetchall()
+        sources = [enrich_source(db, match_id, row) for row in rows]
+    return {"match_id": match_id, "sources": sources}
 
-async def probe_source(url):
+
+@router.get("/v1/streams/health-summary")
+def stream_health_summary(authorization: str | None = Header(default=None)):
+    """Authenticated cross-match overview for the admin dashboard."""
+    admin(authorization)
+    with db_connect() as db:
+        rows = db.execute("""
+            SELECT s.match_id,s.source_id,s.label,s.priority,s.enabled,s.health,
+                   s.consecutive_failures,s.checked_at,s.last_error
+            FROM stream_sources s
+            JOIN matches m ON m.id=s.match_id
+            WHERE m.status='live'
+            ORDER BY s.match_id,s.priority
+            LIMIT 500
+        """).fetchall()
+        sources = [enrich_source(db, row["match_id"], row) for row in rows]
+    counts = {}
+    for source in sources:
+        label = source["reliability_label"]
+        counts[label] = counts.get(label, 0) + 1
+    return {"live_source_count": len(sources), "by_reliability": counts, "sources": sources}
+
+
+async def probe_source(url: str):
     try:
         validate_public_url(url)
-        async with httpx.AsyncClient(timeout=httpx.Timeout(8.0,connect=4.0),follow_redirects=False) as client:
-            async with client.stream("GET",url,headers={"Range":"bytes=0-1023","User-Agent":"CRICFY-TV-Health/1.0"}) as response:
-                return (True,"") if response.status_code in (200,206) else (False,f"http_{response.status_code}")
-    except Exception as e: return False,type(e).__name__
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(8.0, connect=4.0), follow_redirects=False
+        ) as client:
+            async with client.stream(
+                "GET", url,
+                headers={"Range": "bytes=0-1023", "User-Agent": "CRICFY-TV-Health/1.0"},
+            ) as response:
+                return (True, "") if response.status_code in (200, 206) else (False, f"http_{response.status_code}")
+    except Exception as exc:
+        return False, type(exc).__name__
+
 
 async def check_live_sources():
     with db_connect() as db:
-        rows=db.execute("""SELECT s.match_id,s.source_id,s.url FROM stream_sources s
-        JOIN matches m ON m.id=s.match_id WHERE m.status='live' AND s.enabled=1 ORDER BY s.priority LIMIT 200""").fetchall()
-    sem=asyncio.Semaphore(8)
+        rows = db.execute("""
+            SELECT s.match_id,s.source_id,s.url
+            FROM stream_sources s JOIN matches m ON m.id=s.match_id
+            WHERE m.status='live' AND s.enabled=1
+            ORDER BY s.priority LIMIT 200
+        """).fetchall()
+    semaphore = asyncio.Semaphore(8)
+
     async def check(row):
-        async with sem:
-            ok,error=await probe_source(row["url"]); stamp=now()
+        async with semaphore:
+            ok, error = await probe_source(row["url"])
+            stamp = now()
             with db_connect() as db:
-                old=db.execute("SELECT consecutive_failures FROM stream_sources WHERE match_id=? AND source_id=?",
-                (row["match_id"],row["source_id"])).fetchone()
-                if old is None: return
-                failures=0 if ok else int(old["consecutive_failures"])+1
-                health="healthy" if ok else ("unhealthy" if failures>=3 else "degraded")
-                db.execute("""UPDATE stream_sources SET health=?,consecutive_failures=?,checked_at=?,last_error=?,updated_at=?
-                WHERE match_id=? AND source_id=?""",(health,failures,stamp,error or None,stamp,row["match_id"],row["source_id"]))
-    await asyncio.gather(*(check(r) for r in rows),return_exceptions=True)
-)
-    label: str=Field(min_length=1,max_length=160)
-    url: str=Field(min_length=8,max_length=2048)
-    priority: int=Field(default=100,ge=1,le=10000)
-    approved: bool=False
+                old = db.execute(
+                    "SELECT consecutive_failures FROM stream_sources WHERE match_id=? AND source_id=?",
+                    (row["match_id"], row["source_id"]),
+                ).fetchone()
+                if old is None:
+                    return
+                failures = 0 if ok else int(old["consecutive_failures"]) + 1
+                health = "healthy" if ok else ("unhealthy" if failures >= 3 else "degraded")
+                db.execute("""
+                    UPDATE stream_sources
+                    SET health=?,consecutive_failures=?,checked_at=?,last_error=?,updated_at=?
+                    WHERE match_id=? AND source_id=?
+                """, (health, failures, stamp, error or None, stamp,
+                      row["match_id"], row["source_id"]))
 
-def validate_public_url(url):
-    try:
-        u=urlsplit(url)
-        if u.scheme not in ("http","https") or not u.hostname or u.username or u.password:
-            raise ValueError("A valid HTTP(S) URL without embedded credentials is required")
-        host=u.hostname.rstrip(".").lower()
-        if host=="localhost" or host.endswith((".localhost",".local")): raise ValueError("Local hosts are blocked")
-        try: ips={ipaddress.ip_address(host)}
-        except ValueError:
-            ips={ipaddress.ip_address(x[4][0]) for x in socket.getaddrinfo(host,u.port or (443 if u.scheme=="https" else 80),type=socket.SOCK_STREAM)}
-        if not ips or any(not ip.is_global for ip in ips): raise ValueError("Private or reserved network addresses are blocked")
-    except (ValueError,OSError,socket.gaierror) as e:
-        raise HTTPException(422,detail=f"Unsafe or invalid source URL: {e}") from e
-
-@router.post("/v1/matches/{match_id}/streams")
-def add_stream(match_id:str,payload:StreamSourceInput,authorization:str|None=Header(default=None)):
-    admin(authorization); validate_public_url(payload.url)
-    with db_connect() as db:
-        if not db.execute("SELECT 1 FROM matches WHERE id=?",(match_id,)).fetchone():
-            raise HTTPException(404,"Match not found; create the match first")
-        db.execute("""INSERT INTO stream_sources(match_id,source_id,label,url,priority,approved,enabled,health,updated_at)
-        VALUES(?,?,?,?,?,?,1,'pending',?) ON CONFLICT(match_id,source_id) DO UPDATE SET
-        label=excluded.label,url=excluded.url,priority=excluded.priority,approved=excluded.approved,
-        enabled=1,health='pending',consecutive_failures=0,last_error=NULL,updated_at=excluded.updated_at""",
-        (match_id,payload.source_id,payload.label,payload.url,payload.priority,int(payload.approved),now()))
-    return {"ok":True,"match_id":match_id,"source_id":payload.source_id,"health":"pending"}
-
-@router.get("/v1/matches/{match_id}/streams")
-def viewer_streams(match_id:str):
-    # Do not serve old health results: if the bot is offline or monitoring is
-    # stale, the player must not be told that an unverified source is healthy.
-    freshness_cutoff = datetime.now(timezone.utc).timestamp() - 180
-    cutoff = datetime.fromtimestamp(freshness_cutoff, timezone.utc).isoformat()
-    with db_connect() as db:
-        match = db.execute("SELECT status FROM matches WHERE id=?",(match_id,)).fetchone()
-        if not match: raise HTTPException(404,"Match not found")
-        if match["status"] != "live":
-            return {"match_id":match_id,"sources":[]}
-        rows=db.execute("""SELECT source_id,label,url,priority,health,checked_at FROM stream_sources
-        WHERE match_id=? AND approved=1 AND enabled=1 AND health='healthy'
-          AND checked_at IS NOT NULL AND checked_at >= ?
-        ORDER BY priority ASC,checked_at DESC LIMIT 10""",(match_id,cutoff)).fetchall()
-    return {"match_id":match_id,"sources":[dict(r) for r in rows]}
-
-class StreamSourceControl(BaseModel):
-    enabled: bool | None = None
-    approved: bool | None = None
-    priority: int | None = Field(default=None, ge=1, le=10000)
-
-
-@router.patch("/v1/matches/{match_id}/streams/{source_id}")
-def control_stream(match_id: str, source_id: str, payload: StreamSourceControl,
-                   authorization: str | None = Header(default=None)):
-    admin(authorization)
-    fields = []
-    values = []
-    for key in ("enabled", "approved", "priority"):
-        value = getattr(payload, key)
-        if value is not None:
-            fields.append(f"{key}=?")
-            values.append(int(value) if key in ("enabled", "approved") else value)
-    if not fields:
-        raise HTTPException(422, detail="At least one control field is required")
-    values.extend([match_id, source_id])
-    with db_connect() as db:
-        cursor = db.execute(
-            f"UPDATE stream_sources SET {','.join(fields)},updated_at=? WHERE match_id=? AND source_id=?",
-            [*values[:-2], now(), *values[-2:]],
-        )
-        if cursor.rowcount == 0:
-            raise HTTPException(404, detail="Stream source not found")
-    return {"ok": True, "match_id": match_id, "source_id": source_id}
-
-
-
-class PlaybackFeedbackInput(BaseModel):
-    event: str = Field(pattern="^(started|stalled|failed|recovered)$")
-    error_code: str = Field(default="", max_length=80)
-    duration_ms: int | None = Field(default=None, ge=0, le=600000)
-
-
-@router.post("/v1/matches/{match_id}/streams/{source_id}/playback-feedback")
-def playback_feedback(match_id: str, source_id: str, payload: PlaybackFeedbackInput):
-    """Accept bounded anonymous telemetry; a single viewer cannot disable a source."""
-    stamp = now()
-    with db_connect() as db:
-        row = db.execute(
-            "SELECT 1 FROM stream_sources WHERE match_id=? AND source_id=? AND enabled=1",
-            (match_id, source_id),
-        ).fetchone()
-        if not row:
-            raise HTTPException(404, detail="Stream source not found")
-        # One report per source/event per client-network window is not possible
-        # without identity; aggregate only server-side and never alter health
-        # from client feedback alone. Store a capped event trail for diagnostics.
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS playback_feedback (
-              id INTEGER PRIMARY KEY AUTOINCREMENT,
-              match_id TEXT NOT NULL,
-              source_id TEXT NOT NULL,
-              event TEXT NOT NULL,
-              error_code TEXT NOT NULL DEFAULT '',
-              duration_ms INTEGER,
-              created_at TEXT NOT NULL
-            )
-        """)
-        db.execute("""
-            CREATE INDEX IF NOT EXISTS idx_playback_feedback_source
-            ON playback_feedback(match_id,source_id,event,created_at)
-        """)
-        # Global per-source/event cooldown prevents an untrusted viewer from
-        # flooding telemetry. Reports never directly change source health.
-        previous = db.execute("""
-            SELECT created_at FROM playback_feedback
-            WHERE match_id=? AND source_id=? AND event=?
-            ORDER BY id DESC LIMIT 1
-        """, (match_id, source_id, payload.event)).fetchone()
-        if previous:
-            try:
-                elapsed = (datetime.fromisoformat(stamp) -
-                           datetime.fromisoformat(previous["created_at"])).total_seconds()
-            except ValueError:
-                elapsed = 999
-            if elapsed < 5:
-                return {"ok": True, "accepted": False, "reason": "cooldown"}
-        db.execute("""
-            INSERT INTO playback_feedback(match_id,source_id,event,error_code,duration_ms,created_at)
-            VALUES(?,?,?,?,?,?)
-        """, (match_id, source_id, payload.event, payload.error_code,
-              payload.duration_ms, stamp))
-        db.execute("""
-            DELETE FROM playback_feedback
-            WHERE id NOT IN (
-              SELECT id FROM playback_feedback
-              ORDER BY id DESC LIMIT 5000
-            )
-        """)
-    return {"ok": True}
-
-
-@router.get("/v1/matches/{match_id}/streams/admin")
-def admin_streams(match_id:str,authorization:str|None=Header(default=None)):
-    admin(authorization)
-    with db_connect() as db:
-        rows=db.execute("""SELECT source_id,label,url,priority,approved,enabled,health,consecutive_failures,checked_at,last_error
-        FROM stream_sources WHERE match_id=? ORDER BY priority""",(match_id,)).fetchall()
-    return {"match_id":match_id,"sources":[dict(r) for r in rows]}
-
-async def probe_source(url):
-    try:
-        validate_public_url(url)
-        async with httpx.AsyncClient(timeout=httpx.Timeout(8.0,connect=4.0),follow_redirects=False) as client:
-            async with client.stream("GET",url,headers={"Range":"bytes=0-1023","User-Agent":"CRICFY-TV-Health/1.0"}) as response:
-                return (True,"") if response.status_code in (200,206) else (False,f"http_{response.status_code}")
-    except Exception as e: return False,type(e).__name__
-
-async def check_live_sources():
-    with db_connect() as db:
-        rows=db.execute("""SELECT s.match_id,s.source_id,s.url FROM stream_sources s
-        JOIN matches m ON m.id=s.match_id WHERE m.status='live' AND s.enabled=1 ORDER BY s.priority LIMIT 200""").fetchall()
-    sem=asyncio.Semaphore(8)
-    async def check(row):
-        async with sem:
-            ok,error=await probe_source(row["url"]); stamp=now()
-            with db_connect() as db:
-                old=db.execute("SELECT consecutive_failures FROM stream_sources WHERE match_id=? AND source_id=?",
-                (row["match_id"],row["source_id"])).fetchone()
-                if old is None: return
-                failures=0 if ok else int(old["consecutive_failures"])+1
-                health="healthy" if ok else ("unhealthy" if failures>=3 else "degraded")
-                db.execute("""UPDATE stream_sources SET health=?,consecutive_failures=?,checked_at=?,last_error=?,updated_at=?
-                WHERE match_id=? AND source_id=?""",(health,failures,stamp,error or None,stamp,row["match_id"],row["source_id"]))
-    await asyncio.gather(*(check(r) for r in rows),return_exceptions=True)
+    await asyncio.gather(*(check(row) for row in rows), return_exceptions=True)
