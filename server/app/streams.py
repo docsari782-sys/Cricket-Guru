@@ -48,6 +48,21 @@ def ensure_feedback_schema(db):
         CREATE INDEX IF NOT EXISTS idx_playback_feedback_source
         ON playback_feedback(match_id, source_id, created_at)
     """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS stream_health_events (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          match_id TEXT NOT NULL,
+          source_id TEXT NOT NULL,
+          previous_health TEXT NOT NULL,
+          current_health TEXT NOT NULL,
+          reason TEXT NOT NULL DEFAULT '',
+          checked_at TEXT NOT NULL
+        )
+    """)
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_stream_health_events_source
+        ON stream_health_events(match_id, source_id, id DESC)
+    """)
 
 
 def admin(authorization):
@@ -230,7 +245,11 @@ def control_stream(match_id: str, source_id: str, payload: StreamSourceControl,
         )
         if cursor.rowcount == 0:
             raise HTTPException(404, detail="Stream source not found")
-    return {"ok": True, "match_id": match_id, "source_id": source_id}
+        updated = db.execute(
+            "SELECT enabled,approved,priority FROM stream_sources WHERE match_id=? AND source_id=?",
+            (match_id, source_id),
+        ).fetchone()
+    return {"ok": True, "match_id": match_id, "source_id": source_id, **dict(updated)}
 
 
 @router.post("/v1/matches/{match_id}/streams/{source_id}/playback-feedback")
@@ -273,6 +292,7 @@ def playback_feedback(match_id: str, source_id: str, payload: PlaybackFeedbackIn
 def admin_streams(match_id: str, authorization: str | None = Header(default=None)):
     admin(authorization)
     with db_connect() as db:
+        ensure_feedback_schema(db)
         rows = db.execute("""
             SELECT source_id,label,url,priority,approved,enabled,health,consecutive_failures,
                    checked_at,last_error,quality_urls
@@ -284,7 +304,73 @@ def admin_streams(match_id: str, authorization: str | None = Header(default=None
                 source["quality_urls"] = json.loads(source.pop("quality_urls") or "{}")
             except (TypeError, ValueError):
                 source["quality_urls"] = {}
+            history = db.execute("""
+                SELECT previous_health,current_health,reason,checked_at
+                FROM stream_health_events
+                WHERE match_id=? AND source_id=?
+                ORDER BY id DESC LIMIT 10
+            """, (match_id, source["source_id"])).fetchall()
+            source["health_history"] = [dict(item) for item in history]
     return {"match_id": match_id, "sources": sources}
+
+
+@router.post("/v1/matches/{match_id}/streams/check-now")
+async def check_match_streams_now(match_id: str, authorization: str | None = Header(default=None)):
+    """Run a bounded, authenticated health recheck for one exact match."""
+    admin(authorization)
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        rows = db.execute("""
+            SELECT source_id,url,health,consecutive_failures
+            FROM stream_sources
+            WHERE match_id=? AND enabled=1
+            ORDER BY priority LIMIT 20
+        """, (match_id,)).fetchall()
+    if not rows:
+        with db_connect() as db:
+            exists = db.execute("SELECT 1 FROM matches WHERE id=?", (match_id,)).fetchone()
+        if not exists:
+            raise HTTPException(404, detail="Match not found")
+        return {"match_id": match_id, "checked": 0, "healthy": 0, "degraded": 0, "unhealthy": 0, "sources": []}
+
+    semaphore = asyncio.Semaphore(4)
+    async def check(row):
+        async with semaphore:
+            ok, error = await probe_source(row["url"])
+            stamp = now()
+            old_health = str(row["health"] or "pending")
+            failures = 0 if ok else int(row["consecutive_failures"] or 0) + 1
+            health = "healthy" if ok else ("unhealthy" if failures >= 3 else "degraded")
+            with db_connect() as db:
+                db.execute("""
+                    UPDATE stream_sources
+                    SET health=?,consecutive_failures=?,checked_at=?,last_error=?,updated_at=?
+                    WHERE match_id=? AND source_id=? AND enabled=1
+                """, (health, failures, stamp, error or None, stamp, match_id, row["source_id"]))
+                if health != old_health:
+                    db.execute("""
+                        INSERT INTO stream_health_events
+                        (match_id,source_id,previous_health,current_health,reason,checked_at)
+                        VALUES(?,?,?,?,?,?)
+                    """, (match_id, row["source_id"], old_health, health, error or ("probe_ok" if ok else "probe_failed"), stamp))
+                db.execute("""
+                    DELETE FROM stream_health_events
+                    WHERE id NOT IN (SELECT id FROM stream_health_events ORDER BY id DESC LIMIT 5000)
+                """)
+            return {"source_id": row["source_id"], "health": health,
+                    "previous_health": old_health, "last_error": error or None,
+                    "consecutive_failures": failures, "checked_at": stamp}
+
+    results = await asyncio.gather(*(check(row) for row in rows), return_exceptions=True)
+    sources = []
+    for result in results:
+        if isinstance(result, BaseException):
+            sources.append({"error": type(result).__name__})
+        else:
+            sources.append(result)
+    counts = {state: sum(1 for item in sources if item.get("health") == state)
+              for state in ("healthy", "degraded", "unhealthy")}
+    return {"match_id": match_id, "checked": len(sources), **counts, "sources": sources}
 
 
 @router.get("/v1/streams/health-summary")
