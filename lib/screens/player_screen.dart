@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:better_player_enhanced/better_player.dart';
 import '../models/match_model.dart';
@@ -17,6 +19,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   int _sourceIndex = 0;
   bool _isSwitching = false;
   bool _allSourcesFailed = false;
+  Timer? _bufferingTimer;
 
   @override
   void initState() {
@@ -52,15 +55,28 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   void _handlePlayerEvent(BetterPlayerEvent event) {
-    if (event.betterPlayerEventType == BetterPlayerEventType.exception) {
+    final type = event.betterPlayerEventType;
+    if (type == BetterPlayerEventType.bufferingStart) {
+      // A long buffering episode is treated as a possible stalled source.
+      _bufferingTimer?.cancel();
+      _bufferingTimer = Timer(const Duration(seconds: 14), () {
+        if (mounted && !_isSwitching) _switchToNextSource();
+      });
+    } else if (type == BetterPlayerEventType.bufferingEnd ||
+        type == BetterPlayerEventType.play ||
+        type == BetterPlayerEventType.initialized) {
+      _bufferingTimer?.cancel();
+    } else if (type == BetterPlayerEventType.exception) {
+      _bufferingTimer?.cancel();
       _switchToNextSource();
     }
   }
 
   Future<void> _switchToNextSource() async {
     if (_isSwitching || !mounted) return;
-
     _isSwitching = true;
+    _bufferingTimer?.cancel();
+
     final nextIndex = _sourceIndex + 1;
     if (nextIndex >= _sources.length) {
       _isSwitching = false;
@@ -68,24 +84,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return;
     }
 
+    // Advance before setup so an exception emitted during setup cannot retry
+    // the same failed source recursively.
+    _sourceIndex = nextIndex;
     try {
-      // Keep the source change silent in the UI. The player attempts the next
-      // preconfigured source for this same match without asking the viewer.
       await _controller.setupDataSource(_buildDataSource(_sources[nextIndex]));
-      _sourceIndex = nextIndex;
       if (mounted) setState(() => _allSourcesFailed = false);
     } catch (_) {
-      _sourceIndex = nextIndex;
       _isSwitching = false;
       await _switchToNextSource();
       return;
     }
-
     _isSwitching = false;
   }
 
   @override
   void dispose() {
+    _bufferingTimer?.cancel();
     _controller.removeEventsListener(_handlePlayerEvent);
     _controller.dispose();
     super.dispose();
