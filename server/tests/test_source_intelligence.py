@@ -3,6 +3,7 @@ import unittest
 from app.source_intelligence import (
     annotate_failover_candidate,
     failover_recommendation_key,
+    playback_duration_metrics,
     source_intelligence,
 )
 
@@ -83,6 +84,25 @@ class SourceIntelligenceTests(unittest.TestCase):
             key=failover_recommendation_key,
         )
         self.assertEqual([x["source_id"] for x in ordered], ["a", "b", "c"])
+
+
+    def test_playback_duration_metrics_separate_recovery_and_failure(self):
+        result = playback_duration_metrics([
+            {"event": "recovered", "total_duration_ms": 90000, "average_duration_ms": 45000},
+            {"event": "failed", "total_duration_ms": 20000, "average_duration_ms": 10000},
+            {"event": "stalled", "total_duration_ms": 40000, "average_duration_ms": 20000},
+        ])
+        self.assertEqual(result["feedback_recovered_total_duration_ms"], 90000)
+        self.assertEqual(result["feedback_recovered_average_duration_ms"], 45000)
+        self.assertEqual(result["feedback_failure_total_duration_ms"], 60000)
+        self.assertEqual(result["feedback_failure_average_duration_ms"], 15000)
+
+    def test_playback_duration_metrics_handles_empty_data(self):
+        result = playback_duration_metrics([])
+        self.assertEqual(result["feedback_recovered_total_duration_ms"], 0)
+        self.assertIsNone(result["feedback_recovered_average_duration_ms"])
+        self.assertEqual(result["feedback_failure_total_duration_ms"], 0)
+        self.assertIsNone(result["feedback_failure_average_duration_ms"])
 
 
 if __name__ == "__main__":
