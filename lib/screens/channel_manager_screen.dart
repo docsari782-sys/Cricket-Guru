@@ -33,6 +33,9 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
   final _logoController = TextEditingController();
   final _urlController = TextEditingController();
   final _backupUrlsController = TextEditingController();
+  final _userAgentController = TextEditingController();
+  final _refererController = TextEditingController();
+  final _originController = TextEditingController();
   final _idController = TextEditingController();
   final _playlistController = TextEditingController();
   final _searchController = TextEditingController();
@@ -47,7 +50,8 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
   void dispose() {
     for (final controller in [
       _nameController, _countryController, _categoryController,
-      _logoController, _urlController, _backupUrlsController, _idController,
+      _logoController, _urlController, _backupUrlsController, _userAgentController,
+      _refererController, _originController, _idController,
       _playlistController, _searchController,
     ]) {
       controller.dispose();
@@ -67,6 +71,9 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     'url': (item['stream_url'] ?? item['url'] ?? '').toString(),
     'stream_type': (item['stream_type'] ?? 'auto').toString(),
     'backup_urls': item['backup_urls'] is List ? (item['backup_urls'] as List).whereType<String>().join('\n') : (item['backup_urls'] ?? '').toString(),
+    'user_agent': ((item['http_headers'] is Map ? item['http_headers'] as Map : const {})['User-Agent'] ?? '').toString(),
+    'referer': ((item['http_headers'] is Map ? item['http_headers'] as Map : const {})['Referer'] ?? '').toString(),
+    'origin': ((item['http_headers'] is Map ? item['http_headers'] as Map : const {})['Origin'] ?? '').toString(),
   };
 
   Future<void> _loadChannels() async {
@@ -222,6 +229,9 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     _logoController.text = old?['logo'] ?? '';
     _urlController.text = old?['url'] ?? '';
     _backupUrlsController.text = old?['backup_urls'] ?? '';
+    _userAgentController.text = old?['user_agent'] ?? '';
+    _refererController.text = old?['referer'] ?? '';
+    _originController.text = old?['origin'] ?? '';
 
     final result = await showDialog<bool>(
       context: context,
@@ -240,6 +250,11 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               _field(_logoController, 'Logo image URL (optional)'),
               _field(_urlController, 'Primary Stream URL (M3U8 / MPD / URL) *'),
               _field(_backupUrlsController, 'Backup URLs (one URL per line, max 9)'),
+              const SizedBox(height: 4),
+              const Align(alignment: Alignment.centerLeft, child: Text('Optional Provider HTTP Headers', style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold))),
+              _field(_userAgentController, 'User-Agent (optional)'),
+              _field(_refererController, 'Referer (optional)'),
+              _field(_originController, 'Origin (optional)'),
               if (_adminToken.isEmpty)
                 const Text('No admin token: changes will be saved on this device only.',
                     style: TextStyle(color: Colors.amber, fontSize: 11)),
@@ -271,6 +286,9 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       'logo': _logoController.text.trim(),
       'url': _urlController.text.trim(),
       'backup_urls': _backupUrlsController.text.split(RegExp(r'\r?\n')).map((value) => value.trim()).where((value) => value.isNotEmpty).take(9).join('\n'),
+      'user_agent': _userAgentController.text.trim(),
+      'referer': _refererController.text.trim(),
+      'origin': _originController.text.trim(),
       'stream_type': _urlController.text.trim().toLowerCase().contains('.mpd') ? 'dash' :
           _urlController.text.trim().toLowerCase().contains('.m3u8') ? 'hls' : 'auto',
     };
@@ -287,6 +305,11 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
             'logo_url': channel['logo'],
             'stream_url': channel['url'],
             'backup_urls': (channel['backup_urls'] ?? '').split('\n').where((value) => value.isNotEmpty).toList(),
+            'http_headers': {
+              if ((channel['user_agent'] ?? '').isNotEmpty) 'User-Agent': channel['user_agent'],
+              if ((channel['referer'] ?? '').isNotEmpty) 'Referer': channel['referer'],
+              if ((channel['origin'] ?? '').isNotEmpty) 'Origin': channel['origin'],
+            },
             'stream_type': channel['stream_type'],
             'enabled': true,
           },
@@ -456,6 +479,11 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         time: 'LIVE',
         streamUrl: channel['url'] ?? '',
         backupStreamUrls: (channel['backup_urls'] ?? '').split('\n').where((value) => value.trim().isNotEmpty).toList(),
+        httpHeaders: {
+          if ((channel['user_agent'] ?? '').isNotEmpty) 'User-Agent': channel['user_agent']!,
+          if ((channel['referer'] ?? '').isNotEmpty) 'Referer': channel['referer']!,
+          if ((channel['origin'] ?? '').isNotEmpty) 'Origin': channel['origin']!,
+        },
         sport: 'Channel',
       ),
     )));
