@@ -185,6 +185,14 @@ The Main Admin Panel's Live Match Stream Sources section now lists up to 12 enab
 Server probe state and player feedback remain separate signals. The feedback score is diagnostic only; anonymous viewer reports do not automatically disable a source, change approval, or override the authoritative server probe. The dashboard refreshes through the existing authenticated health-summary request. This view is limited to the first 12 rows returned by the API and is not a complete historical event log; use the bounded failure-analytics report for longer-window aggregates.
 
 
+## Per-match stream source operations and health history
+
+The Main Admin Panel's Match Stream Sources dialog supports an authenticated, exact-match manual recheck through `POST /v1/matches/{match_id}/streams/check-now`. It checks up to 20 enabled sources for only the supplied match ID, with at most four concurrent probes, and returns per-source results plus healthy/degraded/unhealthy totals. It uses the same bounded HLS/DASH-aware media probe as the worker. This is an operator-triggered check, not a guarantee of decoder playback.
+
+The dialog also supports enabling or disabling a specific source. Re-enabling does not immediately make a source visible to viewers: it must still be approved and pass the server's normal health eligibility checks. Disabling prevents it from being returned to viewers. The dialog's Load Sources action shows the latest health status and up to three recent health-state transitions per source.
+
+Health transition history is stored in `stream_health_events`, records changes observed during manual per-match rechecks, and is capped to the newest 5,000 transitions across the server. It is not a full probe-by-probe log; unchanged repeated checks are not recorded. The authenticated admin source-list response includes up to ten recent transitions for each source.
+
 ## Main Admin Panel: separate stream and channel health
 
 The main Flutter Admin Panel now loads three independent authenticated monitoring views after the server connection is established:
