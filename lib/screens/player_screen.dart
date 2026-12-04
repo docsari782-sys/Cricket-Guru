@@ -24,6 +24,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _isLoadingRemoteSources = false;
   Timer? _bufferingTimer;
   Timer? _playbackWatchdog;
+  Timer? _channelHealthRefreshTimer;
   Duration? _lastPlaybackPosition;
   DateTime _lastPlaybackProgressAt = DateTime.now();
   final Set<String> _attemptedSources = <String>{};
@@ -73,6 +74,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _controller.addEventsListener(_handlePlayerEvent);
     _startPlaybackWatchdog();
     _loadRemoteSources();
+    if (_isChannelMatch) _startChannelHealthRefresh();
   }
 
   Future<void> _loadRemoteSources() async {
@@ -169,6 +171,93 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }
     }
     if (mounted) setState(() => _isLoadingRemoteSources = false);
+  }
+
+  void _startChannelHealthRefresh() {
+    _channelHealthRefreshTimer?.cancel();
+    // Re-check server-side source health periodically while a channel is open.
+    // This lets the player react to recovery without waiting for every local
+    // candidate to fail first.
+    _channelHealthRefreshTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _refreshChannelSourceHealth(),
+    );
+  }
+
+  Future<void> _refreshChannelSourceHealth() async {
+    if (!mounted || !_isChannelMatch || _isSwitching || _allSourcesFailed) return;
+    try {
+      final records = await ChannelService.fetchChannelSources(_channelId);
+      if (!mounted || records.isEmpty || _isSwitching) return;
+
+      final refreshedUrls = <String>[];
+      final healthByUrl = <String, String>{};
+      for (final record in records) {
+        final url = record['url'];
+        if (url is! String || url.isEmpty) continue;
+        refreshedUrls.add(url);
+        healthByUrl[url] = (record['health'] ?? 'pending').toString();
+        final headers = record['headers'];
+        if (headers is Map) {
+          _runtimeHeadersByUrl[url] = {
+            for (final entry in headers.entries)
+              if (entry.key is String && entry.value is String)
+                entry.key as String: entry.value as String,
+          };
+        }
+      }
+      if (refreshedUrls.isEmpty) return;
+
+      final currentUrl = _sourceIndex >= 0 && _sourceIndex < _sources.length
+          ? _sources[_sourceIndex] : '';
+      final currentHealth = healthByUrl[currentUrl] ?? 'unhealthy';
+      final bestUrl = refreshedUrls.first;
+      final bestHealth = healthByUrl[bestUrl] ?? 'pending';
+
+      // Keep the currently playing source if it is healthy. Never bounce
+      // between two healthy feeds just because server priority changed.
+      final shouldPromote = currentUrl.isNotEmpty &&
+          currentUrl != bestUrl &&
+          currentHealth != 'healthy' &&
+          bestHealth == 'healthy';
+
+      final known = refreshedUrls.toSet();
+      final retained = _sources.where((url) => !known.contains(url));
+      _sources = [...refreshedUrls, ...retained].take(20).toList();
+
+      if (!shouldPromote) {
+        if (currentUrl.isNotEmpty) _sourceIndex = _sources.indexOf(currentUrl);
+        return;
+      }
+
+      final previousIndex = _sourceIndex;
+      _pendingSeekPosition ??= widget.match.isLive ? null : _capturePlaybackPosition();
+      _isSwitching = true;
+      _setupFailedDuringSwitch = false;
+      _sourceIndex = _sources.indexOf(bestUrl);
+      _attemptedSources.add(bestUrl);
+      try {
+        await _controller.setupDataSource(_buildDataSource(bestUrl));
+        if (_setupFailedDuringSwitch) {
+          throw StateError('Recovered channel source failed during setup');
+        }
+        _resetPlaybackWatchdog();
+        if (mounted) setState(() => _allSourcesFailed = false);
+        _pendingRecoveryReport = true;
+      } catch (_) {
+        _sourceIndex = previousIndex;
+        _isSwitching = false;
+        await _switchToNextSource();
+        return;
+      } finally {
+        _isSwitching = false;
+      }
+      if (_pendingSeekPosition != null && !widget.match.isLive) {
+        unawaited(_restorePlaybackPosition());
+      }
+    } catch (_) {
+      // A temporary API/network failure must not interrupt a working stream.
+    }
   }
 
   BetterPlayerDataSource _buildDataSource(String url) {
@@ -415,6 +504,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void dispose() {
     _bufferingTimer?.cancel();
     _playbackWatchdog?.cancel();
+    _channelHealthRefreshTimer?.cancel();
     _controller.removeEventsListener(_handlePlayerEvent);
     _controller.dispose();
     super.dispose();
