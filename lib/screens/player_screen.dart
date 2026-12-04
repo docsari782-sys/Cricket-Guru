@@ -495,6 +495,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   }
 
   void _handlePlayerEvent(BetterPlayerEvent event) {
+    if (!_isAppInForeground) return;
     final type = event.betterPlayerEventType;
     if (type == BetterPlayerEventType.bufferingStart) {
       // A long buffering episode is treated as a possible stalled source.
