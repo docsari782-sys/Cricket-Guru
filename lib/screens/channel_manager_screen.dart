@@ -36,6 +36,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
   final _userAgentController = TextEditingController();
   final _refererController = TextEditingController();
   final _originController = TextEditingController();
+  final _sourceHeadersController = TextEditingController();
   final _idController = TextEditingController();
   final _playlistController = TextEditingController();
   final _searchController = TextEditingController();
@@ -51,7 +52,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     for (final controller in [
       _nameController, _countryController, _categoryController,
       _logoController, _urlController, _backupUrlsController, _userAgentController,
-      _refererController, _originController, _idController,
+      _refererController, _originController, _sourceHeadersController, _idController,
       _playlistController, _searchController,
     ]) {
       controller.dispose();
@@ -74,6 +75,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     'user_agent': ((item['http_headers'] is Map ? item['http_headers'] as Map : const {})['User-Agent'] ?? item['user_agent'] ?? '').toString(),
     'referer': ((item['http_headers'] is Map ? item['http_headers'] as Map : const {})['Referer'] ?? item['referer'] ?? '').toString(),
     'origin': ((item['http_headers'] is Map ? item['http_headers'] as Map : const {})['Origin'] ?? item['origin'] ?? '').toString(),
+    'source_headers': item['source_headers'] is Map ? jsonEncode(item['source_headers']) : (item['source_headers'] ?? '{}').toString(),
   };
 
   Future<void> _loadChannels() async {
@@ -173,6 +175,20 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     await prefs.setStringList(_favoritesKey, _favorites.toList());
   }
 
+  Map<String, Map<String, String>> _parseSourceHeaders(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const {};
+      return {
+        for (final entry in decoded.entries)
+          if (entry.key is String && entry.value is Map)
+            entry.key as String: Map<String, String>.from(entry.value as Map),
+      };
+    } catch (_) {
+      return const {};
+    }
+  }
+
   void _message(String value) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
@@ -232,6 +248,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     _userAgentController.text = old?['user_agent'] ?? '';
     _refererController.text = old?['referer'] ?? '';
     _originController.text = old?['origin'] ?? '';
+    _sourceHeadersController.text = old?['source_headers'] ?? '{}';
 
     final result = await showDialog<bool>(
       context: context,
@@ -255,6 +272,8 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               _field(_userAgentController, 'User-Agent (optional)'),
               _field(_refererController, 'Referer (optional)'),
               _field(_originController, 'Origin (optional)'),
+              _field(_sourceHeadersController, 'Per-source headers JSON (optional)'),
+              const Padding(padding: EdgeInsets.only(bottom: 10), child: Text('Use exact stream URL as each JSON key; value is a header object. Example: {"https://backup.example/live.m3u8":{"User-Agent":"ProviderPlayer/1.0","Referer":"https://provider.example/"}}', style: TextStyle(color: Colors.white54, fontSize: 11))),
               if (_adminToken.isEmpty)
                 const Text('No admin token: changes will be saved on this device only.',
                     style: TextStyle(color: Colors.amber, fontSize: 11)),
@@ -289,9 +308,19 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       'user_agent': _userAgentController.text.trim(),
       'referer': _refererController.text.trim(),
       'origin': _originController.text.trim(),
+      'source_headers': _sourceHeadersController.text.trim(),
       'stream_type': _urlController.text.trim().toLowerCase().contains('.mpd') ? 'dash' :
           _urlController.text.trim().toLowerCase().contains('.m3u8') ? 'hls' : 'auto',
     };
+    Map<String, dynamic> sourceHeaders;
+    try {
+      final decodedHeaders = jsonDecode(channel['source_headers'] ?? '{}');
+      if (decodedHeaders is! Map) throw const FormatException('Expected a JSON object');
+      sourceHeaders = Map<String, dynamic>.from(decodedHeaders);
+    } catch (error) {
+      _message('Per-source headers JSON is invalid: $error');
+      return;
+    }
     if (_adminToken.isNotEmpty && ChannelService.isConfigured) {
       try {
         await ChannelService.adminRequest(
@@ -310,6 +339,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               if ((channel['referer'] ?? '').isNotEmpty) 'Referer': channel['referer'],
               if ((channel['origin'] ?? '').isNotEmpty) 'Origin': channel['origin'],
             },
+            'source_headers': sourceHeaders,
             'stream_type': channel['stream_type'],
             'enabled': true,
           },
@@ -484,6 +514,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
           if ((channel['referer'] ?? '').isNotEmpty) 'Referer': channel['referer']!,
           if ((channel['origin'] ?? '').isNotEmpty) 'Origin': channel['origin']!,
         },
+        sourceHeaders: _parseSourceHeaders(channel['source_headers'] ?? '{}'),
         sport: 'Channel',
       ),
     )));
