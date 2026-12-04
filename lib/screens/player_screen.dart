@@ -149,6 +149,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
+  Future<void> _retryPlayback() async {
+    if (_isSwitching || !mounted) return;
+    setState(() {
+      _allSourcesFailed = false;
+      _isLoadingRemoteSources = true;
+    });
+    _sourceIndex = -1;
+    _attemptedSources.clear();
+    _resetPlaybackWatchdog();
+    await _loadRemoteSources();
+    if (!mounted) return;
+    if (_sources.isNotEmpty) {
+      await _switchToNextSource();
+    } else {
+      setState(() => _allSourcesFailed = true);
+    }
+  }
+
   Future<void> _switchToNextSource() async {
     if (_isSwitching || !mounted) return;
     _isSwitching = true;
@@ -248,10 +266,25 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           color: Colors.black87,
                           alignment: Alignment.center,
                           padding: const EdgeInsets.all(20),
-                          child: const Text(
-                            'এই ম্যাচের সব যাচাইকৃত স্ট্রিম বর্তমানে অকার্যকর।',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: Colors.white),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text(
+                                'এই ম্যাচের সব যাচাইকৃত স্ট্রিম বর্তমানে অকার্যকর।',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: Colors.white),
+                              ),
+                              const SizedBox(height: 12),
+                              ElevatedButton.icon(
+                                onPressed: _retryPlayback,
+                                icon: const Icon(Icons.refresh, color: Colors.black),
+                                label: const Text('আবার চেষ্টা করুন',
+                                    style: TextStyle(color: Colors.black)),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.orange,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                     ],
