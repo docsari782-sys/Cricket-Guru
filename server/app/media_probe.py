@@ -1,52 +1,157 @@
 """Bounded HTTP media validation shared by stream and channel monitors."""
 from __future__ import annotations
 
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
+import ipaddress
+import socket
 import xml.etree.ElementTree as ET
 
 import httpx
 
 
 MAX_PROBE_BYTES = 64 * 1024
+MAX_SEGMENT_PROBE_BYTES = 1024
 
 
-def _manifest_kind(url: str, content_type: str, body: bytes) -> str:
-    path = urlsplit(url).path.lower()
-    mime = content_type.lower().split(";", 1)[0].strip()
-    prefix = body.lstrip()[:256].lower()
-    if (path.endswith((".m3u8", ".m3u")) or
-            "mpegurl" in mime or prefix.startswith(b"#extm3u")):
-        return "hls"
-    if (path.endswith(".mpd") or "dash+xml" in mime or
-            (prefix.startswith(b"<?xml") and b"<mpd" in body[:2048].lower()) or
-            prefix.startswith(b"<mpd")):
-        return "dash"
-    return "media"
-
-
-def validate_media_payload(url: str, content_type: str, body: bytes) -> tuple[bool, str]:
-    """Validate manifest structure when identifiable; otherwise bounded reachability."""
-    if not body:
-        return False, "empty_response"
-    kind = _manifest_kind(url, content_type, body)
-    if kind == "hls":
-        text = body.decode("utf-8-sig", errors="replace")
-        if not text.lstrip().startswith("#EXTM3U"):
-            return False, "invalid_hls_header"
-        if not any(tag in text for tag in (
-            "#EXT-X-STREAM-INF", "#EXTINF:", "#EXT-X-TARGETDURATION:"
-        )):
-            return False, "invalid_hls_playlist"
-        return True, ""
-    if kind == "dash":
+def _validate_public_child_url(url: str) -> bool:
+    """Reject unsafe manifest references before making a secondary request."""
+    try:
+        parsed = urlsplit(url)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return False
+        if parsed.username or parsed.password:
+            return False
+        host = parsed.hostname.rstrip(".").lower()
+        if host == "localhost" or host.endswith((".localhost", ".local")):
+            return False
         try:
-            root = ET.fromstring(body)
-        except ET.ParseError:
-            return False, "invalid_dash_xml"
-        if root.tag.rsplit("}", 1)[-1].lower() != "mpd":
-            return False, "invalid_dash_root"
+            addresses = {ipaddress.ip_address(host)}
+        except ValueError:
+            addresses = {
+                ipaddress.ip_address(item[4][0])
+                for item in socket.getaddrinfo(
+                    host, parsed.port or (443 if parsed.scheme == "https" else 80),
+                    type=socket.SOCK_STREAM,
+                )
+            }
+        return bool(addresses) and all(address.is_global for address in addresses)
+    except (ValueError, OSError, socket.gaierror):
+        return False
+
+
+def _first_hls_child(body: bytes, base_url: str) -> tuple[str | None, str]:
+    text = body.decode("utf-8-sig", errors="replace")
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    for index, line in enumerate(lines):
+        if line.startswith("#EXT-X-STREAM-INF:"):
+            for candidate in lines[index + 1:]:
+                if not candidate.startswith("#"):
+                    return urljoin(base_url, candidate), "variant"
+        if line.startswith("#EXTINF:"):
+            for candidate in lines[index + 1:]:
+                if not candidate.startswith("#"):
+                    return urljoin(base_url, candidate), "segment"
+    return None, "no_segment_reference"
+
+
+def _first_dash_child(body: bytes, base_url: str) -> str | None:
+    root = ET.fromstring(body)
+    namespace = root.tag.split("}", 1)[0] + "}" if "}" in root.tag else ""
+    base = root.find(f".//{namespace}BaseURL")
+    resolved_base = urljoin(base_url, (base.text or "").strip()) if base is not None and base.text else base_url
+    segment = root.find(f".//{namespace}SegmentURL")
+    if segment is not None and segment.attrib.get("media"):
+        return urljoin(resolved_base, segment.attrib["media"])
+    initialization = root.find(f".//{namespace}Initialization")
+    if initialization is not None and initialization.attrib.get("sourceURL"):
+        return urljoin(resolved_base, initialization.attrib["sourceURL"])
+    # SegmentTemplate URLs contain runtime substitutions ($Number$, $Time$).
+    # Do not guess a segment number or report a false failure.
+    return None
+
+
+async def _read_bounded(
+    client: httpx.AsyncClient,
+    url: str,
+    headers: dict[str, str],
+    limit: int,
+) -> tuple[bool, str, bytes, str]:
+    try:
+        async with client.stream(
+            "GET", url,
+            headers={**headers, "Range": f"bytes=0-{limit - 1}"},
+        ) as response:
+            if response.status_code < 200 or response.status_code >= 300:
+                return False, f"http_{response.status_code}", b"", ""
+            data = bytearray()
+            async for chunk in response.aiter_bytes():
+                remaining = limit - len(data)
+                if remaining <= 0:
+                    break
+                data.extend(chunk[:remaining])
+                if len(data) >= limit:
+                    break
+            if not data:
+                return False, "empty_response", b"", ""
+            return True, "", bytes(data), response.headers.get("content-type", "")
+    except httpx.TimeoutException:
+        return False, "timeout", b"", ""
+    except httpx.HTTPError as exc:
+        return False, f"network_error:{type(exc).__name__}", b"", ""
+    except Exception:
+        return False, "probe_error", b"", ""
+
+
+async def _probe_referenced_media(
+    client: httpx.AsyncClient,
+    manifest_url: str,
+    manifest_body: bytes,
+    kind: str,
+    headers: dict[str, str],
+) -> tuple[bool, str]:
+    child_url: str | None = None
+    child_kind = "segment"
+    try:
+        if kind == "hls":
+            child_url, child_kind = _first_hls_child(manifest_body, manifest_url)
+            if child_url is None:
+                return False, child_kind
+            if not _validate_public_child_url(child_url):
+                return False, "unsafe_manifest_reference"
+            ok, error, child_body, child_mime = await _read_bounded(
+                client, child_url, headers, MAX_PROBE_BYTES
+            )
+            if not ok:
+                return False, f"{child_kind}_{error}"
+            if child_kind == "variant":
+                valid, error = validate_media_payload(child_url, child_mime, child_body)
+                if not valid:
+                    return False, f"variant_{error}"
+                nested_url, nested_kind = _first_hls_child(child_body, child_url)
+                if nested_url is None:
+                    return False, f"variant_{nested_kind}"
+                if not _validate_public_child_url(nested_url):
+                    return False, "unsafe_manifest_reference"
+                ok, error, nested_body, _ = await _read_bounded(
+                    client, nested_url, headers, MAX_SEGMENT_PROBE_BYTES
+                )
+                if not ok:
+                    return False, f"segment_{error}"
+                return True, ""
+            return True, ""
+        if kind == "dash":
+            child_url = _first_dash_child(manifest_body, manifest_url)
+            if child_url is None:
+                return True, "dash_template_not_sampled"
+            if not _validate_public_child_url(child_url):
+                return False, "unsafe_manifest_reference"
+            ok, error, _, _ = await _read_bounded(
+                client, child_url, headers, MAX_SEGMENT_PROBE_BYTES
+            )
+            return (True, "") if ok else (False, f"segment_{error}")
         return True, ""
-    return True, ""
+    except ET.ParseError:
+        return False, "invalid_dash_xml"
 
 
 async def probe_http_media(
@@ -54,31 +159,22 @@ async def probe_http_media(
     url: str,
     headers: dict[str, str] | None = None,
 ) -> tuple[bool, str]:
-    """Read at most 64 KiB, never follow redirects, and validate known manifests."""
-    try:
-        request_headers = {
-            "Range": f"bytes=0-{MAX_PROBE_BYTES - 1}",
-            "Accept": "*/*",
-            "User-Agent": "CRICFY-TV-Media-Health/1.0",
-            **(headers or {}),
-        }
-        async with client.stream("GET", url, headers=request_headers) as response:
-            if response.status_code < 200 or response.status_code >= 300:
-                return False, f"http_{response.status_code}"
-            chunks = bytearray()
-            async for chunk in response.aiter_bytes():
-                remaining = MAX_PROBE_BYTES - len(chunks)
-                if remaining <= 0:
-                    break
-                chunks.extend(chunk[:remaining])
-                if len(chunks) >= MAX_PROBE_BYTES:
-                    break
-            return validate_media_payload(
-                url, response.headers.get("content-type", ""), bytes(chunks)
-            )
-    except httpx.TimeoutException:
-        return False, "timeout"
-    except httpx.HTTPError as exc:
-        return False, f"network_error:{type(exc).__name__}"
-    except Exception:
-        return False, "probe_error"
+    """Validate a bounded manifest sample and one referenced media resource."""
+    if not _validate_public_child_url(url):
+        return False, "unsafe_source_url"
+    request_headers = {
+        "Accept": "*/*",
+        "User-Agent": "CRICFY-TV-Media-Health/1.0",
+        **(headers or {}),
+    }
+    ok, error, body, content_type = await _read_bounded(
+        client, url, request_headers, MAX_PROBE_BYTES
+    )
+    if not ok:
+        return False, error
+    valid, error = validate_media_payload(url, content_type, body)
+    if not valid:
+        return False, error
+    kind = _manifest_kind(url, content_type, body)
+    return await _probe_referenced_media(client, url, body, kind, request_headers)
+
