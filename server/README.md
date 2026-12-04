@@ -102,3 +102,10 @@ The authenticated admin endpoint `GET /v1/streams/health-summary` provides a cro
 Reliability labels distinguish server probe outcomes (`healthy`, `probe_degraded`, `probe_unhealthy`) from advisory viewer signals (`viewer_reports_weak`). Viewer feedback is anonymous and can be noisy: it never directly changes a source's enabled state or authoritative probe health. A viewer-warning label requires at least five reports and at least four failure/stall reports comprising 60% or more of the sample. Server probes remain the authoritative reachability signal, and the admin should inspect both before changing a source.
 
 Feedback history is bounded to the latest 5,000 events. The score is diagnostic rather than a guarantee of media playback quality; HTTP reachability does not prove that a player can decode the stream. The current probe also does not follow redirects. Use end-to-end device playback checks before treating a source as production-ready.
+
+
+## Improved player failover
+
+The Android player now applies bounded exponential reconnect delays (500 ms, 1 s, 2 s, then up to 4 s) between backup attempts, refreshes the approved healthy source list when its current candidates are exhausted, and records a recovery event when playback resumes on a backup. For non-live/on-demand playback, it attempts to restore the previous playback position after a source switch when the replacement stream supports seeking. Live streams do not receive a blind seek because independent live playlists can have different timeline offsets.
+
+A source setup exception is tracked during the switch so the player can move on to the next candidate instead of treating a failed setup as success. These are client-side recovery improvements, not a guarantee of gapless switching. Validate with real provider HLS/DASH streams and Android devices; no build or device playback test is implied by this code change.
