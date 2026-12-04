@@ -149,3 +149,8 @@ The server-backed channel catalogue is available at:
 All write and admin-list endpoints require `Authorization: Bearer $CRICFY_ADMIN_TOKEN`. A channel record contains a stable `channel_id`, name, country, category, optional logo URL, stream URL, stream type (`auto`, `hls`, `dash`, or `mp4`), and enabled state. Stream and logo URLs are restricted to public HTTP(S) hosts; embedded credentials and private/reserved network destinations are rejected.
 
 The Android Channel Directory supports country/category filters, text search, local favorites, channel playback, local storage fallback, M3U text import (including group-title, tvg-logo, and tvg-country metadata), and optional authenticated server save/import/delete. Configure the app's `CRICFY_API_BASE_URL` build-time value to enable server sync. A directory with 300+ entries is supported by the API/UI, but actual channel records must be imported from the administrator's authorized provider playlist or entered by an administrator; no placeholder stream URLs are seeded.
+
+
+### Channel primary and backup playback
+
+Each channel may store one primary `stream_url` and up to nine channel-specific `backup_urls`. Backup URLs are returned with the viewer channel record and can be entered in the Android Channel Directory as one URL per line. The Player tries the primary first, then the channel's own backups using its bounded retry/backoff and playback-stall detection. Do not mix URLs from different channels or events. Backups must be valid, publicly reachable HTTP(S) feeds for the same channel and service entitlement. Existing channel databases are migrated automatically with an empty backup list.
