@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 
 from .verifier import verify_with_provider
 from .streams import router as streams_router, check_live_sources
-from .channels import router as channels_router
+from .channels import router as channels_router, check_channel_sources
 
 APP_STARTED = time.time()
 DB_PATH = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
@@ -251,6 +251,7 @@ async def worker_loop() -> None:
             if get_setting("bot_enabled", "1") == "1":
                 await automation_cycle()
                 await check_live_sources()
+                await check_channel_sources()
         except asyncio.CancelledError:
             raise
         except Exception:
