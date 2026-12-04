@@ -189,19 +189,32 @@ def channel_dict(row):
         item["source_headers"] = {}
     return item
 
+def _ordered_channel_sources(item: dict, health: dict[str, str]) -> list[dict]:
+    urls = list(dict.fromkeys([item["stream_url"], *item["backup_urls"]]))
+    primary = item["stream_url"]
+    available = [url for url in urls if health.get(url, "pending") != "unhealthy"]
+    # Prefer verified healthy feeds over pending/degraded feeds. Keep the
+    # original primary/backup order as a stable tie-breaker.
+    rank = {"healthy": 0, "pending": 1, "degraded": 2}
+    available.sort(key=lambda url: (rank.get(health.get(url, "pending"), 1), urls.index(url)))
+    return [{
+        "url": url,
+        "source_type": "primary" if url == primary else "backup",
+        "health": health.get(url, "pending"),
+        "headers": {**item["http_headers"], **item["source_headers"].get(url, {})},
+    } for url in available]
+
+
 def viewer_channel_dict(row, health):
     item = channel_dict(row)
-    urls = [item["stream_url"], *item["backup_urls"]]
-    available = [url for url in dict.fromkeys(urls) if health.get(url) != "unhealthy"]
-    if health and not available:
+    sources = _ordered_channel_sources(item, health)
+    if health and not sources:
         return None
-    if available:
-        item["stream_url"] = available[0]
-        item["backup_urls"] = available[1:]
-    item["health_status"] = (
-        "healthy" if any(health.get(url) == "healthy" for url in available)
-        else "pending"
-    )
+    if sources:
+        item["stream_url"] = sources[0]["url"]
+        item["backup_urls"] = [source["url"] for source in sources[1:]]
+    item["source_health"] = sources
+    item["health_status"] = sources[0]["health"] if sources else "pending"
     return item
 
 
@@ -240,6 +253,33 @@ def list_channels(
         item for row in rows
         if (item := viewer_channel_dict(row, health_by_channel.get(row["channel_id"], {}))) is not None
     ]}
+
+
+@router.get("/v1/channels/{channel_id}/sources")
+def viewer_channel_sources(channel_id: str):
+    """Return this channel's currently usable primary/backups in health order."""
+    ensure_schema()
+    with db_connect() as db:
+        row = db.execute(
+            "SELECT * FROM channels WHERE channel_id=? AND enabled=1",
+            (channel_id,),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(404, "Channel not found or disabled")
+        item = channel_dict(row)
+        health_rows = db.execute(
+            "SELECT stream_url,health,checked_at FROM channel_stream_health WHERE channel_id=?",
+            (channel_id,),
+        ).fetchall()
+    health = {entry["stream_url"]: entry["health"] for entry in health_rows}
+    sources = _ordered_channel_sources(item, health)
+    if health_rows and not sources:
+        return {"channel_id": channel_id, "sources": [], "health_status": "unhealthy"}
+    return {
+        "channel_id": channel_id,
+        "sources": sources,
+        "health_status": sources[0]["health"] if sources else "pending",
+    }
 
 
 @router.get("/v1/channels/admin")
