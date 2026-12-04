@@ -188,7 +188,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     await _loadRemoteSources();
     if (!mounted) return;
     if (_sources.isNotEmpty) {
-      await _switchToNextSource();
+      // _loadRemoteSources starts the first source itself when the player had
+      // no URL. Do not immediately advance past that newly started source.
+      if (_sourceIndex < 0) await _switchToNextSource();
     } else {
       setState(() => _allSourcesFailed = true);
     }
