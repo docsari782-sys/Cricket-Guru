@@ -185,6 +185,20 @@ The Main Admin Panel's Live Match Stream Sources section now lists up to 12 enab
 Server probe state and player feedback remain separate signals. The feedback score is diagnostic only; anonymous viewer reports do not automatically disable a source, change approval, or override the authoritative server probe. The dashboard refreshes through the existing authenticated health-summary request. This view is limited to the first 12 rows returned by the API and is not a complete historical event log; use the bounded failure-analytics report for longer-window aggregates.
 
 
+## Stream source recovery intelligence and advisory priority
+
+The live-match worker now records health-state transitions for both degradation and recovery. When a probe changes a source from degraded/unhealthy back to healthy, the transition is recorded with its timestamp and reason in `stream_health_events`. The existing history retention cap keeps the newest 5,000 transitions. Repeated probes that do not change the health state are not logged.
+
+`app/source_intelligence.py` calculates a bounded 0–100 advisory reliability score from the authoritative server probe state and recent player feedback. It also returns a recommendation such as `avoid_until_probe_recovers`, `monitor_and_recheck`, `viewer_reports_weak_monitor`, or `eligible_keep_admin_priority`. The Main Admin Panel displays this score and recommendation alongside the existing source health details.
+
+**Important:** this intelligence is advisory only. It does not automatically reorder stored source priorities, approve, enable, or disable feeds, and anonymous player reports cannot override server probe health. Admins remain responsible for changing source priority or approval. A healthy probe still does not prove continuous decoder playback.
+
+Run the focused scoring tests from the `server` directory:
+
+```bash
+python -m unittest discover -s tests -p 'test_source_intelligence.py' -v
+```
+
 ## Per-match stream source operations and health history
 
 The Main Admin Panel's Match Stream Sources dialog supports an authenticated, exact-match manual recheck through `POST /v1/matches/{match_id}/streams/check-now`. It checks up to 20 enabled sources for only the supplied match ID, with at most four concurrent probes, and returns per-source results plus healthy/degraded/unhealthy totals. It uses the same bounded HLS/DASH-aware media probe as the worker. This is an operator-triggered check, not a guarantee of decoder playback.
