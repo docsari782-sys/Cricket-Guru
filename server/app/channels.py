@@ -518,16 +518,23 @@ def channel_health_admin(authorization: str | None = Header(default=None)):
           FROM channel_source_events ORDER BY id DESC LIMIT 500
         """).fetchall()
     sources_by_channel: dict[str, list[dict]] = {}
+    events_by_channel: dict[str, list[dict]] = {}
     for source in source_rows:
         item = dict(source)
         item["source_type"] = "primary" if item["stream_url"] == item["primary_url"] else "backup"
         sources_by_channel.setdefault(item["channel_id"], []).append(item)
+    for event in history_rows:
+        item = dict(event)
+        events_by_channel.setdefault(item["channel_id"], []).append(item)
     return {
         "channels": [
-            {**dict(row), "sources": sources_by_channel.get(row["channel_id"], [])}
+            {
+                **dict(row),
+                "sources": sources_by_channel.get(row["channel_id"], []),
+                "recent_events": events_by_channel.get(row["channel_id"], []),
+            }
             for row in rows
         ],
-        "recent_events": [dict(row) for row in history_rows],
     }
 
 
