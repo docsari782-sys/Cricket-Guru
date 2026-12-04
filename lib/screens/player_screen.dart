@@ -314,12 +314,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (qualityUrls == null || qualityUrls.isEmpty) return false;
 
     const ascending = ['240p', '360p', '480p', '720p', '1080p'];
-    final available = <String>[
-      for (final label in ascending)
-        if (qualityUrls[label] != null && qualityUrls[label]!.isNotEmpty) label,
-    ];
-    if (available.isEmpty) return false;
-
     final activeUrl = _activePlaybackUrls[sourceUrl] ?? sourceUrl;
     String? activeLabel;
     for (final entry in qualityUrls.entries) {
@@ -329,50 +323,54 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }
     }
     final attempts = _qualityFallbackAttempts.putIfAbsent(sourceUrl, () => <String>{});
+    final candidates = <String>[];
 
-    String? targetLabel;
     if (activeLabel != null) {
       final currentIndex = ascending.indexOf(activeLabel);
       for (var i = currentIndex - 1; i >= 0; i--) {
         final label = ascending[i];
         if (qualityUrls[label] != null && !attempts.contains(label)) {
-          targetLabel = label;
-          break;
+          candidates.add(label);
         }
       }
     } else {
-      // If the master feed stalls, begin with a conservative supplied
-      // rendition rather than assuming the master is a single bitrate.
-      for (final label in const ['720p', '480p', '360p', '240p', '1080p']) {
+      // If the master feed stalls, try supplied conservative renditions first.
+      for (final label in const ['720p', '480p', '360p', '240p']) {
         if (qualityUrls[label] != null && !attempts.contains(label)) {
-          targetLabel = label;
-          break;
+          candidates.add(label);
         }
       }
     }
-    if (targetLabel == null) return false;
+    if (candidates.isEmpty) return false;
 
-    final targetUrl = qualityUrls[targetLabel]!;
-    attempts.add(targetLabel);
-    _isSwitching = true;
-    _setupFailedDuringSwitch = false;
-    _bufferingTimer?.cancel();
-    try {
-      await _controller.setupDataSource(
-        _buildDataSource(sourceUrl, playbackUrl: targetUrl),
-      );
-      if (_setupFailedDuringSwitch) {
-        throw StateError('Lower quality rendition failed during setup');
+    _pendingSeekPosition ??= widget.match.isLive ? null : _capturePlaybackPosition();
+    for (final targetLabel in candidates) {
+      final targetUrl = qualityUrls[targetLabel]!;
+      attempts.add(targetLabel);
+      _isSwitching = true;
+      _setupFailedDuringSwitch = false;
+      _bufferingTimer?.cancel();
+      try {
+        await _controller.setupDataSource(
+          _buildDataSource(sourceUrl, playbackUrl: targetUrl),
+        );
+        if (_setupFailedDuringSwitch) {
+          throw StateError('Lower quality rendition failed during setup');
+        }
+        _activePlaybackUrls[sourceUrl] = targetUrl;
+        _resetPlaybackWatchdog();
+        if (mounted) setState(() => _allSourcesFailed = false);
+        if (_pendingSeekPosition != null && !widget.match.isLive) {
+          unawaited(_restorePlaybackPosition());
+        }
+        return true;
+      } catch (_) {
+        // Try the next lower rendition of this same source before switching feeds.
+      } finally {
+        _isSwitching = false;
       }
-      _activePlaybackUrls[sourceUrl] = targetUrl;
-      _resetPlaybackWatchdog();
-      if (mounted) setState(() => _allSourcesFailed = false);
-      return true;
-    } catch (_) {
-      return false;
-    } finally {
-      _isSwitching = false;
     }
+    return false;
   }
 
   Future<void> _recoverFromStall(String errorCode) async {
