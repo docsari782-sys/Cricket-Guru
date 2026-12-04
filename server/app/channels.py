@@ -16,6 +16,8 @@ import httpx
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from .media_probe import probe_http_media
+
 DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
 CHANNEL_PROBE_BATCH_SIZE = max(1, min(200, int(os.getenv("CRICFY_CHANNEL_PROBE_BATCH_SIZE", "40"))))
 ADMIN_TOKEN = os.getenv("CRICFY_ADMIN_TOKEN", "")
@@ -407,26 +409,12 @@ def import_channels(payload: ChannelImport, authorization: str | None = Header(d
     return {"ok": True, "imported": len(accepted)}
 
 
-async def _probe_channel_url(client: httpx.AsyncClient, url: str, headers: dict[str, str] | None = None) -> tuple[bool, str]:
-    try:
-        async with client.stream(
-            "GET", url, headers={"Range": "bytes=0-1023", "Accept": "*/*", **(headers or {})}
-        ) as response:
-            if response.status_code < 200 or response.status_code >= 300:
-                return False, f"http_{response.status_code}"
-            first_chunk = b""
-            async for chunk in response.aiter_bytes():
-                first_chunk = chunk[:1024]
-                break
-            if not first_chunk:
-                return False, "empty_response"
-            return True, ""
-    except httpx.TimeoutException:
-        return False, "timeout"
-    except httpx.HTTPError as exc:
-        return False, f"network_error:{type(exc).__name__}"
-    except Exception:
-        return False, "probe_error"
+async def _probe_channel_url(
+    client: httpx.AsyncClient,
+    url: str,
+    headers: dict[str, str] | None = None,
+) -> tuple[bool, str]:
+    return await probe_http_media(client, url, headers)
 
 
 async def check_channel_sources() -> dict[str, int]:
