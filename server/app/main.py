@@ -88,8 +88,11 @@ def initialize_database() -> None:
           PRIMARY KEY(match_id,source_id),
           FOREIGN KEY(match_id) REFERENCES matches(id) ON DELETE CASCADE
         );
-        CREATE INDEX IF NOT EXISTS idx_stream_sources_health
-          ON stream_sources(match_id,enabled,approved,health,priority);
+        """)
+        stream_columns = {row["name"] for row in db.execute("PRAGMA table_info(stream_sources)").fetchall()}
+        if "quality_urls" not in stream_columns:
+            db.execute("ALTER TABLE stream_sources ADD COLUMN quality_urls TEXT NOT NULL DEFAULT '{}'")
+        db.executescript("""
         CREATE TABLE IF NOT EXISTS events (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           level TEXT NOT NULL,
