@@ -14,7 +14,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   // ==========================================
   // 🚀 ১. রিয়েল-টাইম ডাটা ভেরিয়েবল
   // ==========================================
-  bool isBotOnline = true;
+  bool isBotOnline = false;
   bool isMaintenanceMode = false;
 
   Timer? _healthTimer;
@@ -215,6 +215,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               running ? Colors.greenAccent : Colors.redAccent),
           _buildServerRow('Completed Cycles', cycleCount.toString(), Colors.white70),
           _buildServerRow('Cycle Interval', '${interval}s', Colors.white70),
+          _buildServerRow('Current / Last Cycle Started',
+              _formatEventTime(status?['cycle_started_at']), Colors.white70),
           _buildServerRow('Last Cycle Duration', duration == null ? '—' : '${duration}ms', Colors.white70),
           _buildServerRow('Last Cycle Age', age == null ? '—' : '${age}s ago', Colors.white70),
           _buildServerRow('Pending Match Verification',
