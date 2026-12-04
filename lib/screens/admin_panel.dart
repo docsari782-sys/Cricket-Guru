@@ -557,6 +557,36 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   setDialogState(() => resultText = 'Match ID and admin token are required.');
                   return;
                 }
+                setDialogState(() { busy = true; resultText = 'Analyzing failover candidates for this exact match...'; });
+                try {
+                  final report = await StreamSourceService.fetchMatchStreamRecommendations(
+                    matchId: matchId.text.trim(),
+                    adminToken: token.text.trim(),
+                  );
+                  final items = report['recommendations'] as List? ?? const [];
+                  final lines = items.take(20).map((item) {
+                    if (item is! Map) return '';
+                    final eligible = item['viewer_eligible'] == true ? 'VIEWER-ELIGIBLE' : 'NOT CURRENTLY ELIGIBLE';
+                    return '${item['label'] ?? item['source_id']} • ${item['health']} • score ${item['reliability_score']}/100 • priority ${item['priority']} • $eligible\n  ${item['failover_advice']}';
+                  }).join('\n\n');
+                  setDialogState(() => resultText = items.isEmpty
+                      ? 'No enabled sources registered for this match.'
+                      : 'Match: ${report['match_id']} • Eligible: ${report['viewer_eligible_count']}/${report['candidate_count']}\nAdvisory order only; stored priority is unchanged.\n\n$lines');
+                  _streamAdminToken = token.text.trim();
+                } catch (error) {
+                  setDialogState(() => resultText = error.toString());
+                } finally {
+                  setDialogState(() => busy = false);
+                }
+              },
+              child: const Text('Analyze Failover Order'),
+            ),
+            TextButton(
+              onPressed: busy ? null : () async {
+                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Match ID and admin token are required.');
+                  return;
+                }
                 setDialogState(() { busy = true; resultText = 'Loading source list...'; });
                 try {
                   final data = await StreamSourceService.adminRequest(
