@@ -253,6 +253,8 @@ def patch_channel(channel_id: str, payload: ChannelPatch, authorization: str | N
     if "stream_url" in values:
         validate_public_url(values["stream_url"])
     if "http_headers" in values:
+        if values["http_headers"] is None:
+            raise HTTPException(422, "http_headers must be an object")
         values["http_headers"] = json.dumps(validate_channel_headers(values["http_headers"]))
     if "backup_urls" in values:
         if len(values["backup_urls"]) > 9:
