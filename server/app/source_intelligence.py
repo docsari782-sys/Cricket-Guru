@@ -6,7 +6,10 @@ from __future__ import annotations
 
 
 def source_intelligence(probe_health: str, sample_count: int,
-                        failed: int, stalled: int, recovered: int) -> dict:
+                        failed: int, stalled: int, recovered: int,
+                        historical_domain_score: float | None = None,
+                        historical_domain_sample_count: int = 0,
+                        historical_domain_match_count: int = 0) -> dict:
     """Return a bounded advisory score and recommendation from probe + telemetry."""
     health = (probe_health or "pending").lower()
     base = {
@@ -26,6 +29,18 @@ def source_intelligence(probe_health: str, sample_count: int,
         )
     recovery_bonus = min(10, recoveries * 2) if samples >= 3 else 0
     score = max(0, min(100, base - penalty + recovery_bonus))
+    history_qualified = (
+        historical_domain_score is not None
+        and int(historical_domain_sample_count or 0) >= 20
+        and int(historical_domain_match_count or 0) >= 3
+    )
+    history_adjustment = 0
+    if history_qualified:
+        # Cross-match domain history is deliberately weak: at most +/- 8 points.
+        history_adjustment = round(
+            max(-8.0, min(8.0, (float(historical_domain_score) - 50.0) * 0.16))
+        )
+        score = max(0, min(100, score + history_adjustment))
 
     if health == "unhealthy":
         advice = "avoid_until_probe_recovers"
@@ -42,6 +57,8 @@ def source_intelligence(probe_health: str, sample_count: int,
         "reliability_score": score,
         "priority_advice": advice,
         "priority_is_advisory": True,
+        "historical_domain_adjustment": history_adjustment,
+        "historical_domain_used": history_qualified,
     }
 
 
@@ -138,3 +155,39 @@ def build_priority_proposal(candidates: list[dict], minimum_feedback_samples: in
             "checked_at": str(item.get("checked_at") or ""),
         })
     return proposal
+
+
+def historical_domain_metrics(index: dict, domain: str | None,
+                              exclude_match_id: str,
+                              minimum_matches: int = 3,
+                              minimum_samples: int = 20) -> dict:
+    """Aggregate domain-level history while excluding the current match."""
+    if not domain or domain not in index:
+        rows = []
+    else:
+        rows = [
+            row for row in index[domain]
+            if str(row.get("match_id")) != str(exclude_match_id)
+        ]
+    totals = {"started": 0, "recovered": 0, "failed": 0, "stalled": 0}
+    match_ids = set()
+    for row in rows:
+        event = str(row.get("event") or "")
+        if event in totals:
+            totals[event] += max(0, int(row.get("amount") or 0))
+            if int(row.get("amount") or 0) > 0:
+                match_ids.add(str(row.get("match_id")))
+    samples = sum(totals.values())
+    matches = len(match_ids)
+    positive = totals["started"] + totals["recovered"]
+    negative = totals["failed"] + totals["stalled"]
+    qualified = samples >= minimum_samples and matches >= minimum_matches
+    score = round(100.0 * (positive + 5) / (samples + 10), 1) if qualified else None
+    return {
+        "historical_domain": domain or "",
+        "historical_domain_sample_count": samples,
+        "historical_domain_match_count": matches,
+        "historical_domain_score": score,
+        "historical_domain_qualified": qualified,
+        "historical_domain_events": totals,
+    }
