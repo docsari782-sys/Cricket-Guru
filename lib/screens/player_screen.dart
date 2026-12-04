@@ -30,6 +30,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   final Set<String> _startedReported = <String>{};
   int _failoverCount = 0;
   bool _pendingRecoveryReport = false;
+  bool _setupFailedDuringSwitch = false;
   Duration? _pendingSeekPosition;
 
   @override
@@ -223,10 +224,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<void> _restorePlaybackPosition() async {
     final position = _pendingSeekPosition;
     if (position == null || widget.match.isLive || !mounted) return;
-    _pendingSeekPosition = null;
     try {
       await Future<void>.delayed(const Duration(milliseconds: 350));
       if (!mounted || _isSwitching) return;
+      _pendingSeekPosition = null;
       await _controller.seekTo(position);
     } catch (_) {
       // Some streams are live/DVR-only or do not support seeking.
@@ -279,9 +280,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _sourceIndex = nextIndex;
     _attemptedSources.add(_sources[nextIndex]);
     _pendingRecoveryReport = true;
+    _setupFailedDuringSwitch = false;
     _resetPlaybackWatchdog();
     try {
       await _controller.setupDataSource(_buildDataSource(_sources[nextIndex]));
+      if (_setupFailedDuringSwitch) {
+        throw StateError('The selected backup source failed during setup');
+      }
       _resetPlaybackWatchdog();
       if (mounted) setState(() => _allSourcesFailed = false);
     } catch (_) {
@@ -290,6 +295,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return;
     }
     _isSwitching = false;
+    if (_pendingSeekPosition != null && !widget.match.isLive) {
+      unawaited(_restorePlaybackPosition());
+    }
   }
 
   @override
