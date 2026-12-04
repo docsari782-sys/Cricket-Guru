@@ -13,32 +13,80 @@ class PlayerScreen extends StatefulWidget {
 
 class _PlayerScreenState extends State<PlayerScreen> {
   late BetterPlayerController _controller;
+  late final List<String> _sources;
+  int _sourceIndex = 0;
+  bool _isSwitching = false;
+  bool _allSourcesFailed = false;
 
   @override
   void initState() {
     super.initState();
-    BetterPlayerConfiguration config = const BetterPlayerConfiguration(
+    _sources = widget.match.orderedStreamUrls;
+    final config = const BetterPlayerConfiguration(
       aspectRatio: 16 / 9,
       fit: BoxFit.contain,
       autoPlay: true,
+      // HLS/DASH adaptive streams can select the best available rendition
+      // according to the current network. Direct single-bitrate URLs cannot.
+      controlsConfiguration: BetterPlayerControlsConfiguration(
+        enableQualities: true,
+      ),
     );
 
-    BetterPlayerDataSource dataSource = BetterPlayerDataSource(
+    final initialUrl = _sources.isNotEmpty ? _sources.first : '';
+    _controller = BetterPlayerController(
+      config,
+      betterPlayerDataSource: initialUrl.isEmpty
+          ? null
+          : _buildDataSource(initialUrl),
+    );
+
+    _controller.addEventsListener(_handlePlayerEvent);
+  }
+
+  BetterPlayerDataSource _buildDataSource(String url) {
+    return BetterPlayerDataSource(
       BetterPlayerDataSourceType.network,
-      widget.match.streamUrl,
+      url,
     );
+  }
 
-    _controller = BetterPlayerController(config, betterPlayerDataSource: dataSource);
+  void _handlePlayerEvent(BetterPlayerEvent event) {
+    if (event.betterPlayerEventType == BetterPlayerEventType.exception) {
+      _switchToNextSource();
+    }
+  }
 
-    _controller.addEventsListener((event) {
-      if (event.betterPlayerEventType == BetterPlayerEventType.exception) {
-        print("Stream Failed! Switching to backup...");
-      }
-    });
+  Future<void> _switchToNextSource() async {
+    if (_isSwitching || !mounted) return;
+
+    _isSwitching = true;
+    final nextIndex = _sourceIndex + 1;
+    if (nextIndex >= _sources.length) {
+      _isSwitching = false;
+      if (mounted) setState(() => _allSourcesFailed = true);
+      return;
+    }
+
+    try {
+      // Keep the source change silent in the UI. The player attempts the next
+      // preconfigured source for this same match without asking the viewer.
+      await _controller.setupDataSource(_buildDataSource(_sources[nextIndex]));
+      _sourceIndex = nextIndex;
+      if (mounted) setState(() => _allSourcesFailed = false);
+    } catch (_) {
+      _sourceIndex = nextIndex;
+      _isSwitching = false;
+      await _switchToNextSource();
+      return;
+    }
+
+    _isSwitching = false;
   }
 
   @override
   void dispose() {
+    _controller.removeEventsListener(_handlePlayerEvent);
     _controller.dispose();
     super.dispose();
   }
@@ -49,7 +97,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
       backgroundColor: Colors.black,
       appBar: AppBar(
         backgroundColor: Colors.black54,
-        title: Text('${widget.match.team1} vs ${widget.match.team2}', style: const TextStyle(fontSize: 14)),
+        title: Text(
+          '${widget.match.team1} vs ${widget.match.team2}',
+          style: const TextStyle(fontSize: 14),
+        ),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 15.0),
@@ -57,7 +108,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
               children: const [
                 Icon(Icons.remove_red_eye, color: Colors.cyan, size: 16),
                 SizedBox(width: 4),
-                Text('12.4K', style: TextStyle(color: Colors.white, fontSize: 13)),
+                Text('12.4K',
+                    style: TextStyle(color: Colors.white, fontSize: 13)),
               ],
             ),
           )
@@ -67,17 +119,52 @@ class _PlayerScreenState extends State<PlayerScreen> {
         children: [
           AspectRatio(
             aspectRatio: 16 / 9,
-            child: BetterPlayer(controller: _controller),
+            child: _sources.isEmpty
+                ? const Center(
+                    child: Text(
+                      'No valid stream source is available.',
+                      style: TextStyle(color: Colors.white70),
+                    ),
+                  )
+                : Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      BetterPlayer(controller: _controller),
+                      if (_allSourcesFailed)
+                        Container(
+                          color: Colors.black87,
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.all(20),
+                          child: const Text(
+                            'এই ম্যাচের সব যাচাইকৃত স্ট্রিম বর্তমানে অকার্যকর।',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.white),
+                          ),
+                        ),
+                    ],
+                  ),
           ),
           const SizedBox(height: 20),
           Container(
             margin: const EdgeInsets.symmetric(horizontal: 15),
             width: double.infinity,
             child: ElevatedButton.icon(
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const AdminPanelScreen())),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const AdminPanelScreen(),
+                ),
+              ),
               icon: const Icon(Icons.admin_panel_settings, color: Colors.black),
-              label: const Text('Open Admin Dashboard', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.amber, padding: const EdgeInsets.symmetric(vertical: 12)),
+              label: const Text(
+                'Open Admin Dashboard',
+                style:
+                    TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.amber,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+              ),
             ),
           ),
         ],
