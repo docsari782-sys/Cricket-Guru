@@ -63,6 +63,26 @@ class HttpMediaProbeTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(requests[1].url.path.endswith("segment.ts"))
         self.assertEqual(requests[1].headers.get("range"), "bytes=0-1023")
 
+    async def test_hls_master_probe_checks_variant_and_segment(self):
+        master = b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nlow/index.m3u8\n"
+        media = b"#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg.ts\n"
+        seen = []
+
+        def handler(request):
+            seen.append(request)
+            if request.url.path.endswith("master.m3u8"):
+                return httpx.Response(200, content=master)
+            if request.url.path.endswith("index.m3u8"):
+                return httpx.Response(200, content=media)
+            return httpx.Response(206, content=b"segment")
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False) as client:
+            self.assertEqual(await probe_http_media(client, "https://8.8.8.8/master.m3u8"), (True, ""))
+        self.assertEqual(len(seen), 3)
+        self.assertTrue(seen[1].url.path.endswith("low/index.m3u8"))
+        self.assertTrue(seen[2].url.path.endswith("low/seg.ts"))
+        self.assertEqual(seen[2].headers.get("range"), "bytes=0-1023")
+
     async def test_hls_probe_fails_when_segment_is_missing(self):
         playlist = b"#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nmissing.ts\n"
 
