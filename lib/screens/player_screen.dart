@@ -49,7 +49,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       backgroundColor: Colors.black,
       appBar: AppBar(
         backgroundColor: Colors.black54,
-        title: Text('\${widget.match.team1} vs \${widget.match.team2}', style: const TextStyle(fontSize: 14)),
+        title: Text('${widget.match.team1} vs ${widget.match.team2}', style: const TextStyle(fontSize: 14)),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 15.0),
