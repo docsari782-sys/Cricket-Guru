@@ -17,6 +17,8 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
   static const _favoritesKey = 'cricfy_tv_channel_favorites_v1';
   final List<Map<String, String>> _channels = [];
   final Set<String> _favorites = {};
+  final Map<String, Map<String, dynamic>> _healthByChannel = {};
+  bool _checkingHealth = false;
   bool _loading = true;
   bool _remoteAvailable = false;
   bool _favoritesOnly = false;
@@ -118,6 +120,39 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       _message('Server sync failed: $error');
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _runChannelHealthCheck() async {
+    if (_adminToken.isEmpty || !ChannelService.isConfigured) {
+      _message('Connect Channel Admin and configure the server API first.');
+      return;
+    }
+    setState(() => _checkingHealth = true);
+    try {
+      final result = await ChannelService.adminRequest(
+        token: _adminToken,
+        action: 'healthCheck',
+      );
+      final report = await ChannelService.adminRequest(
+        token: _adminToken,
+        action: 'healthList',
+      );
+      final rows = (report['channels'] as List? ?? const []).whereType<Map>();
+      _healthByChannel
+        ..clear()
+        ..addEntries(rows.map((row) => MapEntry(
+          (row['channel_id'] ?? '').toString(),
+          Map<String, dynamic>.from(row),
+        )));
+      if (mounted) {
+        setState(() {});
+        _message('Checked ${result['checked'] ?? 0} feeds • Healthy ${result['healthy'] ?? 0} • Degraded ${result['degraded'] ?? 0} • Unhealthy ${result['unhealthy'] ?? 0}');
+      }
+    } catch (error) {
+      _message('Channel health check failed: $error');
+    } finally {
+      if (mounted) setState(() => _checkingHealth = false);
     }
   }
 
@@ -497,6 +532,13 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               Wrap(spacing: 8, children: [
                 OutlinedButton.icon(onPressed: _importM3u, icon: const Icon(Icons.playlist_add), label: const Text('Import M3U')),
                 OutlinedButton.icon(
+                  onPressed: _checkingHealth ? null : _runChannelHealthCheck,
+                  icon: _checkingHealth
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.monitor_heart),
+                  label: Text(_checkingHealth ? 'Checking...' : 'Check Stream Health'),
+                ),
+                OutlinedButton.icon(
                   onPressed: () => setState(() => _favoritesOnly = !_favoritesOnly),
                   icon: Icon(_favoritesOnly ? Icons.favorite : Icons.favorite_border),
                   label: Text(_favoritesOnly ? 'All channels' : 'Favorites'),
@@ -532,9 +574,19 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                                 )
                               : const Icon(Icons.live_tv, color: Color(0xFFff6b00), size: 30),
                           title: Text(channel['name'] ?? '', style: const TextStyle(color: Colors.white)),
-                          subtitle: Text('${channel['country']} • ${channel['category']}',
-                              maxLines: 1, overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: Colors.white54)),
+                          subtitle: Builder(builder: (context) {
+                            final health = _healthByChannel[id];
+                            final total = (health?['source_count'] as num?)?.toInt() ?? 0;
+                            final good = (health?['healthy_count'] as num?)?.toInt() ?? 0;
+                            final weak = (health?['degraded_count'] as num?)?.toInt() ?? 0;
+                            final bad = (health?['unhealthy_count'] as num?)?.toInt() ?? 0;
+                            final status = total == 0
+                                ? 'Health: not checked'
+                                : 'Feeds $good healthy • $weak degraded • $bad unhealthy';
+                            return Text('${channel['country']} • ${channel['category']}\\n$status',
+                              maxLines: 2, overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: bad > 0 ? Colors.orangeAccent : Colors.white54, fontSize: 11));
+                          }),
                           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                             IconButton(
                               tooltip: 'Favorite',
