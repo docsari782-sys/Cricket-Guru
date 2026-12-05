@@ -41,6 +41,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   final Map<String, Map<String, String>> _runtimeHeadersByUrl = <String, Map<String, String>>{};
 
   bool get _isChannelMatch => widget.match.sport.toLowerCase() == 'channel';
+  bool get _isPreviewSession =>
+      !_isChannelMatch && !_isLiveNow && !widget.match.isLive && !widget.match.isFinished;
   String get _channelId => widget.match.id.startsWith('channel-')
       ? widget.match.id.substring('channel-'.length)
       : widget.match.id;
@@ -785,11 +787,37 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _sourceIndex = -1;
     _attemptedSources.clear();
     _resetPlaybackWatchdog();
-    await _loadRemoteSources();
+    if (_isPreviewSession) {
+      try {
+        final records = await StreamSourceService.fetchPreviewSourceRecords(widget.match.id);
+        if (!mounted) return;
+        final urls = <String>[];
+        for (final record in records) {
+          final url = record['url'];
+          final sourceId = record['source_id'];
+          if (url is! String || url.isEmpty) continue;
+          urls.add(url);
+          if (sourceId is String) _sourceIdsByUrl[url] = sourceId;
+          final qualities = <String, String>{};
+          for (final label in const ['240p', '360p', '480p', '720p', '1080p']) {
+            final value = record['quality:$label'];
+            if (value is String && value.isNotEmpty) qualities[label] = value;
+          }
+          if (qualities.isNotEmpty) _qualityUrlsBySourceUrl[url] = qualities;
+        }
+        _sources = urls.take(20).toList();
+        _sourceIndex = -1;
+        _attemptedSources.clear();
+      } catch (_) {
+        // Keep the retry path safe if the preview endpoint is temporarily unavailable.
+      }
+    } else {
+      await _loadRemoteSources();
+    }
     if (!mounted) return;
     if (_sources.isNotEmpty) {
-      // _loadRemoteSources starts the first source itself when the player had
-      // no URL. Do not immediately advance past that newly started source.
+      // Preview retries must reload approved preview feeds, not the live-only endpoint.
+      // The same source-switch routine then tries each fresh candidate in priority order.
       if (_sourceIndex < 0) await _switchToNextSource();
     } else {
       setState(() => _allSourcesFailed = true);
@@ -840,7 +868,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       try {
         final refreshed = _isChannelMatch
             ? await ChannelService.fetchChannelSources(_channelId)
-            : await StreamSourceService.fetchHealthySourceRecords(widget.match.id);
+            : _isPreviewSession
+                ? await StreamSourceService.fetchPreviewSourceRecords(widget.match.id)
+                : await StreamSourceService.fetchHealthySourceRecords(widget.match.id);
         for (final record in refreshed) {
           final url = record['url'];
           final sourceId = record['source_id'];
