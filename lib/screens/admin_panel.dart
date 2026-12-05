@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/stream_source_service.dart';
 import 'channel_manager_screen.dart';
+import 'admin_ai_assistant_screen.dart';
 
 class AdminPanelScreen extends StatefulWidget {
   const AdminPanelScreen({super.key});
@@ -2045,6 +2046,50 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       icon: const Icon(Icons.refresh, color: Colors.amber),
                       label: const Text('Refresh Worker Status',
                           style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 20),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1c222d),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.deepPurpleAccent.withOpacity(0.45)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(children: [
+                    Icon(Icons.auto_awesome, color: Colors.deepPurpleAccent),
+                    SizedBox(width: 8),
+                    Text('AI Assistant & Owner Approval',
+                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                  ]),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'AI পরামর্শ, অনুমোদনের অপেক্ষায় থাকা কাজ, এবং Owner confirmation পরিচালনা করুন।',
+                    style: TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const AdminAiAssistantScreen()),
+                      ),
+                      icon: const Icon(Icons.admin_panel_settings, color: Colors.black),
+                      label: const Text('Open AI & Approval Dashboard',
+                          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.amber,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                      ),
                     ),
                   ),
                 ],
