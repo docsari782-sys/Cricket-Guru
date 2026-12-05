@@ -3,5 +3,5 @@ uvicorn[standard]>=0.30,<1.0
 httpx>=0.27,<1.0
 firebase-admin>=6.5,<8
 
-cryptography>=43.0,<47
+cryptography>=50.0.0,<51
 redis>=5.0,<7.0
