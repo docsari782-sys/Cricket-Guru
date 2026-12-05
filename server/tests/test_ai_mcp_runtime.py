@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from app import ai_developer_access as access
@@ -454,8 +454,9 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
                     },
                 },
             )
+            self.assertTrue(denied.json()["result"]["isError"])
             self.assertIn("permission scope not granted",
-                          denied.json()["error"]["message"])
+                          denied.json()["result"]["content"][0]["text"])
             with self.assertRaises(ValueError):
                 access._create_repository_finding({
                     "path": "../secrets.env",
