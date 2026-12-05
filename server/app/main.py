@@ -1903,7 +1903,7 @@ def restore_worker_phase_errors() -> dict[str, str]:
     with connect() as db:
         rows = db.execute(
             "SELECT event,details FROM events "
-            "WHERE event IN ('worker_phase_failed','worker_phase_recovered') "
+            "WHERE event IN ('worker_phase_failed','worker_phase_slow','worker_phase_recovered') "
             "ORDER BY id DESC LIMIT 2000"
         ).fetchall()
     for row in rows:
@@ -1920,6 +1920,8 @@ def restore_worker_phase_errors() -> dict[str, str]:
             error_type = fields.get("error", "UnknownError")
             if error_type.replace("_", "").isalnum():
                 restored[phase] = error_type[:80]
+        elif row["event"] == "worker_phase_slow":
+            restored[phase] = "SlowPhaseWarning"
     WORKER_STATE["phase_errors"] = restored
     if restored:
         WORKER_STATE["last_error"] = "phase_error"
