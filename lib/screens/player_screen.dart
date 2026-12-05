@@ -771,9 +771,14 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             if (qualities.isNotEmpty) _qualityUrlsBySourceUrl[url] = qualities;
           }
         }
-        final fresh = refreshed
-            .map((record) => record['url']!)
-            .where((url) => !_attemptedSources.contains(url));
+        final fresh = <String>[];
+        for (final record in refreshed) {
+          final value = record['url'];
+          if (value is String && value.isNotEmpty &&
+              !_attemptedSources.contains(value)) {
+            fresh.add(value);
+          }
+        }
         _sources = [..._sources, ...fresh].take(20).toList();
       } catch (_) {
         // Keep the already-known backup list if the API is temporarily offline.
