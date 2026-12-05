@@ -89,6 +89,60 @@ def send_topic_notification(title: str, body: str) -> str:
     return messaging.send(message, app=app)
 
 
+def publish_match_status_change(
+    match_id: str, match_title: str, previous_status: str, new_status: str,
+    transition_at: str,
+) -> dict:
+    """Publish only the supported Upcoming→Live and Live→Finished transitions."""
+    messages = {
+        ("upcoming", "live"): (
+            f"MATCH LIVE: {str(match_title)[:90]}",
+            "The match has started. Open CRICFY TV to follow the live match.",
+        ),
+        ("live", "finished"): (
+            f"MATCH FINISHED: {str(match_title)[:90]}",
+            "The match is finished. Open CRICFY TV to view the match details.",
+        ),
+    }
+    message = messages.get((previous_status, new_status))
+    if message is None:
+        return {"published": False, "reason": "transition_not_notifiable"}
+    title, body = message
+    event_key = hashlib.sha256(
+        f"status:{match_id[:120]}:{previous_status}:{new_status}:{transition_at}".encode("utf-8")
+    ).hexdigest()
+    created_at = datetime.now(timezone.utc).isoformat()
+    with _connect() as db:
+        cursor = db.execute(
+            "INSERT OR IGNORE INTO viewer_notification_events(event_key,created_at) VALUES(?,?)",
+            (event_key, created_at),
+        )
+        if cursor.rowcount == 0:
+            return {"published": False, "reason": "duplicate"}
+        notification = db.execute(
+            "INSERT INTO viewer_notifications(title,body,created_at) VALUES(?,?,?)",
+            (title, body, created_at),
+        )
+        notification_id = int(notification.lastrowid)
+        db.execute(
+            "UPDATE viewer_notification_events SET notification_id=? WHERE event_key=?",
+            (notification_id, event_key),
+        )
+    delivery = "inbox_only"
+    if firebase_configured():
+        try:
+            send_topic_notification(title, body)
+            delivery = "sent_to_fcm"
+        except Exception:
+            delivery = "fcm_failed"
+    with _connect() as db:
+        db.execute(
+            "UPDATE viewer_notification_events SET push_delivery=? WHERE event_key=?",
+            (delivery, event_key),
+        )
+    return {"published": True, "notification_id": notification_id, "push_delivery": delivery}
+
+
 def publish_score_update(match_id: str, match_title: str, teams: list[dict]) -> dict:
     """Publish a deduplicated score-change alert to inbox and, when configured, FCM."""
     safe_teams = [
