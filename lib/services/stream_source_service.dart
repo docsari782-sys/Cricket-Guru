@@ -466,6 +466,50 @@ class StreamSourceService {
     }
   }
 
+
+  static Future<Map<String, dynamic>> simulateMatchStreamFailure({
+    required String matchId,
+    required String adminToken,
+    required String scenario,
+  }) async {
+    const scenarios = {
+      'network_timeout',
+      'http_5xx',
+      'buffering_timeout',
+      'decoder_error',
+    };
+    if (!scenarios.contains(scenario)) {
+      throw ArgumentError.value(scenario, 'scenario', 'Unsupported simulation scenario');
+    }
+    final uri = _endpoint(
+      '/v1/matches/${Uri.encodeComponent(matchId)}/streams/simulate-failure',
+    );
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.postUrl(uri).timeout(const Duration(seconds: 6));
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      request.headers.contentType = ContentType.json;
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      request.write(jsonEncode({'scenario': scenario}));
+      final response = await request.close().timeout(const Duration(seconds: 15));
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = body.isEmpty ? <String, dynamic>{} : jsonDecode(body);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final message = decoded is Map ? decoded['detail'] : null;
+        throw Exception(message ?? 'Failure simulation failed (${response.statusCode}).');
+      }
+      if (decoded is! Map<String, dynamic> ||
+          decoded['dry_run'] != true ||
+          decoded['mutations'] != false ||
+          decoded['scope'] != 'exact_match_only') {
+        throw const FormatException('Invalid or unsafe simulation response.');
+      }
+      return decoded;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   static Future<Map<String, dynamic>> checkMatchStreamsNow({
     required String matchId,
     required String adminToken,
