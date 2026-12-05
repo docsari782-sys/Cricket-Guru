@@ -1655,6 +1655,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         : const <dynamic, dynamic>{};
     final currentPhase = workerHealth['current_phase'] ?? status?['worker_phase'];
     final lastPhase = workerHealth['last_phase'] ?? status?['last_worker_phase'];
+    final phaseDurations = workerHealth['phase_durations_ms'] is Map
+        ? workerHealth['phase_durations_ms'] as Map
+        : const <dynamic, dynamic>{};
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
@@ -1686,6 +1689,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               currentPhase?.toString() ?? 'Idle', Colors.cyanAccent),
           _buildServerRow('Last Completed Phase',
               lastPhase?.toString() ?? '—', Colors.white70),
+          if (phaseDurations.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            const Text('Recent Phase Durations',
+                style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+            ...phaseDurations.entries.take(8).map((entry) =>
+                _buildServerRow(entry.key.toString(),
+                    '${entry.value}ms', Colors.white70)),
+          ],
           _buildServerRow('Completed Cycles', cycleCount.toString(), Colors.white70),
           const SizedBox(height: 8),
           const Text('Worker Phase Errors',
