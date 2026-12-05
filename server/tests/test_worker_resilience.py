@@ -129,6 +129,51 @@ class WorkerPhaseResilienceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(main.WORKER_STATE["last_error"], "phase_error")
         db.close()
 
+    def test_unresolved_slow_phase_warning_restores_after_restart(self):
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        db.execute(
+            "CREATE TABLE events (id INTEGER PRIMARY KEY, event TEXT, details TEXT)"
+        )
+        db.executemany(
+            "INSERT INTO events(event,details) VALUES(?,?)",
+            [
+                ("worker_phase_slow", "phase=provider_sync;elapsed_seconds=720;threshold_seconds=600"),
+                ("worker_phase_recovered", "phase=other_phase;previous_error=SlowPhaseWarning"),
+                ("worker_phase_slow", "phase=other_phase;elapsed_seconds=650;threshold_seconds=600"),
+            ],
+        )
+
+        with patch.object(main, "connect", return_value=db):
+            restored = main.restore_worker_phase_errors()
+
+        self.assertEqual(
+            restored,
+            {"other_phase": "SlowPhaseWarning", "provider_sync": "SlowPhaseWarning"},
+        )
+        self.assertEqual(main.WORKER_STATE["last_error"], "phase_error")
+        db.close()
+
+    def test_recovered_slow_phase_is_not_restored(self):
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        db.execute(
+            "CREATE TABLE events (id INTEGER PRIMARY KEY, event TEXT, details TEXT)"
+        )
+        db.executemany(
+            "INSERT INTO events(event,details) VALUES(?,?)",
+            [
+                ("worker_phase_slow", "phase=provider_sync;elapsed_seconds=720;threshold_seconds=600"),
+                ("worker_phase_recovered", "phase=provider_sync;previous_error=SlowPhaseWarning"),
+            ],
+        )
+
+        with patch.object(main, "connect", return_value=db):
+            restored = main.restore_worker_phase_errors()
+
+        self.assertEqual(restored, {})
+        db.close()
+
     def test_empty_persistent_history_clears_stale_process_errors(self):
         db = sqlite3.connect(":memory:")
         db.row_factory = sqlite3.Row
