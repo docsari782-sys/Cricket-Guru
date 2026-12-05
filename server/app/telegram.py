@@ -14,6 +14,7 @@ from typing import Any, Awaitable, Callable
 
 import httpx
 from fastapi import APIRouter, Header, HTTPException
+from .database import connect_sqlite
 from .security import require_owner_access, emergency_lock_status
 
 router = APIRouter()
@@ -48,9 +49,7 @@ def _allowed_user_ids() -> set[str]:
 
 def _telegram_db():
     path = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(path, timeout=10)
-    db.row_factory = sqlite3.Row
+    db = connect_sqlite(path, timeout=10)
     db.execute("""
         CREATE TABLE IF NOT EXISTS telegram_processed_updates (
           update_id INTEGER PRIMARY KEY,
