@@ -32,6 +32,8 @@ from .source_intelligence import (
 
 DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
 ADMIN_TOKEN = os.getenv("CRICFY_ADMIN_TOKEN", "")
+from .security import require_owner_access
+
 router = APIRouter()
 
 
@@ -219,11 +221,7 @@ def queue_recovery_notification(db, event_key: str, match_id: str, source_id: st
     return cursor.rowcount == 1
 
 def admin(authorization):
-    if not ADMIN_TOKEN:
-        raise HTTPException(503, "Server admin token is not configured")
-    supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
-    if not hmac.compare_digest(supplied, ADMIN_TOKEN):
-        raise HTTPException(401, "Unauthorized")
+    require_owner_access(authorization)
 
 
 class StreamSourceInput(BaseModel):
