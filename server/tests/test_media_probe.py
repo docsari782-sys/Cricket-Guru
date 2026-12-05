@@ -94,6 +94,46 @@ class HttpMediaProbeTests(unittest.IsolatedAsyncioTestCase):
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False) as client:
             self.assertEqual(await probe_http_media(client, "https://8.8.8.8/live.m3u8"), (False, "segment_http_404"))
 
+    async def test_hls_probe_checks_initialization_segment(self):
+        playlist = (
+            b'#EXTM3U\\n#EXT-X-MAP:URI="init.mp4"\\n'
+            b'#EXTINF:6.0,\\nsegment.m4s\\n'
+        )
+        seen = []
+
+        def handler(request):
+            seen.append(request.url.path)
+            if request.url.path.endswith("live.m3u8"):
+                return httpx.Response(200, content=playlist)
+            if request.url.path.endswith("segment.m4s"):
+                return httpx.Response(206, content=b"media")
+            return httpx.Response(404)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False) as client:
+            self.assertEqual(
+                await probe_http_media(client, "https://8.8.8.8/live.m3u8"),
+                (False, "initialization_http_404"),
+            )
+        self.assertIn("/init.mp4", seen)
+
+    async def test_dash_probe_resolves_segment_template(self):
+        manifest = (
+            b'<MPD><Period><AdaptationSet><Representation id="video" bandwidth="800">'
+            b'<SegmentTemplate media="chunk-$RepresentationID$-$Number%03d$.m4s" startNumber="7" />'
+            b'</Representation></AdaptationSet></Period></MPD>'
+        )
+        seen = []
+
+        def handler(request):
+            seen.append(request.url.path)
+            if request.url.path.endswith("live.mpd"):
+                return httpx.Response(200, content=manifest)
+            return httpx.Response(206, content=b"segment")
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False) as client:
+            self.assertEqual(await probe_http_media(client, "https://8.8.8.8/live.mpd"), (True, ""))
+        self.assertIn("/chunk-video-007.m4s", seen)
+
     async def test_dash_probe_checks_explicit_segment_url(self):
         manifest = b'<MPD><Period><AdaptationSet><Representation><SegmentList><SegmentURL media="chunk-1.m4s" /></SegmentList></Representation></AdaptationSet></Period></MPD>'
         requests = []
