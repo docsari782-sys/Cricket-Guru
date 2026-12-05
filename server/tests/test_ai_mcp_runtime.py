@@ -38,6 +38,17 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
             "Bearer owner-test-secret",
         )
 
+    def test_owner_can_grant_all_configured_project_tools_with_one_request(self):
+        with patch.dict(os.environ, {"CRICFY_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"}):
+            grant = access.grant_developer_access(access.GrantRequest(duration_minutes=20), "Bearer owner-test-secret")
+            expected = {"diagnostics_read", "change_proposals", "repository_review"}
+            self.assertEqual(set(grant["scopes"]), expected)
+            self.assertTrue(grant["full_access"])
+            self.assertEqual(grant["access_mode"], "full_project_access")
+            status = access.developer_access_status("Bearer owner-test-secret")
+            self.assertTrue(status["full_access"])
+            self.assertEqual(status["access_mode"], "full_project_access")
+
     def test_mcp_initialize_and_scoped_tool_catalog(self):
         grant = self._grant(["diagnostics_read", "change_proposals"])
         headers = {"Authorization": "Bearer " + grant["credential"]}
