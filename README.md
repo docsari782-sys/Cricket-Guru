@@ -60,3 +60,5 @@ Built with Flutter.
 - Playback Watchdog also detects a decoder that silently stops after playback has started, even when no buffering/error event arrives. It waits 12 seconds before recovery and ignores deliberate user pauses; the existing 18-second stalled-position, buffering timeout, quality fallback, and source failover remain in place.
 
 - When all approved playback sources fail, the existing retry loop now uses bounded exponential backoff (30s, 60s, 120s, 240s, then max 300s) instead of retrying the full source list every 30 seconds indefinitely. A 45-second stable playback period resets the backoff. Manual retry remains immediate, and retry is not started concurrently with stall recovery.
+
+- The existing Player failover now deduplicates exact source URLs when loading Preview/Live/Channel candidates, retrying, or refreshing an exhausted list. If multiple provider source IDs point to the same URL, that URL is attempted only once per retry cycle; the first occurrence retains the provider's priority order.
