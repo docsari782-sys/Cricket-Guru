@@ -53,3 +53,8 @@ There is no deployed public HTTPS backend, no verified canonical API origin, and
 ## Current implementation boundary
 
 The current server remains in the Zero-Cost manual-development phase. Its existing Owner-controlled AI session and MCP bearer runtime are not an OAuth 2.1 integration. No production URL, TLS host, OAuth issuer, OAuth client, or deploy action is configured. This document is a build specification, not a claim that OAuth is live.
+
+
+## Owner-only readiness endpoint
+
+The Admin App/backend may read `GET /v1/ai/developer-access/oauth-readiness` with Owner authorization. It reports whether `CRICFY_PUBLIC_BASE_URL` is present and syntactically HTTPS, plus explicit implementation/deployment blockers. It always reports OAuth as not implemented, disabled, and not ready in the current release. This endpoint is a status report only: it does not create OAuth metadata, authorization, token, or discovery endpoints and never advertises a connection URL.
