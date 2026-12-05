@@ -518,3 +518,15 @@ CRICFY TV is a live-streaming app, not a historical match archive. The server wo
 - The Flutter app also bounds its in-memory image cache to 80 entries and 32 MiB using Flutter's LRU eviction. This is an image-memory limit, not a disk-cache quota. No video stream is intentionally cached as an offline archive; channel directory data and favorites remain in SharedPreferences.
 
 The cleanup is scoped by exact match ID and does not delete live/upcoming matches, channel definitions, or persistent configuration.
+
+## Automated GitHub Actions server tests
+
+The workflow `.github/workflows/server-tests.yml` runs on every push to `main`, pull requests targeting `main`, and manual dispatch. It uses Ubuntu and Python 3.11, installs only `server/requirements.txt`, compiles the server and tests with `compileall`, then runs the full standard-library test discovery command:
+
+```bash
+cd server
+python -m compileall -q app tests
+python -m unittest discover -s tests -v
+```
+
+The workflow has read-only repository permissions, does not require production Admin/Telegram secrets, and cancels older runs for the same Git ref when a newer run starts. A successful workflow verifies the Python server test suite only; it does not deploy the server, run Flutter Analyze, build an APK, or test real IPTV playback.
