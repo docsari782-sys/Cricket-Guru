@@ -325,6 +325,44 @@ workflows:
           build_file.write_text(source)
           print("Configured dedicated release signing from the workflow keystore.")
           PY
+      - name: Verify Viewer signing certificate before release
+        script: |
+          set -e
+          : "${CM_KEYSTORE_PATH:?Viewer keystore is not configured.}"
+          : "${CM_KEY_ALIAS:?Viewer key alias is not configured.}"
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+
+          env = os.environ.copy()
+          result = subprocess.run(
+              [
+                  "keytool", "-list", "-v",
+                  "-keystore", env["CM_KEYSTORE_PATH"],
+                  "-alias", env["CM_KEY_ALIAS"],
+                  "-storepass:env", "CM_KEYSTORE_PASSWORD",
+                  "-keypass:env", "CM_KEY_PASSWORD",
+              ],
+              env=env, text=True, capture_output=True,
+          )
+          output = result.stdout + "\\n" + result.stderr
+          if result.returncode:
+              raise SystemExit("Could not inspect Viewer keystore certificate. Check the Codemagic keystore, alias and passwords.")
+          match = re.search(r"SHA256:\\s*([0-9A-Fa-f:]{32,})", output)
+          if not match:
+              raise SystemExit("Keytool did not return a SHA-256 certificate fingerprint.")
+          actual = match.group(1).replace(":", "").upper()
+          print("VIEWER_KEYSTORE_CERT_SHA256=" + ":".join(actual[i:i+2] for i in range(0, len(actual), 2)))
+          expected = os.environ.get("CRICFY_EXPECTED_VIEWER_CERT_SHA256", "").replace(":", "").replace(" ", "").upper()
+          if not expected:
+              raise SystemExit("Release blocked: set CRICFY_EXPECTED_VIEWER_CERT_SHA256 to the old installed APK certificate fingerprint after comparing it with the original APK.")
+          if not re.fullmatch(r"[0-9A-F]{64}", expected):
+              raise SystemExit("CRICFY_EXPECTED_VIEWER_CERT_SHA256 must be a  SHA-256 fingerprint (64 hexadecimal characters).")
+          if actual != expected:
+              raise SystemExit("Release blocked: Viewer keystore certificate does not match the expected old APK certificate.")
+          print("Viewer signing certificate matches the approved existing APK certificate.")
+          PY
       - name: Analyze Flutter project
         script: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Build obfuscated release APK
@@ -588,6 +626,12 @@ workflows:
           build_file.write_text(source)
           print("Configured dedicated release signing from the workflow keystore.")
           PY
+      - name: Report Admin signing certificate fingerprint
+        script: |
+          set -e
+          : "${CM_KEYSTORE_PATH:?Admin keystore is not configured.}"
+          : "${CM_KEY_ALIAS:?Admin key alias is not configured.}"
+          keytool -list -v -keystore "$CM_KEYSTORE_PATH" -alias "$CM_KEY_ALIAS" -storepass:env CM_KEYSTORE_PASSWORD -keypass:env CM_KEY_PASSWORD | grep -i 'SHA256:'
       - name: Analyze Flutter project
         script: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Build dedicated Admin APK
