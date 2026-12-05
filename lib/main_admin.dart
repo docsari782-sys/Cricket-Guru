@@ -1,3 +1,4 @@
+// Dedicated Owner-only APK entrypoint; the public app uses lib/main.dart.
 import 'package:flutter/material.dart';
 import 'services/crash_reporting_service.dart';
 import 'screens/admin_login_screen.dart';
