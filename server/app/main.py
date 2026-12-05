@@ -1827,6 +1827,42 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
     return "Unknown command. Send /help to see available commands."
 
 
+async def deliver_worker_phase_slow_alert(name: str, elapsed_seconds: int) -> None:
+    """Send a best-effort, non-blocking Owner Telegram warning without exposing internals."""
+    try:
+        result = await asyncio.to_thread(
+            send_telegram_message,
+            "CRICFY TV — Worker Phase Slow Warning\\n"
+            f"Phase: {name[:100]}\\n"
+            f"Elapsed: {max(0, int(elapsed_seconds))} seconds\\n"
+            f"Warning threshold: {WORKER_PHASE_SLOW_SECONDS} seconds\\n"
+            "The phase has not been cancelled. Check Admin Panel → Worker Activity.",
+        )
+        if not result.get("sent"):
+            record_event(
+                "WARNING", "worker_phase_slow_alert_delivery_failed",
+                f"phase={name[:100]};reason={str(result.get('reason', 'send_failed'))[:100]}",
+            )
+    except Exception as exc:
+        logger.warning("Worker slow-phase Telegram alert failed: %s", type(exc).__name__)
+        record_event(
+            "WARNING", "worker_phase_slow_alert_delivery_failed",
+            f"phase={name[:100]};reason={type(exc).__name__}",
+        )
+
+
+def schedule_worker_phase_slow_alert(name: str, elapsed_seconds: int) -> None:
+    """Schedule Telegram delivery outside the monitored phase's event-loop path."""
+    try:
+        task = asyncio.create_task(deliver_worker_phase_slow_alert(name, elapsed_seconds))
+    except RuntimeError:
+        record_event("WARNING", "worker_phase_slow_alert_not_scheduled", f"phase={name[:100]}")
+        return
+    tasks = WORKER_STATE.setdefault("notification_tasks", set())
+    tasks.add(task)
+    task.add_done_callback(tasks.discard)
+
+
 def mark_worker_phase_slow(name: str, elapsed_seconds: int) -> bool:
     """Mark a long-running phase degraded without cancelling potentially non-cancellable work."""
     if elapsed_seconds < WORKER_PHASE_SLOW_SECONDS:
@@ -1866,7 +1902,8 @@ async def run_worker_phase(name: str, operation):
             WORKER_STATE["heartbeat_at"] = utc_now()
             elapsed_seconds = int(time.monotonic() - started)
             if not slow_warning_recorded and elapsed_seconds >= WORKER_PHASE_SLOW_SECONDS:
-                mark_worker_phase_slow(name, elapsed_seconds)
+                if mark_worker_phase_slow(name, elapsed_seconds):
+                    schedule_worker_phase_slow_alert(name, elapsed_seconds)
                 slow_warning_recorded = True
     except Exception as exc:
         WORKER_STATE.setdefault("phase_errors", {})[name] = type(exc).__name__
