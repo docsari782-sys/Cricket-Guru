@@ -17,7 +17,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from .media_probe import probe_http_media
-from .telegram import build_reliability_alert_message, send_telegram_message
+from .telegram import build_reliability_alert_message, send_telegram_message, telegram_status
 from .source_intelligence import (
     annotate_failover_candidate,
     build_priority_proposal,
@@ -321,7 +321,6 @@ def enrich_source(db, match_id: str, row, history_index=None):
 def check_stream_reliability_alerts() -> dict:
     """Create or resolve advisory alerts from live source health and Player evidence."""
     stamp = now()
-    telegram_notifications = []
     freshness_cutoff = (datetime.now(timezone.utc) - timedelta(seconds=180)).isoformat()
     feedback_cutoff = (datetime.now(timezone.utc) - timedelta(minutes=15)).isoformat()
     with db_connect() as db:
@@ -492,6 +491,10 @@ def check_stream_reliability_alerts() -> dict:
 def dispatch_pending_telegram_notifications(limit: int = 20) -> dict:
     """Deliver queued alert messages with bounded exponential retry."""
     stamp = now()
+    status = telegram_status()
+    if not status["configured"] or not status["enabled"]:
+        return {"telegram_notifications_pending": 0, "telegram_notifications_sent": 0,
+                "telegram_send_failures": 0, "telegram_delivery": "not_configured_or_disabled"}
     with db_connect() as db:
         ensure_feedback_schema(db)
         pending = db.execute("""
