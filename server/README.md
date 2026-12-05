@@ -1049,3 +1049,10 @@ The Flutter Home Screen polls for changes every 30 seconds while the app is fore
 ## Public match details
 
 The public `GET /v1/matches/{match_id}/details` endpoint returns the exact match's safe catalogue metadata: ID, title, sport, status, scheduled time, finished time and last update time. It deliberately excludes stream URLs and all Owner-only fields. The Flutter app opens a dedicated Match Details screen from each Home Screen match card, displays times in the device's local timezone, and refreshes the selected match every 30 seconds while foregrounded (and on resume). A live match can be opened in the player; upcoming and finished matches do not expose a misleading Watch Live action. Scores, venue and team statistics are not fabricated: they require a trusted provider and additional data fields before they can be shown.
+
+ 
+## Match scorecard data API
+
+The server stores optional public match details in a separate `match_details` table linked to the exact match. Owner-only `PUT /v1/matches/{match_id}/data` accepts a venue, short match summary, up to two team score records (team name, score, overs, wickets), and up to twelve labeled statistics. Public `GET /v1/matches/{match_id}/details` includes these fields while continuing to exclude stream URLs and Owner-only metadata. The Flutter Match Details screen renders only fields actually supplied; empty scorecards remain empty rather than displaying invented scores.
+
+This is a data contract and manual/Owner ingestion foundation, not a live-score provider integration. No external score feed is configured by this change. To automate real scores, select a licensed/trusted provider, configure its server-side credentials and ingestion schedule, and map its verified responses into the Owner-only data endpoint. Never place provider secrets in the APK or public response.
