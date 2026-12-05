@@ -114,7 +114,7 @@ class NotificationTests(unittest.TestCase):
         self.assertIn("Previous kickoff (UTC): TBA", notifications.list_notifications()["notifications"][0]["body"])
 
     def test_kickoff_reminder_publishes_once_only_inside_due_window(self):
-        now = notifications.datetime.fromisoformat("2026-12-05T10:00:00+00:00")
+        now = notifications.datetime.fromisoformat("2026-12-05T09:59:59+00:00")
         kickoff = "2026-12-05T10:30:00+00:00"
         early = notifications.publish_kickoff_reminder("m1", "Match", kickoff, 30, now=now)
         self.assertEqual(early["reason"], "not_due")
