@@ -27,6 +27,7 @@ from .security import verify_owner, require_owner_access, emergency_lock_status,
 from .streams import (router as streams_router, check_live_sources, check_stream_reliability_alerts, queue_daily_telegram_recovery_report, dispatch_pending_telegram_daily_reports)
 from .channels import router as channels_router, check_channel_sources
 from .discovery import router as discovery_router
+from .provider_feeds import router as provider_feeds_router
 from .telegram import (
     router as telegram_router,
     telegram_status,
@@ -1301,6 +1302,7 @@ app = FastAPI(title="CRICFY TV Automation API", version="0.2.0", lifespan=lifesp
 app.include_router(streams_router)
 app.include_router(channels_router)
 app.include_router(discovery_router)
+app.include_router(provider_feeds_router)
 app.include_router(telegram_router)
 app.include_router(ai_router)
 app.include_router(approvals_router)
