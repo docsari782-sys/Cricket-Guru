@@ -85,7 +85,7 @@ class WebSearchDiscoveryTests(unittest.TestCase):
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["discovery_method"], "brave_web_search")
             self.assertEqual(rows[0]["status"], "pending")
-            self.assertEqual(rows[0]["url"], "https://example.com/match")
+            self.assertEqual(rows[0]["url"], "https://example.com/match.m3u8")
             evidence = json.loads(rows[0]["evidence_json"])
             self.assertEqual(evidence["provider"], "Brave Search API")
 
@@ -100,7 +100,8 @@ class WebSearchDiscoveryTests(unittest.TestCase):
         self.assertEqual(result["reason"], "api_key_missing")
 
     def test_non_https_results_are_rejected_before_url_validation(self):
-        self.assertIsNone(web_search_discovery._candidate_url("http://example.com/live"))
+        self.assertIsNone(web_search_discovery._candidate_url("http://example.com/live.m3u8"))
+        self.assertIsNone(web_search_discovery._candidate_url("https://example.com/watch-page"))
         self.assertIsNone(web_search_discovery._candidate_url("javascript:alert(1)"))
 
 
