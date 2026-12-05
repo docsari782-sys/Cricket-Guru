@@ -1,0 +1,62 @@
+"""Tests for the public read-only Home Screen match catalogue."""
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi import HTTPException
+
+from app import main
+
+
+class ViewerMatchCatalogueTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self.temp.name, "cricfy.sqlite3")
+        self.env = patch.dict(os.environ, {"CRICFY_DB_PATH": self.db_path}, clear=True)
+        self.env.start()
+        main.DB_PATH = Path(self.db_path)
+        main.initialize_database()
+        with main.connect() as db:
+            db.execute(
+                "INSERT INTO matches(id,title,sport,status,scheduled_at,updated_at) VALUES(?,?,?,?,?,?)",
+                ("upcoming-1", "Bangladesh vs India", "Cricket", "upcoming",
+                 "2026-12-06T10:00:00+00:00", main.utc_now()),
+            )
+            db.execute(
+                "INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",
+                ("live-1", "Team A v Team B", "Football", "live", main.utc_now()),
+            )
+            db.execute(
+                "INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",
+                ("finished-1", "Team C vs Team D", "Cricket", "finished", main.utc_now()),
+            )
+
+    def tearDown(self):
+        self.env.stop()
+        self.temp.cleanup()
+
+    def test_public_catalogue_returns_all_statuses_without_stream_urls(self):
+        result = main.viewer_matches()
+        self.assertEqual({item["id"] for item in result["matches"]},
+                         {"upcoming-1", "live-1", "finished-1"})
+        self.assertEqual(result["matches"][0]["status"], "live")
+        self.assertTrue(all("stream_url" not in item for item in result["matches"]))
+
+    def test_status_filter_returns_only_requested_status(self):
+        result = main.viewer_matches(status="upcoming")
+        self.assertEqual([item["id"] for item in result["matches"]], ["upcoming-1"])
+
+    def test_invalid_status_is_rejected(self):
+        with self.assertRaises(HTTPException) as raised:
+            main.viewer_matches(status="pending")
+        self.assertEqual(raised.exception.status_code, 422)
+
+    def test_limit_is_bounded(self):
+        self.assertEqual(len(main.viewer_matches(limit=0)["matches"]), 3)
+        self.assertEqual(len(main.viewer_matches(limit=999)["matches"]), 3)
+
+
+if __name__ == "__main__":
+    unittest.main()
