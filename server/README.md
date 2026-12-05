@@ -353,3 +353,14 @@ The report includes:
 - Up to 50 match/source rows and up to 168 hourly buckets.
 
 The source-switch success percentage is the ratio of reported successful source-switch setup events to reported switch-start events in the selected window. It is an event ratio, not proof of sustained decoder playback or seamless continuity. Runtime reports are best-effort and can be absent while offline or when the app is terminated, so metrics may undercount. These analytics are diagnostic only and do not change source health, approval, enablement, or priority.
+
+
+## Match-wise Recovery Quality Report
+
+The authenticated Main Admin Panel action **Generate Match Recovery Quality Report** calls:
+
+`GET /v1/matches/{match_id}/streams/recovery-report?hours=24`
+
+The report is strictly scoped to the supplied match ID and a selectable API window of 1–168 hours. It combines the existing exact-match source quality comparison with Player runtime telemetry and playback feedback. It includes match-level buffering, source-switch attempts/success/failure, switch success event ratio, quality fallback, retry and network-recovery counts; per-source health, confidence-gated quality score, viewer eligibility, buffering/switch counts, feedback counts and average switch setup duration; and hourly recovery activity.
+
+The report does not infer that two sources belong to the same match from their hostnames, does not combine telemetry from other matches, and never changes source health, approval, enablement or stored priority. The success ratio is based on reported switch events and is not proof of uninterrupted playback. Player telemetry is best-effort and may undercount sessions that are offline, terminated, or unable to reach the server. Sources with no sufficient feedback retain an unavailable quality score rather than receiving an invented score.
