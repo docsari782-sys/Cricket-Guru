@@ -63,6 +63,32 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
         publish.assert_called_once()
         self.assertEqual(publish.call_args.args[:4], ("live-1", "Team A v Team B", "live", "finished"))
 
+    def test_admin_upsert_notifies_only_when_existing_schedule_changes(self):
+        with patch("app.notifications.publish_match_schedule_change", return_value={"published": True}) as publish:
+            main.upsert_match(main.MatchInput(
+                id="upcoming-1", title="Bangladesh vs India", sport="Cricket", status="upcoming",
+                scheduled_at="2026-12-06T11:00:00+00:00",
+            ))
+            publish.assert_called_once_with(
+                "upcoming-1", "Bangladesh vs India",
+                "2026-12-06T10:00:00+00:00", "2026-12-06T11:00:00+00:00",
+            )
+            publish.reset_mock()
+            main.upsert_match(main.MatchInput(
+                id="upcoming-1", title="Bangladesh vs India", sport="Cricket", status="upcoming",
+                scheduled_at="2026-12-06T11:00:00+00:00",
+            ))
+            publish.assert_not_called()
+
+    def test_worker_kickoff_reminders_only_for_upcoming_matches(self):
+        with patch("app.notifications.publish_kickoff_reminder", return_value={"published": True}) as publish:
+            now = main.datetime.fromisoformat("2026-12-06T09:30:00+00:00")
+            result = main.dispatch_kickoff_reminders(now=now)
+        self.assertEqual(result["matches_examined"], 1)
+        self.assertEqual(result["reminders_published"], 2)
+        self.assertEqual(publish.call_count, 2)
+        self.assertEqual({call.args[3] for call in publish.call_args_list}, {30, 5})
+
     def test_public_catalogue_returns_all_statuses_without_stream_urls(self):
         result = main.viewer_matches()
         self.assertEqual({item["id"] for item in result["matches"]},
