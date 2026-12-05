@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from .verifier import verify_with_provider
 from .streams import router as streams_router, check_live_sources, check_stream_reliability_alerts
 from .channels import router as channels_router, check_channel_sources
-from .telegram import router as telegram_router, telegram_status
+from .telegram import router as telegram_router, telegram_status, poll_telegram_commands
 
 APP_STARTED = time.time()
 DB_PATH = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
@@ -254,6 +254,84 @@ async def automation_cycle() -> None:
                 ("WARNING", "finished_matches_waiting_for_verification", str(awaiting), utc_now()),
             )
 
+async def handle_telegram_admin_command(raw_text: str) -> str:
+    """Read-only operational commands from explicitly allowlisted Telegram admins."""
+    command = raw_text.strip().split()[0].split("@", 1)[0].lower() if raw_text.strip() else ""
+    if command in {"/start", "/help"}:
+        return (
+            "CRICFY TV Admin Bot\\n"
+            "/status — Automation worker status\\n"
+            "/matches — Live and upcoming match summary\\n"
+            "/alerts — Open source reliability alerts\\n"
+            "/check — Run live source and reliability checks now"
+        )
+    if command == "/status":
+        last = WORKER_STATE["last_cycle_at"] or "Not yet completed"
+        return (
+            "CRICFY TV Server Status\\n"
+            f"Worker: {'RUNNING' if WORKER_STATE['running'] else 'STOPPED'}\\n"
+            f"Bot enabled: {'YES' if get_setting('bot_enabled', '1') == '1' else 'NO'}\\n"
+            f"Maintenance: {'ON' if get_setting('maintenance_mode', '0') == '1' else 'OFF'}\\n"
+            f"Completed cycles: {WORKER_STATE['cycle_count']}\\n"
+            f"Last cycle: {last}\\n"
+            f"Telegram alerts: {'CONFIGURED' if telegram_status()['configured'] and telegram_status()['enabled'] else 'NOT READY'}"
+        )
+    if command == "/matches":
+        with connect() as db:
+            live = db.execute(
+                "SELECT id,title,sport FROM matches WHERE status='live' ORDER BY updated_at DESC LIMIT 10"
+            ).fetchall()
+            upcoming = db.execute(
+                "SELECT id,title,sport,scheduled_at FROM matches WHERE status='upcoming' ORDER BY scheduled_at LIMIT 5"
+            ).fetchall()
+            live_count = db.execute("SELECT COUNT(*) AS n FROM matches WHERE status='live'").fetchone()["n"]
+            upcoming_count = db.execute("SELECT COUNT(*) AS n FROM matches WHERE status='upcoming'").fetchone()["n"]
+        lines = [f"Matches — Live: {live_count}; Upcoming: {upcoming_count}"]
+        for row in live:
+            lines.append(f"🔴 {row['title']} [{row['sport'] or 'Sport'}] — {row['id']}")
+        if upcoming:
+            lines.append("Upcoming:")
+            for row in upcoming:
+                lines.append(f"🕒 {row['title']} — {row['scheduled_at'] or 'Time TBA'}")
+        if not live and not upcoming:
+            lines.append("No live or upcoming matches are currently registered.")
+        return "\\n".join(lines)[:3800]
+    if command == "/alerts":
+        try:
+            from .streams import db_connect, ensure_feedback_schema
+            with db_connect() as db:
+                ensure_feedback_schema(db)
+                rows = db.execute("""
+                    SELECT severity,title,match_id,source_id,updated_at
+                    FROM stream_reliability_alerts
+                    WHERE status IN ('open','acknowledged')
+                    ORDER BY CASE severity WHEN 'critical' THEN 0 ELSE 1 END,updated_at DESC
+                    LIMIT 8
+                """).fetchall()
+        except sqlite3.Error:
+            return "Reliability alert data is temporarily unavailable."
+        if not rows:
+            return "CRICFY TV: No open source reliability alerts."
+        lines = [f"Open reliability alerts: {len(rows)}"]
+        for row in rows:
+            lines.append(
+                f"{'🚨' if row['severity'] == 'critical' else '⚠️'} "
+                f"{row['severity'].upper()}: {row['title']} | "
+                f"Match {row['match_id']} | Source {row['source_id']}"
+            )
+        return "\\n".join(lines)[:3800]
+    if command == "/check":
+        await check_live_sources()
+        result = check_stream_reliability_alerts()
+        return (
+            "CRICFY TV manual check completed.\\n"
+            f"Sources checked: {result.get('checked_sources', 0)}\\n"
+            f"Alerts updated: {result.get('alerts_created_or_updated', 0)}\\n"
+            f"Alerts resolved: {result.get('alerts_resolved', 0)}"
+        )
+    return "Unknown command. Send /help to see available commands."
+
+
 async def worker_loop() -> None:
     logger.info("CRICFY automation worker started")
     WORKER_STATE["running"] = True
@@ -268,6 +346,8 @@ async def worker_loop() -> None:
                     await check_live_sources()
                     await check_stream_reliability_alerts()
                     await check_channel_sources()
+                    telegram_poll = await poll_telegram_commands(handle_telegram_admin_command)
+                    WORKER_STATE["telegram_commands_processed"] = telegram_poll.get("commands_processed", 0)
                     WORKER_STATE["cycle_count"] += 1
                     WORKER_STATE["last_cycle_at"] = utc_now()
                     WORKER_STATE["last_cycle_duration_ms"] = int((time.monotonic() - started) * 1000)
