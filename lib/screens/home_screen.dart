@@ -35,6 +35,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final ScrollController _matchScrollController = ScrollController();
   Timer? _matchUpdateTimer;
   bool _isSyncingMatchUpdates = false;
+  DateTime _matchUpdatesCursor = DateTime.now().toUtc().subtract(const Duration(minutes: 2));
   String _announcementText = '';
   String _announcementLink = '';
   bool _announcementEnabled = false;
@@ -100,7 +101,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _isSyncingMatchUpdates = true;
     // A small overlap avoids missing updates at a poll boundary; IDs and timestamps
     // make applying the same update more than once harmless.
-    final cursor = DateTime.now().toUtc().subtract(const Duration(seconds: 90));
+    final cursor = _matchUpdatesCursor;
     try {
       final updates = <Map<String, dynamic>>[];
       var offset = 0;
@@ -114,6 +115,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         offset += (page['matches'] as List).length;
         if ((page['matches'] as List).isEmpty) break;
       }
+      if (!hasMore) _matchUpdatesCursor = DateTime.now().toUtc();
       if (!mounted || updates.isEmpty) return;
       final existing = {for (final match in matches) match.id: match};
       final replacements = <String, MatchModel>{};
