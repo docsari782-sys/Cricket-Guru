@@ -93,6 +93,19 @@ class WebSearchDiscoveryTests(unittest.TestCase):
             self.assertTrue(duplicate_scan["skipped"])
             self.assertEqual(len(fake_client.calls), 1)
 
+    def test_daily_query_budget_stops_external_search(self):
+        usage = {
+            "day": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+            "queries": web_search_discovery.MAX_DAILY_QUERIES,
+        }
+        main.set_setting("web_search_daily_usage", json.dumps(usage))
+        fake_client = FakeAsyncClient()
+        with patch.object(web_search_discovery.httpx, "AsyncClient", return_value=fake_client):
+            result = asyncio.run(web_search_discovery.discover_web_candidates())
+        self.assertTrue(result["skipped"])
+        self.assertEqual(result["reason"], "daily_query_budget_reached")
+        self.assertEqual(fake_client.calls, [])
+
     def test_search_is_disabled_without_server_secret(self):
         with patch.dict(os.environ, {"CRICFY_BRAVE_SEARCH_API_KEY": ""}, clear=False):
             result = asyncio.run(web_search_discovery.discover_web_candidates())
