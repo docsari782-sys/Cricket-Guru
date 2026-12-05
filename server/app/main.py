@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .database import connect_sqlite, enable_wal
 from .verifier import verify_with_provider
 from .live_scores import sync_live_scores
+from .provider_config import encrypt_provider_token, load_provider_config
 from .ai_gateway import router as ai_router
 from .approvals import router as approvals_router
 from .security import (verify_owner, require_owner_access, emergency_lock_status, set_emergency_lock, owner_rate_limit_status, record_owner_auth_failure, clear_owner_auth_failures)
@@ -389,6 +390,12 @@ class AppConfigInput(SafeInputModel):
     home_message: str = Field(default="", max_length=160)
     maintenance_enabled: bool = False
     maintenance_message: str = Field(default="", max_length=160)
+
+
+class LiveScoreProviderConfigInput(SafeInputModel):
+    endpoint_url: str = Field(min_length=1, max_length=2048)
+    access_token: str = Field(default="", max_length=512)
+    enabled: bool = False
 
 
 class TeamScoreInput(SafeInputModel):
@@ -2261,6 +2268,70 @@ _MATCH_CATALOGUE_CACHE_MAX_ENTRIES = 64
 
 def _clear_match_catalogue_cache() -> None:
     _MATCH_CATALOGUE_CACHE.clear()
+
+
+def _validate_score_provider_url(value: str) -> str:
+    parsed = urlparse(value.strip())
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username or
+            parsed.password or parsed.query or parsed.fragment):
+        raise HTTPException(status_code=422, detail="Provider endpoint must be a fixed HTTPS URL without credentials, query, or fragment")
+    hostname = parsed.hostname.lower()
+    if hostname in {"localhost", "localhost.localdomain"} or hostname.endswith(".localhost"):
+        raise HTTPException(status_code=422, detail="Local provider endpoints are not allowed")
+    try:
+        import ipaddress
+        address = ipaddress.ip_address(hostname)
+        if not address.is_global:
+            raise HTTPException(status_code=422, detail="Provider endpoint must use a public IP address")
+    except ValueError:
+        pass
+    return value.strip().rstrip("/")
+
+
+@app.get("/v1/admin/live-score-provider", dependencies=[Depends(require_admin)])
+def get_live_score_provider_config():
+    try:
+        config = load_provider_config(str(DB_PATH))
+        encryption_ready = bool(os.getenv("CRICFY_CONFIG_ENCRYPTION_KEY", "").strip())
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    return {
+        "endpoint_url": config["url"],
+        "enabled": config["enabled"],
+        "token_configured": config["token_configured"],
+        "encryption_ready": encryption_ready,
+    }
+
+
+@app.put("/v1/admin/live-score-provider", dependencies=[Depends(require_admin)])
+def update_live_score_provider_config(payload: LiveScoreProviderConfigInput):
+    endpoint = _validate_score_provider_url(payload.endpoint_url)
+    values = [
+        ("live_score_provider_url", endpoint),
+        ("live_score_provider_enabled", "1" if payload.enabled else "0"),
+    ]
+    if payload.access_token.strip():
+        try:
+            encrypted = encrypt_provider_token(payload.access_token.strip())
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc))
+        values.append(("live_score_provider_token_enc", encrypted))
+    elif payload.enabled:
+        try:
+            existing = load_provider_config(str(DB_PATH))
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc))
+        if not existing["token_configured"]:
+            raise HTTPException(status_code=422, detail="Enter a provider access token before enabling")
+    with connect() as db:
+        db.executemany(
+            "INSERT INTO settings(key,value) VALUES(?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            values,
+        )
+    record_event("INFO", "live_score_provider_config_updated",
+                 f"enabled={payload.enabled};token_updated={bool(payload.access_token.strip())}")
+    return get_live_score_provider_config()
 
 
 @app.get("/v1/matches")
