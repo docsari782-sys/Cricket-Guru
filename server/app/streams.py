@@ -26,6 +26,7 @@ from .source_intelligence import (
     predict_source_recovery,
     playback_duration_metrics,
     source_intelligence,
+    simulate_failover_decision,
 )
 
 DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
@@ -66,6 +67,19 @@ def ensure_feedback_schema(db):
     db.execute("""
         CREATE INDEX IF NOT EXISTS idx_playback_feedback_source
         ON playback_feedback(match_id, source_id, created_at)
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS stream_simulation_runs (
+          simulation_id TEXT PRIMARY KEY,
+          match_id TEXT NOT NULL,
+          scenario TEXT NOT NULL,
+          result_json TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        )
+    """)
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_stream_simulation_runs_match
+        ON stream_simulation_runs(match_id,created_at)
     """)
     db.execute("""
         CREATE TABLE IF NOT EXISTS stream_health_events (
@@ -121,6 +135,10 @@ class StreamSourceControl(BaseModel):
     enabled: bool | None = None
     approved: bool | None = None
     priority: int | None = Field(default=None, ge=1, le=10000)
+
+
+class StreamFailureSimulationInput(BaseModel):
+    scenario: str = Field(pattern=r"^(network_timeout|http_5xx|buffering_timeout|decoder_error)$")
 
 
 class PlaybackFeedbackInput(BaseModel):
@@ -731,6 +749,54 @@ def decide_stream_priority_proposal(
         "updated_sources": len(items),
     }
 
+
+
+
+@router.post("/v1/matches/{match_id}/streams/simulate-failure")
+def simulate_match_stream_failure(
+    match_id: str,
+    payload: StreamFailureSimulationInput,
+    authorization: str | None = Header(default=None),
+):
+    """Admin-only dry run. It never probes, disables, edits, or reports real streams."""
+    admin(authorization)
+    cutoff = (datetime.now(timezone.utc) - timedelta(seconds=180)).isoformat()
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        if not db.execute("SELECT 1 FROM matches WHERE id=?", (match_id,)).fetchone():
+            raise HTTPException(404, detail="Match not found")
+        rows = db.execute("""
+            SELECT source_id,label,priority,approved,enabled,health,checked_at
+            FROM stream_sources
+            WHERE match_id=? AND approved=1 AND enabled=1 AND health='healthy'
+              AND checked_at IS NOT NULL AND checked_at>=?
+            ORDER BY priority ASC LIMIT 10
+        """, (match_id, cutoff)).fetchall()
+        candidates = [dict(row) for row in rows]
+        result = simulate_failover_decision(payload.scenario, candidates)
+        simulation_id = uuid.uuid4().hex
+        created_at = now()
+        result.update({
+            "simulation_id": simulation_id,
+            "match_id": match_id,
+            "eligible_source_count": len(candidates),
+            "simulated_at": created_at,
+            "scope": "exact_match_only",
+        })
+        db.execute("""
+            INSERT INTO stream_simulation_runs
+              (simulation_id,match_id,scenario,result_json,created_at)
+            VALUES(?,?,?,?,?)
+        """, (simulation_id, match_id, payload.scenario,
+              json.dumps(result, separators=(",", ":")), created_at))
+        db.execute("""
+            DELETE FROM stream_simulation_runs
+            WHERE simulation_id NOT IN (
+              SELECT simulation_id FROM stream_simulation_runs
+              ORDER BY created_at DESC LIMIT 500
+            )
+        """)
+    return result
 
 @router.post("/v1/matches/{match_id}/streams/check-now")
 async def check_match_streams_now(match_id: str, authorization: str | None = Header(default=None)):
