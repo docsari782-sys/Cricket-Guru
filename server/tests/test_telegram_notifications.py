@@ -245,3 +245,36 @@ if __name__ == "__main__":
                 with patch("app.streams.validate_public_url"):
                     missing=asyncio.run(main.handle_telegram_admin_command("/match_source_add wrong|src2|Other|https://example.com/a.m3u8|10","12345"))
                 self.assertIn("not found",missing.lower())
+
+    def test_telegram_source_control_is_exact_match_and_requires_confirmation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            dbpath=os.path.join(directory,"bot.sqlite3")
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+                main.initialize_database()
+                with main.connect() as db:
+                    db.execute("INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",("match_a","Match A","Cricket","live","2026-01-01"))
+                    db.execute("INSERT INTO stream_sources(match_id,source_id,label,url,priority,approved,enabled,health,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                               ("match_a","source_a","Backup","https://example.com/a.m3u8",20,0,1,"healthy","2026-01-01"))
+                req=asyncio.run(main.handle_telegram_admin_command("/match_source_control match_a|source_a|approved|1","12345"))
+                self.assertIn("CONFIRMATION REQUIRED",req)
+                code=req.split("/confirm ",1)[1].split()[0]
+                with main.connect() as db:
+                    self.assertEqual(db.execute("SELECT approved FROM stream_sources WHERE match_id='match_a' AND source_id='source_a'").fetchone()["approved"],0)
+                result=asyncio.run(main.handle_telegram_admin_command(f"/confirm {code}","12345"))
+                self.assertIn("approved=1",result)
+                with main.connect() as db:
+                    self.assertEqual(db.execute("SELECT approved FROM stream_sources WHERE match_id='match_a' AND source_id='source_a'").fetchone()["approved"],1)
+                wrong=asyncio.run(main.handle_telegram_admin_command("/match_source_control match_b|source_a|enabled|0","12345"))
+                self.assertIn("not found",wrong.lower())
+
+    def test_telegram_source_approval_requires_healthy_probe(self):
+        with tempfile.TemporaryDirectory() as directory:
+            dbpath=os.path.join(directory,"bot.sqlite3")
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+                main.initialize_database()
+                with main.connect() as db:
+                    db.execute("INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",("match_b","Match B","Cricket","live","2026-01-01"))
+                    db.execute("INSERT INTO stream_sources(match_id,source_id,label,url,priority,approved,enabled,health,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                               ("match_b","source_b","Pending","https://example.com/b.m3u8",20,0,1,"pending","2026-01-01"))
+                result=asyncio.run(main.handle_telegram_admin_command("/match_source_control match_b|source_b|approved|1","12345"))
+                self.assertIn("Cannot approve",result)
