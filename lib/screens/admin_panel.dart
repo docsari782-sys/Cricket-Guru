@@ -873,6 +873,138 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     body.dispose();
   }
 
+  Future<void> _showDatabaseBackupManager() async {
+    if (_streamAdminToken.isEmpty) {
+      _showSnackBar('Admin token is required.', Colors.orangeAccent);
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          List<Map<String, dynamic>> backups = [];
+          bool loading = true;
+          bool busy = false;
+          String? error;
+          Future<void> load() async {
+            setDialogState(() { loading = true; error = null; });
+            try {
+              final result = await StreamSourceService.fetchDatabaseBackups(
+                adminToken: _streamAdminToken,
+              );
+              setDialogState(() { backups = result; loading = false; });
+            } catch (e) {
+              setDialogState(() { error = e.toString(); loading = false; });
+            }
+          }
+          Future<void> create() async {
+            setDialogState(() => busy = true);
+            try {
+              final result = await StreamSourceService.createDatabaseBackup(
+                adminToken: _streamAdminToken,
+              );
+              await load();
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Backup verified: ${result['backup_id']}')),
+                );
+              }
+            } catch (e) {
+              setDialogState(() => error = e.toString());
+            } finally {
+              setDialogState(() => busy = false);
+            }
+          }
+          Future<void> restore(String id) async {
+            final approved = await showDialog<bool>(
+              context: context,
+              builder: (confirmContext) => AlertDialog(
+                title: const Text('Restore database?'),
+                content: Text('Restore $id? A safety backup of the current database will be created first.'),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(confirmContext, false),
+                    child: const Text('Cancel')),
+                  ElevatedButton(onPressed: () => Navigator.pop(confirmContext, true),
+                    child: const Text('Restore')),
+                ],
+              ),
+            );
+            if (approved != true) return;
+            setDialogState(() => busy = true);
+            try {
+              final result = await StreamSourceService.restoreDatabaseBackup(
+                adminToken: _streamAdminToken, backupId: id,
+              );
+              await load();
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Restored. Safety copy: ${result['pre_restore_backup_id']}')),
+                );
+              }
+            } catch (e) {
+              setDialogState(() => error = e.toString());
+            } finally {
+              setDialogState(() => busy = false);
+            }
+          }
+          if (loading && backups.isEmpty && error == null) {
+            // Load is started after the first frame below.
+          }
+          return AlertDialog(
+            backgroundColor: const Color(0xFF1c222d),
+            title: const Text('Database Backup & Recovery',
+                style: TextStyle(color: Colors.white)),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('Verified SQLite backups. Restore automatically creates a safety copy first.',
+                      style: TextStyle(color: Colors.white70)),
+                  const SizedBox(height: 12),
+                  if (loading) const CircularProgressIndicator(),
+                  if (error != null) Text(error!, style: const TextStyle(color: Colors.redAccent)),
+                  if (!loading && backups.isEmpty && error == null)
+                    const Text('No backups found.', style: TextStyle(color: Colors.white70)),
+                  if (!loading)
+                    Flexible(
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: backups.length,
+                        itemBuilder: (context, index) {
+                          final item = backups[index];
+                          final id = (item['backup_id'] ?? '').toString();
+                          final size = item['size_bytes'] ?? 0;
+                          return ListTile(
+                            dense: true,
+                            title: Text(id, style: const TextStyle(color: Colors.white, fontSize: 11)),
+                            subtitle: Text('$size bytes', style: const TextStyle(color: Colors.white54)),
+                            trailing: TextButton(
+                              onPressed: busy || id.isEmpty ? null : () => restore(id),
+                              child: const Text('Restore'),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: busy ? null : load, child: const Text('Refresh')),
+              ElevatedButton(
+                onPressed: busy ? null : create,
+                child: Text(busy ? 'Working…' : 'Create Backup'),
+              ),
+              TextButton(onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Close')),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   String _formatEventTime(Object? value) {
     if (value == null) return '—';
     final parsed = DateTime.tryParse(value.toString());
@@ -3163,6 +3295,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       icon: const Icon(Icons.tune, color: Colors.amber),
                       label: const Text('Remote App Configuration',
                         style: TextStyle(color: Colors.amber)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _showDatabaseBackupManager,
+                      icon: const Icon(Icons.backup, color: Colors.amber),
+                      label: const Text('Database Backup & Recovery',
+                          style: TextStyle(color: Colors.amber)),
                     ),
                   ),
                   const SizedBox(height: 8),
