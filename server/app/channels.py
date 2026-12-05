@@ -411,8 +411,6 @@ async def _probe_channel_url(
     url: str,
     headers: dict[str, str] | None = None,
 ) -> tuple[bool, str]:
-    if url.startswith("/v1/xtream/live/"):
-        return True, "Server-side Xtream proxy route registered; upstream health is verified during playback"
     return await probe_http_media(client, url, headers)
 
 
@@ -451,7 +449,7 @@ async def check_channel_sources() -> dict[str, int]:
             source_headers = {}
         urls = [row["stream_url"], *[item for item in backups if isinstance(item, str)]]
         for url in dict.fromkeys(urls):
-            if url:
+            if url and not url.startswith("/v1/xtream/live/"):
                 per_url = validate_channel_headers(source_headers.get(url, {})) if isinstance(source_headers.get(url, {}), dict) else {}
                 candidates.append((row["channel_id"], url, checked.get((row["channel_id"], url)), {**headers, **per_url}))
     candidates.sort(key=lambda item: item[2] or "")
