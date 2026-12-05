@@ -1364,6 +1364,12 @@ async def worker_loop() -> None:
                             )
                     except Exception:
                         logger.exception("Configured sports feed discovery failed")
+                    # Run the existing trusted finished-match verifier. Its own
+                    # verification_checked_at gate enforces the configured retry interval.
+                    try:
+                        await verify_pending_matches()
+                    except Exception:
+                        logger.exception("Trusted finished-match verification cycle failed")
                     await check_live_sources()
                     readiness = monitor_pre_match_readiness()
                     if readiness.get('matches_examined'):
