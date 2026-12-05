@@ -1874,6 +1874,43 @@ def queue_worker_phase_recovery_alert(name: str, previous_error: str, phase_star
     return alert_id
 
 
+def queue_worker_phase_failure_alert(name: str, error_type: str, phase_started_at: str) -> str | None:
+    """Queue a deduplicated phase failure notice in the shared persistent Telegram outbox."""
+    from .streams import db_connect as stream_db_connect, ensure_feedback_schema
+
+    phase = str(name)[:100]
+    safe_error = str(error_type)[:80]
+    alert_id = hashlib.sha256(
+        f"worker-phase-failed:{phase}:{phase_started_at}".encode("utf-8")
+    ).hexdigest()
+    stamp = utc_now()
+    payload = {
+        "severity": "error",
+        "title": "Worker Phase Failed",
+        "match_id": "BACKGROUND_WORKER",
+        "source_id": phase,
+        "details": {
+            "message": (
+                f"Worker phase {phase} failed with {safe_error}. "
+                "The worker will continue independent phases; inspect Admin Panel Worker Activity."
+            )
+        },
+        "recommendations": [],
+    }
+    with stream_db_connect() as db:
+        ensure_feedback_schema(db)
+        cursor = db.execute(
+            """INSERT OR IGNORE INTO telegram_notification_outbox
+               (alert_id,payload_json,attempts,next_attempt_at,created_at)
+               VALUES(?,?,0,?,?)""",
+            (alert_id, json.dumps(payload, ensure_ascii=False), stamp, stamp),
+        )
+    if cursor.rowcount:
+        record_event("ERROR", "worker_phase_failure_alert_queued",
+                     f"phase={phase};alert_id={alert_id}")
+    return alert_id
+
+
 def queue_worker_phase_slow_alert(name: str, elapsed_seconds: int, phase_started_at: str) -> str | None:
     """Reuse the shared persistent Telegram outbox with a stable per-phase-run key."""
     from .streams import db_connect as stream_db_connect, ensure_feedback_schema
@@ -2030,6 +2067,14 @@ async def run_worker_phase(name: str, operation):
                 slow_warning_recorded = True
     except Exception as exc:
         WORKER_STATE.setdefault("phase_errors", {})[name] = type(exc).__name__
+        try:
+            queue_worker_phase_failure_alert(name, type(exc).__name__, phase_started_at)
+        except Exception as alert_exc:
+            logger.warning("Worker failure alert could not be queued: %s", type(alert_exc).__name__)
+            record_event(
+                "WARNING", "worker_phase_failure_alert_queue_failed",
+                f"phase={str(name)[:100]};reason={type(alert_exc).__name__}",
+            )
         raise
     finally:
         if not task.done():
