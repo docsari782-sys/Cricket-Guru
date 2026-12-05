@@ -78,6 +78,14 @@ Verify the public HTTPS health endpoint after TLS is configured.
 
 Use the Owner/Admin credential from the private host environment to call:
 
+First load the private environment into the current shell without printing it:
+
+```bash
+set -a
+. ./.env
+set +a
+```
+
 ```bash
 curl -fsS -H "Authorization: Bearer $CRICFY_ADMIN_TOKEN" \
   https://YOUR-API-HOST/v1/admin/production-readiness
