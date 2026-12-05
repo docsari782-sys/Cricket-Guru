@@ -411,6 +411,8 @@ async def _probe_channel_url(
     url: str,
     headers: dict[str, str] | None = None,
 ) -> tuple[bool, str]:
+    if url.startswith("/v1/xtream/live/"):
+        return True, "Server-side Xtream proxy route registered; upstream health is verified during playback"
     return await probe_http_media(client, url, headers)
 
 
