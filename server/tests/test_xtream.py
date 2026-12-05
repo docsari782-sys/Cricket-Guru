@@ -81,6 +81,29 @@ class XtreamAccountTests(unittest.TestCase):
         self.assertFalse(result["configured"])
         self.assertIsNone(xtream._load_account())
 
+    def test_proxy_token_is_encrypted_and_scoped_to_stream(self):
+        with patch.object(xtream, "encrypt_provider_token", side_effect=lambda value: "encrypted:" + value):
+            token = xtream.create_proxy_token("12345", "ts")
+        self.assertFalse(token.startswith("{"))
+        with patch.object(xtream, "decrypt_provider_token", side_effect=lambda value: value.removeprefix("encrypted:")):
+            claims = xtream.read_proxy_token(token)
+        self.assertEqual(claims["stream_id"], "12345")
+        self.assertEqual(claims["extension"], "ts")
+        self.assertGreater(claims["expires_at"], int(__import__("time").time()))
+
+    def test_proxy_token_rejects_invalid_stream_ids_and_extensions(self):
+        with self.assertRaises(HTTPException):
+            xtream.create_proxy_token("../admin", "ts")
+        with self.assertRaises(HTTPException):
+            xtream.create_proxy_token("12345", "m3u8")
+
+    def test_proxy_token_rejects_expired_or_invalid_claims(self):
+        expired = '{"stream_id":"12345","extension":"ts","expires_at":1}'
+        with patch.object(xtream, "decrypt_provider_token", return_value=expired):
+            with self.assertRaises(HTTPException) as caught:
+                xtream.read_proxy_token("expired-token")
+        self.assertEqual(caught.exception.status_code, 404)
+
     def test_account_summary_reports_expiry_without_credentials(self):
         import time
         summary = xtream._account_summary({
