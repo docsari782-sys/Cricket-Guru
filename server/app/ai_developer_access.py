@@ -23,7 +23,7 @@ from .security import require_owner_access, emergency_lock_status
 
 router = APIRouter()
 MAX_TTL_SECONDS = 60 * 60
-ALLOWED_SCOPES = {"diagnostics_read", "repository_review", "change_proposals"}
+ALLOWED_SCOPES = {"diagnostics_read", "change_proposals"}
 
 
 def _db() -> sqlite3.Connection:
@@ -79,14 +79,14 @@ def _active_row(db: sqlite3.Connection, now: float | None = None):
 
 class GrantRequest(BaseModel):
     duration_minutes: int = Field(default=30, ge=1, le=60)
-    scopes: list[Literal["diagnostics_read", "repository_review", "change_proposals"]] = Field(
-        default_factory=lambda: ["diagnostics_read", "repository_review"], min_length=1, max_length=3
+    scopes: list[Literal["diagnostics_read", "change_proposals"]] = Field(
+        default_factory=lambda: ["diagnostics_read"], min_length=1, max_length=2
     )
 
 
 class PermissionUpdateRequest(BaseModel):
     scopes: list[Literal["diagnostics_read", "repository_review", "change_proposals"]] = Field(
-        min_length=1, max_length=3
+        min_length=1, max_length=2
     )
 
 
