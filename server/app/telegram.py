@@ -304,6 +304,55 @@ def build_reliability_alert_message(alert: dict[str, Any]) -> str:
     )
 
 
+def build_daily_recovery_report_message(report: dict[str, Any]) -> str:
+    """Format a compact UTC daily report; never include stream URLs or credentials."""
+    report_date = html.escape(str(report.get("report_date", "unknown"))[:20])
+    player = report.get("player") if isinstance(report.get("player"), dict) else {}
+    feedback = report.get("playback_feedback") if isinstance(report.get("playback_feedback"), dict) else {}
+    alerts = report.get("alerts") if isinstance(report.get("alerts"), dict) else {}
+    sources = report.get("top_sources") if isinstance(report.get("top_sources"), list) else []
+    lines = [
+        f"📊 <b>CRICFY TV — DAILY RECOVERY REPORT</b>",
+        f"<b>UTC date:</b> {report_date}",
+        "",
+        "<b>Player recovery</b>",
+        f"Buffering starts: {int(player.get('buffering_starts', 0) or 0)}",
+        f"Backup switches: {int(player.get('switch_success', 0) or 0)}/{int(player.get('switch_started', 0) or 0)} successful",
+        f"Switch setup failures: {int(player.get('switch_failed', 0) or 0)}",
+        f"Quality fallbacks: {int(player.get('quality_fallbacks', 0) or 0)}",
+        f"Retries scheduled/exhausted: {int(player.get('retries_scheduled', 0) or 0)}/{int(player.get('retry_exhausted', 0) or 0)}",
+        f"Network recovered events: {int(player.get('network_recovered', 0) or 0)}",
+        "",
+        "<b>Playback feedback</b>",
+        f"Started: {int(feedback.get('started', 0) or 0)} | Stalled: {int(feedback.get('stalled', 0) or 0)}",
+        f"Failed: {int(feedback.get('failed', 0) or 0)} | Recovered: {int(feedback.get('recovered', 0) or 0)}",
+        "",
+        "<b>Source & alert status</b>",
+        f"Probe recoveries: {int(report.get('probe_recoveries', 0) or 0)}",
+        f"Open alerts: {int(alerts.get('open', 0) or 0)} | Critical: {int(alerts.get('critical_open', 0) or 0)}",
+        f"Resolved alerts: {int(alerts.get('resolved', 0) or 0)}",
+    ]
+    if sources:
+        lines.extend(["", "<b>Most affected match/source pairs</b>"])
+        for item in sources[:5]:
+            match_id = html.escape(str(item.get("match_id", ""))[:100])
+            source_id = html.escape(str(item.get("source_id", ""))[:100])
+            label = html.escape(str(item.get("label", ""))[:100])
+            lines.append(
+                f"• {label} [{match_id}/{source_id}] — "
+                f"buffering {int(item.get('buffering', 0) or 0)}, "
+                f"switch failures {int(item.get('switch_failed', 0) or 0)}"
+            )
+    else:
+        lines.extend(["", "No Player runtime events were reported for this UTC day."])
+    lines.extend([
+        "",
+        "<i>Telemetry is best-effort and may undercount offline sessions. "
+        "Switch success measures setup completion, not first-frame or seamless playback.</i>",
+    ])
+    return "\n".join(lines)[:3900]
+
+
 def require_admin(authorization: str | None) -> None:
     expected = os.getenv("CRICFY_ADMIN_TOKEN", "").strip()
     supplied = authorization or ""
