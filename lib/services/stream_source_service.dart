@@ -1733,5 +1733,73 @@ class StreamSourceService {
     adminToken: adminToken,
   );
 
+  static Future<List<Map<String, dynamic>>> fetchDatabaseBackupAlerts({
+    required String adminToken,
+    String status = 'all',
+    int limit = 50,
+  }) async {
+    const allowed = {'open', 'acknowledged', 'resolved', 'all'};
+    if (!allowed.contains(status)) throw ArgumentError.value(status, 'status');
+    final result = await _discoveryFeedRequest(
+      path: '/v1/admin/database/backup-alerts?status=$status&limit=${limit.clamp(1, 200)}',
+      adminToken: adminToken,
+    );
+    final raw = result['alerts'];
+    if (raw is! List) throw const FormatException('Invalid backup alert response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> updateDatabaseBackupAlert({
+    required String adminToken,
+    required String alertId,
+    required String action,
+  }) {
+    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(alertId) ||
+        !{'acknowledge', 'resolve'}.contains(action)) {
+      throw ArgumentError('Invalid backup alert action or ID.');
+    }
+    return _discoveryFeedRequest(
+      path: '/v1/admin/database/backup-alerts/$alertId/$action',
+      adminToken: adminToken,
+      method: 'POST',
+    );
+  }
+
+  static Future<List<Map<String, dynamic>>> fetchDatabaseBackupAlertHistory({
+    required String adminToken,
+    required String alertId,
+  }) async {
+    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(alertId)) {
+      throw ArgumentError.value(alertId, 'alertId', 'Invalid backup alert ID');
+    }
+    final result = await _discoveryFeedRequest(
+      path: '/v1/admin/database/backup-alerts/$alertId/history',
+      adminToken: adminToken,
+    );
+    final raw = result['history'];
+    if (raw is! List) throw const FormatException('Invalid backup alert history response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> verifyLocalDatabaseBackup({
+    required String adminToken,
+    required String backupId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/verify-local',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'backup_id': backupId},
+  );
+
+  static Future<Map<String, dynamic>> preflightDatabaseRestore({
+    required String adminToken,
+    required String backupId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/restore-preflight',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'backup_id': backupId},
+  );
+
 
 }
