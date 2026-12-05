@@ -578,7 +578,11 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
   }
 
   void _playChannel(Map<String, String> channel) {
-    final uri = Uri.tryParse(channel['url'] ?? '');
+    final rawUrl = channel['url'] ?? '';
+    final playbackUrl = rawUrl.startsWith('/')
+        ? ChannelService.resolveServerUrl(rawUrl)
+        : rawUrl;
+    final uri = Uri.tryParse(playbackUrl);
     if (uri == null || !{'http', 'https'}.contains(uri.scheme) || uri.host.isEmpty) {
       _message('Invalid channel URL.');
       return;
@@ -591,7 +595,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         team2: channel['category'] ?? 'Live TV',
         isLive: true,
         time: 'LIVE',
-        streamUrl: channel['url'] ?? '',
+        streamUrl: playbackUrl,
         backupStreamUrls: (channel['backup_urls'] ?? '').split('\n').where((value) => value.trim().isNotEmpty).toList(),
         httpHeaders: {
           if ((channel['user_agent'] ?? '').isNotEmpty) 'User-Agent': channel['user_agent']!,
