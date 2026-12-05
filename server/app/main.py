@@ -21,7 +21,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from .verifier import verify_with_provider
-from .streams import router as streams_router, check_live_sources, check_stream_reliability_alerts
+from .streams import (router as streams_router, check_live_sources, check_stream_reliability_alerts, queue_daily_telegram_recovery_report, dispatch_pending_telegram_daily_reports)
 from .channels import router as channels_router, check_channel_sources
 from .telegram import (
     router as telegram_router,
@@ -960,6 +960,13 @@ async def worker_loop() -> None:
                                  f"cycle={WORKER_STATE['cycle_count']};duration_ms={WORKER_STATE['last_cycle_duration_ms']}")
                 else:
                     WORKER_STATE["cycle_started_at"] = None
+                # Daily reporting is independent of the Automation Bot toggle, but still
+                # requires this server worker process to be running.
+                daily_report_queue = queue_daily_telegram_recovery_report()
+                daily_report_delivery = dispatch_pending_telegram_daily_reports()
+                if daily_report_queue.get("queued") or daily_report_delivery.get("telegram_daily_reports_sent"):
+                    record_event("INFO", "telegram_daily_recovery_report",
+                                 f"queued={daily_report_queue.get('queued')};sent={daily_report_delivery.get('telegram_daily_reports_sent', 0)}")
                 # Keep Telegram polling active so an Admin can reverse Stop/Maintenance.
                 telegram_poll = await poll_telegram_commands(handle_telegram_admin_command)
                 WORKER_STATE["telegram_commands_processed"] = telegram_poll.get("commands_processed", 0)
