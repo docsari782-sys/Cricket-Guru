@@ -332,3 +332,29 @@ def send_telegram_test(authorization: str | None = Header(default=None)):
     if not result.get("sent"):
         raise HTTPException(status_code=502, detail=result.get("reason", "Telegram send failed"))
     return {"ok": True, "sent": True, "message_id": result.get("message_id")}
+
+
+def build_recovery_notification_message(event: dict[str, Any]) -> str:
+    """Format a source recovery notice without exposing URLs or request headers."""
+    event_type = str(event.get("event_type", "source_recovered"))
+    match_id = html.escape(str(event.get("match_id", "")))
+    match_title = html.escape(str(event.get("match_title", "Live match"))[:160])
+    source_id = html.escape(str(event.get("source_id", "")))
+    source_label = html.escape(str(event.get("source_label", "Stream source"))[:160])
+    title = html.escape(str(event.get("title", "Stream source recovery"))[:180])
+    details = html.escape(str(event.get("details", ""))[:700])
+    if event_type == "probe_recovered":
+        heading = "✅ <b>CRICFY TV — SOURCE RECOVERED</b>"
+        state = "Server media probe changed this source from degraded/unhealthy to healthy."
+    else:
+        heading = "🔁 <b>CRICFY TV — BACKUP SWITCH SUCCESS</b>"
+        state = "Player reported that playback setup succeeded after switching to this source."
+    return (
+        f"{heading}\n"
+        f"<b>{title}</b>\n"
+        f"Match: <code>{match_title}</code> (<code>{match_id}</code>)\n"
+        f"Source: <code>{source_label}</code> (<code>{source_id}</code>)\n"
+        f"{html.escape(state)}\n"
+        f"{details}\n\n"
+        "<i>Notice: switch success means player setup completed; it is not a measured first-frame or interruption guarantee.</i>"
+    )
