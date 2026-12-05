@@ -1678,11 +1678,43 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             }
           }
           Future<void> restore(String id) async {
+            setDialogState(() => busy = true);
+            Map<String, dynamic> preflight;
+            try {
+              preflight = await StreamSourceService.preflightDatabaseRestore(
+                adminToken: _streamAdminToken, backupId: id,
+              );
+            } catch (e) {
+              setDialogState(() { error = 'Restore preflight failed: $e'; busy = false; });
+              return;
+            }
+            final checks = preflight['checks'] is List
+                ? (preflight['checks'] as List).whereType<Map>().toList()
+                : <Map>[];
+            final report = checks.map((item) =>
+              '${item['passed'] == true ? '✓' : '✗'} ${item['name']}: ${item['detail']}'
+            ).join('\n');
+            if (preflight['passed'] != true) {
+              await showDialog<void>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Restore preflight blocked'),
+                  content: SingleChildScrollView(child: Text(report)),
+                  actions: [TextButton(onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Close'))],
+                ),
+              );
+              setDialogState(() => busy = false);
+              return;
+            }
+            setDialogState(() => busy = false);
             final approved = await showDialog<bool>(
               context: context,
               builder: (confirmContext) => AlertDialog(
                 title: const Text('Restore database?'),
-                content: Text('Restore $id? A safety backup of the current database will be created first.'),
+                content: SingleChildScrollView(
+                  child: Text('Preflight passed.\n\n$report\n\nRestore $id? A safety backup of the current database will be created first. This operation replaces live database contents.'),
+                ),
                 actions: [
                   TextButton(onPressed: () => Navigator.pop(confirmContext, false),
                     child: const Text('Cancel')),
