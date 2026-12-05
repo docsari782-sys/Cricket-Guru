@@ -97,20 +97,21 @@ def store_live_scorecard(match_id: str, data: dict, db_path: str | None = None) 
             json.dumps(data["statistics"], ensure_ascii=False, separators=(",", ":")),
         )
         existing = db.execute(
-            "SELECT venue,summary,teams_json,statistics_json FROM match_details WHERE match_id=?",
+            "SELECT venue,summary,teams_json,statistics_json,provider_source FROM match_details WHERE match_id=?",
             (match_id,),
         ).fetchone()
-        if existing is not None and tuple(existing) == values:
+        if existing is not None and tuple(existing) == (*values, data["source"]):
             return False
         from datetime import datetime, timezone
         updated = datetime.now(timezone.utc).isoformat()
         db.execute(
-            """INSERT INTO match_details(match_id,venue,summary,teams_json,statistics_json,updated_at)
-               VALUES(?,?,?,?,?,?)
+            """INSERT INTO match_details(match_id,venue,summary,teams_json,statistics_json,updated_at,provider_source)
+               VALUES(?,?,?,?,?,?,?)
                ON CONFLICT(match_id) DO UPDATE SET venue=excluded.venue,
                  summary=excluded.summary,teams_json=excluded.teams_json,
-                 statistics_json=excluded.statistics_json,updated_at=excluded.updated_at""",
-            (match_id, *values, updated),
+                 statistics_json=excluded.statistics_json,updated_at=excluded.updated_at,
+                 provider_source=excluded.provider_source""",
+            (match_id, *values, updated, data["source"]),
         )
         db.execute("UPDATE matches SET updated_at=? WHERE id=?", (updated, match_id))
         return True
