@@ -6,6 +6,7 @@ unless an administrator/source has recorded a recent, explicit verification.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import hmac
 import json
 import logging
