@@ -959,7 +959,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       try {
         final records = await StreamSourceService.fetchPreviewSourceRecords(widget.match.id);
         if (!mounted) return;
-        final urls = <String>[];
         for (final record in records) {
           final url = record['url'];
           final sourceId = record['source_id'];
