@@ -494,3 +494,13 @@ The report summarizes Player buffering starts, backup-switch setup attempts/succ
 Reports are stored in a persistent `telegram_daily_reports` outbox and sent in a bounded batch with exponential retry (60 seconds up to one hour). If Telegram is not configured or delivery is disabled, queued reports remain pending. The daily reporting scheduler runs while the server worker is alive, including when the Automation Bot toggle is stopped; stopping the server process stops scheduling and delivery. The report is diagnostic only: it does not modify source health, approval, enablement, priority, match state or viewer source order.
 
 All Player metrics are best-effort and may undercount sessions that are offline or terminated. A successful source-switch event measures completion of the player setup call, not first decoded frame or guaranteed seamless playback. The report is sent only when Telegram token, chat ID and enabled configuration are available.
+
+
+## Telegram daily report delivery status and manual request
+
+Authenticated Admin API:
+- `GET /v1/telegram/daily-reports?limit=20` returns the latest report delivery states and aggregate counts. A report with at least three failed delivery attempts is marked `needs_attention`; this is an Admin-visible delivery warning, not a second Telegram alert (the same Telegram destination may itself be unavailable).
+- `POST /v1/telegram/daily-reports/request` accepts JSON `{"report_date":"YYYY-MM-DD","resend":false}`. The date must be a completed UTC day within the last 90 days. Omitting the date requests the previous UTC day. A duplicate request is idempotent. Set `resend=true` only when an Admin explicitly wants an already queued/sent report reset and sent again.
+- The request attempts immediate delivery and returns the current delivery summary. If Telegram is unavailable, the report remains queued with retry/backoff and its last safe provider error is visible to authenticated Admins.
+- Telegram allowlisted Admin commands: `/daily_report [YYYY-MM-DD]` requests a report without forcing a duplicate resend; `/daily_report_status` shows the latest delivery state. These commands do not expose URLs, headers, credentials or provider tokens.
+- Delivery status is read from the persistent SQLite outbox. Three or more unsuccessful attempts set `needs_attention`; successful delivery clears the last error and marks the report sent. Admin API requests require the server Bearer token; Telegram commands require the configured user allowlist.
