@@ -1422,6 +1422,30 @@ class StreamSourceService {
     adminToken: adminToken,
   );
 
+  static Future<Map<String, dynamic>> testLiveScoreProviderConnection({
+    required String adminToken,
+    required String endpointUrl,
+    String accessToken = '',
+  }) {
+    final parsed = Uri.tryParse(endpointUrl.trim());
+    if (parsed == null || parsed.scheme != 'https' || !parsed.hasAuthority ||
+        parsed.userInfo.isNotEmpty || parsed.query.isNotEmpty || parsed.fragment.isNotEmpty) {
+      throw ArgumentError.value(endpointUrl, 'endpointUrl', 'Use a fixed HTTPS endpoint URL.');
+    }
+    if (accessToken.length > 512) {
+      throw ArgumentError.value(accessToken, 'accessToken', 'Token is too long.');
+    }
+    return _discoveryFeedRequest(
+      path: '/v1/admin/live-score-provider/test',
+      adminToken: adminToken,
+      method: 'POST',
+      body: {
+        'endpoint_url': endpointUrl.trim(),
+        'access_token': accessToken,
+      },
+    );
+  }
+
   static Future<Map<String, dynamic>> updateLiveScoreProviderConfig({
     required String adminToken,
     required String endpointUrl,
