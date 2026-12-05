@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/stream_source_service.dart';
 import 'channel_manager_screen.dart';
 import 'admin_ai_assistant_screen.dart';
+import 'discovery_feed_manager_screen.dart';
 
 class AdminPanelScreen extends StatefulWidget {
   const AdminPanelScreen({super.key});
@@ -2096,7 +2097,46 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               ),
             ),
 
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
+            const Text(
+              'Global Sports Source Discovery',
+              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1c222d),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.deepPurpleAccent.withOpacity(0.4)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'বিভিন্ন দেশের পাবলিক M3U/M3U8 Playlist ও JSON Sports API Feed যোগ, Pause এবং Delete করুন।',
+                    style: TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const DiscoveryFeedManagerScreen()),
+                      ),
+                      icon: const Icon(Icons.travel_explore, color: Colors.black),
+                      label: const Text('Manage Global Sports Feeds',
+                          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.amber,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
 
             const SizedBox(height: 24),
             const Text(
