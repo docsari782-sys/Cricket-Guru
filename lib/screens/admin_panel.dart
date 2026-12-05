@@ -2515,6 +2515,142 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     token.dispose();
   }
 
+  Future<void> _showWorkerAlertDeliveryDashboard() async {
+    final token = TextEditingController(text: _streamAdminToken);
+    bool busy = false;
+    String? message;
+    Map<String, dynamic>? status;
+
+    Future<void> refresh(StateSetter setDialogState) async {
+      if (token.text.trim().isEmpty) {
+        setDialogState(() => message = 'Admin API Token is required.');
+        return;
+      }
+      setDialogState(() { busy = true; message = 'Loading worker alert delivery history...'; });
+      try {
+        final data = await StreamSourceService.fetchWorkerSlowPhaseAlerts(
+          adminToken: token.text.trim(),
+          limit: 50,
+        );
+        _streamAdminToken = token.text.trim();
+        setDialogState(() { status = data; message = 'Delivery history refreshed.'; });
+      } catch (error) {
+        setDialogState(() => message = error.toString());
+      } finally {
+        setDialogState(() => busy = false);
+      }
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final alerts = status?['alerts'] is List
+              ? status!['alerts'] as List
+              : const <dynamic>[];
+          final health = (status?['delivery_health'] ?? 'not_loaded').toString();
+          final healthColor = health == 'ok'
+              ? Colors.greenAccent
+              : health == 'needs_attention'
+                  ? Colors.redAccent
+                  : Colors.orangeAccent;
+          return AlertDialog(
+            backgroundColor: const Color(0xFF1c222d),
+            title: const Text('Worker Alert Delivery History',
+                style: TextStyle(color: Colors.white)),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _streamField(token, 'Admin API Token', obscure: true),
+                    const SizedBox(height: 10),
+                    Row(children: [
+                      Expanded(child: Text('Delivery: ${health.toUpperCase()}',
+                          style: TextStyle(color: healthColor, fontWeight: FontWeight.bold))),
+                      IconButton(
+                        onPressed: busy ? null : () => refresh(setDialogState),
+                        icon: const Icon(Icons.refresh, color: Colors.cyanAccent),
+                      ),
+                    ]),
+                    if (status != null) ...[
+                      Text('Recent: ${status!['total_alerts'] ?? 0} • Sent: ${status!['sent_alerts'] ?? 0} • Pending: ${status!['pending_alerts'] ?? 0}',
+                          style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                      Text('Needs attention: ${status!['alerts_needing_attention'] ?? 0}',
+                          style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+                      Text('Telegram configured: ${status!['telegram_configured'] == true ? 'Yes' : 'No'} • Enabled: ${status!['telegram_enabled'] == true ? 'Yes' : 'No'}',
+                          style: const TextStyle(color: Colors.white60, fontSize: 11)),
+                      const SizedBox(height: 10),
+                      const Text('Recent Slow Phase Alerts',
+                          style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+                      if (alerts.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Text('No worker slow-phase alerts found in the retained history.',
+                              style: TextStyle(color: Colors.white54, fontSize: 11)),
+                        ),
+                      ...alerts.map((item) {
+                        if (item is! Map) return const SizedBox.shrink();
+                        final state = (item['status'] ?? 'unknown').toString();
+                        final stateColor = state == 'sent'
+                            ? Colors.greenAccent
+                            : state == 'needs_attention'
+                                ? Colors.redAccent
+                                : Colors.orangeAccent;
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${item['phase'] ?? 'Unknown phase'} • ${state.toUpperCase()}',
+                                  style: TextStyle(color: stateColor, fontWeight: FontWeight.bold, fontSize: 11)),
+                              Text('Attempts: ${item['attempts'] ?? 0} • Created: ${_formatEventTime(item['created_at'])}',
+                                  style: const TextStyle(color: Colors.white60, fontSize: 10)),
+                              Text('Next retry: ${_formatEventTime(item['next_attempt_at'])} • Sent: ${_formatEventTime(item['sent_at'])}',
+                                  style: const TextStyle(color: Colors.white60, fontSize: 10)),
+                              if ((item['last_error'] ?? '').toString().isNotEmpty)
+                                Text('Last delivery error: ${item['last_error']}',
+                                    style: const TextStyle(color: Colors.redAccent, fontSize: 10)),
+                              if ((item['message'] ?? '').toString().isNotEmpty)
+                                Text(item['message'].toString(),
+                                    style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                              const Divider(color: Colors.white12),
+                            ],
+                          ),
+                        );
+                      }),
+                      Text('History retention: ${status!['retention_hours'] ?? 12} hours',
+                          style: const TextStyle(color: Colors.white38, fontSize: 10)),
+                    ],
+                    if (message != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(message!,
+                            style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Close'),
+              ),
+              ElevatedButton(
+                onPressed: busy ? null : () => refresh(setDialogState),
+                child: Text(busy ? 'Loading...' : 'Refresh History'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    token.dispose();
+  }
+
   Future<void> _showTelegramSettings() async {
     final token = TextEditingController(text: _streamAdminToken);
     bool busy = false;
@@ -3628,6 +3764,15 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   if (_botStatus == null)
                     const Text('Bot telemetry requires a valid Admin API Token and a running server.',
                         style: TextStyle(color: Colors.white38, fontSize: 10)),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _streamAdminToken.isEmpty ? null : _showWorkerAlertDeliveryDashboard,
+                      icon: const Icon(Icons.outbox, color: Colors.cyanAccent),
+                      label: const Text('Worker Alert Delivery History',
+                          style: TextStyle(color: Colors.cyanAccent)),
+                    ),
+                  ),
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
