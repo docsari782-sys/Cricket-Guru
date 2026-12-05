@@ -1673,6 +1673,13 @@ class StreamSourceService {
     );
   }
 
+  static Future<Map<String, dynamic>> fetchWebSearchDiscoveryStatus({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/web-search-discovery',
+    adminToken: adminToken,
+  );
+
   static Future<Map<String, dynamic>> fetchSecurityStatus({
     required String adminToken,
   }) => _discoveryFeedRequest(
