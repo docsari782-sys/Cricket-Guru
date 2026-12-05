@@ -433,3 +433,14 @@ Available commands:
 All state-changing commands require a one-time confirmation code bound to the requesting numeric Telegram user ID. Codes expire after 90 seconds and cannot be reused or confirmed by another allowlisted user. The audit log records requests, successful changes and rejected confirmations; it retains the newest 2,000 entries. Command cooldowns are 3 seconds generally and 120 seconds for `/check`.
 
 Stopping Automation Bot or enabling Maintenance Mode pauses automation, match-source probing and channel health cycles, but it does not stop the server process or Telegram polling. This keeps Telegram control available so an authorized Admin can send `/bot_start` or `/maintenance_off` to resume work. The worker process itself must still be running for Telegram commands to be polled. Telegram commands cannot change stream URLs, source approval, channel metadata, source priorities or credentials. Channel enable/disable is limited to the existing channel record and requires user-bound confirmation and audit logging.
+
+
+## Telegram channel add/edit and backup source management
+
+- `/channel_add ID|NAME|COUNTRY|CATEGORY|PRIMARY_URL|BACKUP_URL1,BACKUP_URL2` creates a channel with up to nine backups.
+- `/channel_edit ID|FIELD|VALUE` edits one field. Allowed fields: `name`, `country`, `category`, `logo_url`, `stream_url`, `backup_urls`, `stream_type`. Backup URLs are comma-separated, maximum nine.
+- Both commands validate model fields and public HTTP(S) URLs before issuing a user-bound 90-second confirmation. The database write occurs only after `/confirm CODE`.
+- Changing primary or backup URLs clears per-source header overrides because they are bound to exact URL strings.
+- Confirmation payloads remain server-side only until expiry. Audit details record channel ID and field/count metadata, not URLs. Bot replies never echo URLs, headers or credentials.
+- Avoid long-lived secrets in URL query strings; pending confirmation data includes the URL until the 90-second expiry.
+- No channel deletion or source approval/health override is provided by these commands.
