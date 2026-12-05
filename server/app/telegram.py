@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import html
 import os
-from typing import Any
+import sqlite3
+from pathlib import Path
+from typing import Any, Awaitable, Callable
 
 import httpx
 from fastapi import APIRouter, Header, HTTPException
@@ -28,7 +30,101 @@ def telegram_status() -> dict[str, Any]:
             in {"1", "true", "yes", "on"},
         "token_present": bool(os.getenv("CRICFY_TELEGRAM_BOT_TOKEN", "").strip()),
         "chat_id_present": bool(os.getenv("CRICFY_TELEGRAM_CHAT_ID", "").strip()),
+        "commands_enabled": bool(_allowed_user_ids()),
+        "allowed_users_count": len(_allowed_user_ids()),
     }
+
+
+def _allowed_user_ids() -> set[str]:
+    raw = os.getenv("CRICFY_TELEGRAM_ALLOWED_USER_IDS", "")
+    return {item.strip() for item in raw.split(",") if item.strip().isdigit()}
+
+
+def _telegram_db():
+    path = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path, timeout=10)
+    db.row_factory = sqlite3.Row
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS telegram_processed_updates (
+          update_id INTEGER PRIMARY KEY,
+          processed_at TEXT NOT NULL
+        )
+    """)
+    return db
+
+
+async def poll_telegram_commands(
+    handler: Callable[[str], Awaitable[str]],
+    limit: int = 20,
+) -> dict[str, Any]:
+    """Poll only the configured destination chat and explicitly allowed Telegram user IDs."""
+    token = os.getenv("CRICFY_TELEGRAM_BOT_TOKEN", "").strip()
+    configured_chat = os.getenv("CRICFY_TELEGRAM_CHAT_ID", "").strip()
+    enabled = os.getenv("CRICFY_TELEGRAM_ENABLED", "1").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+    allowed_users = _allowed_user_ids()
+    if not enabled or not token or not configured_chat or not allowed_users:
+        return {"polled": False, "commands_enabled": False, "commands_processed": 0}
+    try:
+        with _telegram_db() as db:
+            row = db.execute(
+                "SELECT COALESCE(MAX(update_id),0) AS last_id FROM telegram_processed_updates"
+            ).fetchone()
+            offset = int(row["last_id"]) + 1
+        async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=3.0),
+                                     follow_redirects=False) as client:
+            response = await client.get(
+                f"https://api.telegram.org/bot{token}/getUpdates",
+                params={"offset": offset, "limit": min(max(limit, 1), 50),
+                        "timeout": 0, "allowed_updates": '["message"]'},
+            )
+            if response.status_code != 200:
+                return {"polled": True, "commands_enabled": True, "commands_processed": 0,
+                        "error": f"telegram_http_{response.status_code}"}
+            data = response.json()
+            if not isinstance(data, dict) or data.get("ok") is not True:
+                return {"polled": True, "commands_enabled": True, "commands_processed": 0,
+                        "error": "telegram_api_rejected"}
+            updates = data.get("result") if isinstance(data.get("result"), list) else []
+            processed = 0
+            for update in updates[:min(max(limit, 1), 50)]:
+                if not isinstance(update, dict) or not isinstance(update.get("update_id"), int):
+                    continue
+                update_id = update["update_id"]
+                message = update.get("message")
+                if isinstance(message, dict):
+                    chat = message.get("chat") if isinstance(message.get("chat"), dict) else {}
+                    sender = message.get("from") if isinstance(message.get("from"), dict) else {}
+                    chat_id = str(chat.get("id", ""))
+                    user_id = str(sender.get("id", ""))
+                    command_text = message.get("text")
+                    if chat_id == configured_chat and user_id in allowed_users and isinstance(command_text, str):
+                        response_text = await handler(command_text[:200])
+                        if response_text:
+                            await client.post(
+                                f"https://api.telegram.org/bot{token}/sendMessage",
+                                json={"chat_id": configured_chat, "text": response_text[:3900],
+                                      "disable_web_page_preview": True},
+                            )
+                        processed += 1
+                with _telegram_db() as db:
+                    db.execute(
+                        "INSERT OR IGNORE INTO telegram_processed_updates(update_id,processed_at) VALUES(?,datetime('now'))",
+                        (update_id,),
+                    )
+                    db.execute("""
+                        DELETE FROM telegram_processed_updates
+                        WHERE update_id NOT IN (
+                          SELECT update_id FROM telegram_processed_updates
+                          ORDER BY update_id DESC LIMIT 5000
+                        )
+                    """)
+            return {"polled": True, "commands_enabled": True, "commands_processed": processed}
+    except (httpx.HTTPError, ValueError, TypeError, KeyError):
+        return {"polled": True, "commands_enabled": True, "commands_processed": 0,
+                "error": "telegram_poll_failed"}
 
 
 def send_telegram_message(text: str) -> dict[str, Any]:
