@@ -380,8 +380,8 @@ if __name__ == "__main__":
                 main.initialize_database()
                 with main.connect() as db:
                     db.execute("INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",("match_a","Match A","Cricket","live","2026-01-01"))
-                    db.execute("INSERT INTO stream_sources(match_id,source_id,label,url,priority,approved,enabled,health,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
-                               ("match_a","source_a","Backup","https://example.com/a.m3u8",20,0,1,"healthy","2026-01-01"))
+                    db.execute("INSERT INTO stream_sources(match_id,source_id,label,url,priority,approved,enabled,health,checked_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                               ("match_a","source_a","Backup","https://example.com/a.m3u8",20,0,1,"healthy",datetime.now(timezone.utc).isoformat(),main.utc_now()))
                 req=asyncio.run(main.handle_telegram_admin_command("/match_source_control match_a|source_a|approved|1","12345"))
                 self.assertIn("CONFIRMATION REQUIRED",req)
                 code=req.split("/confirm ",1)[1].split()[0]
@@ -393,6 +393,25 @@ if __name__ == "__main__":
                     self.assertEqual(db.execute("SELECT approved FROM stream_sources WHERE match_id='match_a' AND source_id='source_a'").fetchone()["approved"],1)
                 wrong=asyncio.run(main.handle_telegram_admin_command("/match_source_control match_b|source_a|enabled|0","12345"))
                 self.assertIn("not found",wrong.lower())
+
+    def test_telegram_source_approval_rejects_stale_health_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            dbpath=os.path.join(directory,"bot.sqlite3")
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+                main.initialize_database()
+                with main.connect() as db:
+                    db.execute("INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",
+                               ("match_stale","Stale Match","Cricket","live",main.utc_now()))
+                    db.execute("INSERT INTO stream_sources(match_id,source_id,label,url,priority,approved,enabled,health,checked_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                               ("match_stale","source_stale","Old probe","https://example.com/old.m3u8",20,0,1,"healthy",
+                                (datetime.now(timezone.utc)-timedelta(minutes=5)).isoformat(),main.utc_now()))
+                response=asyncio.run(main.handle_telegram_admin_command(
+                    "/match_source_control match_stale|source_stale|approved|1","12345"))
+                self.assertIn("older than 180 seconds",response)
+                with main.connect() as db:
+                    approved=db.execute("SELECT approved FROM stream_sources WHERE match_id=? AND source_id=?",
+                                        ("match_stale","source_stale")).fetchone()["approved"]
+                self.assertEqual(approved,0)
 
     def test_telegram_source_approval_requires_healthy_probe(self):
         with tempfile.TemporaryDirectory() as directory:
