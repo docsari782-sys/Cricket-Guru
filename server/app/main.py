@@ -1862,6 +1862,8 @@ async def run_worker_phase(name: str, operation):
                 durations.pop(old_name, None)
         WORKER_STATE["last_phase"] = name
         WORKER_STATE["last_phase_duration_ms"] = duration
+        record_event("INFO", "worker_phase_duration",
+                     f"phase={name};duration_ms={duration}")
         WORKER_STATE["current_phase"] = None
         WORKER_STATE["heartbeat_at"] = utc_now()
 
@@ -1900,12 +1902,38 @@ def restore_worker_phase_errors() -> dict[str, str]:
     """Restore unresolved phase errors from the persistent event log (12h retention)."""
     restored: dict[str, str] = {}
     latest: set[str] = set()
+    restored_durations: dict[str, int] = {}
+    latest_durations: set[str] = set()
     with connect() as db:
         rows = db.execute(
             "SELECT event,details FROM events "
             "WHERE event IN ('worker_phase_failed','worker_phase_slow','worker_phase_recovered') "
             "ORDER BY id DESC LIMIT 2000"
         ).fetchall()
+        duration_rows = db.execute(
+            "SELECT details FROM events WHERE event='worker_phase_duration' "
+            "ORDER BY id DESC LIMIT 2000"
+        ).fetchall()
+    for row in duration_rows:
+        fields = {}
+        for part in str(row["details"] or "").split(";"):
+            if "=" in part:
+                key, value = part.split("=", 1)
+                fields[key.strip()] = value.strip()
+        phase = fields.get("phase", "")
+        raw_duration = fields.get("duration_ms", "")
+        if not phase or phase in latest_durations:
+            continue
+        latest_durations.add(phase)
+        if raw_duration.isdigit():
+            restored_durations[phase] = min(int(raw_duration), 86400000)
+        if len(restored_durations) >= 20:
+            break
+    WORKER_STATE["phase_durations_ms"] = restored_durations
+    if restored_durations:
+        last_phase = next(iter(restored_durations))
+        WORKER_STATE["last_phase"] = last_phase
+        WORKER_STATE["last_phase_duration_ms"] = restored_durations[last_phase]
     for row in rows:
         fields = {}
         for part in str(row["details"] or "").split(";"):
