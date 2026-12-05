@@ -15,6 +15,7 @@ import re
 import os
 import sqlite3
 import time
+import tempfile
 from contextlib import asynccontextmanager, closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -312,6 +313,100 @@ def list_encrypted_offsite_backups(limit: int = 50) -> dict:
     return {"backups": items[:max(1, min(int(limit), 100))], "count": len(items)}
 
 
+def verify_encrypted_offsite_backup(backup_id: str) -> dict:
+    """Download and validate a remote backup without importing or modifying the live database."""
+    if not backup_id or not re.fullmatch(r"cricfy-[A-Za-z0-9T._-]+\\.sqlite3", backup_id):
+        raise ValueError("Invalid off-site backup identifier")
+    settings, detail = offsite_backup_configuration()
+    if settings is None:
+        raise RuntimeError(detail)
+    object_key = "cricfy-encrypted-backups/" + backup_id + ".fernet"
+    client = _offsite_s3_client(settings)
+    head = client.head_object(Bucket=settings["bucket"], Key=object_key)
+    encrypted_size = int(head.get("ContentLength", 0))
+    if encrypted_size <= 0 or encrypted_size > 512 * 1024 * 1024:
+        raise ValueError("Off-site backup size is outside the permitted limit")
+    response = client.get_object(Bucket=settings["bucket"], Key=object_key)
+    encrypted = response["Body"].read(512 * 1024 * 1024 + 1)
+    if len(encrypted) != encrypted_size or len(encrypted) > 512 * 1024 * 1024:
+        raise sqlite3.DatabaseError("Off-site backup download size verification failed")
+    metadata = head.get("Metadata", {})
+    ciphertext_sha = hashlib.sha256(encrypted).hexdigest()
+    if (metadata.get("encryption") != "fernet"
+            or metadata.get("backup_id") != backup_id
+            or metadata.get("ciphertext_sha256") != ciphertext_sha):
+        raise sqlite3.DatabaseError("Off-site backup identity or ciphertext checksum verification failed")
+    try:
+        plaintext = Fernet(settings["encryption_key"].encode("ascii")).decrypt(encrypted)
+    except Exception as exc:
+        raise sqlite3.DatabaseError("Off-site backup authentication or decryption failed") from exc
+    plaintext_sha = hashlib.sha256(plaintext).hexdigest()
+    if metadata.get("plaintext_sha256") != plaintext_sha:
+        raise sqlite3.DatabaseError("Decrypted off-site backup checksum verification failed")
+    with tempfile.TemporaryDirectory(prefix="cricfy-backup-drill-") as temp_dir:
+        probe = Path(temp_dir) / "recovery-check.sqlite3"
+        probe.write_bytes(plaintext)
+        os.chmod(probe, 0o600)
+        integrity = _sqlite_integrity(probe)
+        if integrity != "ok":
+            raise sqlite3.DatabaseError("Decrypted off-site backup failed SQLite integrity check")
+    record_event("INFO", "offsite_backup_recovery_drill_passed",
+                 f"backup={backup_id};bytes={len(plaintext)};sha256={plaintext_sha}")
+    return {
+        "status": "verified",
+        "backup_id": backup_id,
+        "encrypted_size_bytes": encrypted_size,
+        "database_size_bytes": len(plaintext),
+        "ciphertext_sha256": ciphertext_sha,
+        "plaintext_sha256": plaintext_sha,
+        "sqlite_integrity": "ok",
+        "live_database_changed": False,
+        "verified_at": utc_now(),
+    }
+
+
+def queue_backup_failure_alert(backup_id: str, error_type: str, stage: str) -> str | None:
+    """Queue a deduplicated Owner notice through the existing persistent Telegram outbox."""
+    try:
+        from .streams import db_connect as stream_db_connect, ensure_feedback_schema
+        safe_id = str(backup_id)[:120]
+        safe_stage = str(stage)[:60]
+        safe_error = str(error_type)[:80]
+        alert_id = hashlib.sha256(
+            f"offsite-backup-failed:{safe_id}:{safe_stage}:{safe_error}".encode("utf-8")
+        ).hexdigest()
+        stamp = utc_now()
+        payload = {
+            "severity": "error",
+            "title": "CRICFY TV Backup Failure",
+            "match_id": "DATABASE_BACKUP",
+            "source_id": safe_stage,
+            "details": {
+                "message": (
+                    f"Encrypted backup operation failed during {safe_stage}. "
+                    f"Backup: {safe_id or 'unknown'}. Error type: {safe_error}. "
+                    "Check server logs and Admin Panel backup readiness before relying on recovery."
+                )
+            },
+            "recommendations": ["Inspect backup status and verify a fresh recovery snapshot."],
+        }
+        with stream_db_connect() as db:
+            ensure_feedback_schema(db)
+            cursor = db.execute(
+                """INSERT OR IGNORE INTO telegram_notification_outbox
+                   (alert_id,payload_json,attempts,next_attempt_at,created_at)
+                   VALUES(?,?,0,?,?)""",
+                (alert_id, json.dumps(payload, ensure_ascii=False), stamp, stamp),
+            )
+        if cursor.rowcount:
+            record_event("ERROR", "offsite_backup_failure_alert_queued",
+                         f"stage={safe_stage};alert_id={alert_id}")
+        return alert_id
+    except Exception as exc:
+        logger.warning("Backup failure alert could not be queued: %s", type(exc).__name__)
+        return None
+
+
 def restore_encrypted_offsite_backup(backup_id: str) -> dict:
     if not backup_id or not re.fullmatch(r"cricfy-[A-Za-z0-9T._-]+\.sqlite3", backup_id):
         raise ValueError("Invalid off-site backup identifier")
@@ -393,6 +488,7 @@ def create_database_backup(retain: int = 14) -> dict:
         offsite = {"status": "upload_failed", "detail": "Local backup succeeded, but encrypted off-site upload failed: " + type(exc).__name__}
         record_event("ERROR", "offsite_backup_upload_failed",
                      f"id={destination.name};error_type={type(exc).__name__}")
+        queue_backup_failure_alert(destination.name, type(exc).__name__, "upload")
     return {
         "backup_id": destination.name,
         "size_bytes": destination.stat().st_size,
@@ -2494,6 +2590,7 @@ async def run_database_backup_phase():
     except Exception:
         logger.exception("Automatic daily database backup failed")
         record_event("ERROR", "database_backup_failed", "Automatic daily backup failed")
+        queue_backup_failure_alert("daily", "BackupCreationFailed", "local_snapshot")
         raise
 
 
@@ -2962,6 +3059,23 @@ def admin_list_offsite_database_backups(limit: int = 50):
     except Exception as exc:
         logger.exception("Off-site backup listing failed")
         raise HTTPException(status_code=502, detail="Off-site backup listing failed") from exc
+
+
+@app.post("/v1/admin/database/verify-offsite", dependencies=[Depends(require_admin)])
+def admin_verify_offsite_database_backup(payload: dict):
+    backup_id = payload.get("backup_id", "") if isinstance(payload, dict) else ""
+    try:
+        return verify_encrypted_offsite_backup(str(backup_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid off-site backup identifier or size") from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Off-site backup not found") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Off-site backup recovery drill failed")
+        queue_backup_failure_alert(str(backup_id), type(exc).__name__, "recovery_drill")
+        raise HTTPException(status_code=502, detail="Off-site backup recovery verification failed") from exc
 
 
 @app.post("/v1/admin/database/restore-offsite", dependencies=[Depends(require_admin)])
