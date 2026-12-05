@@ -168,15 +168,34 @@ class XtreamAccountTests(unittest.TestCase):
         self.assertEqual(issue.call_count, 2)
         self.assertEqual([call.args[0] for call in proxy.call_args_list], ['first-token', 'second-token'])
 
-    def test_provider_api_revalidates_dns_before_network_request(self):
+    def test_dns_pinned_resolver_uses_only_validated_public_ip_addresses(self):
         import asyncio
-        from unittest.mock import AsyncMock
-        with patch.object(xtream, '_load_account', return_value={
-            'server_url': 'https://provider.example', 'username': 'u', 'password': 'p'
-        }), patch.object(xtream, 'validate_public_url', side_effect=HTTPException(422, 'private DNS')) as validate:
-            with self.assertRaises(HTTPException):
-                asyncio.run(xtream._provider_request('get_live_categories'))
-        validate.assert_called_once_with('https://provider.example')
+        from unittest.mock import AsyncMock, patch
+        fake_loop = type('FakeLoop', (), {})()
+        fake_loop.getaddrinfo = AsyncMock(return_value=[
+            (xtream.socket.AF_INET, xtream.socket.SOCK_STREAM, 6, '', ('1.1.1.1', 443))
+        ])
+        with patch.object(xtream.asyncio, 'get_running_loop', return_value=fake_loop):
+            records = asyncio.run(xtream._PinnedPublicResolver().resolve('provider.example', 443))
+        self.assertEqual([item['host'] for item in records], ['1.1.1.1'])
+        self.assertEqual(records[0]['hostname'], 'provider.example')
+        fake_loop.getaddrinfo.assert_awaited_once()
+
+    def test_dns_pinned_resolver_rejects_private_and_mixed_dns_answers(self):
+        import asyncio
+        from unittest.mock import AsyncMock, patch
+        for answers in (
+            [(xtream.socket.AF_INET, xtream.socket.SOCK_STREAM, 6, '', ('127.0.0.1', 443))],
+            [
+                (xtream.socket.AF_INET, xtream.socket.SOCK_STREAM, 6, '', ('1.1.1.1', 443)),
+                (xtream.socket.AF_INET, xtream.socket.SOCK_STREAM, 6, '', ('10.0.0.2', 443)),
+            ],
+        ):
+            fake_loop = type('FakeLoop', (), {})()
+            fake_loop.getaddrinfo = AsyncMock(return_value=answers)
+            with patch.object(xtream.asyncio, 'get_running_loop', return_value=fake_loop):
+                with self.assertRaises(OSError):
+                    asyncio.run(xtream._PinnedPublicResolver().resolve('provider.example', 443))
 
     def test_proxy_forwards_only_single_safe_byte_ranges(self):
         self.assertEqual(xtream._proxy_request_headers('bytes=100-199', 'etag-value'), {
