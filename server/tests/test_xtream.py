@@ -135,6 +135,33 @@ class XtreamAccountTests(unittest.TestCase):
         self.assertIn('URI="/v1/xtream/proxy/opaque-token"', rewritten)
         self.assertEqual(len(captured), 3)
 
+    def test_proxy_resource_token_preserves_key_scope_and_rejects_encoded_traversal(self):
+        import json
+        import time
+        account = {"username": "u", "password": "p"}
+        captured = []
+        with patch.object(xtream, "_load_account", return_value=account), patch.object(
+            xtream, "encrypt_provider_token",
+            side_effect=lambda value: captured.append(json.loads(value)) or "opaque-key-token"
+        ):
+            token = xtream._proxy_resource_token("/live/u/p/master.key", "key", int(time.time()) + 3600)
+        self.assertEqual(token, "opaque-key-token")
+        self.assertEqual(captured[0]["extension"], "key")
+        self.assertEqual(captured[0]["resource_path"], "/live/u/p/master.key")
+        for unsafe in (
+            "/live/u/p/%2e%2e/secret.ts",
+            "/live/u/p/%2F..%2Fsecret.ts",
+            "/live/u/p/%5csecret.ts",
+            "/live/u/p/%0d%0aheader.ts",
+        ):
+            with patch.object(xtream, "_load_account", return_value=account):
+                with self.assertRaises(HTTPException):
+                    xtream._proxy_resource_token(unsafe, "ts", int(time.time()) + 3600)
+
+    def test_stream_proxy_has_bounded_idle_read_timeout_and_key_size_cap(self):
+        self.assertEqual(xtream.STREAM_IDLE_TIMEOUT_SECONDS, 45)
+        self.assertEqual(xtream.MAX_HLS_KEY_BYTES, 64 * 1024)
+
     def test_hls_playlist_rejects_external_segment_urls(self):
         account = {"username": "u", "password": "p"}
         playlist = "#EXTM3U\nhttps://attacker.example/steal.ts\n"
