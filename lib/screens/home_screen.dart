@@ -102,6 +102,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // A small overlap avoids missing updates at a poll boundary; IDs and timestamps
     // make applying the same update more than once harmless.
     final cursor = _matchUpdatesCursor;
+    final pollStartedAt = DateTime.now().toUtc();
     try {
       final updates = <Map<String, dynamic>>[];
       var offset = 0;
@@ -115,7 +116,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         offset += (page['matches'] as List).length;
         if ((page['matches'] as List).isEmpty) break;
       }
-      if (!hasMore) _matchUpdatesCursor = DateTime.now().toUtc();
+      if (!hasMore) _matchUpdatesCursor = pollStartedAt;
       if (!mounted || updates.isEmpty) return;
       final existing = {for (final match in matches) match.id: match};
       final replacements = <String, MatchModel>{};
