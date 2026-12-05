@@ -1,8 +1,12 @@
 """Tests for resilient background worker phase execution."""
 import asyncio
 import copy
+import json
+import os
 import sqlite3
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from app import main
@@ -27,27 +31,39 @@ class WorkerPhaseResilienceTests(unittest.IsolatedAsyncioTestCase):
         main.WORKER_STATE.clear()
         main.WORKER_STATE.update(self.original_state)
 
-    async def test_slow_phase_alert_uses_telegram_without_blocking_worker(self):
-        with patch.object(main, "send_telegram_message", return_value={"sent": True}) as send, patch.object(
-            main, "record_event"
-        ) as record_event:
-            await main.deliver_worker_phase_slow_alert("provider_sync", 720)
-        send.assert_called_once()
-        message = send.call_args.args[0]
-        self.assertIn("provider_sync", message)
-        self.assertIn("720 seconds", message)
-        record_event.assert_not_called()
+    def test_slow_phase_alert_uses_existing_persistent_outbox_and_deduplicates(self):
+        from app import streams
+        with tempfile.TemporaryDirectory() as directory:
+            dbpath = os.path.join(directory, "worker-alerts.sqlite3")
+            with patch.object(main, "DB_PATH", Path(dbpath)), patch.object(
+                streams, "DB_PATH", dbpath
+            ), patch.dict(os.environ, {"CRICFY_DB_PATH": dbpath}, clear=True), patch.object(
+                main, "record_event"
+            ):
+                main.initialize_database()
+                phase_started_at = "2026-12-05T10:00:00+00:00"
+                first = main.queue_worker_phase_slow_alert("provider_sync", 720, phase_started_at)
+                duplicate = main.queue_worker_phase_slow_alert("provider_sync", 720, phase_started_at)
+                self.assertEqual(first, duplicate)
+                with streams.db_connect() as db:
+                    rows = db.execute(
+                        "SELECT alert_id,payload_json,attempts,sent_at FROM telegram_notification_outbox"
+                    ).fetchall()
+                self.assertEqual(len(rows), 1)
+                payload = json.loads(rows[0]["payload_json"])
+                self.assertEqual(payload["source_id"], "provider_sync")
+                self.assertIn("720 seconds", payload["details"]["message"])
+                self.assertEqual(rows[0]["attempts"], 0)
+                self.assertIsNone(rows[0]["sent_at"])
 
-    async def test_slow_phase_alert_failure_records_safe_event(self):
-        with patch.object(main, "send_telegram_message", return_value={"sent": False, "reason": "telegram_not_configured"}), patch.object(
-            main, "record_event"
-        ) as record_event:
-            await main.deliver_worker_phase_slow_alert("provider_sync", 720)
-        record_event.assert_called_once_with(
-            "WARNING",
-            "worker_phase_slow_alert_delivery_failed",
-            "phase=provider_sync;reason=telegram_not_configured",
-        )
+    async def test_slow_phase_delivery_reuses_existing_outbox_dispatcher(self):
+        expected = {"telegram_notifications_sent": 1}
+        with patch.object(
+            main, "dispatch_pending_telegram_notifications", return_value=expected
+        ) as dispatch:
+            result = await main.dispatch_worker_phase_alert_outbox()
+        self.assertEqual(result, expected)
+        dispatch.assert_called_once_with(limit=5)
 
     def test_cycle_timing_diagnostic_detects_large_unaccounted_gap(self):
         result = main.worker_cycle_timing_diagnostic(120000, 70000)
