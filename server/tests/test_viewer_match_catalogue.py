@@ -71,9 +71,12 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
                     (f"delta-{index}", f"Team {index} vs Team X", "Cricket", "upcoming",
                      "2026-12-05T13:00:00+00:00"),
                 )
-        result = main.viewer_match_updates(since="2026-12-05T12:00:00+00:00", limit=999)
+        result = main.viewer_match_updates(since="2026-12-05T12:00:00+00:00", limit=200)
         self.assertEqual(len(result["matches"]), 200)
         self.assertTrue(result["has_more"])
+        next_page = main.viewer_match_updates(since="2026-12-05T12:00:00+00:00", limit=200, offset=200)
+        self.assertEqual(len(next_page["matches"]), 5)
+        self.assertFalse(next_page["has_more"])
 
     def test_status_filter_returns_only_requested_status(self):
         result = main.viewer_matches(status="upcoming")
