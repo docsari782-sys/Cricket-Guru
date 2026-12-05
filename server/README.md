@@ -764,3 +764,15 @@ source is not returned to viewers until a later health check reports healthy
 and an Owner explicitly enables approval. Rejected or still-pending candidates
 cannot be registered. Discovery queue records remain subject to the 12-hour
 operational retention policy.
+
+
+### Discovery feed scan history
+
+The Owner-only endpoint `GET /v1/discovery/feeds/admin/history` returns recent
+per-feed scan outcomes; optionally pass `feed_id` and a `limit` (maximum 100).
+Each run records status (`success`, `partial`, `error`, or `blocked`),
+parsed entry count, new submissions, duplicates, rejected entries, a bounded
+exception/error code, and timestamps. Feed URLs and credentials are not copied
+into scan history. History is retained for 12 hours and is visible from each
+feed's **Scan History** action in the Admin Panel. A missing discovery-agent
+token is recorded as a blocked scan rather than silently appearing successful.
