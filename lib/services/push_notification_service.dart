@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../screens/notification_center_screen.dart';
+import 'remote_app_config_service.dart';
 
 final GlobalKey<NavigatorState> cricfyNavigatorKey = GlobalKey<NavigatorState>();
 final GlobalKey<ScaffoldMessengerState> cricfyMessengerKey =
@@ -29,6 +30,7 @@ class PushNotificationService {
     if (_initialized) return;
     try {
       await Firebase.initializeApp();
+      await RemoteAppConfigService.initialize();
       FirebaseMessaging.onBackgroundMessage(cricfyFirebaseBackgroundHandler);
       final messaging = FirebaseMessaging.instance;
       final settings = await messaging.requestPermission(
