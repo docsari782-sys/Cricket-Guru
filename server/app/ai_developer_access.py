@@ -102,7 +102,7 @@ class RevokeRequest(BaseModel):
 
 def _configured_public_repository() -> str | None:
     """Return a strictly validated owner/repo allowlist entry, or None."""
-    value = os.getenv("CRICFY_AI_GITHUB_PUBLIC_REPOSITORY", "").strip()
+    value = os.getenv("CRICFY_AI_GITHUB_PUBLIC_REPOSITORY", "docsari782-sys/cricfy_tv").strip()
     if not value:
         return None
     parts = value.split("/")
@@ -146,16 +146,27 @@ async def _github_public_request(path: str):
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(8.0), follow_redirects=False, trust_env=False
         ) as client:
-            response = await client.get(url, headers=headers)
+            async with client.stream("GET", url, headers=headers) as response:
+                if response.status_code == 404:
+                    raise HTTPException(status_code=404, detail="Repository path not found")
+                if response.status_code in {403, 429}:
+                    raise HTTPException(status_code=503, detail="GitHub API rate limit or access restriction")
+                if response.status_code != 200:
+                    raise HTTPException(status_code=502, detail="GitHub repository request failed")
+                raw = bytearray()
+                async for chunk in response.aiter_bytes():
+                    raw.extend(chunk)
+                    if len(raw) > 1_000_000:
+                        raise HTTPException(status_code=413, detail="GitHub API response exceeds the 1 MB safety limit")
+    except HTTPException:
+        raise
     except httpx.HTTPError:
         raise HTTPException(status_code=503, detail="GitHub repository service is temporarily unavailable")
-    if response.status_code == 404:
-        raise HTTPException(status_code=404, detail="Repository path not found")
-    if response.status_code in {403, 429}:
-        raise HTTPException(status_code=503, detail="GitHub API rate limit or access restriction")
-    if response.status_code != 200:
-        raise HTTPException(status_code=502, detail="GitHub repository request failed")
-    return response.json()
+    try:
+        import json
+        return json.loads(raw)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=502, detail="GitHub returned an invalid JSON response")
 
 
 async def _verify_public_repository() -> str:
