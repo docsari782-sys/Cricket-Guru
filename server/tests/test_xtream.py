@@ -1,0 +1,109 @@
+"""Security and behavior tests for the Xtream-compatible provider API."""
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from cryptography.fernet import Fernet
+from fastapi import HTTPException
+
+from app import xtream
+
+
+class XtreamAccountTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = str(Path(self.temp.name) / "xtream.sqlite3")
+        self.env = patch.dict(os.environ, {
+            "CRICFY_DB_PATH": self.db_path,
+            "CRICFY_OWNER_TOKEN": "owner-secret",
+            "CRICFY_CONFIG_ENCRYPTION_KEY": Fernet.generate_key().decode("ascii"),
+        }, clear=False)
+        self.env.start()
+        self.db_patch = patch.object(xtream, "DB_PATH", self.db_path)
+        self.db_patch.start()
+
+    def tearDown(self):
+        self.db_patch.stop()
+        self.env.stop()
+        self.temp.cleanup()
+
+    def test_credentials_are_encrypted_and_never_returned(self):
+        payload = xtream.XtreamAccountInput(
+            server_url="https://provider.example:8443",
+            username="demo-user",
+            password="never-store-plaintext",
+        )
+        with patch.object(xtream, "validate_public_url"):
+            result = xtream.save_account(payload, "Bearer owner-secret")
+        self.assertTrue(result["configured"])
+        account = xtream._load_account()
+        self.assertEqual(account["username"], "demo-user")
+        self.assertEqual(account["password"], "never-store-plaintext")
+        status = xtream.account_status("Bearer owner-secret")
+        self.assertTrue(status["configured"])
+        self.assertNotIn("password", status)
+        self.assertNotIn("demo-user", status["username_hint"])
+        with xtream.db_connect() as db:
+            stored = db.execute(
+                "SELECT server_url,credentials_enc FROM xtream_account WHERE id=1"
+            ).fetchone()
+        self.assertNotIn("never-store-plaintext", stored["credentials_enc"])
+        self.assertNotIn("demo-user", stored["credentials_enc"])
+
+    def test_owner_authentication_is_required_for_account_mutations(self):
+        payload = xtream.XtreamAccountInput(
+            server_url="https://provider.example",
+            username="user",
+            password="pass",
+        )
+        with patch.object(xtream, "validate_public_url"):
+            with self.assertRaises(HTTPException) as caught:
+                xtream.save_account(payload, "Bearer wrong")
+        self.assertEqual(caught.exception.status_code, 401)
+
+    def test_provider_url_rejects_embedded_credentials_and_query(self):
+        with self.assertRaises(HTTPException):
+            xtream._normalize_server_url("https://user:pass@provider.example")
+        with self.assertRaises(HTTPException):
+            xtream._normalize_server_url("https://provider.example/?token=secret")
+
+    def test_delete_removes_encrypted_account(self):
+        payload = xtream.XtreamAccountInput(
+            server_url="https://provider.example",
+            username="user",
+            password="pass",
+        )
+        with patch.object(xtream, "validate_public_url"):
+            xtream.save_account(payload, "Bearer owner-secret")
+        result = xtream.delete_account("Bearer owner-secret")
+        self.assertFalse(result["configured"])
+        self.assertIsNone(xtream._load_account())
+
+    def test_account_summary_reports_expiry_without_credentials(self):
+        import time
+        summary = xtream._account_summary({
+            "user_info": {
+                "auth": 1,
+                "status": "Active",
+                "exp_date": str(int(time.time()) + 86400),
+                "is_trial": "0",
+                "active_cons": "1",
+                "max_connections": "2",
+            },
+            "server_info": {"timezone": "UTC", "url": "provider.example"},
+        })
+        self.assertTrue(summary["authenticated"])
+        self.assertEqual(summary["status"], "Active")
+        self.assertIsNotNone(summary["expires_at"])
+        self.assertNotIn("password", summary)
+
+    def test_account_summary_rejects_invalid_authentication(self):
+        with self.assertRaises(HTTPException) as caught:
+            xtream._account_summary({"user_info": {"auth": 0}})
+        self.assertEqual(caught.exception.status_code, 401)
+
+
+if __name__ == "__main__":
+    unittest.main()
