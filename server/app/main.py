@@ -697,6 +697,9 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             "/daily_report [YYYY-MM-DD] — Request a daily report\n"
             "/daily_report_status — Check report delivery status\n"
             "/match_ai_analysis MATCH_ID — AI analysis for one exact match\n"
+            "/ai_action INSTRUCTION — Ask AI to prepare an Owner-approved operation\n"
+            "/ai_action_approve ACTION_ID|CODE — Approve an AI-proposed operation\n"
+            "/ai_action_cancel ACTION_ID — Cancel an AI-proposed operation\n"
             "/match_priority_propose MATCH_ID|SOURCE_ID|PRIORITY — Request priority change\n"
             "/match_priority_approve ACTION_ID|CODE — Approve pending priority change\n"
             "/match_priority_cancel ACTION_ID — Cancel pending priority change\n"
@@ -1078,6 +1081,67 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             )
         lines.append("Use the matching approval command only after reviewing the action.")
         return "\n".join(lines)[:3800]
+
+    if command == "/ai_action":
+        instruction = raw_text.strip().split(None, 1)[1].strip() if len(parts) > 1 else ""
+        if len(instruction) < 5 or len(instruction) > 2000:
+            return "Usage: /ai_action Describe one operation (5-2000 characters)."
+        authorization = _telegram_owner_authorization()
+        if not authorization:
+            return "Server Owner token is not configured; AI operations are unavailable."
+        try:
+            from .ai_gateway import AIActionIntentRequest, propose_operation
+            result = await propose_operation(AIActionIntentRequest(message=instruction), authorization)
+        except HTTPException as exc:
+            return f"AI operation proposal rejected: {exc.detail}"
+        except Exception:
+            return "AI operation proposal failed safely; no action was executed."
+        if result.get("status") == "unsupported":
+            return f"UNSUPPORTED OPERATION\n{result.get('message', '')}\nNo action was executed."
+        record_admin_audit(telegram_user_id, "ai_action_proposal", "requested",
+                           f"action_id={result['action_id']};action={result['action']}")
+        return (
+            "OWNER APPROVAL REQUIRED\n"
+            f"Action: {result['action']}\n"
+            f"Match: {result.get('match_id') or '-'}\n"
+            f"Source: {result.get('source_id') or '-'}\n"
+            f"Priority: {result.get('target_priority') if result.get('target_priority') is not None else '-'}\n"
+            f"Reason: {result['reason']}\n"
+            f"Action ID: {result['action_id']}\n"
+            f"Confirmation: {result['confirmation']}\n"
+            f"Expires in {result['expires_in_seconds']} seconds.\n"
+            "Review carefully, then use /ai_action_approve ACTION_ID|CODE."
+        )
+
+    if command == "/ai_action_approve":
+        if len(parts) != 2 or "|" not in parts[1]:
+            return "Usage: /ai_action_approve ACTION_ID|CODE"
+        action_id, confirmation = [value.strip() for value in parts[1].split("|", 1)]
+        authorization = _telegram_owner_authorization()
+        if not authorization:
+            return "Server Owner token is not configured; approval was not applied."
+        try:
+            from .approvals import ActionApproval, approve_action
+            result = approve_action(action_id, ActionApproval(confirmation=confirmation), authorization)
+        except HTTPException as exc:
+            return f"AI action approval rejected: {exc.detail}"
+        record_admin_audit(telegram_user_id, "ai_action", "completed",
+                           f"action_id={action_id};action={result['action']}")
+        return f"CONFIRMED\nAI-proposed action {result['action']} executed."
+
+    if command == "/ai_action_cancel":
+        if len(parts) != 2:
+            return "Usage: /ai_action_cancel ACTION_ID"
+        authorization = _telegram_owner_authorization()
+        if not authorization:
+            return "Server Owner token is not configured; cancellation was not applied."
+        try:
+            from .approvals import ActionCancellation, cancel_action
+            result = cancel_action(parts[1], ActionCancellation(reason="Cancelled by Telegram Owner"), authorization)
+        except HTTPException as exc:
+            return f"AI action cancellation rejected: {exc.detail}"
+        record_admin_audit(telegram_user_id, "ai_action", "cancelled", f"action_id={parts[1]}")
+        return f"AI action {result['action_id']} cancelled."
 
     if command == "/match_ai_analysis":
         if len(parts) != 2 or len(parts[1]) > 160:
