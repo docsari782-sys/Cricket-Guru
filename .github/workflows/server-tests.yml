@@ -91,10 +91,10 @@ jobs:
 
           for target, item in findings:
               print(
-                  f"{item.get('Severity')} {item.get('VulnerabilityID')} "
-                  f"package={item.get('PkgName')} "
-                  f"installed={item.get('InstalledVersion')} "
-                  f"fixed={item.get('FixedVersion')} target={target}"
+                  json.dumps(
+                      {"target": target, "vulnerability": item},
+                      sort_keys=True,
+                  )
               )
 
           if findings:
