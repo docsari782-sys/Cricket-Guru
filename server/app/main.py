@@ -320,6 +320,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             "/match_priority_propose MATCH_ID|SOURCE_ID|PRIORITY — Request priority change\n"
             "/match_priority_approve ACTION_ID|CODE — Approve pending priority change\n"
             "/match_priority_cancel ACTION_ID — Cancel pending priority change\n"
+            "/approvals — List pending Owner approval requests\n"
             "/audit — Recent Telegram admin actions"
         )
     if command == "/daily_report_status":
@@ -540,6 +541,30 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         record_admin_audit(telegram_user_id,"match_source_add","requested",f"match_id={match_id};source_id={source_id};unapproved")
         return f"CONFIRMATION REQUIRED\\nAttach source {source_id} to exact match {match_id}. It will remain UNAPPROVED until separately reviewed.\\nSend /confirm {code} within 90 seconds."
 
+
+    if command == "/approvals":
+        authorization = _telegram_owner_authorization()
+        if not authorization:
+            return "Server Owner token is not configured; approvals are unavailable."
+        try:
+            from .approvals import list_actions
+            result = list_actions(authorization)
+        except HTTPException as exc:
+            return f"Approval list unavailable: {exc.detail}"
+        pending = [item for item in result.get("actions", []) if item.get("status") == "pending"]
+        if not pending:
+            return "No pending Owner approval requests."
+        lines = [f"Pending Owner Approvals: {len(pending)}"]
+        for item in pending[:12]:
+            expires = max(0, int(float(item.get("expires_at", 0)) - time.time()))
+            lines.append(
+                f"- {item.get('action_id')} | {item.get('action')} | "
+                f"match={item.get('match_id') or '-'} | source={item.get('source_id') or '-'} | "
+                f"priority={item.get('target_priority') if item.get('target_priority') is not None else '-'} | "
+                f"expires in {expires}s"
+            )
+        lines.append("Use the matching approval command only after reviewing the action.")
+        return "\n".join(lines)[:3800]
 
     if command == "/match_ai_analysis":
         if len(parts) != 2 or len(parts[1]) > 160:
