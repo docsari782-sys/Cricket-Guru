@@ -1960,41 +1960,38 @@ async def worker_loop() -> None:
                     WORKER_STATE["cycle_started_at"] = utc_now()
                     # Fetch only Owner-configured public M3U/JSON sports feeds.
                     # Candidates enter the pending queue; none become player-eligible.
-                    try:
-                        from .provider_feeds import discover_from_configured_feeds
-                        discovery_result = await run_worker_phase('configured_feed_discovery', discover_from_configured_feeds())
-                        if discovery_result.get("submitted") or discovery_result.get("rejected"):
-                            record_event(
-                                "INFO", "configured_source_discovery_cycle",
-                                "feeds={};submitted={};rejected={}".format(
-                                    discovery_result.get("feeds_checked", 0),
-                                    discovery_result.get("submitted", 0),
-                                    discovery_result.get("rejected", 0),
-                                ),
-                            )
-                    except Exception:
-                        logger.exception("Configured sports feed discovery failed")
+                    from .provider_feeds import discover_from_configured_feeds
+                    discovery_result = await run_worker_phase_resilient(
+                        'configured_feed_discovery', discover_from_configured_feeds(), {}
+                    )
+                    if discovery_result.get("submitted") or discovery_result.get("rejected"):
+                        record_event(
+                            "INFO", "configured_source_discovery_cycle",
+                            "feeds={};submitted={};rejected={}".format(
+                                discovery_result.get("feeds_checked", 0),
+                                discovery_result.get("submitted", 0),
+                                discovery_result.get("rejected", 0),
+                            ),
+                        )
                     # Run the existing trusted finished-match verifier. Its own
                     # verification_checked_at gate enforces the configured retry interval.
-                    try:
-                        await run_worker_phase('finished_match_verification', verify_pending_matches())
-                    except Exception:
-                        logger.exception("Trusted finished-match verification cycle failed")
+                    await run_worker_phase_resilient(
+                        'finished_match_verification', verify_pending_matches()
+                    )
                     # Poll the server-configured trusted score provider. It is
                     # disabled until HTTPS endpoint/credentials are configured.
-                    try:
-                        score_result = await run_worker_phase('live_score_sync', sync_live_scores())
-                        if score_result.get('updated') or score_result.get('rejected'):
-                            record_event(
-                                'INFO', 'live_score_sync_cycle',
-                                'checked={};updated={};rejected={}'.format(
-                                    score_result.get('matches_checked', 0),
-                                    score_result.get('updated', 0),
-                                    score_result.get('rejected', 0),
-                                ),
-                            )
-                    except Exception:
-                        logger.exception("Trusted live score synchronization failed")
+                    score_result = await run_worker_phase_resilient(
+                        'live_score_sync', sync_live_scores(), {}
+                    )
+                    if score_result.get('updated') or score_result.get('rejected'):
+                        record_event(
+                            'INFO', 'live_score_sync_cycle',
+                            'checked={};updated={};rejected={}'.format(
+                                score_result.get('matches_checked', 0),
+                                score_result.get('updated', 0),
+                                score_result.get('rejected', 0),
+                            ),
+                        )
                     await run_worker_phase_resilient('live_source_health', check_live_sources())
                     readiness = await run_worker_phase_resilient('pre_match_readiness', asyncio.to_thread(monitor_pre_match_readiness), {})
                     if readiness.get('matches_examined'):
@@ -2012,19 +2009,16 @@ async def worker_loop() -> None:
                                  f"cycle={WORKER_STATE['cycle_count']};duration_ms={WORKER_STATE['last_cycle_duration_ms']}")
                 else:
                     WORKER_STATE["cycle_started_at"] = None
-                try:
-                    kickoff_result = await run_worker_phase(
-                        'kickoff_reminders', asyncio.to_thread(dispatch_kickoff_reminders)
+                kickoff_result = await run_worker_phase_resilient(
+                    'kickoff_reminders', asyncio.to_thread(dispatch_kickoff_reminders), {}
+                )
+                if kickoff_result.get("reminders_published") or kickoff_result.get("failed"):
+                    record_event(
+                        "INFO", "kickoff_reminder_cycle",
+                        f"examined={kickoff_result.get('matches_examined', 0)};"
+                        f"published={kickoff_result.get('reminders_published', 0)};"
+                        f"failed={kickoff_result.get('failed', 0)}",
                     )
-                    if kickoff_result.get("reminders_published") or kickoff_result.get("failed"):
-                        record_event(
-                            "INFO", "kickoff_reminder_cycle",
-                            f"examined={kickoff_result.get('matches_examined', 0)};"
-                            f"published={kickoff_result.get('reminders_published', 0)};"
-                            f"failed={kickoff_result.get('failed', 0)}",
-                        )
-                except Exception:
-                    logger.exception("Viewer kickoff reminder cycle failed")
                 try:
                     await run_worker_phase('database_backup', asyncio.to_thread(maybe_create_daily_database_backup))
                 except Exception:
