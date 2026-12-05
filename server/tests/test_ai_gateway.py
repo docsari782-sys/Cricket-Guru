@@ -62,6 +62,72 @@ class AIGatewayTests(unittest.TestCase):
             ai_gateway._reserve_request("two")
         self.assertEqual(limited.exception.status_code, 429)
 
+
+    def test_stream_analysis_is_exact_match_sanitized_and_read_only(self):
+        recommendations = {
+            "match_id": "match-123",
+            "viewer_eligible_count": 1,
+            "recommendations": [{
+                "source_id": "src-1", "label": "Backup A", "url": "https://secret.example/live.m3u8",
+                "approved": True, "enabled": True, "health": "healthy",
+                "consecutive_failures": 0, "viewer_eligible": True,
+                "recovery_prediction_score": 92, "recovery_prediction_decision": "eligible",
+            }],
+        }
+        comparison = {"sources": [{
+            "source_id": "src-1", "health": "healthy", "viewer_eligible": True,
+            "quality_score": 92, "failed": 0, "stalled": 1, "recovered": 2,
+            "average_recovery_duration_ms": 1400,
+        }]}
+        response = Mock(status_code=200, headers={})
+        response.json.return_value = {"output": [{"type": "message", "content": [
+            {"type": "output_text", "text": "Use src-1 as the best eligible candidate."}
+        ]}]}
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(return_value=response)
+
+        async def run():
+            with patch("app.streams.match_stream_recommendations", return_value=recommendations) as ranked, \
+                 patch("app.streams.match_stream_quality_comparison", return_value=comparison) as quality, \
+                 patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+                result = await ai_gateway.analyze_match_streams(
+                    ai_gateway.StreamAnalysisRequest(match_id="match-123"),
+                    "Bearer owner-ai-secret",
+                )
+                ranked.assert_called_once_with("match-123", "Bearer owner-ai-secret")
+                quality.assert_called_once_with("match-123", 12, "Bearer owner-ai-secret")
+                return result
+
+        import asyncio
+        result = asyncio.run(run())
+        self.assertEqual(result["match_id"], "match-123")
+        self.assertFalse(result["stored_priorities_changed"])
+        self.assertNotIn("secret.example", str(result))
+        payload = client.post.call_args.kwargs["json"]
+        self.assertFalse(payload["store"])
+        self.assertNotIn("tools", payload)
+        self.assertNotIn("secret.example", str(payload))
+        self.assertIn("exact match_id", payload["instructions"])
+
+    def test_stream_analysis_requires_owner_and_configured_provider(self):
+        with self.assertRaises(HTTPException) as denied:
+            import asyncio
+            asyncio.run(ai_gateway.analyze_match_streams(
+                ai_gateway.StreamAnalysisRequest(match_id="match-123"),
+                "Bearer wrong",
+            ))
+        self.assertEqual(denied.exception.status_code, 401)
+        os.environ.pop("OPENAI_API_KEY", None)
+        with self.assertRaises(HTTPException) as missing:
+            import asyncio
+            asyncio.run(ai_gateway.analyze_match_streams(
+                ai_gateway.StreamAnalysisRequest(match_id="match-123"),
+                "Bearer owner-ai-secret",
+            ))
+        self.assertEqual(missing.exception.status_code, 503)
+
     def test_ask_calls_responses_api_without_tools_or_persistent_storage(self):
         response = Mock(status_code=200, headers={"x-request-id": "provider-request"})
         response.json.return_value = {
