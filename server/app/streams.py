@@ -488,7 +488,7 @@ def check_stream_reliability_alerts() -> dict:
             "alerts_resolved": resolved, **telegram_result, "checked_at": stamp}
 
 
-def dispatch_pending_telegram_notifications(limit: int = 20) -> dict:
+def dispatch_pending_telegram_notifications(limit: int = 5) -> dict:
     """Deliver queued alert messages with bounded exponential retry."""
     stamp = now()
     status = telegram_status()
