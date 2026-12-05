@@ -77,6 +77,26 @@ class PreviewStreamTests(unittest.TestCase):
         self.assertFalse(result["preview_available"])
         self.assertEqual(result["sources"], [])
 
+    def test_preview_remains_available_for_delayed_kickoff_grace(self):
+        with main.connect() as db:
+            db.execute(
+                "UPDATE matches SET scheduled_at=? WHERE id='preview-1'",
+                ((self.now - timedelta(minutes=5)).isoformat(),),
+            )
+        result = streams.viewer_preview_streams("preview-1")
+        self.assertTrue(result["preview_available"])
+        self.assertEqual([item["source_id"] for item in result["sources"]], ["preview-a"])
+
+    def test_preview_expires_after_ten_minute_kickoff_grace(self):
+        with main.connect() as db:
+            db.execute(
+                "UPDATE matches SET scheduled_at=? WHERE id='preview-1'",
+                ((self.now - timedelta(minutes=11)).isoformat(),),
+            )
+        result = streams.viewer_preview_streams("preview-1")
+        self.assertFalse(result["preview_available"])
+        self.assertEqual(result["sources"], [])
+
     def test_preview_source_never_leaks_to_live_endpoint(self):
         result = streams.viewer_streams("live-1")
         self.assertEqual(result["sources"], [])
