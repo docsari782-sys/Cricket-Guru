@@ -1698,6 +1698,84 @@ def admin_restore_database_backup(payload: dict):
     return result
 
 
+def production_readiness_report() -> dict:
+    checks: list[dict] = []
+
+    def add(name: str, ok: bool, detail: str, severity: str = "critical") -> None:
+        checks.append({"name": name, "status": "ready" if ok else "needs_attention",
+                       "severity": severity, "detail": detail})
+
+    owner_secret = os.getenv("CRICFY_OWNER_TOKEN", "").strip() or os.getenv("CRICFY_ADMIN_TOKEN", "").strip()
+    add("owner_credential", len(owner_secret) >= 32,
+        "Owner credential is configured with at least 32 characters." if len(owner_secret) >= 32
+        else "Set CRICFY_OWNER_TOKEN to a random secret of at least 32 characters.")
+
+    db_ok = DB_PATH.is_file()
+    db_detail = "Database file exists."
+    if db_ok:
+        try:
+            integrity = _sqlite_integrity(DB_PATH)
+            db_ok = integrity == "ok"
+            db_detail = "SQLite integrity check passed." if db_ok else "SQLite integrity check failed."
+        except (OSError, sqlite3.Error):
+            db_ok = False
+            db_detail = "Database could not be checked."
+    add("database_integrity", db_ok, db_detail)
+
+    backup_dir = backup_directory()
+    backup_writable = False
+    try:
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        probe = backup_dir / ".cricfy-write-check"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+        backup_writable = True
+    except OSError:
+        backup_writable = False
+    add("backup_storage", backup_writable,
+        "Backup directory is writable: " + str(backup_dir) if backup_writable
+        else "Backup directory is not writable; configure persistent CRICFY_BACKUP_DIR.")
+
+    backups = sorted(backup_dir.glob("cricfy-*.sqlite3"), key=lambda item: item.stat().st_mtime, reverse=True) if backup_dir.exists() else []
+    latest_age_hours = None
+    if backups:
+        latest_age_hours = max(0, int((time.time() - backups[0].stat().st_mtime) / 3600))
+    backup_recent = latest_age_hours is not None and latest_age_hours <= 26
+    add("recent_backup", backup_recent,
+        f"Latest backup is {latest_age_hours} hours old." if latest_age_hours is not None
+        else "No database backup found; create the first backup.", "warning")
+
+    worker = worker_health_snapshot()
+    add("automation_worker", worker["health"] == "healthy",
+        "Worker heartbeat is healthy." if worker["health"] == "healthy"
+        else "Worker health is " + worker["health"] + ".", "critical")
+
+    telegram = telegram_status()
+    telegram_ready = bool(telegram.get("configured", False)) if isinstance(telegram, dict) else False
+    add("telegram_configuration", telegram_ready,
+        "Telegram integration is configured." if telegram_ready
+        else "Telegram configuration is missing; set the required bot token and owner chat settings.",
+        "warning")
+
+    failures = sum(1 for item in checks if item["status"] != "ready")
+    return {
+        "overall": "ready" if failures == 0 else "needs_attention",
+        "checked_at": utc_now(),
+        "ready_checks": len(checks) - failures,
+        "total_checks": len(checks),
+        "checks": checks,
+        "notes": [
+            "This is an application-level preflight, not a live external-provider connectivity test.",
+            "Configure hosting process restart policy, HTTPS, persistent storage, and off-host encrypted backups separately.",
+        ],
+    }
+
+
+@app.get("/v1/admin/production-readiness", dependencies=[Depends(require_admin)])
+def admin_production_readiness():
+    return production_readiness_report()
+
+
 @app.get("/health")
 def health():
     worker = worker_health_snapshot()
