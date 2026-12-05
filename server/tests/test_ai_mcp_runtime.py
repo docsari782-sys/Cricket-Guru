@@ -176,5 +176,66 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
         self.assertEqual(repeated.status_code, 409)
 
 
+    def test_mcp_tool_catalog_and_calls_follow_live_owner_permission_changes(self):
+        grant = self._grant(["diagnostics_read", "change_proposals"])
+        headers = {"Authorization": "Bearer " + grant["credential"]}
+        catalog_before = self.client.post(
+            "/v1/ai/developer-access/mcp",
+            headers=headers,
+            json={"jsonrpc": "2.0", "id": 20, "method": "tools/list", "params": {}},
+        ).json()["result"]["tools"]
+        self.assertEqual(
+            {tool["name"] for tool in catalog_before},
+            {"get_app_diagnostics", "submit_change_proposal"},
+        )
+
+        access.update_developer_permissions(
+            access.PermissionUpdateRequest(scopes=["diagnostics_read"]),
+            "Bearer owner-test-secret",
+        )
+        catalog_after = self.client.post(
+            "/v1/ai/developer-access/mcp",
+            headers=headers,
+            json={"jsonrpc": "2.0", "id": 21, "method": "tools/list", "params": {}},
+        ).json()["result"]["tools"]
+        self.assertEqual(
+            {tool["name"] for tool in catalog_after},
+            {"get_app_diagnostics"},
+        )
+
+        denied = self.client.post(
+            "/v1/ai/developer-access/mcp",
+            headers=headers,
+            json={
+                "jsonrpc": "2.0", "id": 22, "method": "tools/call",
+                "params": {
+                    "name": "submit_change_proposal",
+                    "arguments": {
+                        "title": "Should be blocked",
+                        "description": "This proposal must not be accepted after Owner removes the permission.",
+                        "affected_area": "backend",
+                        "risk": "low",
+                    },
+                },
+            },
+        )
+        self.assertEqual(denied.status_code, 200)
+        self.assertTrue(denied.json()["result"]["isError"])
+        self.assertIn("403", denied.json()["result"]["content"][0]["text"])
+
+    def test_mcp_initialization_supports_change_proposals_only_session(self):
+        grant = self._grant(["change_proposals"])
+        response = self.client.post(
+            "/v1/ai/developer-access/mcp",
+            headers={"Authorization": "Bearer " + grant["credential"]},
+            json={"jsonrpc": "2.0", "id": 23, "method": "initialize", "params": {}},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()["result"]["protocolVersion"],
+            "2025-03-26",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
