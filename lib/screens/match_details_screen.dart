@@ -19,6 +19,7 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> with WidgetsBin
 
   late Map<String, dynamic> _details;
   bool _loading = false;
+  bool _previewAvailable = false;
   String? _error;
   Timer? _refreshTimer;
 
@@ -65,9 +66,13 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> with WidgetsBin
     });
     try {
       final result = await StreamSourceService.fetchMatchDetails(widget.match.id);
+      final previewSources = (result['status'] ?? '').toString() == 'upcoming'
+          ? await StreamSourceService.fetchPreviewSourceRecords(widget.match.id)
+          : const <Map<String, String>>[];
       if (!mounted) return;
       setState(() {
         _details = result;
+        _previewAvailable = previewSources.isNotEmpty;
         _loading = false;
       });
     } catch (error) {
@@ -121,6 +126,7 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> with WidgetsBin
     final match = _currentMatch();
     final status = (_details['status'] ?? 'upcoming').toString().toLowerCase();
     final live = status == 'live';
+    final preview = status == 'upcoming' && _previewAvailable;
     final finished = status == 'finished';
     final statusText = live ? 'LIVE NOW' : finished ? 'FINISHED' : 'UPCOMING';
 
@@ -255,7 +261,7 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> with WidgetsBin
                   TextButton(onPressed: _refreshDetails, child: const Text('Retry')),
                 ]),
               ),
-            if (live)
+            if (live || preview)
               SizedBox(
                 height: 52,
                 child: ElevatedButton.icon(
@@ -267,7 +273,7 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> with WidgetsBin
                   onPressed: () => Navigator.push(context,
                     MaterialPageRoute(builder: (_) => PlayerScreen(match: match))),
                   icon: const Icon(Icons.play_arrow),
-                  label: const Text('WATCH LIVE', style: TextStyle(fontWeight: FontWeight.bold)),
+                  label: Text(preview ? 'WATCH PREVIEW' : 'WATCH LIVE', style: const TextStyle(fontWeight: FontWeight.bold)),
                 ),
               )
             else
@@ -277,7 +283,7 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> with WidgetsBin
                 child: Text(
                   finished
                       ? 'This match is marked as finished. Live playback is unavailable.'
-                      : 'The match is not live yet. Check back when the match starts.',
+                      : 'Preview is not available yet. Approved, healthy preview sources may appear during the final 10 minutes before kickoff.',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white70),
                 ),
