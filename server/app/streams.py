@@ -17,6 +17,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from .media_probe import probe_http_media
+from .telegram import build_reliability_alert_message, send_telegram_message
 from .source_intelligence import (
     annotate_failover_candidate,
     build_priority_proposal,
@@ -304,6 +305,7 @@ def enrich_source(db, match_id: str, row, history_index=None):
 def check_stream_reliability_alerts() -> dict:
     """Create or resolve advisory alerts from live source health and Player evidence."""
     stamp = now()
+    telegram_notifications = []
     freshness_cutoff = (datetime.now(timezone.utc) - timedelta(seconds=180)).isoformat()
     feedback_cutoff = (datetime.now(timezone.utc) - timedelta(minutes=15)).isoformat()
     with db_connect() as db:
@@ -395,6 +397,11 @@ def check_stream_reliability_alerts() -> dict:
 
             for alert_type, (severity, title, details) in active.items():
                 dedupe_key = f"{match_id}:{source_id}:{alert_type}"
+                previous = db.execute(
+                    "SELECT status FROM stream_reliability_alerts WHERE dedupe_key=?",
+                    (dedupe_key,),
+                ).fetchone()
+                should_notify = previous is None or previous["status"] == "resolved"
                 db.execute("""
                     INSERT INTO stream_reliability_alerts
                       (alert_id,dedupe_key,match_id,source_id,alert_type,severity,title,
@@ -417,6 +424,16 @@ def check_stream_reliability_alerts() -> dict:
                     "retry_exhausted": retry_exhausted}, ensure_ascii=False),
                     json.dumps(recommendations, ensure_ascii=False), stamp, stamp,
                 ))
+                if should_notify:
+                    telegram_notifications.append({
+                        "severity": severity,
+                        "title": title,
+                        "match_id": match_id,
+                        "source_id": source_id,
+                        "alert_type": alert_type,
+                        "details": {"message": details},
+                        "recommendations": recommendations,
+                    })
                 created_or_updated += 1
 
             existing = db.execute("""
@@ -445,8 +462,18 @@ def check_stream_reliability_alerts() -> dict:
                   AND s.enabled=1 AND m.status='live'
               )
         """, (stamp, stamp))
+    telegram_sent = 0
+    telegram_failures = 0
+    for alert in telegram_notifications:
+        result = send_telegram_message(build_reliability_alert_message(alert))
+        if result.get("sent"):
+            telegram_sent += 1
+        elif result.get("reason") != "telegram_not_configured" and result.get("reason") != "telegram_disabled":
+            telegram_failures += 1
     return {"checked_sources": len(sources), "alerts_created_or_updated": created_or_updated,
-            "alerts_resolved": resolved, "checked_at": stamp}
+            "alerts_resolved": resolved, "telegram_notifications_queued": len(telegram_notifications),
+            "telegram_notifications_sent": telegram_sent, "telegram_send_failures": telegram_failures,
+            "checked_at": stamp}
 
 
 @router.post("/v1/streams/reliability-alerts/check")
