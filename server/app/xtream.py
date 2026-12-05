@@ -1,8 +1,8 @@
-"""Owner-managed Xtream-compatible provider connection and catalogue API.
+"""Owner-managed Xtream provider integration with DNS-pinned stream proxy.
 
-Credentials are encrypted at rest and never returned to the client. This module
-only reads provider account/catalogue metadata; stream import is intentionally
-handled separately so provider credentials are never embedded in viewer URLs.
+Provider credentials remain encrypted at rest and server-side. Imported
+channels use opaque proxy URLs; upstream hosts are resolved to public IPs by a
+custom connector resolver so DNS rebinding cannot redirect outbound requests.
 """
 from __future__ import annotations
 
