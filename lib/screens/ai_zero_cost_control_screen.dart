@@ -19,6 +19,7 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
   );
   Map<String, dynamic>? _aiStatus;
   Map<String, dynamic>? _developerStatus;
+  List<dynamic> _proposals = const [];
   bool _busy = false;
   String? _error;
 
@@ -77,11 +78,13 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
       final results = await Future.wait([
         _request('/v1/ai/status'),
         _request('/v1/ai/developer-access/status'),
+        _request('/v1/ai/developer-access/proposals'),
       ]);
       if (!mounted) return;
       setState(() {
         _aiStatus = results[0];
         _developerStatus = results[1];
+        _proposals = results[2]['proposals'] is List ? results[2]['proposals'] as List : const [];
       });
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
@@ -121,11 +124,13 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
     final results = await Future.wait([
       _request('/v1/ai/status'),
       _request('/v1/ai/developer-access/status'),
+      _request('/v1/ai/developer-access/proposals'),
     ]);
     if (!mounted) return;
     setState(() {
       _aiStatus = results[0];
       _developerStatus = results[1];
+      _proposals = results[2]['proposals'] is List ? results[2]['proposals'] as List : const [];
     });
   }
 
@@ -198,6 +203,16 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
           ),
           const SizedBox(height: 12),
           _panel(
+            'Recent Access Audit',
+            _buildAuditList(),
+          ),
+          const SizedBox(height: 12),
+          _panel(
+            'AI Change Proposals • Owner Review',
+            _buildProposalList(),
+          ),
+          const SizedBox(height: 12),
+          _panel(
             'Safety Rules',
             const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               _Bullet('No paid API calls by default'),
@@ -224,6 +239,89 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
         ],
       ),
     );
+  }
+
+
+  Widget _buildAuditList() {
+    final items = (_developerStatus?['recent_audit'] as List?) ?? const [];
+    if (_developerStatus == null) {
+      return const Text('Audit data unavailable until the server responds.',
+          style: TextStyle(color: Colors.white54, fontSize: 12));
+    }
+    if (items.isEmpty) {
+      return const Text('No recent AI Developer access events.',
+          style: TextStyle(color: Colors.white54, fontSize: 12));
+    }
+    return Column(children: items.take(20).map((item) {
+      if (item is! Map) return const SizedBox.shrink();
+      final event = (item['event'] ?? 'event').toString();
+      final detail = (item['detail'] ?? '').toString();
+      return ListTile(
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(
+          event == 'revoked' || event == 'scope_denied'
+              ? Icons.security : Icons.history,
+          color: event == 'revoked' || event == 'scope_denied'
+              ? Colors.orangeAccent : Colors.white54,
+          size: 18,
+        ),
+        title: Text(event, style: const TextStyle(color: Colors.white, fontSize: 12)),
+        subtitle: Text(detail.isEmpty ? '—' : detail,
+            style: const TextStyle(color: Colors.white54, fontSize: 10)),
+        trailing: Text(_date(item['created_at']),
+            style: const TextStyle(color: Colors.white38, fontSize: 9)),
+      );
+    }).toList());
+  }
+
+  Widget _buildProposalList() {
+    if (_developerStatus == null) {
+      return const Text('Proposal queue unavailable until the server responds.',
+          style: TextStyle(color: Colors.white54, fontSize: 12));
+    }
+    if (_proposals.isEmpty) {
+      return const Text('কোনো AI change proposal নেই।',
+          style: TextStyle(color: Colors.white54, fontSize: 12));
+    }
+    return Column(children: _proposals.take(50).map((item) {
+      if (item is! Map) return const SizedBox.shrink();
+      final status = (item['status'] ?? 'unknown').toString();
+      final risk = (item['risk'] ?? 'unknown').toString();
+      return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: const Color(0xFF10151e),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text((item['title'] ?? 'Untitled proposal').toString(),
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12))),
+            Text(status.toUpperCase(), style: TextStyle(
+                color: status == 'pending_owner_review' ? Colors.orangeAccent : Colors.greenAccent,
+                fontSize: 9, fontWeight: FontWeight.bold)),
+          ]),
+          const SizedBox(height: 5),
+          Text((item['description'] ?? '').toString(),
+              style: const TextStyle(color: Colors.white70, fontSize: 11)),
+          const SizedBox(height: 5),
+          Text('Area: ${item['affected_area'] ?? '—'}  •  Risk: $risk',
+              style: const TextStyle(color: Colors.white54, fontSize: 10)),
+          Text('ID: ${item['proposal_id'] ?? '—'}  •  ${_date(item['created_at'])}',
+              style: const TextStyle(color: Colors.white38, fontSize: 9)),
+          if (status == 'pending_owner_review')
+            const Padding(
+              padding: EdgeInsets.only(top: 5),
+              child: Text('Owner review required • Not executed',
+                  style: TextStyle(color: Colors.orangeAccent, fontSize: 10)),
+            ),
+        ]),
+      );
+    }).toList());
   }
 
   Widget _panel(String title, Widget child) => Container(
