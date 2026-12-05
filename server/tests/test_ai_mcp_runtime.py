@@ -89,6 +89,12 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 401)
         grant = self._grant(["diagnostics_read"])
+        missing_scheme = self.client.post(
+            "/v1/ai/developer-access/mcp",
+            headers={"Authorization": grant["credential"]},
+            json={"jsonrpc": "2.0", "id": 9, "method": "ping", "params": {}},
+        )
+        self.assertEqual(missing_scheme.status_code, 401)
         access.revoke_developer_access(
             access.RevokeRequest(), "Bearer owner-test-secret"
         )
