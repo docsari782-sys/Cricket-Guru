@@ -459,7 +459,8 @@ Stopping Automation Bot or enabling Maintenance Mode pauses automation, match-so
 ## Telegram match source approval and priority controls
 
 - `/match_sources MATCH_ID` lists up to 30 source records for that exact match, showing IDs, labels, priority, approval, enabled state, health and failure count. It never prints stream URLs or HTTP headers.
-- `/match_source_control MATCH_ID|SOURCE_ID|FIELD|VALUE` changes one field. Supported fields: `approved`, `enabled`, `priority`. Use `1/0` for approval and enabled; priority is 1–10000.
+- `/- Telegram source approval requires a fresh healthy probe (maximum age 180 seconds), rechecked again when the confirmation is consumed.
+match_source_control MATCH_ID|SOURCE_ID|FIELD|VALUE` changes one field. Supported fields: `approved`, `enabled`, `priority`. Use `1/0` for approval and enabled; priority is 1–10000.
 - Every source change requires a one-time 90-second confirmation from the same allowlisted Telegram user.
 - All lookups and writes use the composite exact key `(match_id, source_id)`; a source ID under another match cannot be controlled accidentally.
 - Approval is rejected unless the source is currently enabled and the server probe health is `healthy`. A newly registered Telegram source remains unapproved/pending until the server health worker verifies it. This check is repeated at confirmation time.
