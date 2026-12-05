@@ -18,13 +18,14 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .verifier import verify_with_provider
 from .ai_gateway import router as ai_router
 from .approvals import router as approvals_router
-from .security import verify_owner, require_owner_access, emergency_lock_status, set_emergency_lock
+from .security import (verify_owner, require_owner_access, emergency_lock_status, set_emergency_lock, owner_rate_limit_status, record_owner_auth_failure, clear_owner_auth_failures)
 from .streams import (router as streams_router, check_live_sources, check_stream_reliability_alerts, queue_daily_telegram_recovery_report, dispatch_pending_telegram_daily_reports)
 from .channels import router as channels_router, check_channel_sources
 from .discovery import router as discovery_router
@@ -1639,6 +1640,40 @@ app.include_router(telegram_router)
 app.include_router(ai_router)
 app.include_router(approvals_router)
 app.include_router(notifications_router)
+
+@app.middleware("http")
+async def security_headers_and_owner_rate_limit(request: Request, call_next):
+    path = request.url.path
+    client_ip = request.client.host if request.client else "unknown"
+    if path.startswith("/v1/"):
+        status = owner_rate_limit_status(client_ip)
+        if status["blocked"]:
+            response = JSONResponse(
+                status_code=429,
+                content={"detail": "Too many failed Owner authentication attempts. Try again later."},
+                headers={"Retry-After": str(status["retry_after"])},
+            )
+        else:
+            response = await call_next(request)
+            if response.status_code == 401:
+                failure = record_owner_auth_failure(client_ip)
+                if failure["blocked"]:
+                    response = JSONResponse(
+                        status_code=429,
+                        content={"detail": "Too many failed Owner authentication attempts. Try again later."},
+                        headers={"Retry-After": str(failure["retry_after"])},
+                    )
+            elif response.status_code in (200, 201, 202, 204, 423):
+                clear_owner_auth_failures(client_ip)
+    else:
+        response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if path.startswith("/v1/admin/") or path.startswith("/v1/security/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.get("/v1/security/status")
