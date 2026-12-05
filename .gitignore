@@ -41,3 +41,7 @@ venv/
 .DS_Store
 .idea/
 .vscode/
+
+*.pem
+*.key
+*.mobileprovision
