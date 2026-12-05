@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from .verifier import verify_with_provider
 from .streams import router as streams_router, check_live_sources, check_stream_reliability_alerts
 from .channels import router as channels_router, check_channel_sources
+from .telegram import router as telegram_router
 
 APP_STARTED = time.time()
 DB_PATH = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
@@ -307,6 +308,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="CRICFY TV Automation API", version="0.2.0", lifespan=lifespan)
 app.include_router(streams_router)
 app.include_router(channels_router)
+app.include_router(telegram_router)
 
 
 @app.get("/health")
