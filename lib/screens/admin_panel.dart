@@ -1636,8 +1636,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 style: TextStyle(color: Colors.white)),
             content: SizedBox(
               width: 440,
+              height: MediaQuery.of(context).size.height * 0.68,
               child: Column(
-                mainAxisSize: MainAxisSize.min,
+                mainAxisSize: MainAxisSize.max,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Text(
