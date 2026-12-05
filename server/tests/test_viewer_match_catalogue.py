@@ -60,6 +60,39 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
             main.viewer_match_detail(" " * 2)
         self.assertEqual(invalid.exception.status_code, 422)
 
+    def test_owner_can_save_and_public_viewer_can_read_match_scorecard(self):
+        payload = main.MatchDataInput(
+            venue="Sher-e-Bangla National Cricket Stadium",
+            summary="Bangladesh need 42 runs from 30 balls",
+            teams=[
+                main.TeamScoreInput(team_name="Bangladesh", score="150/4", overs="15.0", wickets=4),
+                main.TeamScoreInput(team_name="India", score="190/8", overs="20.0", wickets=8),
+            ],
+            statistics=[
+                main.MatchStatisticInput(label="Required run rate", value="8.40"),
+            ],
+        )
+        saved = main.update_match_data("live-1", payload)
+        self.assertTrue(saved["ok"])
+        result = main.viewer_match_detail("live-1")["match"]
+        self.assertEqual(result["venue"], "Sher-e-Bangla National Cricket Stadium")
+        self.assertEqual(result["teams"][0]["score"], "150/4")
+        self.assertEqual(result["statistics"][0]["label"], "Required run rate")
+        self.assertNotIn("stream_url", result)
+
+    def test_match_data_rejects_unknown_fields_and_more_than_two_teams(self):
+        with self.assertRaises(Exception):
+            main.MatchDataInput(venue="Venue", unexpected="not allowed")
+        with self.assertRaises(Exception):
+            main.MatchDataInput(teams=[
+                {"team_name": "A"}, {"team_name": "B"}, {"team_name": "C"},
+            ])
+
+    def test_match_data_update_requires_existing_match(self):
+        with self.assertRaises(HTTPException) as raised:
+            main.update_match_data("not-found", main.MatchDataInput(venue="Venue"))
+        self.assertEqual(raised.exception.status_code, 404)
+
     def test_match_updates_returns_only_records_changed_after_cursor(self):
         old = "2026-12-01T00:00:00+00:00"
         new = "2026-12-05T12:00:00+00:00"
