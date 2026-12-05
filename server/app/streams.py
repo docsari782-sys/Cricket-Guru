@@ -256,6 +256,11 @@ class PlaybackRuntimeEventInput(BaseModel):
     duration_ms: int | None = Field(default=None, ge=0, le=600000)
 
 
+class DailyReportRequestInput(BaseModel):
+    report_date: str | None = Field(default=None, max_length=10)
+    resend: bool = False
+
+
 def validate_public_url(url: str):
     try:
         parsed = urlsplit(url)
@@ -624,6 +629,100 @@ def queue_daily_telegram_recovery_report(report_date: str | None = None) -> dict
             VALUES(?,?,?,?)
         """, (report_date, json.dumps(payload, separators=(",", ":")), now(), now()))
         return {"queued": cursor.rowcount == 1, "report_date": report_date}
+
+
+def daily_telegram_report_status(limit: int = 20) -> dict:
+    """Return safe delivery state and surface repeated failures to admins."""
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        rows = db.execute("""
+            SELECT report_date,attempts,next_attempt_at,sent_at,last_error,created_at
+            FROM telegram_daily_reports ORDER BY report_date DESC LIMIT ?
+        """, (min(max(limit, 1), 100),)).fetchall()
+        totals = db.execute("""
+            SELECT COUNT(*) AS total,
+              SUM(CASE WHEN sent_at IS NOT NULL THEN 1 ELSE 0 END) AS sent,
+              SUM(CASE WHEN sent_at IS NULL AND attempts<3 THEN 1 ELSE 0 END) AS pending,
+              SUM(CASE WHEN sent_at IS NULL AND attempts>=3 THEN 1 ELSE 0 END) AS failed_attention
+            FROM telegram_daily_reports
+        """).fetchone()
+    reports = []
+    for row in rows:
+        attempts = int(row["attempts"] or 0)
+        sent = bool(row["sent_at"])
+        reports.append({
+            "report_date": row["report_date"], "status": "sent" if sent else
+                ("needs_attention" if attempts >= 3 else "pending"),
+            "attempts": attempts, "next_attempt_at": row["next_attempt_at"],
+            "sent_at": row["sent_at"], "last_error": row["last_error"],
+            "created_at": row["created_at"],
+        })
+    attention = int(totals["failed_attention"] or 0)
+    telegram = telegram_status()
+    return {
+        "telegram_configured": bool(telegram["configured"]),
+        "telegram_enabled": bool(telegram["enabled"]),
+        "total_reports": int(totals["total"] or 0),
+        "sent_reports": int(totals["sent"] or 0),
+        "pending_reports": int(totals["pending"] or 0),
+        "reports_needing_attention": attention,
+        "delivery_health": "needs_attention" if attention else (
+            "not_configured" if not telegram["configured"] else
+            ("disabled" if not telegram["enabled"] else "ok")),
+        "reports": reports,
+        "note": "A report with three or more failed delivery attempts needs admin review. Error text is provider status only; secrets and URLs are never returned.",
+    }
+
+
+def request_daily_telegram_recovery_report(report_date: str | None = None, resend: bool = False) -> dict:
+    """Queue or explicitly requeue a report for an admin-requested UTC date."""
+    if report_date is None:
+        report_date = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
+    try:
+        parsed = datetime.strptime(report_date, "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        raise HTTPException(422, "report_date must use YYYY-MM-DD")
+    today = datetime.now(timezone.utc).date()
+    if parsed >= today or parsed < today - timedelta(days=90):
+        raise HTTPException(422, "report_date must be a completed UTC day within the last 90 days")
+    queued = queue_daily_telegram_recovery_report(report_date)
+    if not queued.get("queued") and resend:
+        with db_connect() as db:
+            ensure_feedback_schema(db)
+            cursor = db.execute("""
+                UPDATE telegram_daily_reports
+                SET sent_at=NULL,attempts=0,next_attempt_at=?,last_error=''
+                WHERE report_date=?
+            """, (now(), report_date))
+        queued = {"queued": cursor.rowcount == 1, "report_date": report_date,
+                  "resent": cursor.rowcount == 1}
+    if not queued.get("queued"):
+        return {"ok": True, "queued": False, "report_date": report_date,
+                "reason": "already_queued_or_sent", **daily_telegram_report_status(5)}
+    delivery = dispatch_pending_telegram_daily_reports(limit=1)
+    status = daily_telegram_report_status(5)
+    return {"ok": True, "queued": True, "report_date": report_date,
+            "delivery": delivery, "status": status}
+
+
+@router.get("/v1/telegram/daily-reports")
+def telegram_daily_reports_status(
+    limit: int = 20,
+    authorization: str | None = Header(default=None),
+):
+    admin(authorization)
+    if limit < 1 or limit > 100:
+        raise HTTPException(422, "limit must be between 1 and 100")
+    return daily_telegram_report_status(limit)
+
+
+@router.post("/v1/telegram/daily-reports/request")
+def telegram_daily_report_request(
+    payload: DailyReportRequestInput,
+    authorization: str | None = Header(default=None),
+):
+    admin(authorization)
+    return request_daily_telegram_recovery_report(payload.report_date, payload.resend)
 
 
 def dispatch_pending_telegram_daily_reports(limit: int = 1) -> dict:
