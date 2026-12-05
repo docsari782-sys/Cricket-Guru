@@ -136,6 +136,16 @@ def initialize_database() -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_pre_match_alerts_pending
           ON pre_match_readiness_alerts(sent_at,next_attempt_at);
+        CREATE TABLE IF NOT EXISTS viewer_analytics (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          event_name TEXT NOT NULL CHECK(event_name IN ('app_open','match_open','player_open')),
+          match_id TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_viewer_analytics_created
+          ON viewer_analytics(created_at);
+        CREATE INDEX IF NOT EXISTS idx_viewer_analytics_match
+          ON viewer_analytics(match_id,created_at);
         CREATE TABLE IF NOT EXISTS events (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           level TEXT NOT NULL,
@@ -187,6 +197,11 @@ class AnnouncementInput(BaseModel):
     text: str = Field(min_length=1, max_length=240)
     enabled: bool = True
     link_url: str = Field(default="", max_length=2048)
+
+
+class ViewerAnalyticsEventInput(BaseModel):
+    event_name: Literal["app_open", "match_open", "player_open"]
+    match_id: str | None = Field(default=None, min_length=1, max_length=180)
 
 
 class AppConfigInput(BaseModel):
@@ -1722,6 +1737,59 @@ async def verify_match_now(match_id: str):
     record_event("WARNING", "manual_provider_verification_not_confirmed",
                  f"{match_id};reason={reason}")
     return {"ok": True, "id": match_id, "verified": False, "reason": reason}
+
+
+@app.post("/v1/analytics/events")
+def record_viewer_analytics(payload: ViewerAnalyticsEventInput):
+    """Accept only coarse usage events; never collect device IDs or stream URLs."""
+    if payload.event_name == "app_open" and payload.match_id is not None:
+        raise HTTPException(status_code=422, detail="app_open cannot include a match id")
+    if payload.event_name != "app_open" and not payload.match_id:
+        raise HTTPException(status_code=422, detail="match_id is required for this event")
+    with connect() as db:
+        if payload.match_id is not None:
+            exists = db.execute("SELECT 1 FROM matches WHERE id=?", (payload.match_id,)).fetchone()
+            if not exists:
+                raise HTTPException(status_code=404, detail="Match not found")
+        db.execute(
+            "INSERT INTO viewer_analytics(event_name,match_id,created_at) VALUES(?,?,?)",
+            (payload.event_name, payload.match_id, utc_now()),
+        )
+    return {"ok": True}
+
+
+@app.get("/v1/analytics/summary", dependencies=[Depends(require_admin)])
+def viewer_analytics_summary(hours: int = 24):
+    if hours < 1 or hours > 720:
+        raise HTTPException(status_code=422, detail="hours must be between 1 and 720")
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    with connect() as db:
+        total = db.execute(
+            "SELECT COUNT(*) AS count FROM viewer_analytics WHERE created_at>=?", (cutoff,)
+        ).fetchone()["count"]
+        by_event = db.execute(
+            "SELECT event_name,COUNT(*) AS count FROM viewer_analytics "
+            "WHERE created_at>=? GROUP BY event_name ORDER BY count DESC", (cutoff,)
+        ).fetchall()
+        top_matches = db.execute(
+            "SELECT a.match_id,m.title,COUNT(*) AS count FROM viewer_analytics a "
+            "LEFT JOIN matches m ON m.id=a.match_id "
+            "WHERE a.created_at>=? AND a.match_id IS NOT NULL "
+            "GROUP BY a.match_id,m.title ORDER BY count DESC LIMIT 10", (cutoff,)
+        ).fetchall()
+        hourly = db.execute(
+            "SELECT substr(created_at,1,13) || ':00Z' AS hour,COUNT(*) AS count "
+            "FROM viewer_analytics WHERE created_at>=? "
+            "GROUP BY hour ORDER BY hour", (cutoff,)
+        ).fetchall()
+    return {
+        "hours": hours,
+        "total_events": total,
+        "by_event": [dict(row) for row in by_event],
+        "top_matches": [dict(row) for row in top_matches],
+        "hourly": [dict(row) for row in hourly],
+        "privacy": "Aggregated event counts only; no account, device, IP, or stream URL is stored.",
+    }
 
 
 @app.get("/v1/events", dependencies=[Depends(require_admin)])
