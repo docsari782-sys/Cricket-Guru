@@ -546,6 +546,29 @@ During Emergency Lock, privileged Telegram commands are rejected; only basic sta
 
 Emergency Lock blocks Admin APIs and Telegram administration; it does not stop public playback, public channel reads, or the server's 12-hour retention worker. It is not a substitute for rotating compromised credentials. Keep the Owner token in the deployment platform's secret store, restrict who can read deployment settings, and rotate it immediately if exposure is suspected.
 
+## Secure ChatGPT / OpenAI AI Gateway
+
+CRICFY TV exposes a server-side, Owner-authenticated AI advisory gateway using the OpenAI Responses API. The API key is read only from the server environment; it must never be placed in Flutter, the APK, GitHub source, Telegram messages, or client-side configuration.
+
+Required private server environment:
+- `OPENAI_API_KEY`: OpenAI API key stored in the deployment platform's secret manager.
+- `CRICFY_OPENAI_MODEL`: optional model name; defaults to `gpt-6.2-astra`. Select a model enabled for the configured OpenAI project.
+- `CRICFY_AI_REQUESTS_PER_MINUTE`: optional Owner request limit, default 10 and clamped to 1–30.
+
+Endpoints (Owner Bearer token required; Emergency Lock blocks both):
+- `GET /v1/ai/status` — reports whether the key is configured, selected model, and the fixed read-only mode. It never returns the key.
+- `POST /v1/ai/ask` — JSON body `{"message":"..."}`, message length 1–4,000 characters. Returns the AI text and safe request IDs.
+
+Safety boundary in this phase:
+- The model receives no tools, function calling, database access, shell, Telegram actions, stream controls, or Admin write APIs.
+- AI output is advice only. It cannot approve streams, change channels, edit matches, control the Bot, unlock Emergency Lock, deploy code, or delete records.
+- The server prompt explicitly says not to claim actions were performed and to require a separate explicit Owner approval for consequential changes. This is a guardrail, not a substitute for server-side authorization.
+- Requests are authenticated, rate-limited, bounded by a timeout and output-token limit, and provider errors are returned without echoing secret response bodies.
+- Responses API requests set `store=false`; the gateway stores only request ID, outcome and timestamp for operational diagnostics, not prompt or answer text. Gateway audit metadata is pruned to the same 12-hour window.
+- No user-facing ChatGPT/AI panel is connected in Flutter yet. This server endpoint is the secure integration foundation; a future UI must call the backend, never OpenAI directly.
+
+Configure the API key only after the server is deployed with HTTPS and Owner authentication. The gateway is not operational until `OPENAI_API_KEY` is present and the selected model is enabled for that API project.
+
 ## Android release APK code protection
 
 The Codemagic release build runs Flutter Dart obfuscation with `--obfuscate` and writes symbol files to `build/obfuscation-symbols` via `--split-debug-info`. The published artifact pattern remains APK-only; symbol files must be retained privately and never uploaded alongside public APKs. They are needed to de-obfuscate production crash stack traces for the exact build.
