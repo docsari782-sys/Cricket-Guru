@@ -43,5 +43,46 @@ https://1.1.1.1/other.m3u8
         self.assertEqual(result["feeds_checked"], 0)
 
 
+    def test_owner_can_manage_feed_registry(self):
+        import tempfile
+        from pathlib import Path
+        from app import main
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = str(Path(directory) / "feeds.sqlite3")
+            with patch.dict(os.environ, {"CRICFY_DB_PATH": db_path, "CRICFY_OWNER_TOKEN": "owner-secret"}):
+                with patch.object(main, "DB_PATH", Path(db_path)):
+                    created = provider_feeds.create_discovery_feed(
+                        provider_feeds.DiscoveryFeedInput(
+                            url="https://1.1.1.1/sports.m3u",
+                            feed_type="m3u", provider="Test Feed", country="BD",
+                        ),
+                        authorization="Bearer owner-secret",
+                    )
+                    feed_id = created["feed"]["feed_id"]
+                    self.assertTrue(created["feed"]["enabled"])
+                    self.assertEqual(len(provider_feeds.list_discovery_feeds(
+                        authorization="Bearer owner-secret")["feeds"]), 1)
+                    updated = provider_feeds.update_discovery_feed(
+                        feed_id, provider_feeds.DiscoveryFeedPatch(enabled=False),
+                        authorization="Bearer owner-secret",
+                    )
+                    self.assertFalse(updated["feed"]["enabled"])
+                    deleted = provider_feeds.delete_discovery_feed(
+                        feed_id, authorization="Bearer owner-secret")
+                    self.assertTrue(deleted["deleted"])
+                    self.assertEqual(provider_feeds.list_discovery_feeds(
+                        authorization="Bearer owner-secret")["feeds"], [])
+
+    def test_feed_url_rejects_secret_query_parameters(self):
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException):
+            provider_feeds._validate_feed_url("https://1.1.1.1/feed.m3u?api_key=secret")
+
+    def test_feed_registry_requires_owner_authentication(self):
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException):
+            provider_feeds.list_discovery_feeds(authorization="Bearer wrong")
+
+
 if __name__ == "__main__":
     unittest.main()
