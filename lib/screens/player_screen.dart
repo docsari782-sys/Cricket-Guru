@@ -33,7 +33,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   Timer? _stablePlaybackTimer;
   Timer? _matchStatusTimer;
   bool _isLiveNow = false;
-  bool _isPreviewPlayback = false;
   Duration? _lastPlaybackPosition;
   DateTime _lastPlaybackProgressAt = DateTime.now();
   DateTime? _lastRecoveryAttemptAt;
@@ -122,7 +121,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       if (_sources.isEmpty && additions.isNotEmpty) {
         _sources = additions;
         _sourceIndex = 0;
-        _isPreviewPlayback = true;
         _attemptedSources.add(_sources.first);
         await _controller.setupDataSource(_buildDataSource(_sources.first));
         _resetPlaybackWatchdog();
@@ -169,7 +167,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _sourceSetupGeneration++;
       try {
         await _controller.setupDataSource(_buildDataSource(liveUrl));
-        _isPreviewPlayback = false;
         _resetPlaybackWatchdog();
         if (mounted) setState(() => _allSourcesFailed = false);
       } catch (_) {
@@ -941,6 +938,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _bufferingTimer?.cancel();
     _playbackWatchdog?.cancel();
     _channelHealthRefreshTimer?.cancel();
+    _matchStatusTimer?.cancel();
     _cancelNetworkRecovery();
     _cancelStablePlaybackReset();
     WidgetsBinding.instance.removeObserver(this);
