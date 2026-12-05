@@ -57,6 +57,11 @@ def ensure_schema() -> None:
           CREATE INDEX IF NOT EXISTS idx_discovered_sources_review
           ON discovered_stream_sources(status,submitted_at DESC)
         """)
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(discovered_stream_sources)")}
+        if "registered_source_id" not in columns:
+            db.execute("ALTER TABLE discovered_stream_sources ADD COLUMN registered_source_id TEXT")
+        if "registered_at" not in columns:
+            db.execute("ALTER TABLE discovered_stream_sources ADD COLUMN registered_at TEXT")
 
 
 class DiscoveredSourceInput(BaseModel):
@@ -218,4 +223,52 @@ def review_discovered_source(
         "status": "accepted" if payload.decision == "accept" else "rejected",
         "stream_registry_changed": False,
         "viewer_eligible": False,
+    }
+
+
+@router.post("/v1/discovery/sources/{discovery_id}/register")
+def register_accepted_discovery_source(
+    discovery_id: str,
+    authorization: str | None = Header(default=None),
+):
+    """Register an Owner-accepted candidate as a disabled-for-playback pending source."""
+    require_owner_access(authorization)
+    ensure_schema()
+    with db_connect() as db:
+        row = db.execute("""
+          SELECT discovery_id,match_id,label,url,status,registered_source_id
+          FROM discovered_stream_sources WHERE discovery_id=?
+        """, (discovery_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Discovered source not found")
+        if row["status"] != "accepted":
+            raise HTTPException(409, "Only Owner-accepted candidates can be registered")
+        if row["registered_source_id"]:
+            return {
+                "ok": True, "match_id": row["match_id"],
+                "source_id": row["registered_source_id"],
+                "already_registered": True, "approved": False,
+                "health": "pending", "viewer_eligible": False,
+            }
+        match = db.execute("SELECT status FROM matches WHERE id=?", (row["match_id"],)).fetchone()
+        if match is None or match["status"] != "live":
+            raise HTTPException(409, "The exact match is no longer live; source was not registered")
+        source_id = "disc_" + row["discovery_id"][:32]
+        stamp = now()
+        db.execute("""
+          INSERT INTO stream_sources
+            (match_id,source_id,label,url,priority,approved,enabled,health,
+             consecutive_failures,updated_at,quality_urls)
+          VALUES(?,?,?,?,100,0,1,'pending',0,?,'{}')
+          ON CONFLICT(match_id,source_id) DO NOTHING
+        """, (row["match_id"], source_id, row["label"], row["url"], stamp))
+        db.execute("""
+          UPDATE discovered_stream_sources
+          SET registered_source_id=?,registered_at=?
+          WHERE discovery_id=? AND status='accepted' AND registered_source_id IS NULL
+        """, (source_id, stamp, discovery_id))
+    return {
+        "ok": True, "match_id": row["match_id"], "source_id": source_id,
+        "already_registered": False, "approved": False,
+        "health": "pending", "viewer_eligible": False,
     }
