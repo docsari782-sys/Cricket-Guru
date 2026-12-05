@@ -1832,10 +1832,10 @@ async def deliver_worker_phase_slow_alert(name: str, elapsed_seconds: int) -> No
     try:
         result = await asyncio.to_thread(
             send_telegram_message,
-            "CRICFY TV — Worker Phase Slow Warning\\n"
-            f"Phase: {name[:100]}\\n"
-            f"Elapsed: {max(0, int(elapsed_seconds))} seconds\\n"
-            f"Warning threshold: {WORKER_PHASE_SLOW_SECONDS} seconds\\n"
+            "CRICFY TV — Worker Phase Slow Warning\n"
+            f"Phase: {name[:100]}\n"
+            f"Elapsed: {max(0, int(elapsed_seconds))} seconds\n"
+            f"Warning threshold: {WORKER_PHASE_SLOW_SECONDS} seconds\n"
             "The phase has not been cancelled. Check Admin Panel → Worker Activity.",
         )
         if not result.get("sent"):
