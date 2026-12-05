@@ -2262,6 +2262,22 @@ async def worker_loop() -> None:
                                 discovery_result.get("rejected", 0),
                             ),
                         )
+                    # Broad web search is an optional provider adapter. Results remain
+                    # Pending and are never registered or published automatically.
+                    from .web_search_discovery import discover_web_candidates
+                    web_discovery_result = await run_worker_phase_resilient(
+                        'web_search_discovery', discover_web_candidates(), {}
+                    )
+                    if web_discovery_result.get("submitted") or web_discovery_result.get("rejected"):
+                        record_event(
+                            "INFO", "web_search_discovery_cycle",
+                            "matches={};results={};submitted={};rejected={}".format(
+                                web_discovery_result.get("matches_checked", 0),
+                                web_discovery_result.get("results_seen", 0),
+                                web_discovery_result.get("submitted", 0),
+                                web_discovery_result.get("rejected", 0),
+                            ),
+                        )
                     # Run the existing trusted finished-match verifier. Its own
                     # verification_checked_at gate enforces the configured retry interval.
                     await run_worker_phase_resilient(
@@ -2616,6 +2632,12 @@ def admin_api_performance():
         "scope": "process_local_since_restart",
         "note": "Metrics are bounded, in-memory diagnostics; they reset on restart and are not distributed or percentile latency measurements.",
     }
+
+
+@app.get("/v1/admin/web-search-discovery", dependencies=[Depends(require_admin)])
+def admin_web_search_discovery_status():
+    from .web_search_discovery import web_search_discovery_status
+    return web_search_discovery_status()
 
 
 @app.get("/v1/security/status")
