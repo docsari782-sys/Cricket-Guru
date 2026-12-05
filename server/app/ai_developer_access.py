@@ -224,3 +224,218 @@ def require_ai_developer_scope(
         )
         _audit(db, row["session_id"], "scope_used", required_scope)
     return {"session_id": row["session_id"], "scopes": scopes}
+
+
+# Streamable HTTP MCP runtime. The runtime deliberately exposes a small,
+# auditable tool surface; it is not a general shell, SQL, or deployment bridge.
+def _mcp_tool_catalog(scopes: list[str]) -> list[dict]:
+    tools = []
+    if "diagnostics_read" in scopes:
+        tools.append({
+            "name": "get_app_diagnostics",
+            "description": "Read sanitized CRICFY TV server and worker diagnostics. Never returns secrets, stream URLs, or private viewer data.",
+            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+        })
+    if "change_proposals" in scopes:
+        tools.append({
+            "name": "submit_change_proposal",
+            "description": "Submit a change request for Owner review. This only stores a proposal; it never changes app data or executes code.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string", "minLength": 5, "maxLength": 120},
+                    "description": {"type": "string", "minLength": 20, "maxLength": 3000},
+                    "affected_area": {"type": "string", "enum": ["viewer_app", "admin_app", "backend", "streaming", "notifications", "security", "other"]},
+                    "risk": {"type": "string", "enum": ["low", "medium", "high"]},
+                },
+                "required": ["title", "description", "affected_area", "risk"],
+                "additionalProperties": False,
+            },
+        })
+    return tools
+
+
+def _mcp_jsonrpc(request_id, result=None, error=None):
+    payload = {"jsonrpc": "2.0", "id": request_id}
+    if error is not None:
+        payload["error"] = error
+    else:
+        payload["result"] = result
+    return payload
+
+
+def _mcp_diagnostics() -> dict:
+    # Import lazily to avoid coupling the access module to app startup.
+    from . import main as app_main
+    worker = app_main.WORKER_STATE
+    db_status = "unknown"
+    try:
+        with app_main.connect() as db:
+            row = db.execute("PRAGMA quick_check").fetchone()
+            db_status = str(row[0]) if row else "unknown"
+    except Exception:
+        db_status = "unavailable"
+    return {
+        "service": "CRICFY TV",
+        "status": "ok" if db_status == "ok" else "degraded",
+        "database_integrity": db_status,
+        "worker": {
+            "running": bool(worker.get("running")),
+            "cycle_count": int(worker.get("cycle_count") or 0),
+            "heartbeat_at": worker.get("heartbeat_at"),
+            "current_phase": worker.get("current_phase"),
+            "last_cycle_at": worker.get("last_cycle_at"),
+        },
+        "access": "temporary_owner_granted_session",
+        "secrets_included": False,
+        "private_viewer_data_included": False,
+    }
+
+
+def _save_change_proposal(arguments: dict, session_id: str) -> dict:
+    import json
+    import uuid
+    title = str(arguments.get("title", "")).strip()
+    description = str(arguments.get("description", "")).strip()
+    area = arguments.get("affected_area")
+    risk = arguments.get("risk")
+    if not 5 <= len(title) <= 120 or not 20 <= len(description) <= 3000:
+        raise ValueError("Title or description length is outside the permitted range")
+    if area not in {"viewer_app", "admin_app", "backend", "streaming", "notifications", "security", "other"}:
+        raise ValueError("Unsupported affected area")
+    if risk not in {"low", "medium", "high"}:
+        raise ValueError("Unsupported risk level")
+    proposal_id = str(uuid.uuid4())
+    now = time.time()
+    with _db() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS ai_runtime_change_proposals (
+              proposal_id TEXT PRIMARY KEY,
+              session_id TEXT NOT NULL,
+              title TEXT NOT NULL,
+              description TEXT NOT NULL,
+              affected_area TEXT NOT NULL,
+              risk TEXT NOT NULL,
+              status TEXT NOT NULL,
+              created_at REAL NOT NULL
+            )
+        """)
+        pending = db.execute(
+            "SELECT COUNT(*) FROM ai_runtime_change_proposals WHERE status='pending_owner_review'"
+        ).fetchone()[0]
+        if pending >= 50:
+            raise ValueError("The Owner review queue is full")
+        db.execute(
+            "INSERT INTO ai_runtime_change_proposals VALUES(?,?,?,?,?,?,?,?)",
+            (proposal_id, session_id, title, description, area, risk, "pending_owner_review", now),
+        )
+        _audit(db, session_id, "change_proposal_created", "proposal_id=" + proposal_id)
+    return {
+        "proposal_id": proposal_id,
+        "status": "pending_owner_review",
+        "executed": False,
+        "message": "Proposal saved for Owner review. No application changes were made.",
+    }
+
+
+@router.get("/v1/ai/developer-access/proposals")
+def list_ai_runtime_proposals(authorization: str | None = Header(default=None)):
+    require_owner_access(authorization)
+    with _db() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS ai_runtime_change_proposals (
+              proposal_id TEXT PRIMARY KEY,
+              session_id TEXT NOT NULL,
+              title TEXT NOT NULL,
+              description TEXT NOT NULL,
+              affected_area TEXT NOT NULL,
+              risk TEXT NOT NULL,
+              status TEXT NOT NULL,
+              created_at REAL NOT NULL
+            )
+        """)
+        rows = db.execute(
+            "SELECT proposal_id,title,description,affected_area,risk,status,created_at "
+            "FROM ai_runtime_change_proposals ORDER BY created_at DESC LIMIT 50"
+        ).fetchall()
+    return {"proposals": [dict(row) for row in rows]}
+
+
+@router.post("/v1/ai/developer-access/mcp")
+async def ai_developer_mcp_runtime(request):
+    """MCP Streamable HTTP endpoint for ChatGPT's remote MCP connector."""
+    import json
+    from fastapi import Request
+    from fastapi.responses import JSONResponse, Response
+
+    if not isinstance(request, Request):
+        raise HTTPException(status_code=400, detail="Invalid MCP request")
+    authorization = request.headers.get("authorization")
+    # MCP initialize and every subsequent tool request require a live AI session.
+    session = None
+    try:
+        session = require_ai_developer_scope(authorization, "diagnostics_read")
+    except HTTPException as diagnostics_error:
+        if diagnostics_error.status_code == 403:
+            session = require_ai_developer_scope(authorization, "change_proposals")
+        else:
+            raise
+
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse(_mcp_jsonrpc(None, error={"code": -32700, "message": "Parse error"}), status_code=400)
+    if not isinstance(payload, dict) or payload.get("jsonrpc") != "2.0" or not isinstance(payload.get("method"), str):
+        return JSONResponse(_mcp_jsonrpc(payload.get("id") if isinstance(payload, dict) else None,
+                                        error={"code": -32600, "message": "Invalid Request"}), status_code=400)
+    method = payload["method"]
+    request_id = payload.get("id")
+    if method.startswith("notifications/"):
+        if method != "notifications/initialized":
+            return Response(status_code=202)
+        return Response(status_code=202)
+    if request_id is None:
+        return Response(status_code=202)
+
+    if method == "initialize":
+        result = {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": {"name": "cricfy-ai-developer-runtime", "version": "1.0.0"},
+            "instructions": "Owner-controlled temporary access only. Tool calls are scope checked. Proposals never execute automatically.",
+        }
+        return JSONResponse(_mcp_jsonrpc(request_id, result=result))
+    if method == "ping":
+        return JSONResponse(_mcp_jsonrpc(request_id, result={}))
+    if method == "tools/list":
+        # Re-check the granted scopes for each request; do not cache permissions.
+        scopes = session["scopes"]
+        return JSONResponse(_mcp_jsonrpc(request_id, result={"tools": _mcp_tool_catalog(scopes)}))
+    if method == "tools/call":
+        params = payload.get("params") if isinstance(payload.get("params"), dict) else {}
+        name = params.get("name")
+        arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
+        try:
+            if name == "get_app_diagnostics":
+                require_ai_developer_scope(authorization, "diagnostics_read")
+                output = _mcp_diagnostics()
+            elif name == "submit_change_proposal":
+                live = require_ai_developer_scope(authorization, "change_proposals")
+                output = _save_change_proposal(arguments, live["session_id"])
+            else:
+                return JSONResponse(_mcp_jsonrpc(request_id, error={"code": -32602, "message": "Unknown tool"}))
+        except HTTPException as exc:
+            return JSONResponse(_mcp_jsonrpc(request_id, error={"code": -32001, "message": str(exc.detail)}))
+        except (ValueError, TypeError) as exc:
+            return JSONResponse(_mcp_jsonrpc(request_id, result={
+                "content": [{"type": "text", "text": str(exc)[:300]}],
+                "isError": True,
+            }))
+        return JSONResponse(_mcp_jsonrpc(request_id, result={
+            "content": [{"type": "text", "text": json.dumps(output, ensure_ascii=False)}],
+            "structuredContent": output,
+            "isError": False,
+        }))
+    return JSONResponse(_mcp_jsonrpc(request_id, error={"code": -32601, "message": "Method not found"}))
+
+
