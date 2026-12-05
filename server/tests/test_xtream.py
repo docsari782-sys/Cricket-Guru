@@ -156,6 +156,28 @@ class XtreamAccountTests(unittest.TestCase):
                 ))
         self.assertEqual(caught.exception.status_code, 422)
 
+    def test_stable_playback_entry_issues_a_fresh_proxy_token(self):
+        import asyncio
+        from unittest.mock import AsyncMock
+        with patch.object(xtream, 'create_proxy_token', side_effect=['first-token', 'second-token']) as issue, patch.object(
+            xtream, 'proxy_xtream_stream', new=AsyncMock(side_effect=['first-response', 'second-response'])
+        ) as proxy:
+            first = asyncio.run(xtream.proxy_xtream_live_entry('77', 'm3u8'))
+            second = asyncio.run(xtream.proxy_xtream_live_entry('77', 'm3u8'))
+        self.assertEqual((first, second), ('first-response', 'second-response'))
+        self.assertEqual(issue.call_count, 2)
+        self.assertEqual([call.args[0] for call in proxy.call_args_list], ['first-token', 'second-token'])
+
+    def test_provider_api_revalidates_dns_before_network_request(self):
+        import asyncio
+        from unittest.mock import AsyncMock
+        with patch.object(xtream, '_load_account', return_value={
+            'server_url': 'https://provider.example', 'username': 'u', 'password': 'p'
+        }), patch.object(xtream, 'validate_public_url', side_effect=HTTPException(422, 'private DNS')) as validate:
+            with self.assertRaises(HTTPException):
+                asyncio.run(xtream._provider_request('get_live_categories'))
+        validate.assert_called_once_with('https://provider.example')
+
     def test_proxy_forwards_only_single_safe_byte_ranges(self):
         self.assertEqual(xtream._proxy_request_headers('bytes=100-199', 'etag-value'), {
             'Range': 'bytes=100-199', 'If-Range': 'etag-value'
