@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import html
 import os
+import secrets
 import sqlite3
 import time
 from pathlib import Path
@@ -62,11 +63,93 @@ def _telegram_db():
           PRIMARY KEY(user_id,command)
         )
     """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS telegram_admin_actions (
+          action_id INTEGER PRIMARY KEY AUTOINCREMENT,
+          confirmation_code TEXT NOT NULL UNIQUE,
+          user_id TEXT NOT NULL,
+          action TEXT NOT NULL,
+          payload TEXT NOT NULL DEFAULT '',
+          created_at REAL NOT NULL,
+          expires_at REAL NOT NULL,
+          consumed_at REAL
+        )
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS telegram_admin_audit (
+          audit_id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id TEXT NOT NULL,
+          action TEXT NOT NULL,
+          result TEXT NOT NULL,
+          details TEXT NOT NULL DEFAULT '',
+          created_at REAL NOT NULL
+        )
+    """)
     return db
 
 
+def create_admin_confirmation(user_id: str, action: str, payload: str = "") -> str:
+    """Create a one-time, user-bound confirmation code valid for 90 seconds."""
+    code = secrets.token_hex(3).upper()
+    current = time.time()
+    with _telegram_db() as db:
+        db.execute("""
+            DELETE FROM telegram_admin_actions
+            WHERE consumed_at IS NOT NULL OR expires_at<?
+        """, (current,))
+        db.execute("""
+            INSERT INTO telegram_admin_actions
+              (confirmation_code,user_id,action,payload,created_at,expires_at)
+            VALUES(?,?,?,?,?,?)
+        """, (code, user_id, action, payload[:180], current, current + 90))
+    return code
+
+
+def consume_admin_confirmation(user_id: str, code: str) -> dict[str, Any] | None:
+    current = time.time()
+    with _telegram_db() as db:
+        row = db.execute("""
+            SELECT action,payload FROM telegram_admin_actions
+            WHERE confirmation_code=? AND user_id=? AND consumed_at IS NULL
+              AND expires_at>=?
+        """, (code.upper(), user_id, current)).fetchone()
+        if row is None:
+            return None
+        changed = db.execute("""
+            UPDATE telegram_admin_actions SET consumed_at=?
+            WHERE confirmation_code=? AND user_id=? AND consumed_at IS NULL
+        """, (current, code.upper(), user_id)).rowcount
+        if changed != 1:
+            return None
+        return {"action": row["action"], "payload": row["payload"]}
+
+
+def record_admin_audit(user_id: str, action: str, result: str, details: str = "") -> None:
+    with _telegram_db() as db:
+        db.execute("""
+            INSERT INTO telegram_admin_audit(user_id,action,result,details,created_at)
+            VALUES(?,?,?,?,?)
+        """, (user_id, action[:80], result[:40], details[:300], time.time()))
+        db.execute("""
+            DELETE FROM telegram_admin_audit
+            WHERE audit_id NOT IN (
+              SELECT audit_id FROM telegram_admin_audit
+              ORDER BY audit_id DESC LIMIT 2000
+            )
+        """)
+
+
+def recent_admin_audit(limit: int = 8) -> list[dict[str, Any]]:
+    with _telegram_db() as db:
+        rows = db.execute("""
+            SELECT user_id,action,result,details,created_at
+            FROM telegram_admin_audit ORDER BY audit_id DESC LIMIT ?
+        """, (min(max(limit, 1), 20),)).fetchall()
+    return [dict(row) for row in rows]
+
+
 async def poll_telegram_commands(
-    handler: Callable[[str], Awaitable[str]],
+    handler: Callable[[str, str], Awaitable[str]],
     limit: int = 20,
 ) -> dict[str, Any]:
     """Poll only the configured destination chat and explicitly allowed Telegram user IDs."""
@@ -131,7 +214,7 @@ async def poll_telegram_commands(
                             else:
                                 permitted = False
                                 remaining = max(1, int(cooldown - (current_time - last_run)))
-                        response_text = (await handler(command_text[:200]) if permitted
+                        response_text = (await handler(command_text[:200], user_id) if permitted
                                          else f"Command rate limit: wait {remaining}s before using {command}.")
                         if response_text:
                             sent = await client.post(
