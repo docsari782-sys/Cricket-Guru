@@ -212,6 +212,90 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
         self.assertEqual(primary["feedback_stalled"], 1)
         self.assertEqual(report["stored_priorities_changed"], False)
 
+    def test_reliability_alerts_are_deduplicated_and_recommend_same_match_backups(self):
+        with streams.db_connect() as db:
+            db.execute("""
+                UPDATE stream_sources SET health='unhealthy',consecutive_failures=3,
+                  last_error='HTTP 503' WHERE match_id='match-A' AND source_id='primary'
+            """)
+            db.execute("""
+                UPDATE stream_sources SET approved=0
+                WHERE match_id='match-A' AND source_id='backup-weak'
+            """)
+            for index in range(5):
+                db.execute("""
+                    INSERT INTO playback_feedback
+                    (match_id,source_id,event,error_code,created_at)
+                    VALUES('match-A','primary','failed','network_timeout',?)
+                """, (datetime.now(timezone.utc).isoformat(),))
+            for index in range(2):
+                db.execute("""
+                    INSERT INTO playback_runtime_events
+                    (match_id,source_id,event,detail_code,created_at)
+                    VALUES('match-A','primary','retry_exhausted','',?)
+                """, (datetime.now(timezone.utc).isoformat(),))
+        first = streams.check_stream_reliability_alerts()
+        second = streams.check_stream_reliability_alerts()
+        self.assertEqual(first["checked_sources"], 4)
+        self.assertGreaterEqual(first["alerts_created_or_updated"], 1)
+        self.assertGreaterEqual(second["alerts_created_or_updated"], 1)
+        report = streams.list_reliability_alerts(
+            status="open", limit=100,
+            authorization="Bearer integration-test-token",
+        )
+        alerts = report["alerts"]
+        unhealthy = next(item for item in alerts
+                         if item["match_id"] == "match-A"
+                         and item["source_id"] == "primary"
+                         and item["alert_type"] == "probe_unhealthy")
+        self.assertEqual(unhealthy["severity"], "critical")
+        self.assertEqual(
+            [item["source_id"] for item in unhealthy["recommendations"]],
+            ["backup-good"],
+        )
+        dedupe_keys = [item["dedupe_key"] for item in alerts]
+        self.assertEqual(len(dedupe_keys), len(set(dedupe_keys)))
+        self.assertFalse(any(item["match_id"] == "match-B"
+                             and item["source_id"] == "primary" for item in alerts))
+
+    def test_reliability_alert_acknowledgement_and_auto_resolution(self):
+        with streams.db_connect() as db:
+            db.execute("""
+                UPDATE stream_sources SET health='unhealthy',consecutive_failures=3
+                WHERE match_id='match-A' AND source_id='primary'
+            """)
+        streams.check_stream_reliability_alerts()
+        report = streams.list_reliability_alerts(
+            status="open", limit=100,
+            authorization="Bearer integration-test-token",
+        )
+        alert = next(item for item in report["alerts"]
+                     if item["match_id"] == "match-A" and item["source_id"] == "primary")
+        acknowledged = streams.acknowledge_reliability_alert(
+            alert["alert_id"], authorization="Bearer integration-test-token",
+        )
+        self.assertEqual(acknowledged["status"], "acknowledged")
+        with streams.db_connect() as db:
+            db.execute("""
+                UPDATE stream_sources SET health='healthy',consecutive_failures=0
+                WHERE match_id='match-A' AND source_id='primary'
+            """)
+        streams.check_stream_reliability_alerts()
+        resolved = streams.list_reliability_alerts(
+            status="resolved", limit=100,
+            authorization="Bearer integration-test-token",
+        )
+        self.assertTrue(any(item["alert_id"] == alert["alert_id"] for item in resolved["alerts"]))
+
+    def test_reliability_alert_endpoints_require_admin_authentication(self):
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException) as raised:
+            streams.list_reliability_alerts(status="open", authorization=None)
+        self.assertEqual(raised.exception.status_code, 401)
+        with self.assertRaises(HTTPException) as raised:
+            streams.acknowledge_reliability_alert("missing", authorization=None)
+        self.assertEqual(raised.exception.status_code, 401)
+
     def test_match_recovery_report_rejects_unknown_match(self):
         from fastapi import HTTPException
         with self.assertRaises(HTTPException) as raised:
