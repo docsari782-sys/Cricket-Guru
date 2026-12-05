@@ -148,6 +148,9 @@ class AIGatewayTests(unittest.TestCase):
                     "Bearer owner-ai-secret",
                 )
         import asyncio
+        from app import approvals
+        with approvals._db() as db:
+            db.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)")
         result = asyncio.run(run())
         self.assertEqual(result["status"], "pending_owner_approval")
         self.assertFalse(result["executed"])
