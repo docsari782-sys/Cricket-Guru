@@ -367,10 +367,10 @@ class StreamSourceService {
 
   static Future<Map<String, dynamic>> fetchRecoveryPerformance({
     required String adminToken,
-    int hours = 24,
+    int hours = 12,
   }) async {
-    if (hours < 1 || hours > 168) {
-      throw ArgumentError.value(hours, 'hours', 'Must be between 1 and 168.');
+    if (hours < 1 || hours > 12) {
+      throw ArgumentError.value(hours, 'hours', 'Must be between 1 and 12.');
     }
     final uri = _endpoint('/v1/streams/recovery-performance?hours=$hours');
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
@@ -397,10 +397,10 @@ class StreamSourceService {
 
   static Future<Map<String, dynamic>> fetchFailureAnalytics({
     required String adminToken,
-    int hours = 24,
+    int hours = 12,
   }) async {
-    if (hours < 1 || hours > 168) {
-      throw ArgumentError.value(hours, 'hours', 'Must be between 1 and 168.');
+    if (hours < 1 || hours > 12) {
+      throw ArgumentError.value(hours, 'hours', 'Must be between 1 and 12.');
     }
     final uri = _endpoint('/v1/streams/failure-analytics?hours=$hours');
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
@@ -455,10 +455,10 @@ class StreamSourceService {
   static Future<Map<String, dynamic>> fetchMatchRecoveryQualityReport({
     required String matchId,
     required String adminToken,
-    int hours = 24,
+    int hours = 12,
   }) async {
-    if (hours < 1 || hours > 168) {
-      throw ArgumentError.value(hours, 'hours', 'Must be between 1 and 168.');
+    if (hours < 1 || hours > 12) {
+      throw ArgumentError.value(hours, 'hours', 'Must be between 1 and 12.');
     }
     final uri = _endpoint(
       '/v1/matches/${Uri.encodeComponent(matchId)}/streams/recovery-report?hours=$hours',
@@ -491,10 +491,10 @@ class StreamSourceService {
   static Future<Map<String, dynamic>> fetchMatchQualityComparison({
     required String matchId,
     required String adminToken,
-    int hours = 24,
+    int hours = 12,
   }) async {
-    if (hours < 1 || hours > 168) {
-      throw ArgumentError.value(hours, 'hours', 'Must be between 1 and 168');
+    if (hours < 1 || hours > 12) {
+      throw ArgumentError.value(hours, 'hours', 'Must be between 1 and 12');
     }
     final uri = _endpoint(
       '/v1/matches/${Uri.encodeComponent(matchId)}/streams/quality-comparison?hours=$hours',
