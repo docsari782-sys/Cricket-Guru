@@ -634,6 +634,115 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     link.dispose();
   }
 
+  Future<void> _showAppConfigEditor() async {
+    if (_streamAdminToken.isEmpty) {
+      _showSnackBar('Connect to the server before editing app configuration.', Colors.orange);
+      return;
+    }
+    final appName = TextEditingController(text: 'CRICFY TV');
+    final homeMessage = TextEditingController();
+    final maintenanceMessage = TextEditingController();
+    bool maintenanceEnabled = false;
+    bool busy = true;
+    String? errorText;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          Future<void> load() async {
+            try {
+              final data = await StreamSourceService.fetchAppConfig();
+              appName.text = data['app_name'] as String;
+              homeMessage.text = data['home_message'] as String;
+              maintenanceMessage.text = data['maintenance_message'] as String;
+              setDialogState(() {
+                maintenanceEnabled = data['maintenance_enabled'] == true;
+                busy = false;
+                errorText = null;
+              });
+            } catch (error) {
+              setDialogState(() { busy = false; errorText = error.toString(); });
+            }
+          }
+          if (busy && errorText == null && appName.text == 'CRICFY TV' &&
+              homeMessage.text.isEmpty && maintenanceMessage.text.isEmpty) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (dialogContext.mounted) load();
+            });
+          }
+          return AlertDialog(
+            backgroundColor: const Color(0xFF1c222d),
+            title: const Text('Remote App Configuration',
+              style: TextStyle(color: Colors.amber)),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  _streamField(appName, 'App name (max 40)'),
+                  _streamField(homeMessage, 'Home Screen message (max 160)', maxLines: 2),
+                  const Divider(color: Colors.white24),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Show maintenance notice',
+                      style: TextStyle(color: Colors.white)),
+                    subtitle: const Text('Displays a notice only; it does not block the app.',
+                      style: TextStyle(color: Colors.white54, fontSize: 11)),
+                    value: maintenanceEnabled,
+                    activeColor: Colors.amber,
+                    onChanged: busy ? null : (value) =>
+                      setDialogState(() => maintenanceEnabled = value),
+                  ),
+                  _streamField(maintenanceMessage,
+                    'Maintenance notice (required when enabled)', maxLines: 2),
+                  if (errorText != null)
+                    Text(errorText!, style: const TextStyle(color: Colors.redAccent)),
+                ]),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: busy ? null : () {
+                  setDialogState(() { busy = true; errorText = null; });
+                  load();
+                },
+                child: const Text('Reload'),
+              ),
+              TextButton(
+                onPressed: busy ? null : () => Navigator.pop(dialogContext),
+                child: const Text('Close'),
+              ),
+              ElevatedButton(
+                onPressed: busy ? null : () async {
+                  setDialogState(() { busy = true; errorText = null; });
+                  try {
+                    await StreamSourceService.updateAppConfig(
+                      adminToken: _streamAdminToken,
+                      appName: appName.text,
+                      homeMessage: homeMessage.text,
+                      maintenanceEnabled: maintenanceEnabled,
+                      maintenanceMessage: maintenanceMessage.text,
+                    );
+                    if (dialogContext.mounted) Navigator.pop(dialogContext);
+                    if (mounted) _showSnackBar('Remote app configuration saved.', Colors.green);
+                  } catch (error) {
+                    setDialogState(() { busy = false; errorText = error.toString(); });
+                  }
+                },
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
+                child: Text(busy ? 'Working...' : 'Save',
+                  style: const TextStyle(color: Colors.black)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    appName.dispose();
+    homeMessage.dispose();
+    maintenanceMessage.dispose();
+  }
+
   Future<void> _showPushNotificationComposer() async {
     if (_streamAdminToken.isEmpty) {
       _showSnackBar('Connect to the server before sending notifications.', Colors.orange);
@@ -2725,6 +2834,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     ],
                   ),
                   const Divider(color: Colors.white10, height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _showAppConfigEditor,
+                      icon: const Icon(Icons.tune, color: Colors.amber),
+                      label: const Text('Remote App Configuration',
+                        style: TextStyle(color: Colors.amber)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
