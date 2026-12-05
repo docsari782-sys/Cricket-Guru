@@ -272,7 +272,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
             ).json()["result"]["tools"]
             self.assertEqual(
                 {item["name"] for item in catalog},
-                {"list_repository_files", "read_repository_file"},
+                {"list_repository_files", "read_repository_file", "submit_repository_finding"},
             )
             with patch.object(
                 access, "_list_public_repository_files",
