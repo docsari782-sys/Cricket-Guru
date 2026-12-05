@@ -298,7 +298,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         ]
         for item in status["reports"][:5]:
             lines.append(f"{item['report_date']} — {item['status']} — attempts {item['attempts']}")
-        return "\\n".join(lines)[:3900]
+        return "\n".join(lines)[:3900]
     if command == "/daily_report":
         if len(parts) > 2:
             return "Usage: /daily_report [YYYY-MM-DD]"
