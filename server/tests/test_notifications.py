@@ -56,6 +56,32 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(result["message_id"], "projects/test/messages/1")
         self.assertEqual(len(notifications.list_notifications()["notifications"]), 1)
 
+    def test_upcoming_to_live_status_alert_is_deduplicated(self):
+        first = notifications.publish_match_status_change(
+            "match-live", "Bangladesh vs India", "upcoming", "live", "2026-12-05T12:00:00+00:00"
+        )
+        duplicate = notifications.publish_match_status_change(
+            "match-live", "Bangladesh vs India", "upcoming", "live", "2026-12-05T12:00:00+00:00"
+        )
+        self.assertTrue(first["published"])
+        self.assertFalse(duplicate["published"])
+        feed = notifications.list_notifications()
+        self.assertEqual(len(feed["notifications"]), 1)
+        self.assertEqual(feed["notifications"][0]["title"], "MATCH LIVE: Bangladesh vs India")
+
+    def test_live_to_finished_status_alert_and_unsupported_transition(self):
+        result = notifications.publish_match_status_change(
+            "match-finished", "Bangladesh vs India", "live", "finished", "2026-12-05T13:00:00+00:00"
+        )
+        ignored = notifications.publish_match_status_change(
+            "match-other", "Bangladesh vs India", "upcoming", "finished", "2026-12-05T13:00:00+00:00"
+        )
+        self.assertTrue(result["published"])
+        self.assertEqual(ignored["reason"], "transition_not_notifiable")
+        feed = notifications.list_notifications()
+        self.assertEqual(len(feed["notifications"]), 1)
+        self.assertEqual(feed["notifications"][0]["title"], "MATCH FINISHED: Bangladesh vs India")
+
     def test_score_update_publishes_inbox_and_deduplicates_repeats(self):
         teams = [
             {"team_name": "Bangladesh", "score": "100/2", "overs": "12.0"},
