@@ -263,6 +263,7 @@ async def handle_telegram_admin_command(raw_text: str) -> str:
             "/status — Automation worker status\n"
             "/matches — Live and upcoming match summary\n"
             "/alerts — Open source reliability alerts\n"
+            "/channels — Country channel health summary\n"
             "/check — Run live source and reliability checks now"
         )
     if command == "/status":
@@ -296,6 +297,34 @@ async def handle_telegram_admin_command(raw_text: str) -> str:
         if not live and not upcoming:
             lines.append("No live or upcoming matches are currently registered.")
         return "\n".join(lines)[:3800]
+    if command == "/channels":
+        try:
+            from .channels import db_connect as channel_db_connect, ensure_schema as ensure_channel_schema
+            ensure_channel_schema()
+            with channel_db_connect() as db:
+                totals = db.execute("""
+                    SELECT COUNT(*) AS total,
+                      SUM(CASE WHEN enabled=1 THEN 1 ELSE 0 END) AS enabled,
+                      SUM(CASE WHEN enabled=0 THEN 1 ELSE 0 END) AS disabled
+                    FROM channels
+                """).fetchone()
+                health = db.execute("""
+                    SELECT health,COUNT(DISTINCT channel_id) AS channels
+                    FROM channel_stream_health
+                    GROUP BY health
+                """).fetchall()
+            counts = {row["health"]: row["channels"] for row in health}
+            return (
+                "CRICFY TV Channel Health\\n"
+                f"Total channels: {totals['total'] or 0}\\n"
+                f"Enabled: {totals['enabled'] or 0} | Disabled: {totals['disabled'] or 0}\\n"
+                f"Healthy: {counts.get('healthy', 0)}\\n"
+                f"Degraded: {counts.get('degraded', 0)}\\n"
+                f"Unhealthy: {counts.get('unhealthy', 0)}\\n"
+                f"Pending/unreported: {max(0, (totals['enabled'] or 0) - sum(counts.values()))}"
+            )
+        except sqlite3.Error:
+            return "Channel health data is temporarily unavailable."
     if command == "/alerts":
         try:
             from .streams import db_connect, ensure_feedback_schema
