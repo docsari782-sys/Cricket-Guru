@@ -58,19 +58,22 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
             self.assertEqual(status["access_mode"], "full_project_access")
 
     def test_mcp_authentication_does_not_probe_or_deny_unrequested_scopes(self):
-        grant = self._grant(["repository_review"])
-        response = self.client.post(
-            "/v1/ai/developer-access/mcp",
-            headers={"Authorization": "Bearer " + grant["credential"]},
-            json={"jsonrpc": "2.0", "id": 8, "method": "initialize", "params": {}},
-        )
-        self.assertEqual(response.status_code, 200)
-        with access._db() as db:
-            events = [row["event"] for row in db.execute(
-                "SELECT event FROM ai_developer_access_audit ORDER BY created_at"
-            ).fetchall()]
-        self.assertIn("session_authenticated", events)
-        self.assertNotIn("scope_denied", events)
+        with patch.dict(os.environ, {
+            "CRICFY_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"
+        }):
+            grant = self._grant(["repository_review"])
+            response = self.client.post(
+                "/v1/ai/developer-access/mcp",
+                headers={"Authorization": "Bearer " + grant["credential"]},
+                json={"jsonrpc": "2.0", "id": 8, "method": "initialize", "params": {}},
+            )
+            self.assertEqual(response.status_code, 200)
+            with access._db() as db:
+                events = [row["event"] for row in db.execute(
+                    "SELECT event FROM ai_developer_access_audit ORDER BY created_at"
+                ).fetchall()]
+            self.assertIn("session_authenticated", events)
+            self.assertNotIn("scope_denied", events)
 
     def test_mcp_initialize_and_scoped_tool_catalog(self):
         grant = self._grant(["diagnostics_read", "change_proposals"])
