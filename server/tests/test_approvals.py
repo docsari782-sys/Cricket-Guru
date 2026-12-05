@@ -277,7 +277,9 @@ class ApprovalTests(unittest.TestCase):
 
     def test_discovery_accept_and_register_keep_source_unapproved(self):
         self._create_match_for_ai_action()
-        from app import discovery
+        from app import discovery, main
+        previous_db_path = main.DB_PATH
+        main.DB_PATH = Path(os.environ["CRICFY_DB_PATH"])
         discovery.ensure_schema()
         discovery_id = "a" * 32
         with approvals._db() as db:
@@ -312,6 +314,7 @@ class ApprovalTests(unittest.TestCase):
         self.assertEqual(tuple(source), (0, "pending"))
         self.assertEqual(candidate["status"], "accepted")
         self.assertTrue(candidate["registered_source_id"])
+        main.DB_PATH = previous_db_path
 
     def test_cancelled_proposal_cannot_be_approved(self):
         result = approvals.propose_action(
