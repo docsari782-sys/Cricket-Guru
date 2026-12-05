@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
 from app import main
 
@@ -85,6 +86,20 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
         refreshed = main.viewer_matches()
         self.assertEqual(len(refreshed["matches"]), 4)
 
+
+
+    def test_catalogue_emits_etag_and_supports_not_modified(self):
+        client = TestClient(main.app)
+        first = client.get("/v1/matches?limit=2")
+        self.assertEqual(first.status_code, 200)
+        self.assertIn("ETag", first.headers)
+        self.assertIn("max-age=3", first.headers.get("cache-control", ""))
+        second = client.get(
+            "/v1/matches?limit=2",
+            headers={"If-None-Match": first.headers["ETag"]},
+        )
+        self.assertEqual(second.status_code, 304)
+        self.assertEqual(second.headers["ETag"], first.headers["ETag"])
 
     def test_announcement_defaults_to_disabled(self):
         result = main.public_announcement()
