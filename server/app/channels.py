@@ -16,6 +16,7 @@ import httpx
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from .database import connect_sqlite
 from .media_probe import probe_http_media
 
 DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
@@ -27,9 +28,7 @@ router = APIRouter()
 
 
 def db_connect():
-    db = sqlite3.connect(DB_PATH, timeout=20)
-    db.row_factory = sqlite3.Row
-    return db
+    return connect_sqlite(DB_PATH, timeout=20)
 
 
 def now() -> str:
