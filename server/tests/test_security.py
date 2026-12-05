@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 
-from app import security
+from app import main, security
 
 
 class OwnerSecurityTests(unittest.TestCase):
@@ -40,6 +40,12 @@ class OwnerSecurityTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as caught:
             security.require_owner_access("Bearer owner-secret")
         self.assertEqual(caught.exception.status_code, 423)
+
+    def test_security_status_endpoint_remains_available_during_emergency_lock(self):
+        security.set_emergency_lock(True)
+        status = main.security_status("Bearer owner-secret")
+        self.assertTrue(status["owner_only"])
+        self.assertTrue(status["emergency_lock"])
 
     def test_owner_can_authenticate_to_recover_during_lock(self):
         security.set_emergency_lock(True)
