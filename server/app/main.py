@@ -63,6 +63,11 @@ WORKER_STATE = {
     "heartbeat_at": None,
     "started_at": None,
     "restart_count": 0,
+    "current_phase": None,
+    "last_phase": None,
+    "last_phase_duration_ms": None,
+    "phase_durations_ms": {},
+    "phase_errors": {},
 }
 
 
@@ -148,7 +153,7 @@ def restore_database_backup(backup_id: str) -> dict:
     return {"ok": True, "restored_backup_id": backup_id, "pre_restore_backup_id": safety["backup_id"]}
 
 
-def maybe_create_daily_database_backup() -> dict | None:
+def await run_worker_phase('database_backup', asyncio.to_thread(maybe_create_daily_database_backup)) -> dict | None:
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     if get_setting("last_automatic_backup_day", "") == day:
         return None
@@ -1284,7 +1289,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         safe_value = f"{len(value)} backup URL(s)" if field == "backup_urls" else "new value"
         return f"CONFIRMATION REQUIRED\\nEdit channel {channel_id}: {field} ({safe_value}).\\nSend /confirm {code} within 90 seconds."
     if command == "/channel_check":
-        result = await check_channel_sources()
+        result = await run_worker_phase('channel_health', check_channel_sources())
         return (
             "Country Channel Health Check completed.\n"
             f"Channels scanned: {result.get('channels_checked', 0)}\n"
@@ -1313,7 +1318,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             ]
         )[:3800]
     if command == "/check":
-        await check_live_sources()
+        await run_worker_phase('live_source_health', check_live_sources())
         await check_channel_sources()
         result = check_stream_reliability_alerts()
         return (
@@ -1534,6 +1539,38 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
     return "Unknown command. Send /help to see available commands."
 
 
+async def run_worker_phase(name: str, operation):
+    """Run one bounded worker phase while keeping its heartbeat fresh."""
+    started = time.monotonic()
+    WORKER_STATE["current_phase"] = name
+    WORKER_STATE["heartbeat_at"] = utc_now()
+    task = asyncio.ensure_future(operation)
+    try:
+        while True:
+            done, _ = await asyncio.wait({task}, timeout=15)
+            if done:
+                result = task.result()
+                WORKER_STATE.get("phase_errors", {}).pop(name, None)
+                return result
+            WORKER_STATE["heartbeat_at"] = utc_now()
+    except Exception as exc:
+        WORKER_STATE.setdefault("phase_errors", {})[name] = type(exc).__name__
+        raise
+    finally:
+        if not task.done():
+            task.cancel()
+        duration = int((time.monotonic() - started) * 1000)
+        durations = WORKER_STATE.setdefault("phase_durations_ms", {})
+        durations[name] = duration
+        if len(durations) > 20:
+            for old_name in list(durations)[:-20]:
+                durations.pop(old_name, None)
+        WORKER_STATE["last_phase"] = name
+        WORKER_STATE["last_phase_duration_ms"] = duration
+        WORKER_STATE["current_phase"] = None
+        WORKER_STATE["heartbeat_at"] = utc_now()
+
+
 async def worker_loop() -> None:
     logger.info("CRICFY automation worker started")
     WORKER_STATE["running"] = True
@@ -1546,7 +1583,7 @@ async def worker_loop() -> None:
             try:
                 # Retention cleanup must continue even if automation is stopped
                 # or maintenance mode is enabled.
-                await automation_cycle()
+                await run_worker_phase('retention_cleanup', automation_cycle())
                 if get_setting("bot_enabled", "1") == "1" and get_setting("maintenance_mode", "0") != "1":
                     started = time.monotonic()
                     WORKER_STATE["cycle_started_at"] = utc_now()
@@ -1554,7 +1591,7 @@ async def worker_loop() -> None:
                     # Candidates enter the pending queue; none become player-eligible.
                     try:
                         from .provider_feeds import discover_from_configured_feeds
-                        discovery_result = await discover_from_configured_feeds()
+                        discovery_result = await run_worker_phase('configured_feed_discovery', discover_from_configured_feeds())
                         if discovery_result.get("submitted") or discovery_result.get("rejected"):
                             record_event(
                                 "INFO", "configured_source_discovery_cycle",
@@ -1569,17 +1606,17 @@ async def worker_loop() -> None:
                     # Run the existing trusted finished-match verifier. Its own
                     # verification_checked_at gate enforces the configured retry interval.
                     try:
-                        await verify_pending_matches()
+                        await run_worker_phase('finished_match_verification', verify_pending_matches())
                     except Exception:
                         logger.exception("Trusted finished-match verification cycle failed")
                     await check_live_sources()
-                    readiness = monitor_pre_match_readiness()
+                    readiness = await run_worker_phase('pre_match_readiness', asyncio.to_thread(monitor_pre_match_readiness))
                     if readiness.get('matches_examined'):
                         record_event(
                             'INFO', 'pre_match_readiness_cycle',
                             f"matches={readiness['matches_examined']};alerts={readiness['alerts_queued']}",
                         )
-                    await check_stream_reliability_alerts()
+                    await run_worker_phase('stream_reliability_alerts', check_stream_reliability_alerts())
                     await check_channel_sources()
                     WORKER_STATE["cycle_count"] += 1
                     WORKER_STATE["last_cycle_at"] = utc_now()
@@ -1596,17 +1633,17 @@ async def worker_loop() -> None:
                     record_event("ERROR", "database_backup_failed", "Automatic daily backup failed")
                 # Daily reporting is independent of the Automation Bot toggle, but still
                 # requires this server worker process to be running.
-                readiness_delivery = dispatch_pre_match_readiness_alerts()
+                readiness_delivery = await run_worker_phase('pre_match_alert_delivery', asyncio.to_thread(dispatch_pre_match_readiness_alerts))
                 if readiness_delivery.get('sent') or readiness_delivery.get('failed'):
                     record_event('INFO', 'pre_match_readiness_telegram_delivery',
                                  f"sent={readiness_delivery.get('sent', 0)};failed={readiness_delivery.get('failed', 0)}")
-                daily_report_queue = queue_daily_telegram_recovery_report()
-                daily_report_delivery = dispatch_pending_telegram_daily_reports()
+                daily_report_queue = await run_worker_phase('daily_report_queue', asyncio.to_thread(queue_daily_telegram_recovery_report))
+                daily_report_delivery = await run_worker_phase('daily_report_delivery', asyncio.to_thread(dispatch_pending_telegram_daily_reports))
                 if daily_report_queue.get("queued") or daily_report_delivery.get("telegram_daily_reports_sent"):
                     record_event("INFO", "telegram_daily_recovery_report",
                                  f"queued={daily_report_queue.get('queued')};sent={daily_report_delivery.get('telegram_daily_reports_sent', 0)}")
                 # Keep Telegram polling active so an Admin can reverse Stop/Maintenance.
-                telegram_poll = await poll_telegram_commands(handle_telegram_admin_command)
+                telegram_poll = await run_worker_phase('telegram_poll', poll_telegram_commands(handle_telegram_admin_command))
                 WORKER_STATE["telegram_commands_processed"] = telegram_poll.get("commands_processed", 0)
             except asyncio.CancelledError:
                 raise
@@ -1674,6 +1711,11 @@ def worker_health_snapshot(now: datetime | None = None) -> dict:
         "stale_after_seconds": stale_after,
         "restart_count": int(WORKER_STATE.get("restart_count", 0)),
         "started_at": WORKER_STATE.get("started_at"),
+        "current_phase": WORKER_STATE.get("current_phase"),
+        "last_phase": WORKER_STATE.get("last_phase"),
+        "last_phase_duration_ms": WORKER_STATE.get("last_phase_duration_ms"),
+        "phase_durations_ms": dict(WORKER_STATE.get("phase_durations_ms", {})),
+        "phase_errors": dict(WORKER_STATE.get("phase_errors", {})),
     }
 
 
@@ -1958,6 +2000,10 @@ def bot_status():
         "cycle_started_at": WORKER_STATE["cycle_started_at"],
         "last_cycle_at": last_cycle_at,
         "last_cycle_duration_ms": WORKER_STATE["last_cycle_duration_ms"],
+        "worker_phase": WORKER_STATE.get("current_phase"),
+        "last_worker_phase": WORKER_STATE.get("last_phase"),
+        "last_worker_phase_duration_ms": WORKER_STATE.get("last_phase_duration_ms"),
+        "worker_phase_durations_ms": dict(WORKER_STATE.get("phase_durations_ms", {})),
         "seconds_since_last_cycle": seconds_since_last_cycle,
         "last_error": WORKER_STATE["last_error"],
         "telegram": telegram_status(),
