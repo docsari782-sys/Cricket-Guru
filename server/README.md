@@ -298,3 +298,16 @@ python -m unittest discover -s tests -v
 ```
 
 These checks improve detection of broken HLS/DASH manifests but are not a substitute for device playback tests, segment-by-segment validation, or a real decoder.
+
+
+## Player-to-server recovery integration contract tests
+
+Run the focused API integration checks from the `server` directory:
+
+```bash
+python -m unittest discover -s tests -p 'test_player_server_recovery_integration.py' -v
+```
+
+The test module creates an isolated SQLite database and exercises the actual playback-feedback and viewer-source route functions. It checks that a Player-style failure report is stored against the exact match/source pair, unknown cross-match source IDs are rejected, exact-match feedback influences only that match's healthy-source ordering, and viewer telemetry does not mutate approval, enablement, stored priority, or probe health.
+
+These are server-side API contract tests. They do not execute Flutter/Dart code, emulate BetterPlayer decoder events, prove that a backup URL plays on a device, or measure a seamless switch. Complete end-to-end validation still requires Flutter tests or a device build plus controlled staging streams and network fault injection.
