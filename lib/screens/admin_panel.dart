@@ -4,6 +4,7 @@ import '../services/stream_source_service.dart';
 import 'channel_manager_screen.dart';
 import 'admin_ai_assistant_screen.dart';
 import 'discovery_feed_manager_screen.dart';
+import 'discovery_review_screen.dart';
 
 class AdminPanelScreen extends StatefulWidget {
   const AdminPanelScreen({super.key});
@@ -2133,6 +2134,23 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 13),
                       ),
                     ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const DiscoveryReviewScreen()),
+                      ),
+                      icon: const Icon(Icons.fact_check, color: Colors.amber),
+                      label: const Text('Review Discovered Sources',
+                          style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: Colors.amber),
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                      ),
+                    ),
+                  ),
                   ),
                 ],
               ),
