@@ -62,3 +62,6 @@ Built with Flutter.
 - When all approved playback sources fail, the existing retry loop now uses bounded exponential backoff (30s, 60s, 120s, 240s, then max 300s) instead of retrying the full source list every 30 seconds indefinitely. A 45-second stable playback period resets the backoff. Manual retry remains immediate, and retry is not started concurrently with stall recovery.
 
 - The existing Player failover now deduplicates exact source URLs when loading Preview/Live/Channel candidates, retrying, or refreshing an exhausted list. If multiple provider source IDs point to the same URL, that URL is attempted only once per retry cycle; the first occurrence retains the provider's priority order.
+
+
+- Server stream health checks now probe an exact duplicate URL once per match in both scheduled worker checks and the Owner's manual recheck. Each registered source ID still receives its own health state, consecutive-failure count, health history and recovery notification; URLs shared across different matches remain separate probe groups.
