@@ -24,6 +24,7 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
   String? _error;
   bool _busy = false;
   List<Map<String, dynamic>> _requests = [];
+  Map<String, dynamic>? _operations;
   Map<String, dynamic>? _proposal;
 
   @override
@@ -108,7 +109,28 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
         : []);
   }
 
-  Future<void> _loadRequests() => _run(_refreshRequests);
+  Future<void> _refreshOperations() async {
+    final results = await Future.wait([
+      _request('/v1/bot/status'),
+      _request('/v1/streams/health-summary'),
+      _request('/v1/streams/recovery-performance?hours=12'),
+      _request('/v1/streams/reliability-alerts?status=open&limit=20'),
+      _request('/v1/telegram/status'),
+    ]);
+    if (!mounted) return;
+    setState(() => _operations = {
+      'bot': results[0],
+      'streams': results[1],
+      'recovery': results[2],
+      'alerts': results[3],
+      'telegram': results[4],
+    });
+  }
+
+  Future<void> _loadRequests() => _run(() async {
+    await _refreshRequests();
+    await _refreshOperations();
+  });
 
   Future<void> _propose() => _run(() async {
     if (_reason.text.trim().length < 5) {
@@ -177,6 +199,41 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
                   style: TextStyle(color: Colors.white54, fontSize: 11)),
               const SizedBox(height: 8),
               _button('Load Approval Requests', Icons.sync, _loadRequests),
+            ]),
+          ),
+          const SizedBox(height: 14),
+          _panel(
+            'Live Operations Overview (Read-only)',
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _button('Refresh Server, Stream & Telegram Status', Icons.monitor_heart,
+                  _loadRequests),
+              if (_operations == null)
+                const Padding(
+                  padding: EdgeInsets.only(top: 10),
+                  child: Text('Owner token দিয়ে Load Approval Requests চাপলে operational summary আসবে।',
+                      style: TextStyle(color: Colors.white54, fontSize: 12)),
+                )
+              else ...[
+                const SizedBox(height: 10),
+                _operationLine('Automation Bot',
+                    (_operations!['bot']?['bot_enabled'] == true ||
+                     _operations!['bot']?['bot_enabled'] == 1 ||
+                     _operations!['bot']?['bot_enabled'] == '1') ? 'Enabled' : 'Stopped'),
+                _operationLine('Live stream sources',
+                    '${_operations!['streams']?['live_source_count'] ?? 0}'),
+                _operationLine('Stream reliability groups',
+                    (_operations!['streams']?['by_reliability'] ?? {}).toString()),
+                _operationLine('Playback recovery (12h)',
+                    'Switch success: ${_operations!['recovery']?['runtime']?['switch_success'] ?? _operations!['recovery']?['switch_success'] ?? '—'}'
+                    ' | Failed: ${_operations!['recovery']?['runtime']?['switch_failed'] ?? _operations!['recovery']?['switch_failed'] ?? '—'}'),
+                _operationLine('Open reliability alerts',
+                    '${_operations!['alerts']?['count'] ?? 0}'),
+                _operationLine('Telegram',
+                    (_operations!['telegram']?['configured'] == true ? 'Configured' : 'Not configured')
+                    + ((_operations!['telegram']?['enabled'] == true) ? ' • Enabled' : ' • Disabled')),
+                const Text('এগুলো সার্ভারের বর্তমান API response; এই Dashboard শুধু তথ্য পড়ে, কোনো source বা channel পরিবর্তন করে না।',
+                    style: TextStyle(color: Colors.white54, fontSize: 11)),
+              ],
             ]),
           ),
           const SizedBox(height: 14),
@@ -300,6 +357,16 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
       ),
     );
   }
+
+  Widget _operationLine(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Expanded(child: Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12))),
+      const SizedBox(width: 8),
+      Flexible(child: Text(value, textAlign: TextAlign.end,
+          style: const TextStyle(color: Colors.amber, fontSize: 12, fontWeight: FontWeight.w600))),
+    ]),
+  );
 
   InputDecoration _decoration(String label) => InputDecoration(
     labelText: label,
