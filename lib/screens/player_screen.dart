@@ -250,7 +250,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         _networkRecoveryTimer != null) return;
     // A single delayed retry avoids tight loops and gives a transient network
     // outage time to recover before the player refreshes approved sources.
-    _networkRecoveryTimer = Timer(const Duration(seconds: 30), () {
+    _reportRuntimeEvent('retry_scheduled', detailCode: 'retry_in_30s');\n    _networkRecoveryTimer = Timer(const Duration(seconds: 30), () {
       _networkRecoveryTimer = null;
       if (!mounted || !_isAppInForeground || !_allSourcesFailed) return;
       if (_isSwitching || _isRecoveringFromStall ||
@@ -606,6 +606,26 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       sourceId: sourceId,
       event: event,
       errorCode: errorCode,
+      durationMs: durationMs,
+    ));
+  }
+
+  void _reportRuntimeEvent(
+    String event, {
+    String? sourceUrl,
+    String detailCode = '',
+    int? durationMs,
+  }) {
+    final url = sourceUrl ??
+        (_sourceIndex >= 0 && _sourceIndex < _sources.length
+            ? _sources[_sourceIndex] : '');
+    final sourceId = _sourceIdsByUrl[url];
+    if (sourceId == null) return;
+    unawaited(StreamSourceService.reportRuntimeEvent(
+      matchId: widget.match.id,
+      sourceId: sourceId,
+      event: event,
+      detailCode: detailCode,
       durationMs: durationMs,
     ));
   }
