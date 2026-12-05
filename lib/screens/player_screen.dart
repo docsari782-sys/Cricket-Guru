@@ -798,10 +798,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
     // Advance before setup so an exception during setup cannot retry the
     // same source recursively.
-    final previousSourceUrl = _sourceIndex >= 0 && _sourceIndex < _sources.length
-        ? _sources[_sourceIndex] : '';
     final switchStartedAt = DateTime.now();
-    _reportRuntimeEvent('source_switch_start', sourceUrl: previousSourceUrl,
+    // Attribute the switch attempt to its target source so start/success/failure
+    // events remain grouped under the same source in Admin analytics.
+    _reportRuntimeEvent('source_switch_start', sourceUrl: _sources[nextIndex],
         detailCode: 'source_change');
     _sourceIndex = nextIndex;
     _attemptedSources.add(_sources[nextIndex]);
@@ -825,7 +825,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _reportRuntimeEvent(
         'source_switch_failure',
         detailCode: 'setup_failed',
-        durationMs: DateTime.now().difference(switchStartedAt).inMilliseconds.clamp(0, 600000),
+        durationMs: DateTime.now().difference(switchStartedAt).inMilliseconds.clamp(0, 600000).toInt(),
       );
       _isSwitching = false;
       await _switchToNextSource();
