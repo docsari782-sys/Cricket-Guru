@@ -95,7 +95,7 @@ The production safety runbook documents Owner security, legal stream-source appr
 
 - The server can optionally search the worldwide web through the Brave Search API for exact upcoming/live match titles.
 - Configure `CRICFY_BRAVE_SEARCH_API_KEY` only in the private server environment/secret manager. The key is never sent to Flutter or stored in the repository.
-- Searches run at most once every 15 minutes and cover up to eight upcoming/live matches per scan.
+- Searches run at most once every 15 minutes, recheck each match no more than hourly, cover up to eight matches per scan, and stop at 120 API queries per UTC day.
 - Results are stored only in the existing Owner Pending Discovery queue. They are not automatically registered, approved, enabled, or shown to viewers.
 - The Main Admin Panel includes **Internet-wide Search Status**. If the key is missing, this feature remains disabled; configured M3U/JSON feed discovery continues independently.
 - Only HTTPS direct playlist-manifest URLs ending in .m3u8, .m3u, or .mpd are admitted; credential-bearing URLs and non-manifest pages are rejected. These are still unverified candidates, not proof of playback rights. Owner review and the existing source health/approval workflow remain mandatory.
