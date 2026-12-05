@@ -7,10 +7,11 @@ Built with Flutter.
 
 ## Worker slow-phase Telegram alert delivery
 
-- Slow Worker Phase warnings are inserted into the existing `telegram_notification_outbox`; no separate queue is created.
+- Worker Phase Failed alerts, Slow Phase warnings, and Recovery notices are inserted into the existing `telegram_notification_outbox`; no separate queue is created.
+- A phase failure alert contains only the phase name and exception type, not raw exception text, credentials, or request payloads. The same outbox deduplication, retry, and retention controls are reused.
 - The stable alert ID deduplicates repeated queue attempts for the same phase execution. Existing bounded exponential retry (60 seconds up to one hour) is reused.
 - The Worker resumes shared outbox delivery on its normal cycle, including when sports automation is stopped or maintenance mode is enabled. A best-effort background delivery task also retries the specific alert while the process remains running.
-- Owner-only `GET /v1/telegram/notification-outbox?limit=50` exposes recent Worker Slow Phase alert status, attempts, next retry, sent time, and sanitized delivery error. It does not return raw payloads or credentials.
+- Owner-only `GET /v1/telegram/notification-outbox?limit=50` exposes recent Worker Failure, Slow Phase, and Recovery alert status, attempts, next retry, sent time, and sanitized delivery error. It does not return raw payloads or credentials.
 - The main Flutter Admin Panel includes **Worker Alert Delivery History** beside Worker Activity. The view uses the existing 12-hour outbox retention policy; it does not create a separate history store.
 - This is repository-level functionality. For Docker Compose deployment, set `CRICFY_TELEGRAM_ENABLED=1`, `CRICFY_TELEGRAM_BOT_TOKEN`, `CRICFY_TELEGRAM_CHAT_ID`, and `CRICFY_TELEGRAM_OWNER_USER_ID` in the private host-side `.env` file. Compose passes these variables into the API container; `.env.production.example` keeps Telegram disabled and secrets blank by default.
 - Never commit the private `.env` file or put Bot Token/Owner identifiers in Flutter or public configuration. Actual delivery still requires a deployed server, valid credentials, and successful Telegram connectivity.
