@@ -63,6 +63,10 @@ WORKER_STATE = {
     "cycle_started_at": None,
     "last_cycle_at": None,
     "last_cycle_duration_ms": None,
+    "cycle_phase_duration_ms": 0,
+    "last_cycle_phase_duration_ms": None,
+    "last_cycle_unaccounted_ms": None,
+    "last_cycle_timing_anomaly": False,
     "last_error": None,
     "heartbeat_at": None,
     "started_at": None,
@@ -77,6 +81,21 @@ WORKER_STATE = {
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def worker_cycle_timing_diagnostic(cycle_duration_ms: int, phase_duration_ms: int) -> dict:
+    """Flag unusually large time not accounted for by sequential worker phases."""
+    cycle_ms = max(0, int(cycle_duration_ms))
+    phases_ms = max(0, int(phase_duration_ms))
+    unaccounted_ms = max(0, cycle_ms - phases_ms)
+    threshold_ms = max(30000, int(cycle_ms * 0.25))
+    return {
+        "cycle_duration_ms": cycle_ms,
+        "phase_duration_ms": phases_ms,
+        "unaccounted_ms": unaccounted_ms,
+        "threshold_ms": threshold_ms,
+        "anomaly": unaccounted_ms > threshold_ms,
+    }
 
 
 def connect() -> sqlite3.Connection:
@@ -1864,6 +1883,10 @@ async def run_worker_phase(name: str, operation):
         WORKER_STATE["last_phase_duration_ms"] = duration
         record_event("INFO", "worker_phase_duration",
                      f"phase={name};duration_ms={duration}")
+        if WORKER_STATE.get("cycle_started_at") is not None:
+            WORKER_STATE["cycle_phase_duration_ms"] = (
+                int(WORKER_STATE.get("cycle_phase_duration_ms", 0)) + duration
+            )
         WORKER_STATE["current_phase"] = None
         WORKER_STATE["heartbeat_at"] = utc_now()
 
@@ -2000,6 +2023,7 @@ async def worker_loop() -> None:
                 if get_setting("bot_enabled", "1") == "1" and get_setting("maintenance_mode", "0") != "1":
                     started = time.monotonic()
                     WORKER_STATE["cycle_started_at"] = utc_now()
+                    WORKER_STATE["cycle_phase_duration_ms"] = 0
                     # Fetch only Owner-configured public M3U/JSON sports feeds.
                     # Candidates enter the pending queue; none become player-eligible.
                     from .provider_feeds import discover_from_configured_feeds
@@ -2046,9 +2070,24 @@ async def worker_loop() -> None:
                     WORKER_STATE["cycle_count"] += 1
                     WORKER_STATE["last_cycle_at"] = utc_now()
                     WORKER_STATE["last_cycle_duration_ms"] = int((time.monotonic() - started) * 1000)
+                    timing = worker_cycle_timing_diagnostic(
+                        WORKER_STATE["last_cycle_duration_ms"],
+                        WORKER_STATE.get("cycle_phase_duration_ms", 0),
+                    )
+                    WORKER_STATE["last_cycle_phase_duration_ms"] = timing["phase_duration_ms"]
+                    WORKER_STATE["last_cycle_unaccounted_ms"] = timing["unaccounted_ms"]
+                    WORKER_STATE["last_cycle_timing_anomaly"] = timing["anomaly"]
                     WORKER_STATE["last_error"] = "phase_error" if WORKER_STATE.get("phase_errors") else None
                     record_event("INFO", "worker_cycle_completed",
-                                 f"cycle={WORKER_STATE['cycle_count']};duration_ms={WORKER_STATE['last_cycle_duration_ms']}")
+                                 f"cycle={WORKER_STATE['cycle_count']};duration_ms={timing['cycle_duration_ms']};"
+                                 f"phase_duration_ms={timing['phase_duration_ms']};"
+                                 f"unaccounted_ms={timing['unaccounted_ms']}")
+                    if timing["anomaly"]:
+                        record_event(
+                            "WARNING", "worker_cycle_timing_anomaly",
+                            f"cycle={WORKER_STATE['cycle_count']};unaccounted_ms={timing['unaccounted_ms']};"
+                            f"threshold_ms={timing['threshold_ms']}",
+                        )
                 else:
                     WORKER_STATE["cycle_started_at"] = None
                 kickoff_result = await run_worker_phase_resilient(
@@ -2147,6 +2186,9 @@ def worker_health_snapshot(now: datetime | None = None) -> dict:
         "current_phase": WORKER_STATE.get("current_phase"),
         "last_phase": WORKER_STATE.get("last_phase"),
         "last_phase_duration_ms": WORKER_STATE.get("last_phase_duration_ms"),
+        "last_cycle_phase_duration_ms": WORKER_STATE.get("last_cycle_phase_duration_ms"),
+        "last_cycle_unaccounted_ms": WORKER_STATE.get("last_cycle_unaccounted_ms"),
+        "last_cycle_timing_anomaly": bool(WORKER_STATE.get("last_cycle_timing_anomaly")),
         "phase_durations_ms": dict(WORKER_STATE.get("phase_durations_ms", {})),
         "phase_errors": dict(WORKER_STATE.get("phase_errors", {})),
     }
