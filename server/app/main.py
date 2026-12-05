@@ -31,7 +31,14 @@ from .provider_config import encrypt_provider_token, load_provider_config
 from .ai_gateway import router as ai_router
 from .approvals import router as approvals_router
 from .security import (verify_owner, require_owner_access, emergency_lock_status, set_emergency_lock, owner_rate_limit_status, record_owner_auth_failure, clear_owner_auth_failures)
-from .streams import (router as streams_router, check_live_sources, check_stream_reliability_alerts, queue_daily_telegram_recovery_report, dispatch_pending_telegram_daily_reports)
+from .streams import (
+    router as streams_router,
+    check_live_sources,
+    check_stream_reliability_alerts,
+    queue_daily_telegram_recovery_report,
+    dispatch_pending_telegram_daily_reports,
+    dispatch_pending_telegram_notifications,
+)
 from .channels import router as channels_router, check_channel_sources
 from .discovery import router as discovery_router
 from .provider_feeds import router as provider_feeds_router
@@ -1827,40 +1834,106 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
     return "Unknown command. Send /help to see available commands."
 
 
-async def deliver_worker_phase_slow_alert(name: str, elapsed_seconds: int) -> None:
-    """Send a best-effort, non-blocking Owner Telegram warning without exposing internals."""
-    try:
-        result = await asyncio.to_thread(
-            send_telegram_message,
-            "CRICFY TV — Worker Phase Slow Warning\n"
-            f"Phase: {name[:100]}\n"
-            f"Elapsed: {max(0, int(elapsed_seconds))} seconds\n"
-            f"Warning threshold: {WORKER_PHASE_SLOW_SECONDS} seconds\n"
-            "The phase has not been cancelled. Check Admin Panel → Worker Activity.",
+_telegram_notification_dispatch_lock = asyncio.Lock()
+
+
+def queue_worker_phase_slow_alert(name: str, elapsed_seconds: int, phase_started_at: str) -> str | None:
+    """Reuse the shared persistent Telegram outbox with a stable per-phase-run key."""
+    from .streams import db_connect as stream_db_connect, ensure_feedback_schema
+
+    phase = str(name)[:100]
+    alert_id = hashlib.sha256(
+        f"worker-phase-slow:{phase}:{phase_started_at}".encode("utf-8")
+    ).hexdigest()
+    stamp = utc_now()
+    payload = {
+        "severity": "warning",
+        "title": "Worker Phase Slow Warning",
+        "match_id": "BACKGROUND_WORKER",
+        "source_id": phase,
+        "details": {
+            "message": (
+                f"Phase {phase} has been running for {max(0, int(elapsed_seconds))} seconds. "
+                f"Warning threshold: {WORKER_PHASE_SLOW_SECONDS} seconds. "
+                "The operation has not been cancelled; inspect Admin Panel Worker Activity."
+            )
+        },
+        "recommendations": [],
+    }
+    with stream_db_connect() as db:
+        ensure_feedback_schema(db)
+        cursor = db.execute(
+            """INSERT OR IGNORE INTO telegram_notification_outbox
+               (alert_id,payload_json,attempts,next_attempt_at,created_at)
+               VALUES(?,?,0,?,?)""",
+            (alert_id, json.dumps(payload, ensure_ascii=False), stamp, stamp),
         )
-        if not result.get("sent"):
+    if cursor.rowcount:
+        record_event("WARNING", "worker_phase_slow_alert_queued",
+                     f"phase={phase};alert_id={alert_id}")
+    return alert_id
+
+
+async def dispatch_worker_phase_alert_outbox() -> dict:
+    """Serialize delivery through the existing retrying Telegram notification outbox."""
+    async with _telegram_notification_dispatch_lock:
+        return await asyncio.to_thread(dispatch_pending_telegram_notifications, limit=5)
+
+
+async def deliver_worker_phase_slow_alert(alert_id: str) -> None:
+    """Retry a queued Owner alert using the existing outbox backoff until sent or expired."""
+    from .streams import db_connect as stream_db_connect, ensure_feedback_schema
+
+    while True:
+        try:
+            await dispatch_worker_phase_alert_outbox()
+            with stream_db_connect() as db:
+                ensure_feedback_schema(db)
+                row = db.execute(
+                    """SELECT sent_at,created_at,next_attempt_at
+                       FROM telegram_notification_outbox WHERE alert_id=?""",
+                    (alert_id,),
+                ).fetchone()
+            if row is None or row["sent_at"]:
+                return
+            created = datetime.fromisoformat(row["created_at"].replace("Z", "+00:00"))
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            if (datetime.now(timezone.utc) - created.astimezone(timezone.utc)).total_seconds() >= 12 * 3600:
+                return
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Worker slow-phase alert delivery failed: %s", type(exc).__name__)
             record_event(
                 "WARNING", "worker_phase_slow_alert_delivery_failed",
-                f"phase={name[:100]};reason={str(result.get('reason', 'send_failed'))[:100]}",
+                f"alert_id={alert_id};reason={type(exc).__name__}",
             )
-    except Exception as exc:
-        logger.warning("Worker slow-phase Telegram alert failed: %s", type(exc).__name__)
-        record_event(
-            "WARNING", "worker_phase_slow_alert_delivery_failed",
-            f"phase={name[:100]};reason={type(exc).__name__}",
-        )
+            await asyncio.sleep(60)
 
 
-def schedule_worker_phase_slow_alert(name: str, elapsed_seconds: int) -> None:
-    """Schedule Telegram delivery outside the monitored phase's event-loop path."""
+def schedule_worker_phase_slow_alert(name: str, elapsed_seconds: int, phase_started_at: str) -> None:
+    """Queue once, then retry asynchronously without blocking the monitored phase."""
     try:
-        task = asyncio.create_task(deliver_worker_phase_slow_alert(name, elapsed_seconds))
-    except RuntimeError:
-        record_event("WARNING", "worker_phase_slow_alert_not_scheduled", f"phase={name[:100]}")
+        alert_id = queue_worker_phase_slow_alert(name, elapsed_seconds, phase_started_at)
+        if not alert_id:
+            return
+        task = asyncio.create_task(deliver_worker_phase_slow_alert(alert_id))
+    except Exception as exc:
+        logger.warning("Worker slow-phase alert could not be queued: %s", type(exc).__name__)
+        record_event(
+            "WARNING", "worker_phase_slow_alert_queue_failed",
+            f"phase={str(name)[:100]};reason={type(exc).__name__}",
+        )
         return
-    tasks = WORKER_STATE.setdefault("notification_tasks", set())
-    tasks.add(task)
-    task.add_done_callback(tasks.discard)
+    tasks = WORKER_STATE.setdefault("notification_tasks", {})
+    existing = tasks.get(alert_id)
+    if existing and not existing.done():
+        task.cancel()
+        return
+    tasks[alert_id] = task
+    task.add_done_callback(lambda completed, key=alert_id: tasks.pop(key, None))
 
 
 def mark_worker_phase_slow(name: str, elapsed_seconds: int) -> bool:
@@ -1882,6 +1955,7 @@ def mark_worker_phase_slow(name: str, elapsed_seconds: int) -> bool:
 async def run_worker_phase(name: str, operation):
     """Run one bounded worker phase while keeping its heartbeat fresh."""
     started = time.monotonic()
+    phase_started_at = utc_now()
     WORKER_STATE["current_phase"] = name
     WORKER_STATE["heartbeat_at"] = utc_now()
     task = asyncio.ensure_future(operation)
@@ -1903,7 +1977,7 @@ async def run_worker_phase(name: str, operation):
             elapsed_seconds = int(time.monotonic() - started)
             if not slow_warning_recorded and elapsed_seconds >= WORKER_PHASE_SLOW_SECONDS:
                 if mark_worker_phase_slow(name, elapsed_seconds):
-                    schedule_worker_phase_slow_alert(name, elapsed_seconds)
+                    schedule_worker_phase_slow_alert(name, elapsed_seconds, phase_started_at)
                 slow_warning_recorded = True
     except Exception as exc:
         WORKER_STATE.setdefault("phase_errors", {})[name] = type(exc).__name__
