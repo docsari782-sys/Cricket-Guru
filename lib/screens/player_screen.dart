@@ -327,7 +327,17 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _isAppInForeground = true;
     _resetPlaybackWatchdog();
     _startPlaybackWatchdog();
-    if (_isChannelMatch) _startChannelHealthRefresh();
+    if (_isChannelMatch) {
+      _startChannelHealthRefresh();
+    } else if (_isPreviewSession) {
+      // Re-check authoritative match status immediately after returning.
+      // The periodic timer may have been suspended while the app was backgrounded.
+      unawaited(_checkForActualLiveStatus());
+    } else {
+      // Refresh approved live candidates immediately; do not wait for a later
+      // watchdog failure or the next manual retry.
+      unawaited(_loadRemoteSources());
+    }
     if (_allSourcesFailed) _scheduleNetworkRecovery();
     if (_isCurrentlyPlaying()) _scheduleStablePlaybackReset();
 
