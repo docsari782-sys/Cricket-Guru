@@ -318,6 +318,24 @@ class StreamSourceService {
     }
   }
 
+  static Future<Map<String, dynamic>> updateMatchData({
+    required String adminToken,
+    required String matchId,
+    required Map<String, dynamic> data,
+  }) async {
+    final id = matchId.trim();
+    if (id.isEmpty || id.length > 128) {
+      throw ArgumentError.value(matchId, 'matchId', 'Invalid match ID.');
+    }
+    final uri = _endpoint('/v1/matches/${Uri.encodeComponent(id)}/data');
+    return _priorityProposalRequest(
+      uri,
+      adminToken,
+      method: 'PUT',
+      body: data,
+    );
+  }
+
   static Future<Map<String, dynamic>> fetchMatchDetails(String matchId) async {
     final normalizedId = matchId.trim();
     if (normalizedId.isEmpty || normalizedId.length > 128) {
