@@ -777,7 +777,9 @@ class StreamSourceService {
     try {
       final request = method == 'POST'
           ? await client.postUrl(uri).timeout(const Duration(seconds: 6))
-          : await client.getUrl(uri).timeout(const Duration(seconds: 6));
+          : method == 'PUT'
+              ? await client.putUrl(uri).timeout(const Duration(seconds: 6))
+              : await client.getUrl(uri).timeout(const Duration(seconds: 6));
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       if (body != null) {
