@@ -46,6 +46,7 @@ from .streams import (
     dispatch_pending_telegram_notifications,
 )
 from .channels import router as channels_router, check_channel_sources
+from .xtream import router as xtream_router
 from .discovery import router as discovery_router
 from .provider_feeds import router as provider_feeds_router
 from .notifications import router as notifications_router
@@ -2931,6 +2932,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="CRICFY TV Automation API", version="0.2.0", lifespan=lifespan)
 app.include_router(streams_router)
 app.include_router(channels_router)
+app.include_router(xtream_router)
 app.include_router(discovery_router)
 app.include_router(provider_feeds_router)
 app.include_router(telegram_router)
