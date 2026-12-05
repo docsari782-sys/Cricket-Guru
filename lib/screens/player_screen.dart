@@ -766,7 +766,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         _lastRecoveryAttemptAt = null;
       }
       if (type == BetterPlayerEventType.initialized &&
-          _pendingSeekPosition != null && !widget.match.isLive) {
+          _pendingSeekPosition != null && !_isLiveNow) {
         unawaited(_restorePlaybackPosition());
       }
       _bufferingTimer?.cancel();
@@ -864,7 +864,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (_isSwitching || !mounted) return;
     _isSwitching = true;
     _bufferingTimer?.cancel();
-    _pendingSeekPosition ??= widget.match.isLive ? null : _capturePlaybackPosition();
+    _pendingSeekPosition ??= _isLiveNow ? null : _capturePlaybackPosition();
     _resetPlaybackWatchdog();
 
     var nextIndex = _sourceIndex + 1;
@@ -964,7 +964,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       return;
     }
     _isSwitching = false;
-    if (_pendingSeekPosition != null && !widget.match.isLive) {
+    if (_pendingSeekPosition != null && !_isLiveNow) {
       unawaited(_restorePlaybackPosition());
     }
   }
