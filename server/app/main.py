@@ -351,10 +351,12 @@ async def handle_telegram_admin_command(raw_text: str) -> str:
         return "\n".join(lines)[:3800]
     if command == "/check":
         await check_live_sources()
+        await check_channel_sources()
         result = check_stream_reliability_alerts()
         return (
             "CRICFY TV manual check completed.\n"
-            f"Sources checked: {result.get('checked_sources', 0)}\n"
+            f"Live match sources checked: {result.get('checked_sources', 0)}\n"
+            "Country channel checks: completed\n"
             f"Alerts updated: {result.get('alerts_created_or_updated', 0)}\n"
             f"Alerts resolved: {result.get('alerts_resolved', 0)}"
         )
