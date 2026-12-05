@@ -32,9 +32,10 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       _error = null;
     });
     try {
-      // This read-only Owner endpoint validates the credential without changing
-      // server state. The token remains in memory for this app session only.
-      await StreamSourceService.fetchProductionReadiness(adminToken: token);
+      // Security status uses Owner authentication without the privileged-operation
+      // lock gate, so the Owner can still sign in and deactivate Emergency Lock.
+      // The token remains in memory for this app session only.
+      await StreamSourceService.fetchSecurityStatus(adminToken: token);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
