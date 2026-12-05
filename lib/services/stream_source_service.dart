@@ -1561,6 +1561,13 @@ class StreamSourceService {
   }
 
 
+  static Future<Map<String, dynamic>> fetchDatabaseBackupHealth({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/backup-health',
+    adminToken: adminToken,
+  );
+
   static Future<List<Map<String, dynamic>>> fetchDatabaseBackups({
     required String adminToken,
     int limit = 20,
