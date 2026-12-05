@@ -221,7 +221,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(denied.status_code, 200)
         self.assertTrue(denied.json()["result"]["isError"])
-        self.assertIn("403", denied.json()["result"]["content"][0]["text"])
+        self.assertIn("permission scope not granted", denied.json()["result"]["content"][0]["text"])
 
     def test_mcp_initialization_supports_change_proposals_only_session(self):
         grant = self._grant(["change_proposals"])
