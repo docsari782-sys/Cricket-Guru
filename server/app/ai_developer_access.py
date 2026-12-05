@@ -338,6 +338,56 @@ def _save_change_proposal(arguments: dict, session_id: str) -> dict:
     }
 
 
+
+class ProposalReviewRequest(BaseModel):
+    decision: Literal["approve_for_implementation", "reject"] 
+    reason: str = Field(min_length=5, max_length=500)
+
+
+@router.post("/v1/ai/developer-access/proposals/{proposal_id}/review")
+def review_ai_runtime_proposal(
+    proposal_id: str,
+    body: ProposalReviewRequest,
+    authorization: str | None = Header(default=None),
+):
+    require_owner_access(authorization)
+    if len(proposal_id) > 64:
+        raise HTTPException(status_code=404, detail="Proposal not found")
+    now = time.time()
+    new_status = (
+        "owner_approved_for_implementation"
+        if body.decision == "approve_for_implementation"
+        else "rejected_by_owner"
+    )
+    with _db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(
+            "SELECT proposal_id,session_id,status FROM ai_runtime_change_proposals WHERE proposal_id=?",
+            (proposal_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Proposal not found")
+        if row["status"] != "pending_owner_review":
+            raise HTTPException(status_code=409, detail="Proposal has already been reviewed")
+        db.execute(
+            "UPDATE ai_runtime_change_proposals SET status=? WHERE proposal_id=? AND status='pending_owner_review'",
+            (new_status, proposal_id),
+        )
+        _audit(
+            db,
+            row["session_id"],
+            "proposal_" + body.decision,
+            "proposal_id=" + proposal_id + "; reason=" + body.reason,
+        )
+    return {
+        "ok": True,
+        "proposal_id": proposal_id,
+        "status": new_status,
+        "executed": False,
+        "message": "Owner review recorded. No code or application changes were executed.",
+    }
+
+
 @router.get("/v1/ai/developer-access/proposals")
 def list_ai_runtime_proposals(authorization: str | None = Header(default=None)):
     require_owner_access(authorization)
