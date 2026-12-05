@@ -261,6 +261,15 @@ class StreamSourceService {
     int offset = 0,
     String? status,
   }) async {
+    final page = await fetchMatchPage(limit: limit, offset: offset, status: status);
+    return page['matches'] as List<Map<String, dynamic>>;
+  }
+
+  static Future<Map<String, dynamic>> fetchMatchPage({
+    int limit = 40,
+    int offset = 0,
+    String? status,
+  }) async {
     if (limit < 1 || limit > 200) {
       throw ArgumentError.value(limit, 'limit', 'Must be between 1 and 200.');
     }
@@ -290,10 +299,20 @@ class StreamSourceService {
       if (decoded is! Map<String, dynamic> || decoded['matches'] is! List) {
         throw const FormatException('Invalid match catalogue response.');
       }
-      return (decoded['matches'] as List)
+      final records = (decoded['matches'] as List)
           .whereType<Map>()
           .map((item) => Map<String, dynamic>.from(item))
           .toList(growable: false);
+      final rawPagination = decoded['pagination'];
+      final pagination = rawPagination is Map
+          ? Map<String, dynamic>.from(rawPagination)
+          : <String, dynamic>{};
+      return {
+        'matches': records,
+        'has_more': pagination['has_more'] == true,
+        'limit': pagination['limit'] is int ? pagination['limit'] as int : limit,
+        'offset': pagination['offset'] is int ? pagination['offset'] as int : offset,
+      };
     } finally {
       client.close(force: true);
     }
