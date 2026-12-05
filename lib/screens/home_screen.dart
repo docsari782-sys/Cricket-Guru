@@ -500,9 +500,30 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final liveMatches = _visibleMatches.where((m) => m.isLive && !m.isFinished).toList();
-    final upcomingMatches = _visibleMatches.where((m) => m.isUpcoming).toList();
-    final finishedMatches = _visibleMatches.where((m) => m.isFinished).toList();
+    final visibleMatches = _visibleMatches;
+    final liveMatches = visibleMatches.where((m) => m.isLive && !m.isFinished).toList();
+    final upcomingMatches = visibleMatches.where((m) => m.isUpcoming).toList();
+    final finishedMatches = visibleMatches.where((m) => m.isFinished).toList();
+    final catalogueItems = <Widget>[
+      if (liveMatches.isNotEmpty) ...[
+        _sectionTitle('Live Matches', Icons.local_fire_department),
+        ...liveMatches.map(_matchCard),
+      ],
+      if (upcomingMatches.isNotEmpty) ...[
+        _sectionTitle('Upcoming Matches', Icons.local_fire_department),
+        ...upcomingMatches.map(_matchCard),
+      ],
+      if (finishedMatches.isNotEmpty) ...[
+        _sectionTitle('Finished Matches', Icons.check_circle),
+        ...finishedMatches.map(_matchCard),
+      ],
+      if (visibleMatches.isEmpty)
+        const Padding(
+          padding: EdgeInsets.only(top: 60),
+          child: Center(child: Text('No matches found.',
+            style: TextStyle(color: Colors.white60, fontSize: 15))),
+        ),
+    ];
 
     return Scaffold(
       backgroundColor: background,
@@ -636,9 +657,9 @@ class _HomeScreenState extends State<HomeScreen> {
             child: _category == 'Channel'
                 ? const Center(child: Text('Open Channel to manage your channels.',
                     style: TextStyle(color: Colors.white70)))
-                : _isLoadingMatches
+                : _isLoadingMatches && matches.isEmpty
                     ? const Center(child: CircularProgressIndicator(color: orange))
-                    : _matchLoadError != null
+                    : _matchLoadError != null && matches.isEmpty
                         ? Center(
                             child: Padding(
                               padding: const EdgeInsets.all(24),
@@ -659,29 +680,41 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                             ),
                           )
-                        : ListView(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                    children: [
-                      if (liveMatches.isNotEmpty) ...[
-                        _sectionTitle('Live Matches', Icons.local_fire_department),
-                        ...liveMatches.map(_matchCard),
-                      ],
-                      if (upcomingMatches.isNotEmpty) ...[
-                        _sectionTitle('Upcoming Matches', Icons.local_fire_department),
-                        ...upcomingMatches.map(_matchCard),
-                      ],
-                      if (finishedMatches.isNotEmpty) ...[
-                        _sectionTitle('Finished Matches', Icons.check_circle),
-                        ...finishedMatches.map(_matchCard),
-                      ],
-                      if (_visibleMatches.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 60),
-                          child: Center(child: Text('No matches found.',
-                            style: TextStyle(color: Colors.white60, fontSize: 15))),
-                        ),
-                    ],
-                  ),
+                        : RefreshIndicator(
+                            onRefresh: _loadMatches,
+                            color: orange,
+                            backgroundColor: panel,
+                            child: ListView.builder(
+                              controller: _matchScrollController,
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                              itemCount: catalogueItems.length +
+                                  ((_isLoadingMoreMatches || _loadMoreError != null) ? 1 : 0),
+                              itemBuilder: (context, index) {
+                                if (index < catalogueItems.length) {
+                                  return catalogueItems[index];
+                                }
+                                if (_loadMoreError != null) {
+                                  return Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 18),
+                                    child: Center(
+                                      child: TextButton.icon(
+                                        onPressed: _loadMoreMatches,
+                                        icon: const Icon(Icons.refresh),
+                                        label: const Text('Could not load more. Tap to retry.'),
+                                      ),
+                                    ),
+                                  );
+                                }
+                                return const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 22),
+                                  child: Center(
+                                    child: CircularProgressIndicator(color: orange),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
           ),
           SafeArea(
             top: false,
