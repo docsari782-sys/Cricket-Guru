@@ -175,7 +175,7 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
         with self.assertRaises(Exception):
             main.AnnouncementInput(text="hello", unexpected="not-allowed")
         with self.assertRaises(Exception):
-            main.AnnouncementInput(text="hello\\x00world")
+            main.AnnouncementInput(text="hello" + chr(0) + "world")
         payload = main.AnnouncementInput(text="  safe message  ")
         self.assertEqual(payload.text, "safe message")
 
