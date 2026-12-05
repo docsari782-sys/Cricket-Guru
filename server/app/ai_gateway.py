@@ -15,6 +15,7 @@ import httpx
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from .database import connect_sqlite
 from .security import require_owner_access
 
 router = APIRouter()
@@ -26,8 +27,7 @@ class AIAskRequest(BaseModel):
 
 def _db():
     path = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(path, timeout=10)
+    db = connect_sqlite(path, timeout=10)
     db.execute("""
         CREATE TABLE IF NOT EXISTS ai_gateway_audit (
           request_id TEXT PRIMARY KEY,
