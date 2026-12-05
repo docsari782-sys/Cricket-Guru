@@ -257,6 +257,26 @@ def initialize_database() -> None:
         """)
 
 
+def purge_expired_viewer_telemetry(now: datetime | None = None, retention_days: int = 90) -> dict:
+    """Bound long-term public telemetry storage without affecting match operations."""
+    current = now or datetime.now(timezone.utc)
+    retention_days = max(30, min(int(retention_days), 365))
+    cutoff = (current - timedelta(days=retention_days)).isoformat()
+    with connect() as db:
+        analytics = db.execute(
+            "DELETE FROM viewer_analytics WHERE id IN "
+            "(SELECT id FROM viewer_analytics WHERE created_at < ? ORDER BY id LIMIT 10000)",
+            (cutoff,),
+        ).rowcount
+        health = db.execute(
+            "DELETE FROM app_health_events WHERE id IN "
+            "(SELECT id FROM app_health_events WHERE created_at < ? ORDER BY id LIMIT 10000)",
+            (cutoff,),
+        ).rowcount
+    return {"viewer_analytics_deleted": max(0, analytics), "app_health_events_deleted": max(0, health),
+            "retention_days": retention_days}
+
+
 def record_event(level: str, event: str, details: str = "") -> None:
     with connect() as db:
         db.execute(
@@ -558,6 +578,14 @@ async def automation_cycle() -> None:
     except sqlite3.Error:
         logger.exception("Discovery candidate retention cleanup failed")
         raise
+
+    telemetry_day = now.strftime("%Y-%m-%d")
+    if get_setting("last_viewer_telemetry_retention_day", "") != telemetry_day:
+        telemetry_cleanup = purge_expired_viewer_telemetry(now)
+        set_setting("last_viewer_telemetry_retention_day", telemetry_day)
+        if telemetry_cleanup["viewer_analytics_deleted"] or telemetry_cleanup["app_health_events_deleted"]:
+            record_event("INFO", "viewer_telemetry_retention_cleanup",
+                         f"analytics={telemetry_cleanup['viewer_analytics_deleted']};health={telemetry_cleanup['app_health_events_deleted']}")
 
     cleanup = purge_expired_operational_data(now)
     if deleted_matches or any(cleanup["deleted"].values()):
