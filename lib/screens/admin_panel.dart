@@ -2025,13 +2025,15 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   }
 
   Widget _streamField(TextEditingController controller, String hint,
-      {bool obscure = false, TextInputType keyboard = TextInputType.text}) {
+      {bool obscure = false, TextInputType keyboard = TextInputType.text,
+      int maxLines = 1}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 9),
       child: TextField(
         controller: controller,
         obscureText: obscure,
         keyboardType: keyboard,
+        maxLines: maxLines,
         style: const TextStyle(color: Colors.white, fontSize: 13),
         decoration: InputDecoration(
           hintText: hint,
