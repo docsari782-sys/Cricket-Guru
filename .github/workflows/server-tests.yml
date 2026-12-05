@@ -46,3 +46,19 @@ jobs:
 
       - name: Run complete server test suite
         run: python -m unittest discover -s tests -v
+
+  docker-validation:
+    name: Docker image and production Compose validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate production Compose configuration
+        run: |
+          docker compose --env-file .env.production.example -f docker-compose.production.yml config --quiet
+
+      - name: Build production server image
+        run: |
+          docker build --pull --file server/Dockerfile --tag cricfy-tv-server:ci .
