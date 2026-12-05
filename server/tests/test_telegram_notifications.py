@@ -163,3 +163,39 @@ class TelegramNotificationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_telegram_channel_add_confirmation_stores_backups(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = os.path.join(directory, "cricfy.sqlite3")
+            with patch.dict(os.environ, {"CRICFY_DB_PATH":database}, clear=True):
+                with patch.object(channels,"DB_PATH",database), patch.object(main,"DB_PATH",database):
+                    channels.ensure_schema()
+                    cmd="/channel_add sport_one|Sport One|Bangladesh|Sports|https://example.com/live.m3u8|https://example.com/b1.m3u8,https://example.com/b2.m3u8"
+                    request=asyncio.run(main.handle_telegram_admin_command(cmd,"12345"))
+                    self.assertIn("CONFIRMATION REQUIRED",request)
+                    code=request.split("/confirm ",1)[1].split()[0]
+                    with channels.db_connect() as db:
+                        self.assertIsNone(db.execute("SELECT 1 FROM channels WHERE channel_id='sport_one'").fetchone())
+                    result=asyncio.run(main.handle_telegram_admin_command(f"/confirm {code}","12345"))
+                    self.assertIn("added",result.lower())
+                    with channels.db_connect() as db:
+                        row=db.execute("SELECT backup_urls FROM channels WHERE channel_id='sport_one'").fetchone()
+                    self.assertEqual(len(__import__("json").loads(row["backup_urls"])),2)
+
+    def test_telegram_channel_edit_backup_confirmation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database=os.path.join(directory,"cricfy.sqlite3")
+            with patch.dict(os.environ,{"CRICFY_DB_PATH":database},clear=True):
+                with patch.object(channels,"DB_PATH",database), patch.object(main,"DB_PATH",database):
+                    channels.ensure_schema()
+                    with channels.db_connect() as db:
+                        db.execute("INSERT INTO channels(channel_id,name,country,category,stream_url,backup_urls,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+                                   ("edit_me","Edit Me","Bangladesh","Sports","https://example.com/main.m3u8","[]","2026-01-01","2026-01-01"))
+                    req=asyncio.run(main.handle_telegram_admin_command("/channel_edit edit_me|backup_urls|https://example.com/b1.m3u8,https://example.com/b2.m3u8","12345"))
+                    code=req.split("/confirm ",1)[1].split()[0]
+                    result=asyncio.run(main.handle_telegram_admin_command(f"/confirm {code}","12345"))
+                    self.assertIn("updated",result.lower())
+                    with channels.db_connect() as db:
+                        row=db.execute("SELECT backup_urls,source_headers FROM channels WHERE channel_id='edit_me'").fetchone()
+                    self.assertEqual(len(__import__("json").loads(row["backup_urls"])),2)
+                    self.assertEqual(row["source_headers"],"{}")
