@@ -105,6 +105,22 @@ class DatabaseBackupTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             main.restore_database_backup(linked.name)
 
+    def test_backup_listing_ignores_symlinks_and_non_regular_entries(self):
+        valid = main.create_database_backup()
+        external = self.root / "outside.sqlite3"
+        external.write_bytes((self.backup_path / valid["backup_id"]).read_bytes())
+        linked = self.backup_path / "cricfy-external.sqlite3"
+        try:
+            linked.symlink_to(external)
+        except (NotImplementedError, OSError):
+            self.skipTest("Symbolic links are unavailable in this environment")
+        directory_entry = self.backup_path / "cricfy-directory.sqlite3"
+        directory_entry.mkdir()
+        result = main.list_database_backups()
+        ids = [item["backup_id"] for item in result["backups"]]
+        self.assertEqual(ids, [valid["backup_id"]])
+        self.assertEqual(result["count"], 1)
+
     def test_backup_listing_is_newest_first_and_bounded(self):
         first = main.create_database_backup()
         second = main.create_database_backup()
