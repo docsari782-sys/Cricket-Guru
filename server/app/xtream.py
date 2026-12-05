@@ -17,6 +17,7 @@ from fastapi import APIRouter, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from . import channels as channel_store
 from .channels import validate_public_url
 from .database import connect_sqlite
 from .provider_config import decrypt_provider_token, encrypt_provider_token
@@ -26,7 +27,7 @@ DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
 MAX_PROVIDER_RESPONSE_BYTES = 4 * 1024 * 1024
 PROXY_TOKEN_TTL_SECONDS = 10 * 60
 ALLOWED_PROXY_EXTENSIONS = {"ts", "mp4", "m3u8"}
-ALLOWED_STREAM_CONTENT_TYPES = {"video/mp2t", "video/mp4", "application/octet-stream", "video/mpeg"}
+ALLOWED_STREAM_CONTENT_TYPES = {"video/mp2t", "video/mp4", "application/octet-stream", "video/mpeg", "audio/aac", "audio/mpeg", "video/iso.segment", "application/mp4", "text/plain"}
 router = APIRouter()
 
 
@@ -186,10 +187,13 @@ def create_proxy_token(stream_id: str, extension: str) -> str:
     extension = extension.lower().lstrip(".")
     if extension not in ALLOWED_PROXY_EXTENSIONS:
         raise HTTPException(422, "Only TS and MP4 proxy streams are enabled in this stage.")
+    account = _load_account()
+    if account is None:
+        raise HTTPException(409, "Configure an Xtream-compatible provider account first.")
     payload = json.dumps({
         "stream_id": stream_id,
         "extension": extension,
-        "resource_path": "/live/" + _load_account()["username"] + "/" + _load_account()["password"] + "/" + stream_id + "." + extension,
+        "resource_path": f"/live/{account['username']}/{account['password']}/{stream_id}.{extension}",
         "expires_at": int(time.time()) + PROXY_TOKEN_TTL_SECONDS,
     }, separators=(",", ":"))
     try:
@@ -277,6 +281,75 @@ def _rewrite_hls_playlist(content: str, playlist_url: str, server_url: str, expi
         else:
             output.append(proxy_uri(stripped))
     return "\n".join(output) + "\n"
+
+
+@router.get("/v1/xtream/live/{stream_id}.{extension}")
+async def proxy_xtream_live_entry(stream_id: str, extension: str):
+    """Stable channel URL; issues a fresh opaque token for each playback session."""
+    token = create_proxy_token(stream_id, extension)
+    return await proxy_xtream_stream(token)
+
+
+class XtreamImportInput(BaseModel):
+    stream_ids: list[str] = Field(min_length=1, max_length=500)
+    category_id: str = Field(min_length=1, max_length=20)
+    country: str = Field(default="International", min_length=2, max_length=100)
+
+
+@router.post("/v1/xtream/import")
+async def import_xtream_channels(payload: XtreamImportInput, authorization: str | None = Header(default=None)):
+    require_owner_access(authorization)
+    if len(set(payload.stream_ids)) != len(payload.stream_ids) or any(
+        not item.isdigit() or len(item) > 20 for item in payload.stream_ids
+    ):
+        raise HTTPException(422, "Selected provider stream IDs must be unique numeric IDs.")
+    provider_rows = await _provider_request("get_live_streams", payload.category_id)
+    if not isinstance(provider_rows, list):
+        raise HTTPException(502, "Provider returned an invalid live-channel list.")
+    selected = set(payload.stream_ids)
+    categories = await _provider_request("get_live_categories")
+    category_names = {
+        str(item.get("category_id")): str(item.get("category_name", "Other")).strip()[:80]
+        for item in categories if isinstance(item, dict)
+    } if isinstance(categories, list) else {}
+    category_name = category_names.get(payload.category_id, "Other") or "Other"
+    stamp = datetime.now(timezone.utc).isoformat()
+    accepted = []
+    found = set()
+    for item in provider_rows:
+        if not isinstance(item, dict):
+            continue
+        stream_id = str(item.get("stream_id", ""))
+        if stream_id not in selected:
+            continue
+        name = str(item.get("name", "")).strip()
+        if not name:
+            continue
+        raw_extension = str(item.get("container_extension", "ts")).lower().lstrip(".")
+        extension = raw_extension if raw_extension in {"ts", "m3u8", "mp4"} else "ts"
+        channel_id = "xtream-" + stream_id
+        stream_url = f"/v1/xtream/live/{stream_id}.{extension}"
+        accepted.append((
+            channel_id, name[:160], payload.country.strip(), category_name, "",
+            stream_url, "[]", "{}", "{}", "hls" if extension == "m3u8" else ("mp4" if extension == "mp4" else "auto"),
+            1, stamp, stamp,
+        ))
+        found.add(stream_id)
+    if found != selected:
+        missing = sorted(selected - found)
+        raise HTTPException(422, "Some selected provider streams are no longer available: " + ", ".join(missing[:20]))
+    channel_store.ensure_schema()
+    with channel_store.db_connect() as db:
+        db.executemany("""
+            INSERT INTO channels(channel_id,name,country,category,logo_url,stream_url,backup_urls,
+                http_headers,source_headers,stream_type,enabled,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(channel_id) DO UPDATE SET
+                name=excluded.name,country=excluded.country,category=excluded.category,
+                stream_url=excluded.stream_url,stream_type=excluded.stream_type,
+                enabled=1,updated_at=excluded.updated_at
+        """, accepted)
+    return {"ok": True, "imported": len(accepted), "channel_ids": ["xtream-" + item for item in payload.stream_ids]}
 
 
 @router.get("/v1/xtream/proxy/{token}")
