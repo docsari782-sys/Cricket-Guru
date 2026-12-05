@@ -746,3 +746,21 @@ tokens, passwords, signatures) are rejected. This first UI supports public
 feeds only; authenticated private-provider API credential profiles and
 provider-specific response adapters are not yet implemented. Do not paste
 private API keys into a feed URL.
+
+
+### Discovered source review and registration
+
+The Admin Panel's **Review Discovered Sources** screen uses Owner-only endpoints:
+
+- `GET /v1/discovery/sources/admin?status=pending|accepted|rejected|all`
+- `POST /v1/discovery/sources/{discovery_id}/review` with `accept` or `reject`
+- `POST /v1/discovery/sources/{discovery_id}/register`
+
+Accepting a candidate only marks it accepted in the review queue. The separate
+Register action copies an accepted candidate into the exact match's
+`stream_sources` registry with `approved=0` and `health='pending'`.
+Registration is idempotent. The exact match must still be live. A registered
+source is not returned to viewers until a later health check reports healthy
+and an Owner explicitly enables approval. Rejected or still-pending candidates
+cannot be registered. Discovery queue records remain subject to the 12-hour
+operational retention policy.
