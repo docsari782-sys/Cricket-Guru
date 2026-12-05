@@ -10,7 +10,7 @@ import json
 import os
 import time
 from datetime import datetime, timezone
-from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
 import httpx
 from fastapi import APIRouter, Header, HTTPException, Query
@@ -186,14 +186,14 @@ def create_proxy_token(stream_id: str, extension: str) -> str:
         raise HTTPException(422, "Invalid provider stream ID.")
     extension = extension.lower().lstrip(".")
     if extension not in ALLOWED_PROXY_EXTENSIONS:
-        raise HTTPException(422, "Only TS and MP4 proxy streams are enabled in this stage.")
+        raise HTTPException(422, "Unsupported Xtream stream extension.")
     account = _load_account()
     if account is None:
         raise HTTPException(409, "Configure an Xtream-compatible provider account first.")
     payload = json.dumps({
         "stream_id": stream_id,
         "extension": extension,
-        "resource_path": f"/live/{account['username']}/{account['password']}/{stream_id}.{extension}",
+        "resource_path": f"/live/{quote(account['username'], safe='')}/{quote(account['password'], safe='')}/{stream_id}.{extension}",
         "expires_at": int(time.time()) + PROXY_TOKEN_TTL_SECONDS,
     }, separators=(",", ":"))
     try:
@@ -241,7 +241,7 @@ def _proxy_resource_token(resource_path: str, extension: str, expires_at: int) -
     account = _load_account()
     if account is None:
         raise HTTPException(404, "Stream is unavailable.")
-    prefix = f"/live/{account['username']}/{account['password']}/"
+    prefix = f"/live/{quote(account['username'], safe='')}/{quote(account['password'], safe='')}/"
     if not resource_path.startswith(prefix) or ".." in resource_path.split("/") or not resource_path.startswith("/"):
         raise HTTPException(502, "Provider playlist referenced an unsupported resource.")
     payload = json.dumps({"stream_id": "0", "extension": extension, "resource_path": resource_path, "expires_at": expires_at}, separators=(",", ":"))
