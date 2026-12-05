@@ -2238,29 +2238,29 @@ def viewer_matches(limit: int = 100, status: str | None = None, offset: int = 0)
         return dict(cached[1])
     with connect() as db:
         if status is None:
-            total = db.execute("SELECT COUNT(*) FROM matches").fetchone()[0]
             rows = db.execute(
                 """SELECT id,title,sport,status,scheduled_at,finished_at,updated_at
                    FROM matches
                    ORDER BY CASE status WHEN 'live' THEN 0 WHEN 'upcoming' THEN 1 ELSE 2 END,
                             CASE WHEN scheduled_at IS NULL THEN 1 ELSE 0 END,
                             scheduled_at ASC, updated_at DESC
-                   LIMIT ? OFFSET ?""", (limit, offset)
+                   LIMIT ? OFFSET ?""", (limit + 1, offset)
             ).fetchall()
         else:
-            total = db.execute("SELECT COUNT(*) FROM matches WHERE status=?", (status,)).fetchone()[0]
             rows = db.execute(
                 """SELECT id,title,sport,status,scheduled_at,finished_at,updated_at
                    FROM matches WHERE status=?
                    ORDER BY CASE WHEN scheduled_at IS NULL THEN 1 ELSE 0 END,
                             scheduled_at ASC, updated_at DESC
-                   LIMIT ? OFFSET ?""", (status, limit, offset)
+                   LIMIT ? OFFSET ?""", (status, limit + 1, offset)
             ).fetchall()
+    has_more = len(rows) > limit
+    page_rows = rows[:limit]
     payload = {
-        "matches": [dict(row) for row in rows],
+        "matches": [dict(row) for row in page_rows],
         "pagination": {
-            "limit": limit, "offset": offset, "total": total,
-            "has_more": offset + len(rows) < total,
+            "limit": limit, "offset": offset, "total": None,
+            "has_more": has_more,
         },
     }
     if len(_MATCH_CATALOGUE_CACHE) >= _MATCH_CATALOGUE_CACHE_MAX_ENTRIES:
