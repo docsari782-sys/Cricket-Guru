@@ -56,6 +56,30 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(result["message_id"], "projects/test/messages/1")
         self.assertEqual(len(notifications.list_notifications()["notifications"]), 1)
 
+    def test_score_update_publishes_inbox_and_deduplicates_repeats(self):
+        teams = [
+            {"team_name": "Bangladesh", "score": "100/2", "overs": "12.0"},
+            {"team_name": "India", "score": "99/3", "overs": "11.4"},
+        ]
+        first = notifications.publish_score_update("match-1", "Bangladesh vs India", teams)
+        duplicate = notifications.publish_score_update("match-1", "Bangladesh vs India", teams)
+        self.assertTrue(first["published"])
+        self.assertEqual(first["push_delivery"], "inbox_only")
+        self.assertFalse(duplicate["published"])
+        self.assertEqual(duplicate["reason"], "duplicate")
+        feed = notifications.list_notifications()
+        self.assertEqual(len(feed["notifications"]), 1)
+        self.assertIn("Bangladesh: 100/2 (12.0 ov)", feed["notifications"][0]["body"])
+
+    def test_score_update_sends_fcm_when_configured(self):
+        os.environ["CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON"] = '{"project_id":"test"}'
+        teams = [{"team_name": "Bangladesh", "score": "101/2", "overs": "12.1"}]
+        with patch.object(notifications, "send_topic_notification", return_value="projects/test/messages/2") as sender:
+            result = notifications.publish_score_update("match-2", "Bangladesh vs India", teams)
+        sender.assert_called_once()
+        self.assertEqual(result["push_delivery"], "sent_to_fcm")
+        self.assertEqual(len(notifications.list_notifications()["notifications"]), 1)
+
     def test_public_feed_clamps_limit(self):
         for title in ("One", "Two"):
             notifications.send_notification(
