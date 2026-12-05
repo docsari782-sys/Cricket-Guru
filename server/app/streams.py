@@ -961,6 +961,94 @@ def stream_health_summary(authorization: str | None = Header(default=None)):
     return {"live_source_count": len(sources), "by_reliability": counts, "sources": sources}
 
 
+@router.get("/v1/streams/recovery-performance")
+def stream_recovery_performance(
+    hours: int = 24,
+    authorization: str | None = Header(default=None),
+):
+    """Aggregate Player recovery telemetry without changing source state."""
+    admin(authorization)
+    if hours < 1 or hours > 168:
+        raise HTTPException(422, detail="hours must be between 1 and 168")
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        runtime_totals = db.execute("""
+            SELECT COUNT(*) AS total,
+              SUM(CASE WHEN event='buffering_start' THEN 1 ELSE 0 END) AS buffering,
+              SUM(CASE WHEN event='source_switch_start' THEN 1 ELSE 0 END) AS switch_started,
+              SUM(CASE WHEN event='source_switch_success' THEN 1 ELSE 0 END) AS switch_success,
+              SUM(CASE WHEN event='source_switch_failure' THEN 1 ELSE 0 END) AS switch_failed,
+              SUM(CASE WHEN event='quality_fallback' THEN 1 ELSE 0 END) AS quality_fallbacks,
+              SUM(CASE WHEN event='retry_scheduled' THEN 1 ELSE 0 END) AS retries,
+              SUM(CASE WHEN event='retry_exhausted' THEN 1 ELSE 0 END) AS exhausted,
+              SUM(CASE WHEN event='network_recovered' THEN 1 ELSE 0 END) AS network_recovered,
+              AVG(CASE WHEN event='source_switch_success' AND duration_ms IS NOT NULL
+                       THEN duration_ms END) AS avg_switch_duration_ms
+            FROM playback_runtime_events WHERE created_at>=?
+        """, (cutoff,)).fetchone()
+        feedback = db.execute("""
+            SELECT COUNT(*) AS total,
+              SUM(CASE WHEN event='started' THEN 1 ELSE 0 END) AS started,
+              SUM(CASE WHEN event='stalled' THEN 1 ELSE 0 END) AS stalled,
+              SUM(CASE WHEN event='failed' THEN 1 ELSE 0 END) AS failed,
+              SUM(CASE WHEN event='recovered' THEN 1 ELSE 0 END) AS recovered
+            FROM playback_feedback WHERE created_at>=?
+        """, (cutoff,)).fetchone()
+        by_source = db.execute("""
+            SELECT r.match_id,r.source_id,COALESCE(s.label,r.source_id) AS label,
+              COUNT(*) AS runtime_events,
+              SUM(CASE WHEN r.event='buffering_start' THEN 1 ELSE 0 END) AS buffering,
+              SUM(CASE WHEN r.event='source_switch_start' THEN 1 ELSE 0 END) AS switch_started,
+              SUM(CASE WHEN r.event='source_switch_success' THEN 1 ELSE 0 END) AS switch_success,
+              SUM(CASE WHEN r.event='source_switch_failure' THEN 1 ELSE 0 END) AS switch_failed,
+              SUM(CASE WHEN r.event='quality_fallback' THEN 1 ELSE 0 END) AS quality_fallbacks,
+              MAX(r.created_at) AS last_event_at
+            FROM playback_runtime_events r
+            LEFT JOIN stream_sources s
+              ON s.match_id=r.match_id AND s.source_id=r.source_id
+            WHERE r.created_at>=?
+            GROUP BY r.match_id,r.source_id
+            ORDER BY buffering DESC,switch_failed DESC,runtime_events DESC
+            LIMIT 50
+        """, (cutoff,)).fetchall()
+        hourly = db.execute("""
+            SELECT substr(created_at,1,13) AS hour,
+              SUM(CASE WHEN event='buffering_start' THEN 1 ELSE 0 END) AS buffering,
+              SUM(CASE WHEN event='source_switch_start' THEN 1 ELSE 0 END) AS switch_started,
+              SUM(CASE WHEN event='source_switch_success' THEN 1 ELSE 0 END) AS switch_success,
+              SUM(CASE WHEN event='source_switch_failure' THEN 1 ELSE 0 END) AS switch_failed,
+              SUM(CASE WHEN event='quality_fallback' THEN 1 ELSE 0 END) AS quality_fallbacks,
+              SUM(CASE WHEN event='retry_scheduled' THEN 1 ELSE 0 END) AS retries
+            FROM playback_runtime_events WHERE created_at>=?
+            GROUP BY substr(created_at,1,13) ORDER BY hour LIMIT 168
+        """, (cutoff,)).fetchall()
+    number = lambda key: int(runtime_totals[key] or 0)
+    started = number("switch_started")
+    successful = number("switch_success")
+    return {
+        "window_hours": hours,
+        "player": {
+            "runtime_events": number("total"),
+            "buffering_starts": number("buffering"),
+            "source_switch_started": started,
+            "source_switch_success": successful,
+            "source_switch_failed": number("switch_failed"),
+            "source_switch_success_rate_percent": round(successful * 100 / started, 1) if started else None,
+            "quality_fallbacks": number("quality_fallbacks"),
+            "retries_scheduled": number("retries"),
+            "retry_exhausted": number("exhausted"),
+            "network_recovered": number("network_recovered"),
+            "average_switch_duration_ms": round(runtime_totals["avg_switch_duration_ms"]) if runtime_totals["avg_switch_duration_ms"] is not None else None,
+        },
+        "playback_feedback": {key: int(feedback[key] or 0) for key in
+            ("total", "started", "stalled", "failed", "recovered")},
+        "sources": [dict(row) for row in by_source],
+        "hourly": [dict(row) for row in hourly],
+        "note": "Aggregated anonymous diagnostics; missing/offline client events may undercount. No source state or priority is changed.",
+    }
+
+
 @router.get("/v1/streams/failure-analytics")
 def stream_failure_analytics(
     hours: int = 24,
