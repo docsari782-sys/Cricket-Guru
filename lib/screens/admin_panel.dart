@@ -1128,6 +1128,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             '\nEnabled: ${enabled ? 'Yes' : 'No'}'
             '\nBot token present: ${result['token_present'] == true ? 'Yes' : 'No'}'
             '\nChat ID present: ${result['chat_id_present'] == true ? 'Yes' : 'No'}'
+            '\nAdmin commands enabled: ${result['commands_enabled'] == true ? 'Yes' : 'No'}'
+            '\nAllowlisted Admin count: ${result['allowed_users_count'] ?? 0}'
             '\n\nSecrets are kept on the server and are never displayed here.');
       } catch (error) {
         setDialogState(() => statusText = error.toString());
