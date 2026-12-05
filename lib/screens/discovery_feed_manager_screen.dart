@@ -14,6 +14,8 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
   final _provider = TextEditingController();
   final _country = TextEditingController();
   String _type = 'auto';
+  int _scanInterval = 5;
+  int _retryAttempts = 1;
   List<Map<String, dynamic>> _feeds = [];
   String? _historyFeedId;
   List<Map<String, dynamic>> _history = [];
@@ -61,6 +63,8 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
       feedType: _type,
       provider: _provider.text.trim(),
       country: _country.text.trim(),
+      scanIntervalMinutes: _scanInterval,
+      retryAttempts: _retryAttempts,
     );
     _url.clear();
     _provider.clear();
@@ -228,6 +232,37 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
                 ],
                 onChanged: _busy ? null : (value) { if (value != null) setState(() => _type = value); },
               ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<int>(
+                value: _scanInterval,
+                dropdownColor: const Color(0xFF1c222d),
+                style: const TextStyle(color: Colors.white),
+                decoration: _decoration('Automatic Scan Interval'),
+                items: const [
+                  DropdownMenuItem(value: 1, child: Text('Every 1 minute')),
+                  DropdownMenuItem(value: 5, child: Text('Every 5 minutes')),
+                  DropdownMenuItem(value: 15, child: Text('Every 15 minutes')),
+                  DropdownMenuItem(value: 30, child: Text('Every 30 minutes')),
+                  DropdownMenuItem(value: 60, child: Text('Every 1 hour')),
+                  DropdownMenuItem(value: 360, child: Text('Every 6 hours')),
+                  DropdownMenuItem(value: 1440, child: Text('Every 24 hours')),
+                ],
+                onChanged: _busy ? null : (value) { if (value != null) setState(() => _scanInterval = value); },
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<int>(
+                value: _retryAttempts,
+                dropdownColor: const Color(0xFF1c222d),
+                style: const TextStyle(color: Colors.white),
+                decoration: _decoration('Network Retry Attempts'),
+                items: const [
+                  DropdownMenuItem(value: 0, child: Text('No retry')),
+                  DropdownMenuItem(value: 1, child: Text('1 retry')),
+                  DropdownMenuItem(value: 2, child: Text('2 retries')),
+                  DropdownMenuItem(value: 3, child: Text('3 retries')),
+                ],
+                onChanged: _busy ? null : (value) { if (value != null) setState(() => _retryAttempts = value); },
+              ),
               const SizedBox(height: 10),
               _button('Add Feed', Icons.add_link, _add),
               const SizedBox(height: 6),
@@ -267,7 +302,7 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
                     ]),
                     Text((feed['url'] ?? '').toString(),
                         style: const TextStyle(color: Colors.white60, fontSize: 10)),
-                    Text('${feed['feed_type']} • ${(feed['country'] ?? '').toString().isEmpty ? 'Country unspecified' : feed['country']} • ${enabled ? 'Enabled' : 'Paused'}',
+                    Text('${feed['feed_type']} • ${(feed['country'] ?? '').toString().isEmpty ? 'Country unspecified' : feed['country']} • every ${feed['scan_interval_minutes'] ?? 5} min • retries ${feed['retry_attempts'] ?? 1} • ${enabled ? 'Enabled' : 'Paused'}',
                         style: TextStyle(color: enabled ? Colors.greenAccent : Colors.orangeAccent, fontSize: 10)),
                     Wrap(alignment: WrapAlignment.end, spacing: 4, children: [
                       TextButton.icon(
