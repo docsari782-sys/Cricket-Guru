@@ -1877,16 +1877,20 @@ async def security_headers_and_owner_rate_limit(request: Request, call_next):
                 _release_api_slot(route)
 
     if path == "/v1/matches" and response.status_code == 200:
-        etag = '"' + hashlib.sha256(response.body).hexdigest() + '"'
-        cache_headers = {
-            "ETag": etag,
-            "Cache-Control": "public, max-age=3, stale-while-revalidate=5",
-        }
+        body = b"".join(
+            chunk async for chunk in response.body_iterator
+        )
+        etag = '"' + hashlib.sha256(body).hexdigest() + '"'
+        cache_headers = dict(response.headers)
+        cache_headers["ETag"] = etag
+        cache_headers["Cache-Control"] = "public, max-age=3, stale-while-revalidate=5"
         if request.headers.get("if-none-match", "").strip() == etag:
-            response = Response(status_code=304, headers=cache_headers)
+            response = Response(status_code=304, headers={
+                "ETag": etag,
+                "Cache-Control": cache_headers["Cache-Control"],
+            })
         else:
-            for header, value in cache_headers.items():
-                response.headers[header] = value
+            response = Response(content=body, status_code=200, headers=cache_headers)
 
     duration_ms = (time.perf_counter() - started) * 1000
     _record_api_metric(route, response.status_code, duration_ms)
