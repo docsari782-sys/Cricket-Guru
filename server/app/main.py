@@ -2262,6 +2262,33 @@ def viewer_matches(limit: int = 100, status: str | None = None, offset: int = 0)
     return dict(payload)
 
 
+@app.get("/v1/matches/updates")
+def viewer_match_updates(since: str, limit: int = 200):
+    """Return bounded public match changes since an ISO-8601 timestamp."""
+    try:
+        parsed_since = datetime.fromisoformat(since.replace("Z", "+00:00"))
+        if parsed_since.tzinfo is None:
+            raise ValueError("timezone required")
+        since_value = parsed_since.astimezone(timezone.utc).isoformat()
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="since must be a timezone-aware ISO-8601 timestamp")
+    limit = min(max(limit, 1), 200)
+    with connect() as db:
+        rows = db.execute(
+            """SELECT id,title,sport,status,scheduled_at,finished_at,updated_at
+               FROM matches WHERE updated_at > ?
+               ORDER BY updated_at ASC,id ASC LIMIT ?""",
+            (since_value, limit + 1),
+        ).fetchall()
+    has_more = len(rows) > limit
+    return {
+        "matches": [dict(row) for row in rows[:limit]],
+        "has_more": has_more,
+        "limit": limit,
+        "since": since_value,
+    }
+
+
 @app.put("/v1/matches", dependencies=[Depends(require_admin)])
 def upsert_match(payload: MatchInput):
     finished_at = payload.finished_at
