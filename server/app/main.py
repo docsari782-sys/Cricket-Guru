@@ -1919,6 +1919,10 @@ def schedule_worker_phase_slow_alert(name: str, elapsed_seconds: int, phase_star
         alert_id = queue_worker_phase_slow_alert(name, elapsed_seconds, phase_started_at)
         if not alert_id:
             return
+        tasks = WORKER_STATE.setdefault("notification_tasks", {})
+        existing = tasks.get(alert_id)
+        if existing and not existing.done():
+            return
         task = asyncio.create_task(deliver_worker_phase_slow_alert(alert_id))
     except Exception as exc:
         logger.warning("Worker slow-phase alert could not be queued: %s", type(exc).__name__)
@@ -1927,13 +1931,13 @@ def schedule_worker_phase_slow_alert(name: str, elapsed_seconds: int, phase_star
             f"phase={str(name)[:100]};reason={type(exc).__name__}",
         )
         return
-    tasks = WORKER_STATE.setdefault("notification_tasks", {})
-    existing = tasks.get(alert_id)
-    if existing and not existing.done():
-        task.cancel()
-        return
     tasks[alert_id] = task
-    task.add_done_callback(lambda completed, key=alert_id: tasks.pop(key, None))
+
+    def forget_completed(completed, key=alert_id):
+        if tasks.get(key) is completed:
+            tasks.pop(key, None)
+
+    task.add_done_callback(forget_completed)
 
 
 def mark_worker_phase_slow(name: str, elapsed_seconds: int) -> bool:
@@ -2132,6 +2136,11 @@ async def worker_loop() -> None:
                 # Retention cleanup must continue even if automation is stopped
                 # or maintenance mode is enabled.
                 await run_worker_phase_resilient('retention_cleanup', automation_cycle())
+                # Resume persistent Telegram outbox delivery after restarts, even
+                # when sports automation is stopped or maintenance mode is active.
+                await run_worker_phase_resilient(
+                    'telegram_notification_delivery', dispatch_worker_phase_alert_outbox()
+                )
                 if get_setting("bot_enabled", "1") == "1" and get_setting("maintenance_mode", "0") != "1":
                     started = time.monotonic()
                     WORKER_STATE["cycle_started_at"] = utc_now()
