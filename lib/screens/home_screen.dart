@@ -284,10 +284,18 @@ class _HomeScreenState extends State<HomeScreen> {
     final live = match.isLive && !match.isFinished;
     final favorite = _favoriteMatches.contains(match.id);
     return GestureDetector(
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => PlayerScreen(match: match)),
-      ),
+      onTap: () {
+        unawaited(StreamSourceService.trackViewerEvent(
+          eventName: 'match_open', matchId: match.id,
+        ));
+        unawaited(StreamSourceService.trackViewerEvent(
+          eventName: 'player_open', matchId: match.id,
+        ));
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => PlayerScreen(match: match)),
+        );
+      },
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(13),
