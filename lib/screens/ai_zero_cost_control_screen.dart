@@ -93,6 +93,83 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
     }
   }
 
+
+  Future<void> _editPermissions() async {
+    if (_busy || _developerStatus?['session'] is! Map) return;
+    const options = <String, String>{
+      'diagnostics_read': 'Read sanitized diagnostics',
+      'repository_review': 'Repository review (not yet connected)',
+      'change_proposals': 'Submit change proposals',
+    };
+    final session = _developerStatus!['session'] as Map;
+    final current = ((session['scopes'] as List?) ?? const [])
+        .map((value) => value.toString()).toSet();
+    final selected = await showDialog<Set<String>>(
+      context: context,
+      builder: (dialogContext) {
+        final draft = Set<String>.from(current);
+        return StatefulBuilder(builder: (context, setDialogState) {
+          return AlertDialog(
+            title: const Text('Manage AI Developer Permissions'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: options.entries.map((entry) => CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: draft.contains(entry.key),
+                title: Text(entry.value, style: const TextStyle(fontSize: 13)),
+                subtitle: entry.key == 'repository_review'
+                    ? const Text('Unavailable until a repository connector is implemented.')
+                    : null,
+                onChanged: (checked) => setDialogState(() {
+                  if (checked == true) {
+                    draft.add(entry.key);
+                  } else {
+                    draft.remove(entry.key);
+                  }
+                }),
+              )).toList(),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel')),
+              ElevatedButton(
+                onPressed: draft.isEmpty ? null : () =>
+                    Navigator.pop(dialogContext, Set<String>.from(draft)),
+                child: const Text('Save permissions'),
+              ),
+            ],
+          );
+        });
+      },
+    );
+    if (selected == null || !mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Confirm permission change'),
+        content: Text('The active AI session permissions will be replaced with: ${selected.join(', ')}. Removed permissions stop working immediately.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, true),
+              child: const Text('Confirm')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      await _request('/v1/ai/developer-access/permissions',
+          method: 'POST', body: {'scopes': selected.toList()});
+      await _refreshAfterAction();
+      if (mounted) _message('AI Developer permissions updated.');
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _revoke() async {
     if (_busy) return;
     final confirmed = await showDialog<bool>(
@@ -193,6 +270,13 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
               ),
               if (accessEnabled) ...[
                 const SizedBox(height: 10),
+                SizedBox(width: double.infinity, child: OutlinedButton.icon(
+                  onPressed: _busy ? null : _editPermissions,
+                  icon: const Icon(Icons.tune, color: Colors.amber),
+                  label: const Text('Manage AI Developer Permissions',
+                      style: TextStyle(color: Colors.amber)),
+                )),
+                const SizedBox(height: 8),
                 SizedBox(width: double.infinity, child: OutlinedButton.icon(
                   onPressed: _busy ? null : _revoke,
                   icon: const Icon(Icons.lock, color: Colors.redAccent),
