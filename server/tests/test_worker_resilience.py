@@ -49,6 +49,44 @@ class WorkerPhaseResilienceTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIsNone(main.WORKER_STATE["current_phase"])
 
+    async def test_database_backup_failure_uses_shared_phase_recovery(self):
+        def fail_backup():
+            raise OSError("private filesystem detail")
+
+        with patch.object(main, "maybe_create_daily_database_backup", side_effect=fail_backup), patch.object(
+            main, "record_event"
+        ) as record_event:
+            result = await main.run_worker_phase_resilient(
+                "database_backup", main.run_database_backup_phase()
+            )
+
+        self.assertIsNone(result)
+        self.assertEqual(main.WORKER_STATE["phase_errors"]["database_backup"], "OSError")
+        self.assertEqual(
+            [call.args[:2] for call in record_event.call_args_list],
+            [
+                ("ERROR", "database_backup_failed"),
+                ("ERROR", "worker_phase_failed"),
+            ],
+        )
+        self.assertNotIn("private filesystem detail", str(record_event.call_args_list))
+
+    async def test_database_backup_recovery_clears_shared_phase_error(self):
+        main.WORKER_STATE["phase_errors"]["database_backup"] = "OSError"
+        with patch.object(
+            main, "maybe_create_daily_database_backup", return_value={"integrity": "ok"}
+        ), patch.object(main, "record_event") as record_event:
+            result = await main.run_worker_phase_resilient(
+                "database_backup", main.run_database_backup_phase()
+            )
+
+        self.assertEqual(result, {"integrity": "ok"})
+        self.assertNotIn("database_backup", main.WORKER_STATE["phase_errors"])
+        self.assertTrue(
+            any(call.args[:2] == ("INFO", "worker_phase_recovered")
+                for call in record_event.call_args_list)
+        )
+
     async def test_successful_retry_clears_previous_phase_error(self):
         main.WORKER_STATE["phase_errors"]["retry_phase"] = "RuntimeError"
 
