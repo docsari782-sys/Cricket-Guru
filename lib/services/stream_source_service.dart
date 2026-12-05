@@ -522,6 +522,39 @@ class StreamSourceService {
     }
   }
 
+  static Future<Map<String, dynamic>> fetchReliabilityAlerts({
+    required String adminToken,
+    String status = 'open',
+    int limit = 100,
+  }) async {
+    const allowed = {'open', 'acknowledged', 'resolved', 'all'};
+    if (!allowed.contains(status)) {
+      throw ArgumentError.value(status, 'status', 'Unsupported alert status');
+    }
+    final boundedLimit = limit.clamp(1, 200);
+    final uri = _endpoint(
+      '/v1/streams/reliability-alerts?status=$status&limit=$boundedLimit',
+    );
+    return _priorityProposalRequest(uri, adminToken);
+  }
+
+  static Future<Map<String, dynamic>> checkReliabilityAlertsNow({
+    required String adminToken,
+  }) async {
+    final uri = _endpoint('/v1/streams/reliability-alerts/check');
+    return _priorityProposalRequest(uri, adminToken, method: 'POST');
+  }
+
+  static Future<Map<String, dynamic>> acknowledgeReliabilityAlert({
+    required String alertId,
+    required String adminToken,
+  }) async {
+    final uri = _endpoint(
+      '/v1/streams/reliability-alerts/${Uri.encodeComponent(alertId)}/acknowledge',
+    );
+    return _priorityProposalRequest(uri, adminToken, method: 'POST');
+  }
+
   static Future<Map<String, dynamic>> createPriorityProposal({
     required String matchId,
     required String adminToken,
