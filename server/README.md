@@ -1148,3 +1148,11 @@ The Dockerfile uses a multi-stage build: Python and application dependencies are
 - Generate the encryption key on a trusted machine with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Store it in the host secret manager separately from object-storage credentials. If the key is lost, remote backup contents cannot be decrypted.
 - Objects are written under `cricfy-encrypted-backups/` with a `.fernet` suffix. The production readiness report checks that the newest local snapshot has a corresponding remote object. A successful object check does not prove a full restore; schedule a controlled restore drill.
 - Remote bucket versioning, private access, lifecycle/retention, cross-region replication, and credential rotation must be configured in the storage provider. No bucket, account, credential, or encryption key is provisioned by this repository change; off-site backups remain inactive until the deployment host is configured.
+
+### Encrypted off-site restore
+
+- Owner-authenticated `GET /v1/admin/database/offsite-backups?limit=50` lists remote encrypted snapshots by their validated backup IDs.
+- Owner-authenticated `POST /v1/admin/database/restore-offsite` accepts JSON `{"backup_id":"cricfy-....sqlite3"}`. The server downloads only the exact object under the fixed `cricfy-encrypted-backups/` prefix, enforces a 512 MiB encrypted-object limit, decrypts/authenticates with the dedicated Fernet key, and verifies SQLite integrity before restore.
+- The existing restore path creates a fresh pre-restore local safety snapshot and automatically rolls back if the restore or post-restore integrity check fails. The imported remote snapshot is retained in the local backup directory for audit/recovery.
+- Remote restore is destructive to the live database after validation; use it only for an intentional recovery. Test first in a non-production environment. The server does not automatically restore from cloud storage.
+- The endpoints require the existing Admin/Owner authorization. A configured private bucket and valid credentials/key are still required; this code change does not provision storage or perform a live cloud restore test.
