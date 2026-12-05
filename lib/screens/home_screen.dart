@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../services/stream_source_service.dart';
+import '../services/remote_app_config_service.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -108,7 +109,16 @@ class _HomeScreenState extends State<HomeScreen> {
         _maintenanceMessage = data['maintenance_message'] as String;
       });
     } catch (_) {
-      // Keep the built-in app identity and continue if remote config is unavailable.
+      // Firebase Remote Config is a fallback only; server settings stay primary.
+      final fallback = RemoteAppConfigService.getFallbackConfig();
+      if (fallback == null || !mounted) return;
+      setState(() {
+        _appName = (fallback['app_name'] as String?)?.trim().isNotEmpty == true
+            ? (fallback['app_name'] as String).trim() : 'CRICFY TV';
+        _homeMessage = fallback['home_message'] as String? ?? '';
+        _maintenanceEnabled = fallback['maintenance_enabled'] == true;
+        _maintenanceMessage = fallback['maintenance_message'] as String? ?? '';
+      });
     }
   }
 
