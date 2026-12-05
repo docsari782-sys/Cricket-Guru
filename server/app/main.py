@@ -311,7 +311,7 @@ class SafeInputModel(BaseModel):
     @classmethod
     def reject_control_characters(cls, value):
         if isinstance(value, str) and any(
-            (ord(char) < 32 and char not in "\\n\\t") or ord(char) == 127
+            (ord(char) < 32 and char not in "\n\t") or ord(char) == 127
             for char in value
         ):
             raise ValueError("Control characters are not allowed")
@@ -1697,8 +1697,7 @@ def _public_ingestion_rate_limited(client_ip: str, path: str, now: float | None 
     attempts = [stamp for stamp in _PUBLIC_INGESTION_WINDOWS.get(key, []) if stamp > cutoff]
     if len(_PUBLIC_INGESTION_WINDOWS) > 10000:
         for old_key in list(_PUBLIC_INGESTION_WINDOWS)[:5000]:
-            if not any(stamp > cutoff for stamp in _PUBLIC_INGESTION_WINDOWS[old_key]):
-                _PUBLIC_INGESTION_WINDOWS.pop(old_key, None)
+            _PUBLIC_INGESTION_WINDOWS.pop(old_key, None)
     if len(attempts) >= PUBLIC_INGESTION_LIMIT:
         _PUBLIC_INGESTION_WINDOWS[key] = attempts
         return True, max(1, int(attempts[0] + PUBLIC_INGESTION_WINDOW_SECONDS - current))
