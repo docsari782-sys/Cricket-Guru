@@ -23,6 +23,8 @@ from urllib.parse import urlparse
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from cryptography.fernet import Fernet
+from botocore.config import Config as BotoConfig
 
 from .database import connect_sqlite, enable_wal
 from .verifier import verify_with_provider
@@ -122,6 +124,86 @@ def _sqlite_integrity(path: Path) -> str:
     return "ok" if rows and all(row[0] == "ok" for row in rows) else "; ".join(str(row[0]) for row in rows[:5])
 
 
+def offsite_backup_configuration() -> tuple[dict | None, str]:
+    """Return validated S3-compatible backup settings without exposing secrets."""
+    names = {
+        "bucket": os.getenv("CRICFY_OFFSITE_BUCKET", "").strip(),
+        "region": os.getenv("CRICFY_OFFSITE_REGION", "").strip() or "auto",
+        "access_key": os.getenv("CRICFY_OFFSITE_ACCESS_KEY", "").strip(),
+        "secret_key": os.getenv("CRICFY_OFFSITE_SECRET_KEY", "").strip(),
+        "encryption_key": os.getenv("CRICFY_OFFSITE_ENCRYPTION_KEY", "").strip(),
+        "endpoint": os.getenv("CRICFY_OFFSITE_ENDPOINT", "").strip(),
+    }
+    configured = any(names.values())
+    if not configured:
+        return None, "Off-site backup is not configured."
+    required = ("bucket", "access_key", "secret_key", "encryption_key")
+    missing = [key for key in required if not names[key]]
+    if missing:
+        return None, "Off-site backup configuration is incomplete: " + ", ".join(missing)
+    try:
+        Fernet(names["encryption_key"].encode("ascii"))
+    except (ValueError, UnicodeEncodeError):
+        return None, "Off-site encryption key is invalid; generate a Fernet key and store it securely."
+    return names, "Off-site encrypted backup configuration is present."
+
+
+def _offsite_s3_client(settings: dict):
+    import boto3
+    return boto3.client(
+        "s3",
+        endpoint_url=settings["endpoint"] or None,
+        region_name=settings["region"],
+        aws_access_key_id=settings["access_key"],
+        aws_secret_access_key=settings["secret_key"],
+        config=BotoConfig(
+            connect_timeout=4,
+            read_timeout=12,
+            retries={"max_attempts": 1, "mode": "standard"},
+            s3={"addressing_style": "path"} if settings["endpoint"] else {},
+        ),
+    )
+
+
+def upload_encrypted_offsite_backup(path: Path) -> dict:
+    settings, detail = offsite_backup_configuration()
+    if settings is None:
+        return {"status": "not_configured", "detail": detail}
+    from cryptography.fernet import Fernet
+    encrypted = Fernet(settings["encryption_key"].encode("ascii")).encrypt(path.read_bytes())
+    object_key = "cricfy-encrypted-backups/" + path.name + ".fernet"
+    _offsite_s3_client(settings).put_object(
+        Bucket=settings["bucket"],
+        Key=object_key,
+        Body=encrypted,
+        ContentType="application/octet-stream",
+        Metadata={"encryption": "fernet", "backup_id": path.name},
+    )
+    return {
+        "status": "uploaded",
+        "object_key": object_key,
+        "encrypted_size_bytes": len(encrypted),
+    }
+
+
+def offsite_backup_readiness() -> tuple[bool, str]:
+    settings, detail = offsite_backup_configuration()
+    if settings is None:
+        return False, detail
+    directory = backup_directory()
+    backups = sorted(directory.glob("cricfy-*.sqlite3"),
+                     key=lambda item: item.stat().st_mtime, reverse=True) if directory.exists() else []
+    if not backups:
+        return False, "Off-site backup is configured, but no local backup exists to verify."
+    key = "cricfy-encrypted-backups/" + backups[0].name + ".fernet"
+    try:
+        _offsite_s3_client(settings).head_object(Bucket=settings["bucket"], Key=key)
+        return True, "Latest local backup has a matching encrypted off-site object."
+    except Exception as exc:
+        logger.warning("Off-site backup readiness check failed: %s", type(exc).__name__)
+        return False, "Latest encrypted off-site backup could not be verified; check bucket access and upload status."
+
+
 def create_database_backup(retain: int = 14) -> dict:
     """Create and verify a consistent SQLite snapshot using SQLite's backup API."""
     if not DB_PATH.exists():
@@ -144,12 +226,21 @@ def create_database_backup(retain: int = 14) -> dict:
     backups = sorted(directory.glob("cricfy-*.sqlite3"), key=lambda item: item.stat().st_mtime, reverse=True)
     for stale in backups[max(1, min(retain, 60)):]:
         stale.unlink(missing_ok=True)
+    offsite = {"status": "not_configured", "detail": "Off-site backup is not configured."}
+    try:
+        offsite = upload_encrypted_offsite_backup(destination)
+    except Exception as exc:
+        logger.exception("Encrypted off-site backup upload failed")
+        offsite = {"status": "upload_failed", "detail": "Local backup succeeded, but encrypted off-site upload failed: " + type(exc).__name__}
+        record_event("ERROR", "offsite_backup_upload_failed",
+                     f"id={destination.name};error_type={type(exc).__name__}")
     return {
         "backup_id": destination.name,
         "size_bytes": destination.stat().st_size,
         "integrity": "ok",
         "created_at": utc_now(),
         "retained": min(len(backups), max(1, min(retain, 60))),
+        "offsite": offsite,
     }
 
 
@@ -2831,6 +2922,9 @@ def production_readiness_report() -> dict:
     except OSError:
         backup_separation_detail = "Filesystem separation could not be verified."
     add("backup_filesystem_separation", backup_separated, backup_separation_detail, "warning")
+
+    offsite_ready, offsite_detail = offsite_backup_readiness()
+    add("encrypted_offsite_backup", offsite_ready, offsite_detail, "warning")
 
     worker = worker_health_snapshot()
     add("automation_worker", worker["health"] == "healthy",
