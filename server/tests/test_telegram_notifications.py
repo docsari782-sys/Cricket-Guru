@@ -257,6 +257,55 @@ class TelegramNotificationTests(unittest.TestCase):
                     (retry_at - datetime.now(timezone.utc)).total_seconds(), 59
                 )
 
+    def test_worker_slow_phase_alert_recovers_after_telegram_reconnects(self):
+        from pathlib import Path
+        from app import streams
+        with tempfile.TemporaryDirectory() as directory:
+            dbpath = os.path.join(directory, "reconnect-alert.sqlite3")
+            with patch.object(main, "DB_PATH", Path(dbpath)), \
+                 patch.object(streams, "DB_PATH", dbpath), \
+                 patch.dict(os.environ, {
+                     "CRICFY_DB_PATH": dbpath,
+                     "CRICFY_TELEGRAM_BOT_TOKEN": "test-token",
+                     "CRICFY_TELEGRAM_CHAT_ID": "test-chat",
+                     "CRICFY_TELEGRAM_ENABLED": "1",
+                 }, clear=True):
+                main.initialize_database()
+                with streams.db_connect() as db:
+                    streams.ensure_feedback_schema(db)
+                    db.execute(
+                        """INSERT INTO telegram_notification_outbox
+                           (alert_id,payload_json,attempts,next_attempt_at,last_error,created_at)
+                           VALUES(?,?,?,?,?,?)""",
+                        ("reconnect-alert", __import__("json").dumps({
+                            "title": "Worker Phase Slow Warning",
+                            "source_id": "provider_sync",
+                            "details": {"message": "Phase provider_sync is slow"},
+                        }), 0, streams.now(), "", streams.now()),
+                    )
+                with patch.object(streams, "send_telegram_message",
+                                  return_value={"sent": False, "reason": "telegram_network_or_response_error"}):
+                    first = streams.dispatch_pending_telegram_notifications(limit=5)
+                self.assertEqual(first["telegram_send_failures"], 1)
+                with streams.db_connect() as db:
+                    db.execute(
+                        "UPDATE telegram_notification_outbox SET next_attempt_at=? WHERE alert_id=?",
+                        (streams.now(), "reconnect-alert"),
+                    )
+                with patch.object(streams, "send_telegram_message",
+                                  return_value={"sent": True, "message_id": 88}) as sender:
+                    second = streams.dispatch_pending_telegram_notifications(limit=5)
+                sender.assert_called_once()
+                self.assertEqual(second["telegram_notifications_sent"], 1)
+                with streams.db_connect() as db:
+                    row = db.execute(
+                        "SELECT attempts,sent_at,last_error FROM telegram_notification_outbox WHERE alert_id=?",
+                        ("reconnect-alert",),
+                    ).fetchone()
+                self.assertEqual(row["attempts"], 1)
+                self.assertIsNotNone(row["sent_at"])
+                self.assertEqual(row["last_error"], "")
+
     def test_worker_slow_phase_outbox_status_is_owner_scoped_and_sanitized(self):
         from pathlib import Path
         from app import streams
