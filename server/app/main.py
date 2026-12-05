@@ -2270,7 +2270,7 @@ def viewer_matches(limit: int = 100, status: str | None = None, offset: int = 0)
     return dict(payload)
 
 
-@app.get("/v1/matches")
+@app.put("/v1/matches", dependencies=[Depends(require_admin)])
 def upsert_match(payload: MatchInput):
     finished_at = payload.finished_at
     if payload.status == "finished" and not finished_at:
