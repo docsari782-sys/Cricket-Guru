@@ -227,7 +227,7 @@ def initialize_database() -> None:
         CREATE INDEX IF NOT EXISTS idx_pre_match_alerts_pending
           ON pre_match_readiness_alerts(sent_at,next_attempt_at);
         CREATE INDEX IF NOT EXISTS idx_pre_match_alerts_due
-          ON pre_match_readiness_alerts(next_attempt_at,scheduled_at)
+          ON pre_match_readiness_alerts(scheduled_at,next_attempt_at)
           WHERE alert_queued=1 AND sent_at IS NULL;
         CREATE INDEX IF NOT EXISTS idx_matches_status_schedule
           ON matches(status,scheduled_at);
