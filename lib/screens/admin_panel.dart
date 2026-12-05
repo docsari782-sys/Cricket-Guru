@@ -1514,6 +1514,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     String? backupHealthError;
     String? readinessError;
     final Map<String, Map<String, dynamic>> drillResults = {};
+    final Map<String, List<Map<String, dynamic>>> backupAlertHistory = {};
     bool loading = true;
     bool busy = false;
     String? error;
@@ -1646,6 +1647,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               setDialogState(() => backupAlertsError = e.toString());
             } finally {
               setDialogState(() => busy = false);
+            }
+          }
+          Future<void> loadBackupAlertHistory(String id) async {
+            try {
+              final history = await StreamSourceService.fetchDatabaseBackupAlertHistory(
+                adminToken: _streamAdminToken, alertId: id,
+              );
+              setDialogState(() => backupAlertHistory[id] = history);
+            } catch (e) {
+              setDialogState(() => backupAlertsError = e.toString());
             }
           }
           Future<void> verifyOffsite(String id) async {
@@ -1855,6 +1866,18 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                                     '${alert['created_at'] ?? ''} · ${alert['backup_id'] ?? ''}',
                                     style: const TextStyle(color: Colors.white54, fontSize: 9),
                                   ),
+                                  TextButton(
+                                    onPressed: () => loadBackupAlertHistory(alertId),
+                                    child: const Text('View audit history', style: TextStyle(fontSize: 10)),
+                                  ),
+                                  if (backupAlertHistory.containsKey(alertId))
+                                    ...backupAlertHistory[alertId]!.map((entry) => Padding(
+                                      padding: const EdgeInsets.only(left: 8, bottom: 2),
+                                      child: Text(
+                                        '${entry['created_at'] ?? ''} · ${entry['action'] ?? ''} · ${entry['actor'] ?? ''}',
+                                        style: const TextStyle(color: Colors.white60, fontSize: 9),
+                                      ),
+                                    )),
                                   if (status != 'resolved')
                                     Wrap(
                                       alignment: WrapAlignment.end,
