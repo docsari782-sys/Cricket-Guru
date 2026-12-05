@@ -16,6 +16,7 @@ import httpx
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from .database import connect_sqlite
 from .media_probe import probe_http_media
 from .telegram import (build_daily_recovery_report_message, build_recovery_notification_message, build_reliability_alert_message, send_telegram_message, telegram_status)
 from .source_intelligence import (
@@ -42,9 +43,7 @@ def now() -> str:
 
 
 def db_connect():
-    db = sqlite3.connect(DB_PATH, timeout=20)
-    db.row_factory = sqlite3.Row
-    return db
+    return connect_sqlite(DB_PATH, timeout=20)
 
 
 def ensure_feedback_schema(db):
