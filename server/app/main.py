@@ -289,6 +289,12 @@ async def automation_cycle() -> None:
             str(awaiting_timestamp),
         )
 
+def _telegram_owner_authorization() -> str | None:
+    """Use the server-held Owner credential for internal reuse of Owner-protected services."""
+    token = (os.getenv("CRICFY_OWNER_TOKEN") or os.getenv("CRICFY_ADMIN_TOKEN") or "").strip()
+    return f"Bearer {token}" if token else None
+
+
 async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "") -> str:
     """Allowlisted operational commands; every state-changing action requires confirmation."""
     parts = raw_text.strip().split()
@@ -310,6 +316,10 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             "/confirm CODE — Confirm a pending admin action\n"
             "/daily_report [YYYY-MM-DD] — Request a daily report\n"
             "/daily_report_status — Check report delivery status\n"
+            "/match_ai_analysis MATCH_ID — AI analysis for one exact match\n"
+            "/match_priority_propose MATCH_ID|SOURCE_ID|PRIORITY — Request priority change\n"
+            "/match_priority_approve ACTION_ID|CODE — Approve pending priority change\n"
+            "/match_priority_cancel ACTION_ID — Cancel pending priority change\n"
             "/audit — Recent Telegram admin actions"
         )
     if command == "/daily_report_status":
@@ -530,6 +540,104 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         record_admin_audit(telegram_user_id,"match_source_add","requested",f"match_id={match_id};source_id={source_id};unapproved")
         return f"CONFIRMATION REQUIRED\\nAttach source {source_id} to exact match {match_id}. It will remain UNAPPROVED until separately reviewed.\\nSend /confirm {code} within 90 seconds."
 
+
+    if command == "/match_ai_analysis":
+        if len(parts) != 2 or len(parts[1]) > 160:
+            return "Usage: /match_ai_analysis EXACT_MATCH_ID"
+        authorization = _telegram_owner_authorization()
+        if not authorization:
+            return "Server Owner token is not configured; AI analysis is unavailable."
+        try:
+            from .ai_gateway import analyze_match_streams, StreamAnalysisRequest
+            result = await analyze_match_streams(StreamAnalysisRequest(match_id=parts[1]), authorization)
+        except HTTPException as exc:
+            return f"AI analysis unavailable: {exc.detail}"
+        except Exception:
+            return "AI analysis failed safely; check server logs and configuration."
+        lines = [
+            f"CRICFY TV AI Stream Analysis — {parts[1]}",
+            f"Eligible sources: {result.get('viewer_eligible_count', 0)} / {result.get('candidate_count', 0)}",
+            "Recommendations (exact match only):",
+        ]
+        for item in result.get("recommendations", [])[:8]:
+            lines.append(
+                f"- {item.get('source_id')} | {item.get('health')} | "
+                f"approved={bool(item.get('approved'))} enabled={bool(item.get('enabled'))} "
+                f"priority={item.get('priority')}"
+            )
+        lines.extend(["", str(result.get("analysis", "No AI analysis text."))[:2200],
+                      "Read-only analysis: no source or priority was changed."])
+        return "\n".join(lines)[:3900]
+
+    if command == "/match_priority_propose":
+        if len(parts) < 2:
+            return "Usage: /match_priority_propose MATCH_ID|SOURCE_ID|PRIORITY"
+        fields = raw_text.strip().split(None, 1)[1].split("|", 2)
+        if len(fields) != 3:
+            return "Provide exact MATCH_ID|SOURCE_ID|PRIORITY."
+        match_id, source_id, priority_text = [value.strip() for value in fields]
+        try:
+            priority = int(priority_text)
+            if not 0 <= priority <= 100000:
+                raise ValueError()
+        except ValueError:
+            return "Priority must be an integer from 0 to 100000."
+        authorization = _telegram_owner_authorization()
+        if not authorization:
+            return "Server Owner token is not configured; no proposal was created."
+        try:
+            from .approvals import propose_action, ActionProposal
+            proposal = propose_action(ActionProposal(
+                action="stream_priority_set", match_id=match_id, source_id=source_id,
+                target_priority=priority,
+                reason=f"Telegram Owner request by user {telegram_user_id}: exact-match source priority change",
+            ), authorization)
+        except HTTPException as exc:
+            return f"Priority proposal rejected: {exc.detail}"
+        record_admin_audit(telegram_user_id, "stream_priority_set", "requested",
+                           f"match_id={match_id};source_id={source_id};target_priority={priority}")
+        return (
+            "OWNER APPROVAL REQUIRED\n"
+            f"Match: {match_id}\nSource: {source_id}\nNew priority: {priority}\n"
+            f"Action ID: {proposal['action_id']}\nConfirmation: {proposal['confirmation']}\n"
+            f"Expires in {proposal['expires_in_seconds']} seconds.\n"
+            "Approve only with /match_priority_approve ACTION_ID|CODE"
+        )
+
+    if command == "/match_priority_approve":
+        if len(parts) < 2:
+            return "Usage: /match_priority_approve ACTION_ID|CODE"
+        fields = raw_text.strip().split(None, 1)[1].split("|", 1)
+        if len(fields) != 2:
+            return "Provide ACTION_ID|CODE."
+        action_id, confirmation = [value.strip() for value in fields]
+        authorization = _telegram_owner_authorization()
+        if not authorization:
+            return "Server Owner token is not configured; approval was not applied."
+        try:
+            from .approvals import approve_action, ActionApproval
+            result = approve_action(action_id, ActionApproval(confirmation=confirmation), authorization)
+        except HTTPException as exc:
+            return f"Priority approval rejected: {exc.detail}"
+        record_admin_audit(telegram_user_id, "stream_priority_set", "completed",
+                           f"action_id={action_id};approved via Telegram")
+        return f"CONFIRMED\nStream priority change executed for action {result['action_id']}."
+
+    if command == "/match_priority_cancel":
+        if len(parts) != 2:
+            return "Usage: /match_priority_cancel ACTION_ID"
+        authorization = _telegram_owner_authorization()
+        if not authorization:
+            return "Server Owner token is not configured; cancellation was not applied."
+        try:
+            from .approvals import cancel_action, ActionCancellation
+            result = cancel_action(parts[1], ActionCancellation(reason="Cancelled by Telegram Owner"),
+                                   authorization)
+        except HTTPException as exc:
+            return f"Cancellation rejected: {exc.detail}"
+        record_admin_audit(telegram_user_id, "stream_priority_set", "cancelled",
+                           f"action_id={parts[1]}")
+        return f"Priority proposal {result['action_id']} cancelled."
 
     if command == "/match_recovery":
         if len(parts) not in {2,3}:
