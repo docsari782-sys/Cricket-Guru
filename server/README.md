@@ -1156,3 +1156,9 @@ The Dockerfile uses a multi-stage build: Python and application dependencies are
 - The existing restore path creates a fresh pre-restore local safety snapshot and automatically rolls back if the restore or post-restore integrity check fails. The imported remote snapshot is retained in the local backup directory for audit/recovery.
 - Remote restore is destructive to the live database after validation; use it only for an intentional recovery. Test first in a non-production environment. The server does not automatically restore from cloud storage.
 - The endpoints require the existing Admin/Owner authorization. A configured private bucket and valid credentials/key are still required; this code change does not provision storage or perform a live cloud restore test.
+
+### Off-site backup integrity verification
+
+Newly uploaded encrypted objects include SHA-256 metadata for both ciphertext and the original SQLite snapshot. Upload is reported successful only after a remote HEAD request confirms the stored object size and required metadata. Production readiness compares the latest local snapshot's SHA-256 with the remote object's plaintext checksum metadata. During remote restore, the server verifies object identity, ciphertext checksum, Fernet authentication/decryption, plaintext checksum, and SQLite integrity before it creates the pre-restore safety snapshot and performs the restore.
+
+Backups uploaded before this checksum metadata was introduced will not pass the new readiness/restore metadata checks; create a fresh backup after deploying this version. SHA-256 metadata verification is an integrity signal, not a substitute for a full recovery drill or independent provider-side immutable retention.
