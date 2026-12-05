@@ -1,0 +1,85 @@
+"""Tests for SQLite connection lifecycle, WAL and concurrent readers."""
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app import main, streams, channels
+
+
+class DatabaseConcurrencyTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.old_main_path = main.DB_PATH
+        self.old_stream_path = streams.DB_PATH
+        self.old_channel_path = channels.DB_PATH
+        self.db_path = Path(self.temp.name) / "cricfy.sqlite3"
+        main.DB_PATH = self.db_path
+        streams.DB_PATH = str(self.db_path)
+        channels.DB_PATH = str(self.db_path)
+        main.initialize_database()
+
+    def tearDown(self):
+        main.DB_PATH = self.old_main_path
+        streams.DB_PATH = self.old_stream_path
+        channels.DB_PATH = self.old_channel_path
+        self.temp.cleanup()
+
+    def test_database_uses_wal_and_safe_connection_pragmas(self):
+        with main.connect() as db:
+            self.assertEqual(db.execute("PRAGMA journal_mode").fetchone()[0].lower(), "wal")
+            self.assertEqual(db.execute("PRAGMA foreign_keys").fetchone()[0], 1)
+            self.assertEqual(db.execute("PRAGMA synchronous").fetchone()[0], 1)
+            self.assertGreaterEqual(db.execute("PRAGMA busy_timeout").fetchone()[0], 1000)
+
+    def test_context_manager_closes_connection_after_commit(self):
+        db = main.connect()
+        with db:
+            db.execute("INSERT INTO events(level,event,details,created_at) VALUES(?,?,?,?)",
+                       ("INFO", "connection_close_test", "", main.utc_now()))
+        with self.assertRaises(Exception):
+            db.execute("SELECT 1")
+        with main.connect() as verify:
+            count = verify.execute("SELECT COUNT(*) FROM events WHERE event=?",
+                                   ("connection_close_test",)).fetchone()[0]
+        self.assertEqual(count, 1)
+
+    def test_context_manager_rolls_back_and_closes_on_exception(self):
+        db = main.connect()
+        with self.assertRaises(RuntimeError):
+            with db:
+                db.execute("INSERT INTO events(level,event,details,created_at) VALUES(?,?,?,?)",
+                           ("INFO", "rollback_test", "", main.utc_now()))
+                raise RuntimeError("force rollback")
+        with main.connect() as verify:
+            count = verify.execute("SELECT COUNT(*) FROM events WHERE event=?",
+                                   ("rollback_test",)).fetchone()[0]
+        self.assertEqual(count, 0)
+        with self.assertRaises(Exception):
+            db.execute("SELECT 1")
+
+    def test_wal_allows_reader_while_writer_holds_reserved_lock(self):
+        writer = main.connect()
+        reader = main.connect()
+        try:
+            writer.execute("BEGIN IMMEDIATE")
+            writer.execute("INSERT INTO events(level,event,details,created_at) VALUES(?,?,?,?)",
+                           ("INFO", "wal_writer_test", "", main.utc_now()))
+            rows = reader.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+            self.assertGreaterEqual(rows, 0)
+            writer.rollback()
+        finally:
+            writer.close()
+            reader.close()
+
+    def test_stream_and_channel_connections_share_policy(self):
+        for opener in (streams.db_connect, channels.db_connect):
+            with opener() as db:
+                self.assertEqual(db.execute("PRAGMA foreign_keys").fetchone()[0], 1)
+                self.assertGreaterEqual(db.execute("PRAGMA busy_timeout").fetchone()[0], 1000)
+                self.assertEqual(db.execute("PRAGMA journal_mode").fetchone()[0].lower(), "wal")
+
+
+if __name__ == "__main__":
+    unittest.main()
