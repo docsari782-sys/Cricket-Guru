@@ -395,6 +395,41 @@ if __name__ == "__main__":
         self.assertNotIn("secret.example",message)
         self.assertIn("switch failures 1",message)
 
+    def test_daily_report_status_surfaces_repeated_delivery_failures(self):
+        from app import streams
+        with tempfile.TemporaryDirectory() as directory:
+            dbpath=os.path.join(directory,"daily-status.sqlite3")
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(streams,"DB_PATH",dbpath), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+                main.initialize_database()
+                with streams.db_connect() as db:
+                    streams.ensure_feedback_schema(db)
+                    db.execute("INSERT INTO telegram_daily_reports(report_date,payload_json,attempts,next_attempt_at,last_error,created_at) VALUES(?,?,?,?,?,?)",
+                               ("2026-01-02","{}",3,"2026-01-03T00:00:00+00:00","telegram_http_500","2026-01-02T00:00:00+00:00"))
+                status=streams.daily_telegram_report_status()
+                self.assertEqual(status["reports_needing_attention"],1)
+                self.assertEqual(status["reports"][0]["status"],"needs_attention")
+                self.assertNotIn("bot_token",str(status).lower())
+
+    def test_manual_daily_report_request_is_idempotent_and_resend_is_explicit(self):
+        from app import streams
+        with tempfile.TemporaryDirectory() as directory:
+            dbpath=os.path.join(directory,"daily-request.sqlite3")
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(streams,"DB_PATH",dbpath), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+                main.initialize_database()
+                with streams.db_connect() as db:
+                    streams.ensure_feedback_schema(db)
+                with patch.object(streams,"dispatch_pending_telegram_daily_reports",return_value={"telegram_daily_reports_sent":0,"telegram_daily_report_failures":0}):
+                    first=streams.request_daily_telegram_recovery_report("2026-01-02")
+                    duplicate=streams.request_daily_telegram_recovery_report("2026-01-02")
+                    resend=streams.request_daily_telegram_recovery_report("2026-01-02",resend=True)
+                self.assertTrue(first["queued"])
+                self.assertFalse(duplicate["queued"])
+                self.assertTrue(resend["queued"])
+                with streams.db_connect() as db:
+                    row=db.execute("SELECT attempts,sent_at FROM telegram_daily_reports WHERE report_date='2026-01-02'").fetchone()
+                self.assertEqual(row["attempts"],0)
+                self.assertIsNone(row["sent_at"])
+
     def test_probe_recovery_notice_only_on_degraded_to_healthy_transition(self):
         from app import streams
         async def healthy_probe(_url):
