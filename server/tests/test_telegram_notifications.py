@@ -167,6 +167,68 @@ class TelegramNotificationTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 409)
 
 
+
+    def test_telegram_help_lists_ai_and_owner_priority_commands(self):
+        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "server-owner-secret"}):
+            response = asyncio.run(main.handle_telegram_admin_command("/help", "12345"))
+        self.assertIn("/match_ai_analysis", response)
+        self.assertIn("/match_priority_propose", response)
+        self.assertIn("/match_priority_approve", response)
+        self.assertIn("/match_priority_cancel", response)
+
+    def test_telegram_ai_analysis_is_exact_match_scoped(self):
+        from app import ai_gateway
+        calls = []
+        async def fake_analysis(body, authorization):
+            calls.append((body.match_id, authorization))
+            return {
+                "match_id": body.match_id, "candidate_count": 1,
+                "viewer_eligible_count": 1,
+                "recommendations": [{"source_id": "backup-1", "health": "healthy",
+                                     "approved": True, "enabled": True, "priority": 2}],
+                "analysis": "Use backup-1 as the leading candidate.",
+            }
+        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "server-owner-secret"}):
+            with patch.object(ai_gateway, "analyze_match_streams", side_effect=fake_analysis):
+                response = asyncio.run(main.handle_telegram_admin_command(
+                    "/match_ai_analysis match_exact_01", "12345"))
+        self.assertEqual(calls, [("match_exact_01", "Bearer server-owner-secret")])
+        self.assertIn("backup-1", response)
+        self.assertIn("exact match", response.lower())
+
+    def test_telegram_priority_proposal_and_approval_reuse_owner_approval_service(self):
+        from app import approvals
+        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "server-owner-secret"}):
+            with patch.object(approvals, "propose_action", return_value={
+                "action_id": "action-123", "confirmation": "one-time-code",
+                "expires_in_seconds": 300,
+            }) as propose:
+                response = asyncio.run(main.handle_telegram_admin_command(
+                    "/match_priority_propose match-01|backup-01|5", "12345"))
+            self.assertIn("OWNER APPROVAL REQUIRED", response)
+            self.assertIn("one-time-code", response)
+            proposal = propose.call_args.args[0]
+            self.assertEqual(proposal.action, "stream_priority_set")
+            self.assertEqual(proposal.match_id, "match-01")
+            self.assertEqual(proposal.source_id, "backup-01")
+            self.assertEqual(proposal.target_priority, 5)
+            self.assertEqual(propose.call_args.args[1], "Bearer server-owner-secret")
+
+            with patch.object(approvals, "approve_action", return_value={
+                "action_id": "action-123", "status": "executed",
+            }) as approve:
+                result = asyncio.run(main.handle_telegram_admin_command(
+                    "/match_priority_approve action-123|one-time-code", "12345"))
+            self.assertIn("CONFIRMED", result)
+            self.assertEqual(approve.call_args.args[0], "action-123")
+            self.assertEqual(approve.call_args.args[1].confirmation, "one-time-code")
+
+    def test_telegram_priority_proposal_fails_closed_without_server_owner_token(self):
+        with patch.dict(os.environ, {}, clear=True):
+            response = asyncio.run(main.handle_telegram_admin_command(
+                "/match_priority_propose match-01|backup-01|1", "12345"))
+        self.assertIn("Owner token is not configured", response)
+
 if __name__ == "__main__":
     unittest.main()
 
