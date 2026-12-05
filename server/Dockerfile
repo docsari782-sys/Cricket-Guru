@@ -1,4 +1,4 @@
-FROM python:3.11-slim
+FROM python:3.11-slim AS python-runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -9,19 +9,47 @@ WORKDIR /app
 COPY server/requirements.txt ./requirements.txt
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
-    && apt-get purge -y --no-install-recommends python3-setuptools \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip install --upgrade pip setuptools wheel jaraco.context \
     && pip install -r requirements.txt \
-    && python -m pip install --upgrade 'setuptools>=78.1.1' \
-    && python -m pip check \
-    && python -c "from importlib.metadata import distributions; [print(f'SETUPTOOLS_METADATA version={d.version} path={d._path}') for d in distributions() if (d.metadata.get('Name') or '').lower() == 'setuptools']" \
+    && python -m pip check
+
+COPY server/app ./app
+
+FROM debian:trixie-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        libbz2-1.0 \
+        libexpat1 \
+        libffi8 \
+        libgcc-s1 \
+        libgdbm6 \
+        liblzma5 \
+        libncursesw6 \
+        libnsl2 \
+        libreadline8 \
+        libsqlite3-0 \
+        libssl3t64 \
+        libstdc++6 \
+        libtirpc3 \
+        libuuid1 \
+        zlib1g \
+    && rm -rf /var/lib/apt/lists/* \
     && groupadd --system cricfy \
     && useradd --system --gid cricfy --home-dir /app cricfy \
     && mkdir -p /data /backups \
     && chown -R cricfy:cricfy /app /data /backups
 
-COPY --chown=cricfy:cricfy server/app ./app
+COPY --from=python-runtime /usr/local /usr/local
+COPY --from=python-runtime --chown=cricfy:cricfy /app/app ./app
 
 USER cricfy
 
