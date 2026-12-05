@@ -25,7 +25,7 @@ Provide an Owner-controlled, temporary AI developer identity for CRICFY TV. Acce
 9. Fail closed: database, clock, or authorization errors deny access.
 10. No self-renewal: AI cannot activate, extend, or restore its own access.
 
-## Planned API contract
+## Implemented backend in the first delivery step\n\n- Added `server/app/ai_developer_access.py` and registered its router in `server/app/main.py`.\n- Owner-only status, grant, and revoke endpoints are implemented.\n- Grants are limited to 1–60 minutes and allowlisted scopes: diagnostics, repository review, and change proposals.\n- The random credential is returned once; only its SHA-256 digest is stored.\n- Every privileged scope check consults live session state, so revocation and expiry take effect without waiting for token expiry.\n- A new Owner grant replaces any previous active session. Emergency Lock blocks grants and AI use.\n- Audit events are retained for 90 days without recording credentials.\n- Automated tests cover default-off, Owner authentication, one-time token handling, scope enforcement, replacement, expiry, revocation, and Emergency Lock.\n\n## API contract
 
 - `GET /v1/ai/developer-access/status` — Owner-only; returns active state, scopes, expiry, and audit-safe metadata.
 - `POST /v1/ai/developer-access/grant` — Owner-only; creates a random high-entropy session credential, stores only its SHA-256 hash, returns the credential once, and enforces a maximum 60-minute TTL and an allowlisted scope set.
