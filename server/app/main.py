@@ -2262,6 +2262,23 @@ def viewer_matches(limit: int = 100, status: str | None = None, offset: int = 0)
     return dict(payload)
 
 
+@app.get("/v1/matches/{match_id}")
+def viewer_match_detail(match_id: str):
+    """Public safe metadata for one exact match; never expose stream URLs."""
+    normalized_id = match_id.strip()
+    if not normalized_id or len(normalized_id) > 128:
+        raise HTTPException(status_code=422, detail="Invalid match ID")
+    with connect() as db:
+        row = db.execute(
+            """SELECT id,title,sport,status,scheduled_at,finished_at,updated_at
+               FROM matches WHERE id=?""",
+            (normalized_id,),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Match not found")
+    return {"match": dict(row)}
+
+
 @app.get("/v1/matches/updates")
 def viewer_match_updates(since: str, limit: int = 200, offset: int = 0):
     """Return bounded public match changes since an ISO-8601 timestamp."""
