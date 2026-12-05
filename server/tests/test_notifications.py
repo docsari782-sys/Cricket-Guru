@@ -51,7 +51,7 @@ class NotificationTests(unittest.TestCase):
         payload = notifications.PushNotificationInput(title="Match live", body="Watch now")
         with patch.object(notifications, "send_topic_notification", return_value="projects/test/messages/1") as sender:
             result = notifications.send_notification(payload, "Bearer owner-secret")
-        sender.assert_called_once_with("Match live", "Watch now")
+        sender.assert_called_once_with("Match live", "Watch now", "cricfy_tv_general")
         self.assertEqual(result["push_delivery"], "sent_to_fcm")
         self.assertEqual(result["message_id"], "projects/test/messages/1")
         self.assertEqual(len(notifications.list_notifications()["notifications"]), 1)
@@ -162,8 +162,7 @@ class NotificationTests(unittest.TestCase):
         teams = [{"team_name": "Bangladesh", "score": "101/2", "overs": "12.1"}]
         with patch.object(notifications, "send_topic_notification", return_value="projects/test/messages/2") as sender:
             result = notifications.publish_score_update("match-2", "Bangladesh vs India", teams)
-        sender.assert_called_once()
-        self.assertEqual(result["push_delivery"], "sent_to_fcm")
+        sender.assert_called_once_with(\n            "Score Update: Bangladesh vs India", "Bangladesh: 101/2 (12.1 ov)", "cricfy_tv_score_updates"\n        )\n        self.assertEqual(result["push_delivery"], "sent_to_fcm")
         self.assertEqual(len(notifications.list_notifications()["notifications"]), 1)
 
     def test_public_feed_clamps_limit(self):
