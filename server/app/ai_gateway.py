@@ -43,7 +43,9 @@ def _db():
 
 
 def _enabled() -> bool:
-    return bool(os.getenv("OPENAI_API_KEY", "").strip())
+    """Paid provider calls are OFF unless the Owner explicitly opts in."""
+    enabled = os.getenv("CRICFY_AI_PAID_API_ENABLED", "false").strip().lower()
+    return enabled in {"1", "true", "yes", "on"} and bool(os.getenv("OPENAI_API_KEY", "").strip())
 
 
 def _model() -> str:
@@ -104,6 +106,9 @@ def ai_status(authorization: str | None = Header(default=None)):
     require_owner_access(authorization)
     return {
         "configured": _enabled(),
+        "billing_mode": "paid_api_opt_in" if _enabled() else "zero_cost_manual",
+        "paid_api_enabled": _enabled(),
+        "api_calls_enabled": _enabled(),
         "model": _model(),
         "mode": "advisory_with_owner_approved_action_proposals",
         "tools_enabled": False,
