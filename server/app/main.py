@@ -391,12 +391,18 @@ def queue_backup_failure_alert(backup_id: str, error_type: str, stage: str) -> s
             "recommendations": ["Inspect backup status and verify a fresh recovery snapshot."],
         }
         with connect() as db:
-            db.execute(
+            cursor_alert = db.execute(
                 """INSERT OR IGNORE INTO database_backup_alerts
                    (alert_id,backup_id,stage,error_type,status,created_at,updated_at)
                    VALUES(?,?,?,?,'open',?,?)""",
                 (alert_id, safe_id, safe_stage, safe_error, stamp, stamp),
             )
+            if cursor_alert.rowcount:
+                db.execute(
+                    """INSERT INTO database_backup_alert_history
+                       (alert_id,action,actor,created_at) VALUES(?,'created','system',?)""",
+                    (alert_id, stamp),
+                )
         with stream_db_connect() as db:
             ensure_feedback_schema(db)
             cursor = db.execute(
@@ -709,6 +715,16 @@ def initialize_database() -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_database_backup_alerts_status
           ON database_backup_alerts(status,updated_at DESC);
+        CREATE TABLE IF NOT EXISTS database_backup_alert_history (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          alert_id TEXT NOT NULL,
+          action TEXT NOT NULL CHECK(action IN ('created','acknowledged','resolved')),
+          actor TEXT NOT NULL DEFAULT 'admin_api',
+          created_at TEXT NOT NULL,
+          FOREIGN KEY(alert_id) REFERENCES database_backup_alerts(alert_id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_database_backup_alert_history
+          ON database_backup_alert_history(alert_id,id DESC);
 
         """)
         # Replace the legacy due-queue index once with a partial index that
@@ -3160,6 +3176,24 @@ def admin_database_backup_alerts(status: str = "all", limit: int = 50):
     return {"alerts": [dict(row) for row in rows], "count": len(rows), "status": status}
 
 
+@app.get("/v1/admin/database/backup-alerts/{alert_id}/history",
+         dependencies=[Depends(require_admin)])
+def admin_database_backup_alert_history(alert_id: str):
+    if not re.fullmatch(r"[a-f0-9]{64}", alert_id or ""):
+        raise HTTPException(status_code=400, detail="Invalid backup alert ID")
+    with connect() as db:
+        exists = db.execute(
+            "SELECT 1 FROM database_backup_alerts WHERE alert_id=?", (alert_id,)
+        ).fetchone()
+        if exists is None:
+            raise HTTPException(status_code=404, detail="Backup alert not found")
+        rows = db.execute(
+            """SELECT action,actor,created_at FROM database_backup_alert_history
+               WHERE alert_id=? ORDER BY id ASC""", (alert_id,)
+        ).fetchall()
+    return {"alert_id": alert_id, "history": [dict(row) for row in rows]}
+
+
 @app.post("/v1/admin/database/backup-alerts/{alert_id}/acknowledge",
           dependencies=[Depends(require_admin)])
 def admin_acknowledge_database_backup_alert(alert_id: str):
@@ -3174,6 +3208,12 @@ def admin_acknowledge_database_backup_alert(alert_id: str):
                WHERE alert_id=? AND status='open'""",
             (stamp, stamp, alert_id),
         )
+        if cursor.rowcount:
+            db.execute(
+                """INSERT INTO database_backup_alert_history
+                   (alert_id,action,actor,created_at)
+                   VALUES(?,'acknowledged','admin_api',?)""", (alert_id, stamp)
+            )
         row = db.execute(
             "SELECT status FROM database_backup_alerts WHERE alert_id=?", (alert_id,)
         ).fetchone()
@@ -3197,6 +3237,12 @@ def admin_resolve_database_backup_alert(alert_id: str):
                WHERE alert_id=? AND status IN ('open','acknowledged')""",
             (stamp, stamp, alert_id),
         )
+        if cursor.rowcount:
+            db.execute(
+                """INSERT INTO database_backup_alert_history
+                   (alert_id,action,actor,created_at)
+                   VALUES(?,'resolved','admin_api',?)""", (alert_id, stamp)
+            )
         row = db.execute(
             "SELECT status FROM database_backup_alerts WHERE alert_id=?", (alert_id,)
         ).fetchone()
