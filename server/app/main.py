@@ -2338,6 +2338,42 @@ def production_readiness_report() -> dict:
         "Backup directory is writable: " + str(backup_dir) if backup_writable
         else "Backup directory is not writable; configure persistent CRICFY_BACKUP_DIR.")
 
+    redis_url = os.getenv("CRICFY_REDIS_URL", "").strip()
+    if redis_url:
+        redis_ready = False
+        redis_client = None
+        try:
+            from redis import Redis
+            redis_client = Redis.from_url(
+                redis_url,
+                socket_connect_timeout=3,
+                socket_timeout=3,
+                health_check_interval=30,
+            )
+            redis_ready = bool(redis_client.ping())
+        except Exception:
+            redis_ready = False
+        finally:
+            if redis_client is not None:
+                try:
+                    redis_client.close()
+                except Exception:
+                    pass
+        add(
+            "redis_coordination",
+            redis_ready,
+            "Configured Redis coordination service responded to PING."
+            if redis_ready else
+            "Configured Redis coordination service did not respond; multi-instance health checks cannot safely run.",
+        )
+    else:
+        add(
+            "redis_coordination",
+            True,
+            "Redis is not configured; process-local locking supports single-process mode only. Configure CRICFY_REDIS_URL before multi-instance deployment.",
+            "info",
+        )
+
     backups = sorted(backup_dir.glob("cricfy-*.sqlite3"), key=lambda item: item.stat().st_mtime, reverse=True) if backup_dir.exists() else []
     latest_age_hours = None
     if backups:
