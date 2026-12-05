@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from urllib.parse import urljoin, urlsplit
 import ipaddress
+import re
 import socket
 import xml.etree.ElementTree as ET
 
@@ -99,8 +100,41 @@ def _first_dash_child(body: bytes, base_url: str) -> str | None:
     initialization = root.find(f".//{namespace}Initialization")
     if initialization is not None and initialization.attrib.get("sourceURL"):
         return urljoin(resolved_base, initialization.attrib["sourceURL"])
-    # SegmentTemplate URLs contain runtime substitutions ($Number$, $Time$).
-    # Do not guess a segment number or report a false failure.
+    # Resolve a deterministic first SegmentTemplate URL where the MPD
+    # provides enough information to substitute its DASH identifiers.
+    template = root.find(f".//{namespace}SegmentTemplate")
+    if template is not None and template.attrib.get("media"):
+        representation = root.find(f".//{namespace}Representation")
+        values = {
+            "Number": template.attrib.get("startNumber", "1"),
+            "RepresentationID": representation.attrib.get("id", "") if representation is not None else "",
+            "Bandwidth": representation.attrib.get("bandwidth", "") if representation is not None else "",
+        }
+        timeline = template.find(f"{namespace}SegmentTimeline")
+        if timeline is not None:
+            first_s = timeline.find(f"{namespace}S")
+            if first_s is not None and first_s.attrib.get("t") is not None:
+                values["Time"] = first_s.attrib["t"]
+        media = template.attrib["media"].replace("$", "__DASH_DOLLAR__")
+
+        def substitute(match: re.Match[str]) -> str:
+            token = match.group(1)
+            name = re.match(r"^(Number|Time|RepresentationID|Bandwidth)", token)
+            if not name:
+                return match.group(0)
+            key = name.group(1)
+            if key not in values or not values[key]:
+                return match.group(0)
+            value = values[key]
+            width = re.search(r"%0(\\d+)d$", token)
+            if width and key in {"Number", "Time", "Bandwidth"}:
+                value = value.zfill(int(width.group(1)))
+            return value
+
+        media = re.sub(r"\\$([^$]+)\\$", substitute, media).replace("__DASH_DOLLAR__", "$")
+        if "$" not in media:
+            return urljoin(resolved_base, media)
+    # Do not guess dynamic identifiers that the MPD does not provide.
     return None
 
 
