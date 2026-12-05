@@ -16,6 +16,7 @@ class DatabaseBackupTests(unittest.TestCase):
         self.old_db_path = main.DB_PATH
         self.db_path = self.root / "data" / "cricfy.sqlite3"
         self.backup_path = self.root / "backups"
+        self.backup_path.mkdir(parents=True, exist_ok=True)
         self.env = patch.dict(os.environ, {
             "CRICFY_BACKUP_DIR": str(self.backup_path),
         })
