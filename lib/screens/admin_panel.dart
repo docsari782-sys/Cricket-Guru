@@ -1103,6 +1103,153 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     disableSourceId.dispose();
   }
 
+  Future<void> _showReliabilityAlerts() async {
+    final token = TextEditingController(text: _streamAdminToken);
+    bool busy = false;
+    String? message;
+    List<Map<String, dynamic>> alerts = [];
+
+    Future<void> loadAlerts(StateSetter setDialogState, {bool runCheck = false}) async {
+      if (token.text.trim().isEmpty) {
+        setDialogState(() => message = 'Admin API Token is required.');
+        return;
+      }
+      setDialogState(() { busy = true; message = runCheck
+          ? 'Checking live Source reliability...' : 'Loading open alerts...'; });
+      try {
+        if (runCheck) {
+          final result = await StreamSourceService.checkReliabilityAlertsNow(
+            adminToken: token.text.trim(),
+          );
+          message = 'Checked ${result['checked_sources'] ?? 0} sources • '
+              '${result['alerts_created_or_updated'] ?? 0} alert(s) active/updated • '
+              '${result['alerts_resolved'] ?? 0} resolved.';
+        }
+        final result = await StreamSourceService.fetchReliabilityAlerts(
+          adminToken: token.text.trim(),
+          status: 'open',
+          limit: 100,
+        );
+        alerts = (result['alerts'] as List? ?? const [])
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+        _streamAdminToken = token.text.trim();
+        if (message == null || !runCheck) {
+          message = alerts.isEmpty ? 'No open reliability alerts.' : '${alerts.length} open alert(s).';
+        }
+      } catch (error) {
+        message = error.toString();
+      } finally {
+        setDialogState(() => busy = false);
+      }
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xFF1c222d),
+          title: const Text('Source Reliability Alerts',
+              style: TextStyle(color: Colors.white)),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _streamField(token, 'Admin API Token', obscure: true),
+                  const SizedBox(height: 10),
+                  if (message != null)
+                    Text(message!, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                  const SizedBox(height: 8),
+                  if (alerts.isEmpty)
+                    const Text('No open alerts loaded. Run a check or refresh the list.',
+                        style: TextStyle(color: Colors.white54, fontSize: 11)),
+                  ...alerts.map((alert) {
+                    final severity = (alert['severity'] ?? 'warning').toString();
+                    final color = severity == 'critical' ? Colors.redAccent : Colors.orangeAccent;
+                    final details = alert['details'] is Map
+                        ? alert['details'] as Map : const <dynamic, dynamic>{};
+                    final recommendations = alert['recommendations'] is List
+                        ? alert['recommendations'] as List : const <dynamic>[];
+                    final recommendationText = recommendations.isEmpty
+                        ? 'No currently verified same-match backup recommendation.'
+                        : recommendations.take(3).map((item) => item is Map
+                            ? '${item['label'] ?? item['source_id']} (healthy)'
+                            : '').where((item) => item.isNotEmpty).join(', ');
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF10151e),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: color.withOpacity(0.45)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${severity.toUpperCase()} • ${alert['title'] ?? alert['alert_type']}',
+                              style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 12)),
+                          const SizedBox(height: 4),
+                          Text('Match ${alert['match_id']} • Source ${alert['source_id']}',
+                              style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                          const SizedBox(height: 4),
+                          Text((details['message'] ?? '').toString(),
+                              style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                          const SizedBox(height: 5),
+                          Text('Suggested same-match backups: $recommendationText',
+                              style: const TextStyle(color: Colors.cyanAccent, fontSize: 10)),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              onPressed: busy ? null : () async {
+                                setDialogState(() { busy = true; message = 'Acknowledging alert...'; });
+                                try {
+                                  await StreamSourceService.acknowledgeReliabilityAlert(
+                                    alertId: alert['alert_id'].toString(),
+                                    adminToken: token.text.trim(),
+                                  );
+                                  alerts.removeWhere((item) => item['alert_id'] == alert['alert_id']);
+                                  setDialogState(() => message = 'Alert acknowledged.');
+                                } catch (error) {
+                                  setDialogState(() => message = error.toString());
+                                } finally {
+                                  setDialogState(() => busy = false);
+                                }
+                              },
+                              child: const Text('Acknowledge'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => loadAlerts(setDialogState),
+              child: const Text('Refresh Alerts'),
+            ),
+            ElevatedButton(
+              onPressed: busy ? null : () => loadAlerts(setDialogState, runCheck: true),
+              child: Text(busy ? 'Please wait...' : 'Check Now'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      ),
+    );
+    token.dispose();
+  }
+
   Future<void> _showRecoveryPerformance() async {
     final token = TextEditingController(text: _streamAdminToken);
     int hours = 24;
@@ -1753,6 +1900,20 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.amber,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: _showReliabilityAlerts,
+                      icon: const Icon(Icons.notification_important, color: Colors.black),
+                      label: const Text('Source Reliability Alerts & Recommendations',
+                          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.orangeAccent,
                         padding: const EdgeInsets.symmetric(vertical: 13),
                       ),
                     ),
