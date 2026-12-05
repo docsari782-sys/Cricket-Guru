@@ -1125,10 +1125,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         _streamAdminToken = token.text.trim();
         setDialogState(() => statusText =
             'Configured: ${configured ? 'Yes' : 'No'}'
-            '\\nEnabled: ${enabled ? 'Yes' : 'No'}'
-            '\\nBot token present: ${result['token_present'] == true ? 'Yes' : 'No'}'
-            '\\nChat ID present: ${result['chat_id_present'] == true ? 'Yes' : 'No'}'
-            '\\n\\nSecrets are kept on the server and are never displayed here.');
+            '\nEnabled: ${enabled ? 'Yes' : 'No'}'
+            '\nBot token present: ${result['token_present'] == true ? 'Yes' : 'No'}'
+            '\nChat ID present: ${result['chat_id_present'] == true ? 'Yes' : 'No'}'
+            '\n\nSecrets are kept on the server and are never displayed here.');
       } catch (error) {
         setDialogState(() => statusText = error.toString());
       } finally {
@@ -1156,9 +1156,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       style: const TextStyle(color: Colors.white70, fontSize: 12)),
                   const SizedBox(height: 12),
                   const Text(
-                    'Server environment variables required:\\n'
-                    'CRICFY_TELEGRAM_BOT_TOKEN\\n'
-                    'CRICFY_TELEGRAM_CHAT_ID\\n'
+                    'Server environment variables required:\n'
+                    'CRICFY_TELEGRAM_BOT_TOKEN\n'
+                    'CRICFY_TELEGRAM_CHAT_ID\n'
                     'CRICFY_TELEGRAM_ENABLED=1',
                     style: TextStyle(color: Colors.cyanAccent, fontSize: 11),
                   ),
