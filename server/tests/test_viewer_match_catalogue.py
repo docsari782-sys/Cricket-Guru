@@ -171,6 +171,40 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             main.viewer_analytics_summary(hours=721)
 
+    def test_api_models_reject_unknown_fields_and_control_characters(self):
+        with self.assertRaises(Exception):
+            main.AnnouncementInput(text="hello", unexpected="not-allowed")
+        with self.assertRaises(Exception):
+            main.AnnouncementInput(text="hello\\x00world")
+        payload = main.AnnouncementInput(text="  safe message  ")
+        self.assertEqual(payload.text, "safe message")
+
+    def test_public_telemetry_rate_limit_is_bounded_and_path_scoped(self):
+        main._PUBLIC_INGESTION_WINDOWS.clear()
+        with patch.object(main, "PUBLIC_INGESTION_LIMIT", 2):
+            self.assertEqual(main._public_ingestion_rate_limited("203.0.113.1", "/v1/analytics/events", now=100), (False, 0))
+            self.assertEqual(main._public_ingestion_rate_limited("203.0.113.1", "/v1/analytics/events", now=101), (False, 0))
+            limited, retry = main._public_ingestion_rate_limited("203.0.113.1", "/v1/analytics/events", now=102)
+            self.assertTrue(limited)
+            self.assertGreater(retry, 0)
+            self.assertEqual(main._public_ingestion_rate_limited("203.0.113.1", "/v1/app-health/events", now=102), (False, 0))
+        self.assertTrue(all("203.0.113.1" not in str(key) for key in main._PUBLIC_INGESTION_WINDOWS))
+
+    def test_telemetry_retention_removes_only_records_older_than_90_days(self):
+        old = (main.datetime.now(main.timezone.utc) - main.timedelta(days=100)).isoformat()
+        recent = main.utc_now()
+        with main.connect() as db:
+            db.execute("INSERT INTO viewer_analytics(event_name,created_at) VALUES('app_open',?)", (old,))
+            db.execute("INSERT INTO viewer_analytics(event_name,created_at) VALUES('app_open',?)", (recent,))
+            db.execute("INSERT INTO app_health_events(event_type,created_at) VALUES('app_start',?)", (old,))
+            db.execute("INSERT INTO app_health_events(event_type,created_at) VALUES('app_start',?)", (recent,))
+        result = main.purge_expired_viewer_telemetry()
+        self.assertEqual(result["viewer_analytics_deleted"], 1)
+        self.assertEqual(result["app_health_events_deleted"], 1)
+        with main.connect() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM viewer_analytics").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM app_health_events").fetchone()[0], 1)
+
     def test_limit_is_bounded(self):
         self.assertEqual(len(main.viewer_matches(limit=0)["matches"]), 1)
         self.assertEqual(len(main.viewer_matches(limit=999)["matches"]), 3)
