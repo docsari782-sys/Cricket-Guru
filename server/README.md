@@ -576,3 +576,15 @@ The Codemagic release build runs Flutter Dart obfuscation with `--obfuscate` and
 Obfuscation raises the effort required to understand Dart code; it does not make an APK impossible to reverse engineer. Never embed production Admin tokens, Telegram bot tokens, ChatGPT API keys, signing passwords, or other server secrets in Flutter source, compile-time defines, assets, or the APK. Keep privileged operations on the authenticated server and rotate any credential that may have been exposed.
 
 The current Codemagic workflow has not yet been run after enabling obfuscation. R8/ProGuard shrinking is not enabled by this change because the existing BetterPlayer and WorkManager integration needs a separate compatibility build and runtime test before enabling more aggressive Android shrinking.
+
+
+## Owner approval and AI action control
+
+The AI advisory gateway remains tool-free and cannot execute privileged actions. A separate Owner-authenticated approval API provides a narrow allowlist for four operational actions: start/stop the Automation Bot and enable/disable Maintenance Mode.
+
+- `POST /v1/ai/actions/propose` creates a pending proposal with a single-use random confirmation code. Creating a proposal never changes a setting.
+- `GET /v1/ai/actions` lists recent requests and their states.
+- `POST /v1/ai/actions/{action_id}/approve` executes only after the Owner supplies the exact confirmation code. Codes expire after five minutes and cannot be reused.
+- `POST /v1/ai/actions/{action_id}/cancel` cancels a pending proposal.
+
+Every endpoint requires the Owner Bearer token and is blocked by Emergency Lock. The server validates the action against a fixed allowlist; arbitrary SQL, shell commands, URLs, credentials, stream changes, channel changes, deployments and data deletion are not accepted. Approval events are audited. Proposal metadata is retained for at most 12 hours. This is a server API foundation; no Flutter approval UI or live deployment is included yet.
