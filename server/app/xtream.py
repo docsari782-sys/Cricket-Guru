@@ -378,7 +378,11 @@ def _proxy_response_headers(source: httpx.Headers) -> dict[str, str]:
     return result
 
 @router.get("/v1/xtream/proxy/{token}")
-async def proxy_xtream_stream(\n    token: str,\n    range_header: str | None = Header(default=None, alias='Range'),\n    if_range: str | None = Header(default=None, alias='If-Range'),\n):
+async def proxy_xtream_stream(
+    token: str,
+    range_header: str | None = Header(default=None, alias='Range'),
+    if_range: str | None = Header(default=None, alias='If-Range'),
+):
     claims = read_proxy_token(token)
     account = _load_account()
     if account is None:
@@ -386,13 +390,14 @@ async def proxy_xtream_stream(\n    token: str,\n    range_header: str | None = 
     server_url = account["server_url"]
     validate_public_url(server_url)
     resource_path = claims["resource_path"]
-    prefix = f"/live/{account['username']}/{account['password']}/"
+    prefix = f"/live/{quote(account['username'], safe='')}/{quote(account['password'], safe='')}/"
     if not resource_path.startswith(prefix) or ".." in resource_path.split("/") or not resource_path.startswith("/"):
         raise HTTPException(404, "Stream resource is invalid.")
     upstream_url = server_url + resource_path
     client = httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=5.0, read=None), follow_redirects=False, trust_env=False, headers={"User-Agent": "CRICFY-TV-Stream-Proxy/1.0"})
     try:
-        request_headers = _proxy_request_headers(range_header, if_range)\n        upstream = await client.send(client.build_request("GET", upstream_url, headers=request_headers), stream=True)
+        request_headers = _proxy_request_headers(range_header, if_range)
+        upstream = await client.send(client.build_request("GET", upstream_url, headers=request_headers), stream=True)
         if upstream.is_redirect:
             await upstream.aclose()
             raise HTTPException(502, "Provider stream redirect was blocked.")
@@ -428,9 +433,7 @@ async def proxy_xtream_stream(\n    token: str,\n    range_header: str | None = 
         finally:
             await upstream.aclose()
             await client.aclose()
-    headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
-    if upstream.headers.get("content-length", "").isdigit():
-        headers["Content-Length"] = upstream.headers["content-length"]
+    headers = _proxy_response_headers(upstream.headers)
     return StreamingResponse(relay(), status_code=upstream.status_code, media_type=content_type or "application/octet-stream", headers=headers)
 
 def _account_summary(payload: object) -> dict:
