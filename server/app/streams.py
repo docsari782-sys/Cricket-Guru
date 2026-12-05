@@ -319,8 +319,8 @@ def feedback_metrics(db, match_id: str, source_id: str):
 
 
 def historical_domain_index(db):
-    """Build a bounded 90-day domain history from feedback URL snapshots."""
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
+    """Build a bounded 12-hour domain history from feedback URL snapshots."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
     rows = db.execute("""
         SELECT source_host,match_id,event,COUNT(*) AS amount
         FROM playback_feedback
