@@ -57,6 +57,9 @@ WORKER_STATE = {
     "last_cycle_at": None,
     "last_cycle_duration_ms": None,
     "last_error": None,
+    "heartbeat_at": None,
+    "started_at": None,
+    "restart_count": 0,
 }
 
 
@@ -1385,9 +1388,12 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
 async def worker_loop() -> None:
     logger.info("CRICFY automation worker started")
     WORKER_STATE["running"] = True
+    WORKER_STATE["started_at"] = utc_now()
+    WORKER_STATE["heartbeat_at"] = utc_now()
     record_event("INFO", "worker_started", "Background automation worker is running")
     try:
         while True:
+            WORKER_STATE["heartbeat_at"] = utc_now()
             try:
                 # Retention cleanup must continue even if automation is stopped
                 # or maintenance mode is enabled.
@@ -1457,21 +1463,78 @@ async def worker_loop() -> None:
             await asyncio.sleep(WORKER_INTERVAL)
     finally:
         WORKER_STATE["running"] = False
+        WORKER_STATE["cycle_started_at"] = None
         record_event("WARNING", "worker_stopped", "Background automation worker stopped")
+
+
+async def worker_supervisor() -> None:
+    """Restart a crashed worker task with bounded exponential backoff."""
+    delay_seconds = 5
+    while True:
+        task = asyncio.create_task(worker_loop())
+        try:
+            await task
+        except asyncio.CancelledError:
+            if not task.done():
+                task.cancel()
+            raise
+        except Exception:
+            logger.exception("Automation worker task terminated unexpectedly")
+        WORKER_STATE["restart_count"] += 1
+        WORKER_STATE["last_error"] = WORKER_STATE["last_error"] or "worker_task_terminated"
+        record_event(
+            "ERROR", "worker_supervisor_restart",
+            f"restart={WORKER_STATE['restart_count']};backoff_seconds={delay_seconds}",
+        )
+        await asyncio.sleep(delay_seconds)
+        delay_seconds = min(delay_seconds * 2, 60)
+
+
+def worker_health_snapshot(now: datetime | None = None) -> dict:
+    """Return process-local worker health without exposing exception messages."""
+    now = now or datetime.now(timezone.utc)
+    heartbeat_age = None
+    heartbeat = WORKER_STATE.get("heartbeat_at")
+    if heartbeat:
+        try:
+            parsed = datetime.fromisoformat(str(heartbeat).replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            heartbeat_age = max(0, int((now - parsed.astimezone(timezone.utc)).total_seconds()))
+        except (TypeError, ValueError):
+            heartbeat_age = None
+    stale_after = max(90, WORKER_INTERVAL * 3)
+    if not WORKER_STATE["running"]:
+        health = "stopped"
+    elif heartbeat_age is None or heartbeat_age > stale_after:
+        health = "stale"
+    elif WORKER_STATE.get("last_error"):
+        health = "degraded"
+    else:
+        health = "healthy"
+    return {
+        "health": health,
+        "running": bool(WORKER_STATE["running"]),
+        "heartbeat_at": heartbeat,
+        "heartbeat_age_seconds": heartbeat_age,
+        "stale_after_seconds": stale_after,
+        "restart_count": int(WORKER_STATE.get("restart_count", 0)),
+        "started_at": WORKER_STATE.get("started_at"),
+    }
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     initialize_database()
-    task = asyncio.create_task(worker_loop())
-    app.state.worker_task = task
+    supervisor_task = asyncio.create_task(worker_supervisor())
+    app.state.worker_supervisor_task = supervisor_task
     record_event("INFO", "server_started", "Automation service initialized")
     try:
         yield
     finally:
-        task.cancel()
+        supervisor_task.cancel()
         try:
-            await task
+            await supervisor_task
         except asyncio.CancelledError:
             pass
         record_event("INFO", "server_stopped", "Automation service stopped")
@@ -1514,9 +1577,11 @@ def deactivate_emergency_lock(authorization: str | None = Header(default=None)):
 
 @app.get("/health")
 def health():
+    worker = worker_health_snapshot()
     return {
         "service": "cricfy-tv-automation",
-        "status": "ok",
+        "status": "ok" if worker["health"] in {"healthy", "degraded"} else "degraded",
+        "worker_health": worker["health"],
         "bot_enabled": get_setting("bot_enabled", "1") == "1",
         "maintenance_mode": get_setting("maintenance_mode", "0") == "1",
         "uptime_seconds": int(time.time() - APP_STARTED),
@@ -1548,6 +1613,7 @@ def bot_status():
         "enabled": get_setting("bot_enabled", "1") == "1",
         "maintenance_mode": get_setting("maintenance_mode", "0") == "1",
         "worker_running": WORKER_STATE["running"],
+        "worker_health": worker_health_snapshot(),
         "worker_interval_seconds": WORKER_INTERVAL,
         "cycle_count": WORKER_STATE["cycle_count"],
         "cycle_started_at": WORKER_STATE["cycle_started_at"],
