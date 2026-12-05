@@ -81,6 +81,23 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
     setState(() { _feeds = feeds; _notice = enabled ? 'Feed enabled.' : 'Feed paused.'; });
   });
 
+  Future<void> _scanNow(Map<String, dynamic> feed) => _run(() async {
+    final feedId = feed['feed_id'].toString();
+    final result = await StreamSourceService.scanDiscoveryFeedNow(
+      adminToken: _token.text.trim(), feedId: feedId,
+    );
+    final runs = await StreamSourceService.fetchDiscoveryFeedHistory(
+      adminToken: _token.text.trim(), feedId: feedId, limit: 30,
+    );
+    if (!mounted) return;
+    setState(() {
+      _historyFeedId = feedId;
+      _history = runs;
+      _notice = 'Scan complete: new ${result['submitted'] ?? 0}, '
+          'duplicates ${result['duplicates'] ?? 0}, rejected ${result['rejected'] ?? 0}.';
+    });
+  });
+
   Future<void> _showHistory(Map<String, dynamic> feed) => _run(() async {
     final feedId = feed['feed_id'].toString();
     final runs = await StreamSourceService.fetchDiscoveryFeedHistory(
@@ -252,11 +269,18 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
                         style: const TextStyle(color: Colors.white60, fontSize: 10)),
                     Text('${feed['feed_type']} • ${(feed['country'] ?? '').toString().isEmpty ? 'Country unspecified' : feed['country']} • ${enabled ? 'Enabled' : 'Paused'}',
                         style: TextStyle(color: enabled ? Colors.greenAccent : Colors.orangeAccent, fontSize: 10)),
-                    Align(alignment: Alignment.centerRight, child: TextButton.icon(
-                      onPressed: _busy ? null : () => _showHistory(feed),
-                      icon: const Icon(Icons.history, color: Colors.amber, size: 17),
-                      label: const Text('Scan History', style: TextStyle(color: Colors.amber, fontSize: 12)),
-                    )),
+                    Wrap(alignment: WrapAlignment.end, spacing: 4, children: [
+                      TextButton.icon(
+                        onPressed: _busy || !enabled ? null : () => _scanNow(feed),
+                        icon: const Icon(Icons.play_arrow, color: Colors.greenAccent, size: 17),
+                        label: const Text('Scan Now', style: TextStyle(color: Colors.greenAccent, fontSize: 12)),
+                      ),
+                      TextButton.icon(
+                        onPressed: _busy ? null : () => _showHistory(feed),
+                        icon: const Icon(Icons.history, color: Colors.amber, size: 17),
+                        label: const Text('Scan History', style: TextStyle(color: Colors.amber, fontSize: 12)),
+                      ),
+                    ]),
                   ]),
                 );
               }),
