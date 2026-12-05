@@ -318,3 +318,58 @@ if __name__ == "__main__":
                 self.assertIn("WARNING / open",alerts)
                 self.assertIn("backup_c",alerts)
                 self.assertNotIn("secret.example",history+alerts)
+
+    def test_recovery_notification_message_escapes_fields_and_never_includes_urls(self):
+        message=telegram.build_recovery_notification_message({
+            "event_type":"player_backup_switch",
+            "match_id":"match<&>",
+            "match_title":"Team <A>",
+            "source_id":"src<&>",
+            "source_label":"Backup <One>",
+            "title":"Switched <success>",
+            "details":"Playback setup succeeded",
+            "url":"https://secret.example/private.m3u8",
+        })
+        self.assertIn("BACKUP SWITCH SUCCESS",message)
+        self.assertNotIn("<A>",message)
+        self.assertNotIn("secret.example",message)
+        self.assertNotIn("private.m3u8",message)
+
+    def test_player_backup_switch_recovery_notice_is_deduplicated(self):
+        from app import streams
+        from app.streams import PlaybackRuntimeEventInput
+        with tempfile.TemporaryDirectory() as directory:
+            dbpath=os.path.join(directory,"recovery.sqlite3")
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(streams,"DB_PATH",dbpath), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+                main.initialize_database()
+                with streams.db_connect() as db:
+                    streams.ensure_feedback_schema(db)
+                    db.execute("INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",("live_1","Live One","Cricket","live","2026-01-01"))
+                    db.execute("INSERT INTO stream_sources(match_id,source_id,label,url,priority,approved,enabled,health,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",("live_1","backup_1","Backup One","https://example.com/live.m3u8",2,1,1,"healthy","2026-01-01"))
+                payload=PlaybackRuntimeEventInput(event="source_switch_success",detail_code="ok",duration_ms=350)
+                first=streams.playback_runtime_event("live_1","backup_1",payload)
+                second=streams.playback_runtime_event("live_1","backup_1",payload)
+                self.assertTrue(first["accepted"])
+                self.assertFalse(second["accepted"])
+                with streams.db_connect() as db:
+                    count=db.execute("SELECT COUNT(*) AS n FROM telegram_recovery_outbox WHERE event_type='player_backup_switch'").fetchone()["n"]
+                self.assertEqual(count,1)
+
+    def test_probe_recovery_notice_only_on_degraded_to_healthy_transition(self):
+        from app import streams
+        async def healthy_probe(_url):
+            return True, None
+        with tempfile.TemporaryDirectory() as directory:
+            dbpath=os.path.join(directory,"probe-recovery.sqlite3")
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(streams,"DB_PATH",dbpath), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+                main.initialize_database()
+                with streams.db_connect() as db:
+                    streams.ensure_feedback_schema(db)
+                    db.execute("INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",("live_2","Live Two","Cricket","live","2026-01-01"))
+                    db.execute("INSERT INTO stream_sources(match_id,source_id,label,url,priority,approved,enabled,health,consecutive_failures,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",("live_2","src_2","Source Two","https://example.com/two.m3u8",1,1,1,"unhealthy",3,"2026-01-01"))
+                with patch.object(streams,"probe_source",side_effect=healthy_probe):
+                    asyncio.run(streams.check_live_sources())
+                with streams.db_connect() as db:
+                    row=db.execute("SELECT event_type,payload_json FROM telegram_recovery_outbox").fetchone()
+                self.assertEqual(row["event_type"],"probe_recovered")
+                self.assertIn("Live Two",row["payload_json"])
