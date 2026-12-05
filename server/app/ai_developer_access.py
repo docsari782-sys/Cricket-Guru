@@ -6,14 +6,17 @@ and can be revoked immediately by the Owner.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import os
 import secrets
 import sqlite3
 import time
 import uuid
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Literal
+
+import httpx
 
 from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -23,7 +26,9 @@ from .security import require_owner_access, emergency_lock_status
 
 router = APIRouter()
 MAX_TTL_SECONDS = 60 * 60
-ALLOWED_SCOPES = {"diagnostics_read", "change_proposals"}
+BASE_SCOPES = {"diagnostics_read", "change_proposals"}
+ALLOWED_SCOPES = BASE_SCOPES | {"repository_review"}
+GITHUB_API = "https://api.github.com"
 
 
 def _db() -> sqlite3.Connection:
@@ -79,19 +84,141 @@ def _active_row(db: sqlite3.Connection, now: float | None = None):
 
 class GrantRequest(BaseModel):
     duration_minutes: int = Field(default=30, ge=1, le=60)
-    scopes: list[Literal["diagnostics_read", "change_proposals"]] = Field(
-        default_factory=lambda: ["diagnostics_read"], min_length=1, max_length=2
+    scopes: list[Literal["diagnostics_read", "change_proposals", "repository_review"]] = Field(
+        default_factory=lambda: ["diagnostics_read"], min_length=1, max_length=3
     )
 
 
 class PermissionUpdateRequest(BaseModel):
-    scopes: list[Literal["diagnostics_read", "change_proposals"]] = Field(
-        min_length=1, max_length=2
+    scopes: list[Literal["diagnostics_read", "change_proposals", "repository_review"]] = Field(
+        min_length=1, max_length=3
     )
 
 
 class RevokeRequest(BaseModel):
     reason: str = Field(default="Owner revoked access", min_length=1, max_length=200)
+
+
+def _configured_public_repository() -> str | None:
+    """Return a strictly validated owner/repo allowlist entry, or None."""
+    value = os.getenv("CRICFY_AI_GITHUB_PUBLIC_REPOSITORY", "").strip()
+    if not value:
+        return None
+    parts = value.split("/")
+    if len(parts) != 2 or any(
+        not part or len(part) > 100 or not all(ch.isalnum() or ch in "-_." for ch in part)
+        for part in parts
+    ) or ".." in value:
+        return None
+    return value
+
+
+def _grantable_scopes() -> set[str]:
+    scopes = set(BASE_SCOPES)
+    if _configured_public_repository():
+        scopes.add("repository_review")
+    return scopes
+
+
+def _validate_repository_path(value: str, allow_empty: bool = False) -> str:
+    if not isinstance(value, str) or len(value) > 300 or "\\\\" in value:
+        raise ValueError("Invalid repository path")
+    if not value and allow_empty:
+        return ""
+    path = PurePosixPath(value)
+    if path.is_absolute() or any(part in {"", ".", ".."} for part in value.split("/")):
+        raise ValueError("Invalid repository path")
+    return str(path)
+
+
+async def _github_public_request(path: str):
+    repository = _configured_public_repository()
+    if not repository:
+        raise HTTPException(status_code=503, detail="Public GitHub repository integration is not configured")
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "CRICFY-TV-AI-Developer-ReadOnly",
+    }
+    url = GITHUB_API + "/repos/" + repository + path
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(8.0), follow_redirects=False, trust_env=False
+        ) as client:
+            response = await client.get(url, headers=headers)
+    except httpx.HTTPError:
+        raise HTTPException(status_code=503, detail="GitHub repository service is temporarily unavailable")
+    if response.status_code == 404:
+        raise HTTPException(status_code=404, detail="Repository path not found")
+    if response.status_code == 403:
+        raise HTTPException(status_code=503, detail="GitHub API rate limit or access restriction")
+    if response.status_code != 200:
+        raise HTTPException(status_code=502, detail="GitHub repository request failed")
+    return response.json()
+
+
+async def _verify_public_repository() -> str:
+    repository = _configured_public_repository()
+    if not repository:
+        raise HTTPException(status_code=503, detail="Public GitHub repository integration is not configured")
+    metadata = await _github_public_request("")
+    if metadata.get("full_name", "").lower() != repository.lower() or metadata.get("private") is not False:
+        raise HTTPException(status_code=403, detail="Only the explicitly configured public repository is permitted")
+    if metadata.get("archived") is True or metadata.get("disabled") is True:
+        raise HTTPException(status_code=403, detail="Archived or disabled repositories cannot be reviewed")
+    return repository
+
+
+async def _list_public_repository_files(path: str) -> dict:
+    normalized = _validate_repository_path(path, allow_empty=True)
+    repository = await _verify_public_repository()
+    suffix = "/contents" + ("/" + normalized if normalized else "")
+    entries = await _github_public_request(suffix)
+    if isinstance(entries, dict):
+        entries = [entries]
+    if not isinstance(entries, list):
+        raise HTTPException(status_code=502, detail="Unexpected GitHub contents response")
+    safe_entries = []
+    for item in entries[:100]:
+        if not isinstance(item, dict) or item.get("type") not in {"file", "dir"}:
+            continue
+        safe_entries.append({
+            "name": str(item.get("name", ""))[:255],
+            "path": str(item.get("path", ""))[:300],
+            "type": item["type"],
+            "size": int(item.get("size") or 0),
+            "sha": str(item.get("sha", ""))[:40],
+        })
+    return {"repository": repository, "path": normalized, "entries": safe_entries, "truncated": len(entries) > 100}
+
+
+async def _read_public_repository_file(path: str) -> dict:
+    normalized = _validate_repository_path(path)
+    repository = await _verify_public_repository()
+    item = await _github_public_request("/contents/" + normalized)
+    if not isinstance(item, dict) or item.get("type") != "file":
+        raise HTTPException(status_code=400, detail="Only regular repository files can be read")
+    size = int(item.get("size") or 0)
+    if size > 65536:
+        raise HTTPException(status_code=413, detail="Repository file exceeds the 64 KiB review limit")
+    encoded = item.get("content")
+    if not isinstance(encoded, str) or item.get("encoding") != "base64":
+        raise HTTPException(status_code=415, detail="Repository file is not available as bounded base64 text")
+    try:
+        raw = base64.b64decode(encoded, validate=False)
+        content = raw.decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        raise HTTPException(status_code=415, detail="Only UTF-8 text files can be reviewed")
+    if len(raw) > 65536:
+        raise HTTPException(status_code=413, detail="Repository file exceeds the 64 KiB review limit")
+    return {
+        "repository": repository,
+        "path": normalized,
+        "sha": str(item.get("sha", ""))[:40],
+        "size": len(raw),
+        "content": content,
+        "read_only": True,
+    }
 
 
 def _public_session(row) -> dict | None:
@@ -122,7 +249,7 @@ def developer_access_status(authorization: str | None = Header(default=None)):
         "session": _public_session(row),
         "recent_audit": [dict(item) for item in audit],
         "maximum_duration_minutes": 60,
-        "available_scopes": sorted(ALLOWED_SCOPES),
+        "available_scopes": sorted(_grantable_scopes()),
         "credential_disclosed": False,
     }
 
@@ -133,7 +260,7 @@ def grant_developer_access(body: GrantRequest, authorization: str | None = Heade
     if emergency_lock_status():
         raise HTTPException(status_code=423, detail="Emergency Lock blocks AI Developer access")
     scopes = sorted(set(body.scopes))
-    if not scopes or not set(scopes).issubset(ALLOWED_SCOPES):
+    if not scopes or not set(scopes).issubset(_grantable_scopes()):
         raise HTTPException(status_code=422, detail="Requested AI Developer scope is not allowed")
     now = time.time()
     session_id = str(uuid.uuid4())
@@ -235,7 +362,7 @@ def require_ai_developer_scope(
     """Validate dedicated AI credential against live session state; fail closed."""
     if emergency_lock_status():
         raise HTTPException(status_code=423, detail="Emergency Lock blocks AI Developer access")
-    if required_scope not in ALLOWED_SCOPES:
+    if required_scope not in _grantable_scopes():
         raise HTTPException(status_code=403, detail="Unknown AI Developer permission scope")
     supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
     if not supplied or len(supplied) > 256:
@@ -272,6 +399,28 @@ def require_ai_developer_scope(
 # auditable tool surface; it is not a general shell, SQL, or deployment bridge.
 def _mcp_tool_catalog(scopes: list[str]) -> list[dict]:
     tools = []
+    if "repository_review" in scopes and "repository_review" in _grantable_scopes():
+        tools.extend([
+            {
+                "name": "list_repository_files",
+                "description": "List file and directory names in the single Owner-configured public GitHub repository. Read-only; no private repositories or writes.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"path": {"type": "string", "maxLength": 300}},
+                    "additionalProperties": False,
+                },
+            },
+            {
+                "name": "read_repository_file",
+                "description": "Read one UTF-8 text file (maximum 64 KiB) from the single Owner-configured public GitHub repository. Read-only; never writes or executes code.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"path": {"type": "string", "minLength": 1, "maxLength": 300}},
+                    "required": ["path"],
+                    "additionalProperties": False,
+                },
+            },
+        ])
     if "diagnostics_read" in scopes:
         tools.append({
             "name": "get_app_diagnostics",
@@ -467,13 +616,18 @@ async def ai_developer_mcp_runtime(request: Request):
         raise HTTPException(status_code=401, detail="AI Developer bearer credential required")
     # MCP initialize and every subsequent tool request require a live AI session.
     session = None
-    try:
-        session = require_ai_developer_scope(authorization, "diagnostics_read")
-    except HTTPException as diagnostics_error:
-        if diagnostics_error.status_code == 403:
-            session = require_ai_developer_scope(authorization, "change_proposals")
-        else:
+    auth_errors = []
+    for candidate_scope in ("diagnostics_read", "change_proposals", "repository_review"):
+        try:
+            session = require_ai_developer_scope(authorization, candidate_scope)
+            break
+        except HTTPException as scope_error:
+            if scope_error.status_code == 403:
+                auth_errors.append(scope_error)
+                continue
             raise
+    if session is None:
+        raise auth_errors[-1] if auth_errors else HTTPException(status_code=401, detail="AI Developer session required")
 
     try:
         raw_body = await request.body()
@@ -515,7 +669,13 @@ async def ai_developer_mcp_runtime(request: Request):
         name = params.get("name")
         arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
         try:
-            if name == "get_app_diagnostics":
+            if name == "list_repository_files":
+                require_ai_developer_scope(authorization, "repository_review")
+                output = await _list_public_repository_files(arguments.get("path", ""))
+            elif name == "read_repository_file":
+                require_ai_developer_scope(authorization, "repository_review")
+                output = await _read_public_repository_file(arguments.get("path", ""))
+            elif name == "get_app_diagnostics":
                 require_ai_developer_scope(authorization, "diagnostics_read")
                 output = _mcp_diagnostics()
             elif name == "submit_change_proposal":
