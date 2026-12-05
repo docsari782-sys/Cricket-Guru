@@ -37,6 +37,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   Timer? _stablePlaybackTimer;
   Timer? _matchStatusTimer;
   Timer? _connectivityRefreshTimer;
+  Timer? _viewerHeartbeatTimer;
+  Timer? _viewerCountTimer;
+  int? _activeViewerCount;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
   String? _lastConnectivitySignature;
   bool _isLiveNow = false;
@@ -80,6 +83,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _startViewerTracking();
     _connectivitySubscription = Connectivity().onConnectivityChanged.listen(
       _handleConnectivityChange,
       onError: (_) {},
@@ -122,6 +126,47 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _loadRemoteSources();
     }
     if (_isChannelMatch) _startChannelHealthRefresh();
+  }
+
+  String? get _viewerMatchId => _isChannelMatch ? null : widget.match.id;
+
+  void _startViewerTracking() {
+    if (!_isAppInForeground) return;
+    _viewerHeartbeatTimer?.cancel();
+    _viewerCountTimer?.cancel();
+    unawaited(StreamSourceService.heartbeatActiveViewer(matchId: _viewerMatchId));
+    unawaited(_refreshActiveViewerCount());
+    _viewerHeartbeatTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (_isAppInForeground) {
+        unawaited(StreamSourceService.heartbeatActiveViewer(matchId: _viewerMatchId));
+      }
+    });
+    _viewerCountTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (_isAppInForeground) unawaited(_refreshActiveViewerCount());
+    });
+  }
+
+  Future<void> _refreshActiveViewerCount() async {
+    try {
+      final result = await StreamSourceService.fetchActiveViewerCount(
+        matchId: _viewerMatchId,
+      );
+      final raw = _viewerMatchId == null
+          ? result['active_viewers']
+          : result['active_match_viewers'];
+      if (!mounted || raw is! num) return;
+      setState(() => _activeViewerCount = raw.toInt());
+    } catch (_) {
+      if (mounted) setState(() => _activeViewerCount = null);
+    }
+  }
+
+  void _stopViewerTracking() {
+    _viewerHeartbeatTimer?.cancel();
+    _viewerHeartbeatTimer = null;
+    _viewerCountTimer?.cancel();
+    _viewerCountTimer = null;
+    unawaited(StreamSourceService.endActiveViewerSession());
   }
 
   Future<void> _loadRemotePreviewSources() async {
@@ -331,6 +376,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     final resumed = state == AppLifecycleState.resumed;
     if (!resumed) {
       _isAppInForeground = false;
+      _stopViewerTracking();
       _bufferingTimer?.cancel();
       _bufferingTimer = null;
       _playbackWatchdog?.cancel();
@@ -344,6 +390,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     }
 
     _isAppInForeground = true;
+    _startViewerTracking();
     _resetPlaybackWatchdog();
     _startPlaybackWatchdog();
     if (_isChannelMatch) {
@@ -1089,6 +1136,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _matchStatusTimer?.cancel();
     _connectivityRefreshTimer?.cancel();
     _connectivitySubscription?.cancel();
+    _viewerHeartbeatTimer?.cancel();
+    _viewerCountTimer?.cancel();
+    unawaited(StreamSourceService.endActiveViewerSession());
     _cancelNetworkRecovery();
     _cancelStablePlaybackReset();
     WidgetsBinding.instance.removeObserver(this);
@@ -1114,8 +1164,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
               children: const [
                 Icon(Icons.remove_red_eye, color: Colors.cyan, size: 16),
                 SizedBox(width: 4),
-                Text('12.4K',
-                    style: TextStyle(color: Colors.white, fontSize: 13)),
+                Text(
+                  _activeViewerCount == null ? '—' : _activeViewerCount.toString(),
+                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                ),
               ],
             ),
           )
