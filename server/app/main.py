@@ -1749,6 +1749,13 @@ app.include_router(notifications_router)
 PUBLIC_INGESTION_LIMIT = max(10, min(int(os.getenv("CRICFY_PUBLIC_INGESTION_LIMIT_PER_MINUTE", "60")), 600))
 PUBLIC_INGESTION_WINDOW_SECONDS = 60
 MAX_API_BODY_BYTES = 64 * 1024
+API_METRICS_MAX_ROUTES = 50
+API_METRICS: dict[str, dict[str, float | int]] = {}
+API_IN_FLIGHT: dict[str, int] = {}
+API_EXPENSIVE_LIMITS = {
+    "/v1/matches/{match_id}/streams/check-now": max(1, min(int(os.getenv("CRICFY_API_STREAM_CHECK_CONCURRENCY", "2")), 8)),
+    "/v1/matches/{match_id}/verify-now": max(1, min(int(os.getenv("CRICFY_API_VERIFY_CONCURRENCY", "3")), 12)),
+}
 _PUBLIC_INGESTION_WINDOWS: dict[tuple[str, str], list[float]] = {}
 
 
@@ -1768,50 +1775,96 @@ def _public_ingestion_rate_limited(client_ip: str, path: str, now: float | None 
     return False, 0
 
 
+def _api_metric_route(path: str) -> str:
+    if path.startswith("/v1/matches/") and path.endswith("/streams/check-now"):
+        return "/v1/matches/{match_id}/streams/check-now"
+    if path.startswith("/v1/matches/") and path.endswith("/verify-now"):
+        return "/v1/matches/{match_id}/verify-now"
+    return path if len(path) <= 160 else path[:160]
+
+
+def _record_api_metric(route: str, status_code: int, duration_ms: float) -> None:
+    if route not in API_METRICS and len(API_METRICS) >= API_METRICS_MAX_ROUTES:
+        API_METRICS.pop(next(iter(API_METRICS)))
+    metric = API_METRICS.setdefault(route, {
+        "requests": 0, "errors": 0, "total_duration_ms": 0.0,
+        "max_duration_ms": 0.0,
+    })
+    metric["requests"] = int(metric["requests"]) + 1
+    metric["errors"] = int(metric["errors"]) + (1 if status_code >= 500 else 0)
+    metric["total_duration_ms"] = float(metric["total_duration_ms"]) + duration_ms
+    metric["max_duration_ms"] = max(float(metric["max_duration_ms"]), duration_ms)
+
+
 @app.middleware("http")
 async def security_headers_and_owner_rate_limit(request: Request, call_next):
+    started = time.perf_counter()
     path = request.url.path
+    route = _api_metric_route(path)
     client_ip = request.client.host if request.client else "unknown"
     content_length = request.headers.get("content-length", "")
-    if path.startswith("/v1/") and content_length.isdigit() and int(content_length) > MAX_API_BODY_BYTES:
-        response = JSONResponse(status_code=413, content={"detail": "API request body exceeds the 64 KiB limit."})
-    elif path in {"/v1/analytics/events", "/v1/app-health/events"}:
-        limited, retry_after = _public_ingestion_rate_limited(client_ip, path)
-        if limited:
-            response = JSONResponse(
-                status_code=429,
-                content={"detail": "Public telemetry submission limit reached."},
-                headers={"Retry-After": str(retry_after)},
-            )
-        else:
-            response = await call_next(request)
-    elif path.startswith("/v1/"):
-        status = owner_rate_limit_status(client_ip)
-        if status["blocked"]:
-            response = JSONResponse(
-                status_code=429,
-                content={"detail": "Too many failed Owner authentication attempts. Try again later."},
-                headers={"Retry-After": str(status["retry_after"])},
-            )
-        else:
-            response = await call_next(request)
-            if response.status_code == 401:
-                failure = record_owner_auth_failure(client_ip)
-                if failure["blocked"]:
+    expensive_limit = API_EXPENSIVE_LIMITS.get(route)
+    current_active = API_IN_FLIGHT.get(route, 0)
+    rejected_for_load = expensive_limit is not None and current_active >= expensive_limit
+    if rejected_for_load:
+        response = JSONResponse(
+            status_code=429,
+            content={"detail": "This operation is busy. Retry shortly."},
+            headers={"Retry-After": "5"},
+        )
+    else:
+        if expensive_limit is not None:
+            API_IN_FLIGHT[route] = current_active + 1
+        try:
+            if path.startswith("/v1/") and content_length.isdigit() and int(content_length) > MAX_API_BODY_BYTES:
+                response = JSONResponse(status_code=413, content={"detail": "API request body exceeds the 64 KiB limit."})
+            elif path in {"/v1/analytics/events", "/v1/app-health/events"}:
+                limited, retry_after = _public_ingestion_rate_limited(client_ip, path)
+                if limited:
+                    response = JSONResponse(
+                        status_code=429,
+                        content={"detail": "Public telemetry submission limit reached."},
+                        headers={"Retry-After": str(retry_after)},
+                    )
+                else:
+                    response = await call_next(request)
+            elif path.startswith("/v1/"):
+                status = owner_rate_limit_status(client_ip)
+                if status["blocked"]:
                     response = JSONResponse(
                         status_code=429,
                         content={"detail": "Too many failed Owner authentication attempts. Try again later."},
-                        headers={"Retry-After": str(failure["retry_after"])},
+                        headers={"Retry-After": str(status["retry_after"])},
                     )
-            elif response.status_code in (200, 201, 202, 204, 423):
-                # A public 200 response must never reset a failed Owner-login counter.
-                try:
-                    verify_owner(request.headers.get("authorization"))
-                    clear_owner_auth_failures(client_ip)
-                except HTTPException:
-                    pass
-    else:
-        response = await call_next(request)
+                else:
+                    response = await call_next(request)
+                    if response.status_code == 401:
+                        failure = record_owner_auth_failure(client_ip)
+                        if failure["blocked"]:
+                            response = JSONResponse(
+                                status_code=429,
+                                content={"detail": "Too many failed Owner authentication attempts. Try again later."},
+                                headers={"Retry-After": str(failure["retry_after"])},
+                            )
+                    elif response.status_code in (200, 201, 202, 204, 423):
+                        try:
+                            verify_owner(request.headers.get("authorization"))
+                            clear_owner_auth_failures(client_ip)
+                        except HTTPException:
+                            pass
+            else:
+                response = await call_next(request)
+        finally:
+            if expensive_limit is not None:
+                remaining = API_IN_FLIGHT.get(route, 1) - 1
+                if remaining > 0:
+                    API_IN_FLIGHT[route] = remaining
+                else:
+                    API_IN_FLIGHT.pop(route, None)
+
+    duration_ms = (time.perf_counter() - started) * 1000
+    _record_api_metric(route, response.status_code, duration_ms)
+    response.headers["X-Response-Time-Ms"] = f"{duration_ms:.2f}"
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
@@ -1819,6 +1872,32 @@ async def security_headers_and_owner_rate_limit(request: Request, call_next):
     if path.startswith("/v1/admin/") or path.startswith("/v1/security/"):
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@app.get("/v1/admin/api-performance", dependencies=[Depends(require_admin)])
+def admin_api_performance():
+    """Owner-only in-memory endpoint latency and concurrency snapshot."""
+    routes = []
+    for route, metric in API_METRICS.items():
+        requests = int(metric["requests"])
+        total = float(metric["total_duration_ms"])
+        routes.append({
+            "route": route,
+            "requests": requests,
+            "server_errors": int(metric["errors"]),
+            "average_duration_ms": round(total / max(1, requests), 2),
+            "max_duration_ms": round(float(metric["max_duration_ms"]), 2),
+            "in_flight": API_IN_FLIGHT.get(route, 0),
+        })
+    routes.sort(key=lambda item: (item["average_duration_ms"], item["requests"]), reverse=True)
+    return {
+        "checked_at": utc_now(),
+        "tracked_routes": len(routes),
+        "in_flight": sum(API_IN_FLIGHT.values()),
+        "routes": routes[:API_METRICS_MAX_ROUTES],
+        "scope": "process_local_since_restart",
+        "note": "Metrics are bounded, in-memory diagnostics; they reset on restart and are not distributed or percentile latency measurements.",
+    }
 
 
 @app.get("/v1/security/status")
