@@ -217,7 +217,7 @@ def list_encrypted_offsite_backups(limit: int = 50) -> dict:
     items = []
     for item in response.get("Contents", []):
         key = str(item.get("Key", ""))
-        match = re.fullmatch(r"cricfy-encrypted-backups/(cricfy-[A-Za-z0-9T._-]+\\.sqlite3)\\.fernet", key)
+        match = re.fullmatch(r"cricfy-encrypted-backups/(cricfy-[A-Za-z0-9T._-]+\.sqlite3)\.fernet", key)
         if not match:
             continue
         items.append({
@@ -231,7 +231,7 @@ def list_encrypted_offsite_backups(limit: int = 50) -> dict:
 
 
 def restore_encrypted_offsite_backup(backup_id: str) -> dict:
-    if not backup_id or not re.fullmatch(r"cricfy-[A-Za-z0-9T._-]+\\.sqlite3", backup_id):
+    if not backup_id or not re.fullmatch(r"cricfy-[A-Za-z0-9T._-]+\.sqlite3", backup_id):
         raise ValueError("Invalid off-site backup identifier")
     settings, detail = offsite_backup_configuration()
     if settings is None:
