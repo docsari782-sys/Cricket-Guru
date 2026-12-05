@@ -315,7 +315,7 @@ def list_encrypted_offsite_backups(limit: int = 50) -> dict:
 
 def verify_encrypted_offsite_backup(backup_id: str) -> dict:
     """Download and validate a remote backup without importing or modifying the live database."""
-    if not backup_id or not re.fullmatch(r"cricfy-[A-Za-z0-9T._-]+\\.sqlite3", backup_id):
+    if not backup_id or not re.fullmatch(r"cricfy-[A-Za-z0-9T._-]+\.sqlite3", backup_id):
         raise ValueError("Invalid off-site backup identifier")
     settings, detail = offsite_backup_configuration()
     if settings is None:
