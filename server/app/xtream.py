@@ -10,7 +10,7 @@ import json
 import os
 import time
 from datetime import datetime, timezone
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
 from fastapi import APIRouter, Header, HTTPException, Query
@@ -25,7 +25,7 @@ from .security import require_owner_access
 DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
 MAX_PROVIDER_RESPONSE_BYTES = 4 * 1024 * 1024
 PROXY_TOKEN_TTL_SECONDS = 10 * 60
-ALLOWED_PROXY_EXTENSIONS = {"ts", "mp4"}
+ALLOWED_PROXY_EXTENSIONS = {"ts", "mp4", "m3u8"}
 ALLOWED_STREAM_CONTENT_TYPES = {"video/mp2t", "video/mp4", "application/octet-stream", "video/mpeg"}
 router = APIRouter()
 
@@ -189,6 +189,7 @@ def create_proxy_token(stream_id: str, extension: str) -> str:
     payload = json.dumps({
         "stream_id": stream_id,
         "extension": extension,
+        "resource_path": "/live/" + _load_account()["username"] + "/" + _load_account()["password"] + "/" + stream_id + "." + extension,
         "expires_at": int(time.time()) + PROXY_TOKEN_TTL_SECONDS,
     }, separators=(",", ":"))
     try:
@@ -206,6 +207,9 @@ def read_proxy_token(token: str) -> dict:
             not isinstance(payload, dict)
             or not str(payload.get("stream_id", "")).isdigit()
             or payload.get("extension") not in ALLOWED_PROXY_EXTENSIONS
+            or not isinstance(payload.get("resource_path"), str)
+            or not payload["resource_path"].startswith("/live/")
+            or ".." in payload["resource_path"].split("/")
             or int(payload.get("expires_at", 0)) < int(time.time())
         ):
             raise ValueError("invalid token claims")
@@ -229,66 +233,107 @@ def issue_xtream_proxy_token(
     }
 
 
+def _proxy_resource_token(resource_path: str, extension: str, expires_at: int) -> str:
+    account = _load_account()
+    if account is None:
+        raise HTTPException(404, "Stream is unavailable.")
+    prefix = f"/live/{account['username']}/{account['password']}/"
+    if not resource_path.startswith(prefix) or ".." in resource_path.split("/") or not resource_path.startswith("/"):
+        raise HTTPException(502, "Provider playlist referenced an unsupported resource.")
+    payload = json.dumps({"stream_id": "0", "extension": extension, "resource_path": resource_path, "expires_at": expires_at}, separators=(",", ":"))
+    try:
+        return encrypt_provider_token(payload)
+    except RuntimeError as exc:
+        raise HTTPException(503, "Server proxy-token encryption is not configured.") from exc
+
+
+def _rewrite_hls_playlist(content: str, playlist_url: str, server_url: str, expires_at: int) -> str:
+    import re
+    base = urlsplit(server_url)
+    account = _load_account()
+    if account is None:
+        raise HTTPException(404, "Stream is unavailable.")
+    prefix = f"/live/{account['username']}/{account['password']}/"
+    def proxy_uri(uri: str) -> str:
+        absolute = urljoin(playlist_url, uri)
+        parsed = urlsplit(absolute)
+        if (parsed.scheme, parsed.netloc) != (base.scheme, base.netloc) or not parsed.path.startswith(prefix) or ".." in parsed.path.split("/") or parsed.fragment:
+            raise HTTPException(502, "Provider playlist referenced an external resource.")
+        filename = parsed.path.rsplit("/", 1)[-1]
+        ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "ts"
+        if ext not in {"ts", "mp4", "m3u8", "m4s", "aac", "key"}:
+            raise HTTPException(502, "Provider playlist contains an unsupported resource type.")
+        token_ext = ext if ext in ALLOWED_PROXY_EXTENSIONS else "ts"
+        resource = parsed.path + (("?" + parsed.query) if parsed.query else "")
+        token = _proxy_resource_token(resource, token_ext, expires_at)
+        return "/v1/xtream/proxy/" + token
+    output = []
+    for line in content.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            output.append(line)
+        elif stripped.startswith("#"):
+            output.append(re.sub(r'URI="([^"]+)"', lambda m: 'URI="' + proxy_uri(m.group(1)) + '"', line))
+        else:
+            output.append(proxy_uri(stripped))
+    return "\n".join(output) + "\n"
+
+
 @router.get("/v1/xtream/proxy/{token}")
 async def proxy_xtream_stream(token: str):
-    """Relay a short-lived TS/MP4 stream without exposing provider credentials."""
     claims = read_proxy_token(token)
     account = _load_account()
     if account is None:
         raise HTTPException(404, "Stream is unavailable.")
     server_url = account["server_url"]
-    # Revalidate the configured host at use time to reduce DNS-rebinding/SSRF risk.
     validate_public_url(server_url)
-    upstream_url = (
-        f"{server_url}/live/{account['username']}/{account['password']}/"
-        f"{claims['stream_id']}.{claims['extension']}"
-    )
-    client = httpx.AsyncClient(
-        timeout=httpx.Timeout(10.0, connect=5.0, read=None),
-        follow_redirects=False,
-        trust_env=False,
-        headers={"User-Agent": "CRICFY-TV-Stream-Proxy/1.0"},
-    )
+    resource_path = claims["resource_path"]
+    prefix = f"/live/{account['username']}/{account['password']}/"
+    if not resource_path.startswith(prefix) or ".." in resource_path.split("/") or not resource_path.startswith("/"):
+        raise HTTPException(404, "Stream resource is invalid.")
+    upstream_url = server_url + resource_path
+    client = httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=5.0, read=None), follow_redirects=False, trust_env=False, headers={"User-Agent": "CRICFY-TV-Stream-Proxy/1.0"})
     try:
         upstream = await client.send(client.build_request("GET", upstream_url), stream=True)
         if upstream.is_redirect:
             await upstream.aclose()
-            await client.aclose()
             raise HTTPException(502, "Provider stream redirect was blocked.")
         if upstream.status_code not in {200, 206}:
-            status = upstream.status_code
-            await upstream.aclose()
-            await client.aclose()
-            raise HTTPException(502, f"Provider stream returned HTTP {status}.")
+            raise HTTPException(502, f"Provider stream returned HTTP {upstream.status_code}.")
         content_type = upstream.headers.get("content-type", "").split(";", 1)[0].lower()
-        if content_type and content_type not in ALLOWED_STREAM_CONTENT_TYPES:
+        is_hls = claims["extension"] == "m3u8" or content_type in {"application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl"}
+        if is_hls:
+            data = bytearray()
+            async for chunk in upstream.aiter_bytes(65536):
+                data.extend(chunk)
+                if len(data) > 2 * 1024 * 1024:
+                    raise HTTPException(502, "Provider HLS playlist exceeded the 2 MiB safety limit.")
+            text = data.decode("utf-8-sig")
+            if not text.lstrip().startswith("#EXTM3U"):
+                raise HTTPException(502, "Provider returned an invalid HLS playlist.")
+            rewritten = _rewrite_hls_playlist(text, upstream_url, server_url, int(claims["expires_at"]))
             await upstream.aclose()
             await client.aclose()
+            return StreamingResponse(iter([rewritten]), media_type="application/vnd.apple.mpegurl", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+        if content_type and content_type not in ALLOWED_STREAM_CONTENT_TYPES:
             raise HTTPException(502, "Provider returned an unsupported stream content type.")
     except HTTPException:
-        raise
-    except (httpx.TimeoutException, httpx.NetworkError) as exc:
         await client.aclose()
-        raise HTTPException(502, "Provider stream connection failed.") from exc
-
+        raise
+    except (httpx.TimeoutException, httpx.NetworkError, UnicodeDecodeError) as exc:
+        await client.aclose()
+        raise HTTPException(502, "Provider stream connection failed or returned invalid text.") from exc
     async def relay():
         try:
-            async for chunk in upstream.aiter_bytes(64 * 1024):
+            async for chunk in upstream.aiter_bytes(65536):
                 yield chunk
         finally:
             await upstream.aclose()
             await client.aclose()
-
     headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
     if upstream.headers.get("content-length", "").isdigit():
         headers["Content-Length"] = upstream.headers["content-length"]
-    return StreamingResponse(
-        relay(),
-        status_code=upstream.status_code,
-        media_type=content_type or "application/octet-stream",
-        headers=headers,
-    )
-
+    return StreamingResponse(relay(), status_code=upstream.status_code, media_type=content_type or "application/octet-stream", headers=headers)
 
 def _account_summary(payload: object) -> dict:
     if not isinstance(payload, dict):
