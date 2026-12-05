@@ -225,7 +225,7 @@ class SourceIntelligenceTests(unittest.TestCase):
         self.assertEqual(result["failure_rate_percent"], 50.0)
         self.assertEqual(result["probe_health_score"], 45)
         self.assertEqual(result["playback_success_score"], 50.0)
-        self.assertIsNone(result["quality_score"])
+        self.assertEqual(result["quality_score"], 47)
 
 
 if __name__ == "__main__":
