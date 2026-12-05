@@ -15,6 +15,8 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
   final _country = TextEditingController();
   String _type = 'auto';
   List<Map<String, dynamic>> _feeds = [];
+  String? _historyFeedId;
+  List<Map<String, dynamic>> _history = [];
   bool _busy = false;
   String? _error;
   String? _notice;
@@ -79,6 +81,23 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
     setState(() { _feeds = feeds; _notice = enabled ? 'Feed enabled.' : 'Feed paused.'; });
   });
 
+  Future<void> _showHistory(Map<String, dynamic> feed) => _run(() async {
+    final feedId = feed['feed_id'].toString();
+    final runs = await StreamSourceService.fetchDiscoveryFeedHistory(
+      adminToken: _token.text.trim(), feedId: feedId, limit: 30,
+    );
+    if (!mounted) return;
+    setState(() { _historyFeedId = feedId; _history = runs; _notice = 'Scan history loaded.'; });
+  });
+
+  String _formatStamp(dynamic value) {
+    final parsed = DateTime.tryParse((value ?? '').toString());
+    if (parsed == null) return (value ?? 'Time unavailable').toString();
+    final local = parsed.toLocal();
+    final date = '${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}';
+    final time = '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+    return '$date $time';
+  }
   Future<void> _delete(Map<String, dynamic> feed) async {
     final accepted = await showDialog<bool>(
       context: context,
@@ -233,11 +252,40 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
                         style: const TextStyle(color: Colors.white60, fontSize: 10)),
                     Text('${feed['feed_type']} • ${(feed['country'] ?? '').toString().isEmpty ? 'Country unspecified' : feed['country']} • ${enabled ? 'Enabled' : 'Paused'}',
                         style: TextStyle(color: enabled ? Colors.greenAccent : Colors.orangeAccent, fontSize: 10)),
+                    Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                      onPressed: _busy ? null : () => _showHistory(feed),
+                      icon: const Icon(Icons.history, color: Colors.amber, size: 17),
+                      label: const Text('Scan History', style: TextStyle(color: Colors.amber, fontSize: 12)),
+                    )),
                   ]),
                 );
               }),
             ]),
           ),
+          if (_historyFeedId != null)
+            Container(
+              margin: const EdgeInsets.only(top: 14), padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: const Color(0xFF1c222d), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.amber.withOpacity(0.35))),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  const Expanded(child: Text('Feed Scan History • Last 12 Hours', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold))),
+                  IconButton(onPressed: _busy ? null : () => setState(() { _historyFeedId = null; _history = []; }), icon: const Icon(Icons.close, color: Colors.white60)),
+                ]),
+                if (_history.isEmpty) const Text('এই Feed-এর গত ১২ ঘণ্টায় কোনো scan record নেই।', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                ..._history.map((run) {
+                  final status = (run['status'] ?? 'unknown').toString();
+                  final statusColor = status == 'success' ? Colors.greenAccent : status == 'partial' ? Colors.orangeAccent : status == 'blocked' ? Colors.deepOrangeAccent : Colors.redAccent;
+                  return Container(margin: const EdgeInsets.only(top: 8), padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFF10151e), borderRadius: BorderRadius.circular(8)),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [Expanded(child: Text(_formatStamp(run['completed_at']), style: const TextStyle(color: Colors.white70, fontSize: 11))), Text(status.toUpperCase(), style: TextStyle(color: statusColor, fontWeight: FontWeight.bold, fontSize: 10))]),
+                      const SizedBox(height: 5),
+                      Text('Entries: ${run['entries_seen']} • New: ${run['submitted']} • Duplicate: ${run['duplicates']} • Rejected: ${run['rejected']}', style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                      if ((run['error_code'] ?? '').toString().isNotEmpty) Text('Error: ${run['error_code']}', style: const TextStyle(color: Colors.redAccent, fontSize: 10)),
+                    ]));
+                }),
+                const Padding(padding: EdgeInsets.only(top: 8), child: Text('Feed URL ও private data history-তে রাখা হয় না। পুরোনো scan record ১২ ঘণ্টা পর মুছে যায়।', style: TextStyle(color: Colors.white54, fontSize: 10))),
+              ]),
+            ),
           if (_notice != null)
             Padding(padding: const EdgeInsets.only(top: 10),
                 child: Text(_notice!, style: const TextStyle(color: Colors.greenAccent))),
