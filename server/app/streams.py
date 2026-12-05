@@ -2154,14 +2154,84 @@ async def _check_live_sources_unlocked():
         await asyncio.gather(*(check(group) for group in grouped.values()), return_exceptions=True)
 
 
-# Serialize scheduled, Telegram-triggered and Admin-triggered stream health checks
-# within this server process so overlapping entry points cannot probe the same
-# feeds concurrently. Per-cycle URL grouping still handles duplicate Source IDs.
+# Local serialization is always retained. When CRICFY_REDIS_URL is configured,
+# a renewable Redis lease additionally coordinates every server process sharing
+# that Redis deployment. Redis failures fail closed rather than silently falling
+# back to a process-local lock while multi-instance mode was explicitly enabled.
 _source_health_check_lock = asyncio.Lock()
+_SOURCE_HEALTH_REDIS_LOCK_KEY = "cricfy:locks:stream-health-probe"
+_SOURCE_HEALTH_REDIS_LEASE_SECONDS = 90
+_SOURCE_HEALTH_REDIS_RENEW_SECONDS = 25
+
+
+async def _run_with_redis_source_health_lock(operation, redis_url: str):
+    from redis.asyncio import Redis
+
+    client = Redis.from_url(
+        redis_url,
+        decode_responses=True,
+        socket_connect_timeout=3,
+        socket_timeout=5,
+        health_check_interval=30,
+    )
+    lock = client.lock(
+        _SOURCE_HEALTH_REDIS_LOCK_KEY,
+        timeout=_SOURCE_HEALTH_REDIS_LEASE_SECONDS,
+        blocking_timeout=120,
+    )
+    acquired = False
+    renewal_task = None
+    operation_task = None
+
+    async def renew_lease():
+        while True:
+            await asyncio.sleep(_SOURCE_HEALTH_REDIS_RENEW_SECONDS)
+            extended = await lock.extend(
+                _SOURCE_HEALTH_REDIS_LEASE_SECONDS,
+                replace_ttl=True,
+            )
+            if not extended:
+                raise RuntimeError("Distributed stream health lock lease was lost")
+
+    try:
+        acquired = await lock.acquire()
+        if not acquired:
+            raise RuntimeError("Could not acquire distributed stream health lock")
+        operation_task = asyncio.create_task(operation())
+        renewal_task = asyncio.create_task(renew_lease())
+        done, _ = await asyncio.wait(
+            {operation_task, renewal_task},
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        if renewal_task in done:
+            error = renewal_task.exception()
+            if error is not None:
+                operation_task.cancel()
+                await asyncio.gather(operation_task, return_exceptions=True)
+                raise RuntimeError("Distributed stream health lock renewal failed") from error
+        return await operation_task
+    finally:
+        if renewal_task is not None:
+            renewal_task.cancel()
+            await asyncio.gather(renewal_task, return_exceptions=True)
+        if operation_task is not None and not operation_task.done():
+            operation_task.cancel()
+            await asyncio.gather(operation_task, return_exceptions=True)
+        if acquired:
+            try:
+                await lock.release()
+            except Exception:
+                # A lease may have expired or ownership may have changed. Redis
+                # token checks prevent this process from releasing another owner.
+                pass
+        await client.aclose()
 
 
 async def run_exclusive_source_health_check(operation):
     async with _source_health_check_lock:
+        redis_url = os.getenv("CRICFY_REDIS_URL", "").strip()
+        if redis_url:
+            return await _run_with_redis_source_health_lock(operation, redis_url)
         return await operation()
 
 
