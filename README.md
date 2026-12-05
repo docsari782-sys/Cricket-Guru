@@ -34,7 +34,7 @@ Built with Flutter.
 
 ## Trusted automatic match status engine
 
-- The existing background live-score worker also runs the separate trusted match-status poller. It is opt-in: set `CRICFY_MATCH_STATUS_PROVIDER_ENABLED=1` in the server environment after confirming that the configured HTTPS provider supports the `operation=match_status` request contract.
+- The existing background live-score worker also runs the separate trusted match-status poller. It is opt-in and is controlled by the Owner from the main Flutter Admin Panel. It defaults to off and requires the shared encrypted HTTPS Live Score Provider to be configured and enabled.
 - The poller reuses the encrypted Owner-configured live-score provider endpoint/token. It queries exact upcoming/live match IDs, with an 8-second timeout, redirects and environment proxies disabled, and a 64 KB response cap.
 - Provider response contract: JSON fields `match_id`, `status`, and non-empty `source`; for a finished status, `finished_at` is mandatory ISO-8601 with an explicit timezone. The provider must return the exact requested match ID.
 - Only upcoming-to-live and live-to-finished transitions are accepted. Unknown/postponed/abandoned values, wrong IDs, missing/naive finish timestamps, provider failures, and unsupported transitions do not change status. A database compare-and-set prevents overwriting a concurrent Owner edit.
