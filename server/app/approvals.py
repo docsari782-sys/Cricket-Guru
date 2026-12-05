@@ -16,7 +16,7 @@ from .database import connect_sqlite
 from .security import require_owner_access
 
 router = APIRouter()
-ACTIONS = {"bot_start", "bot_stop", "maintenance_on", "maintenance_off", "stream_priority_set", "stream_source_approve", "stream_source_enable", "stream_source_disable"}
+ACTIONS = {"bot_start", "bot_stop", "maintenance_on", "maintenance_off", "stream_priority_set", "stream_source_approve", "stream_source_enable", "stream_source_disable", "match_status_set", "match_schedule_set", "discovery_accept", "discovery_reject", "discovery_register"}
 TTL_SECONDS = 300
 
 
@@ -41,7 +41,7 @@ def _db():
       )
     """)
     columns = {row["name"] for row in db.execute("PRAGMA table_info(ai_action_approvals)")}
-    for name, sql_type in (("match_id", "TEXT"), ("source_id", "TEXT"), ("target_priority", "INTEGER")):
+    for name, sql_type in (("match_id", "TEXT"), ("source_id", "TEXT"), ("target_priority", "INTEGER"), ("target_value", "TEXT"), ("discovery_id", "TEXT"), ("expected_state", "TEXT")):
         if name not in columns:
             db.execute(f"ALTER TABLE ai_action_approvals ADD COLUMN {name} {sql_type}")
     return db
@@ -98,10 +98,12 @@ def _validate_source_state(match_id: str, source_id: str, *, approved=None, enab
 
 
 class ActionProposal(BaseModel):
-    action: Literal["bot_start", "bot_stop", "maintenance_on", "maintenance_off", "stream_priority_set", "stream_source_approve", "stream_source_enable", "stream_source_disable"]
+    action: Literal["bot_start", "bot_stop", "maintenance_on", "maintenance_off", "stream_priority_set", "stream_source_approve", "stream_source_enable", "stream_source_disable", "match_status_set", "match_schedule_set", "discovery_accept", "discovery_reject", "discovery_register"]
     match_id: str | None = Field(default=None, min_length=1, max_length=160)
     source_id: str | None = Field(default=None, min_length=1, max_length=160)
     target_priority: int | None = Field(default=None, ge=0, le=100000)
+    target_value: str | None = Field(default=None, max_length=100)
+    discovery_id: str | None = Field(default=None, min_length=32, max_length=32)
     reason: str = Field(min_length=5, max_length=500)
 
 
