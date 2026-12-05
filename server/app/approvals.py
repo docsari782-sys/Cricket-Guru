@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from .security import require_owner_access
 
 router = APIRouter()
-ACTIONS = {"bot_start", "bot_stop", "maintenance_on", "maintenance_off"}
+ACTIONS = {"bot_start", "bot_stop", "maintenance_on", "maintenance_off", "stream_priority_set"}
 TTL_SECONDS = 300
 
 
@@ -35,14 +35,46 @@ def _db():
         expires_at REAL NOT NULL,
         approved_at REAL,
         executed_at REAL,
-        outcome TEXT NOT NULL DEFAULT ''
+        outcome TEXT NOT NULL DEFAULT '',
+        match_id TEXT,
+        source_id TEXT,
+        target_priority INTEGER
       )
     """)
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(ai_action_approvals)")}
+    for name, sql_type in (("match_id", "TEXT"), ("source_id", "TEXT"), ("target_priority", "INTEGER")):
+        if name not in columns:
+            db.execute(f"ALTER TABLE ai_action_approvals ADD COLUMN {name} {sql_type}")
     return db
 
 
+def _validate_stream_candidate(match_id: str, source_id: str):
+    from datetime import datetime, timezone
+    with _db() as db:
+        row = db.execute(
+            "SELECT approved,enabled,health,checked_at FROM stream_sources WHERE match_id=? AND source_id=?",
+            (match_id, source_id),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Source does not belong to this exact match")
+    if not row["approved"] or not row["enabled"] or row["health"] != "healthy":
+        raise HTTPException(status_code=409, detail="Source must be approved, enabled and healthy")
+    try:
+        checked = datetime.fromisoformat(row["checked_at"])
+        if checked.tzinfo is None:
+            checked = checked.replace(tzinfo=timezone.utc)
+        age = (datetime.now(timezone.utc) - checked.astimezone(timezone.utc)).total_seconds()
+    except (TypeError, ValueError):
+        age = 999999
+    if age < 0 or age > 180:
+        raise HTTPException(status_code=409, detail="Source health evidence is stale; recheck before proposing")
+
+
 class ActionProposal(BaseModel):
-    action: Literal["bot_start", "bot_stop", "maintenance_on", "maintenance_off"]
+    action: Literal["bot_start", "bot_stop", "maintenance_on", "maintenance_off", "stream_priority_set"]
+    match_id: str | None = Field(default=None, min_length=1, max_length=160)
+    source_id: str | None = Field(default=None, min_length=1, max_length=160)
+    target_priority: int | None = Field(default=None, ge=0, le=100000)
     reason: str = Field(min_length=5, max_length=500)
 
 
@@ -66,6 +98,12 @@ def _prune(db):
 @router.post("/v1/ai/actions/propose")
 def propose_action(body: ActionProposal, authorization: str | None = Header(default=None)):
     require_owner_access(authorization)
+    if body.action == "stream_priority_set":
+        if not body.match_id or not body.source_id or body.target_priority is None:
+            raise HTTPException(status_code=422, detail="match_id, source_id and target_priority are required")
+        _validate_stream_candidate(body.match_id, body.source_id)
+    elif body.match_id or body.source_id or body.target_priority is not None:
+        raise HTTPException(status_code=422, detail="Stream fields are only valid for stream_priority_set")
     action_id = str(uuid.uuid4())
     code = secrets.token_urlsafe(18)
     now = time.time()
@@ -78,11 +116,11 @@ def propose_action(body: ActionProposal, authorization: str | None = Header(defa
             raise HTTPException(status_code=429, detail="Too many pending approval requests")
         db.execute(
             "INSERT INTO ai_action_approvals "
-            "(action_id,action,reason,status,confirmation_hash,created_at,expires_at) "
-            "VALUES(?,?,?,'pending',?,?,?)",
+            "(action_id,action,reason,status,confirmation_hash,created_at,expires_at,match_id,source_id,target_priority) "
+            "VALUES(?,?,?,'pending',?,?,?,?,?,?)",
             (action_id, body.action, body.reason.strip(),
              __import__('hashlib').sha256(code.encode()).hexdigest(),
-             now, now + TTL_SECONDS),
+             now, now + TTL_SECONDS, body.match_id, body.source_id, body.target_priority),
         )
     return {
         "ok": True, "action_id": action_id, "action": body.action,
@@ -98,7 +136,7 @@ def list_actions(authorization: str | None = Header(default=None)):
     with _db() as db:
         _prune(db)
         rows = db.execute(
-            "SELECT action_id,action,reason,status,created_at,expires_at,approved_at,executed_at,outcome "
+            "SELECT action_id,action,reason,status,created_at,expires_at,approved_at,executed_at,outcome,match_id,source_id,target_priority "
             "FROM ai_action_approvals ORDER BY created_at DESC LIMIT 50"
         ).fetchall()
     return {"actions": [dict(row) for row in rows]}
@@ -129,16 +167,26 @@ def approve_action(action_id: str, body: ActionApproval, authorization: str | No
         ).rowcount
         if changed != 1:
             raise HTTPException(status_code=409, detail="Approval request was already handled")
-        setting = {
-            "bot_start": ("bot_enabled", "1"),
-            "bot_stop": ("bot_enabled", "0"),
-            "maintenance_on": ("maintenance_mode", "1"),
-            "maintenance_off": ("maintenance_mode", "0"),
-        }[row["action"]]
-        db.execute(
-            "INSERT INTO settings(key,value) VALUES(?,?) "
-            "ON CONFLICT(key) DO UPDATE SET value=excluded.value", setting
-        )
+        if row["action"] == "stream_priority_set":
+            _validate_stream_candidate(row["match_id"], row["source_id"])
+            changed_source = db.execute(
+                "UPDATE stream_sources SET priority=?,updated_at=datetime('now') "
+                "WHERE match_id=? AND source_id=? AND approved=1 AND enabled=1 AND health='healthy'",
+                (row["target_priority"], row["match_id"], row["source_id"]),
+            ).rowcount
+            if changed_source != 1:
+                raise HTTPException(status_code=409, detail="Source is no longer eligible; approval was not applied")
+        else:
+            setting = {
+                "bot_start": ("bot_enabled", "1"),
+                "bot_stop": ("bot_enabled", "0"),
+                "maintenance_on": ("maintenance_mode", "1"),
+                "maintenance_off": ("maintenance_mode", "0"),
+            }[row["action"]]
+            db.execute(
+                "INSERT INTO settings(key,value) VALUES(?,?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value", setting
+            )
         db.execute(
             "INSERT INTO events(level,event,details,created_at) VALUES(?,?,?,?)",
             ("WARNING", "owner_approved_ai_action",
