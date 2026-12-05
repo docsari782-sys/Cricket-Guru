@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/stream_source_service.dart';
 import 'channel_manager_screen.dart';
 import 'admin_ai_assistant_screen.dart';
+import 'ai_zero_cost_control_screen.dart';
 import 'discovery_feed_manager_screen.dart';
 import 'discovery_review_screen.dart';
 
@@ -4639,6 +4640,21 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         backgroundColor: Colors.amber,
                         padding: const EdgeInsets.symmetric(vertical: 13),
                       ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => AiZeroCostControlScreen(ownerToken: _streamAdminToken),
+                        ),
+                      ),
+                      icon: const Icon(Icons.savings, color: Colors.greenAccent),
+                      label: const Text('Zero-Cost AI & Developer Access',
+                          style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold)),
                     ),
                   ),
                 ],
