@@ -144,6 +144,8 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
   Widget build(BuildContext context) {
     final paidEnabled = _aiStatus?['paid_api_enabled'] == true;
     final accessEnabled = _developerStatus?['enabled'] == true;
+    final paidStatus = _aiStatus == null ? 'UNKNOWN' : (paidEnabled ? 'ENABLED' : 'OFF');
+    final accessStatus = _developerStatus == null ? 'UNKNOWN' : (accessEnabled ? 'ACTIVE' : 'OFF');
     final session = _developerStatus?['session'];
     return Scaffold(
       backgroundColor: const Color(0xFF0a0d14),
@@ -160,7 +162,8 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               _statusLine('Operating mode', (_aiStatus?['billing_mode'] ?? 'Not connected').toString(),
                   paidEnabled ? Colors.orangeAccent : Colors.greenAccent),
-              _statusLine('Paid API calls', paidEnabled ? 'ENABLED' : 'OFF', paidEnabled ? Colors.orangeAccent : Colors.greenAccent),
+              _statusLine('Paid API calls', paidStatus,
+                  _aiStatus == null || paidEnabled ? Colors.orangeAccent : Colors.greenAccent),
               const SizedBox(height: 8),
               const Text(
                 'Zero-Cost Mode-এ Paid API কল বন্ধ থাকে। শুধু API key থাকা মানেই বিল হবে না; server-এ Owner-এর আলাদা opt-in প্রয়োজন।',
@@ -172,8 +175,8 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
           _panel(
             'Temporary AI Developer Access',
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              _statusLine('Access', accessEnabled ? 'ACTIVE' : 'OFF',
-                  accessEnabled ? Colors.orangeAccent : Colors.greenAccent),
+              _statusLine('Access', accessStatus,
+                  _developerStatus == null || accessEnabled ? Colors.orangeAccent : Colors.greenAccent),
               if (session is Map) ...[
                 _statusLine('Scopes', ((session['scopes'] as List?) ?? const []).join(', '), Colors.white70),
                 _statusLine('Expires', _date(session['expires_at']), Colors.white70),
