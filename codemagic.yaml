@@ -370,7 +370,7 @@ workflows:
                   ch = text[i]
                   nxt = text[i + 1] if i + 1 < len(text) else ""
                   if line_comment:
-                      if ch == "\\n":
+                      if ch == "\n":
                           line_comment = False
                   elif block_comment:
                       if ch == "*" and nxt == "/":
@@ -379,7 +379,7 @@ workflows:
                   elif quote:
                       if escaped:
                           escaped = False
-                      elif ch == "\\\\":
+                      elif ch == "\\":
                           escaped = True
                       elif ch == quote:
                           quote = None
@@ -389,7 +389,7 @@ workflows:
                   elif ch == "/" and nxt == "*":
                       block_comment = True
                       i += 1
-                  elif ch in ("\\\"", "'"):
+                  elif ch in ("\\"", "'"):
                       quote = ch
                   elif ch == "{":
                       depth += 1
@@ -407,12 +407,12 @@ workflows:
           is_kts = build_file.suffix == ".kts"
           source = build_file.read_text()
 
-          signing_match = re.search(r"signingConfigs\\s*\\{", source)
+          signing_match = re.search(r"signingConfigs\s*\{", source)
           if signing_match:
               signing_open = signing_match.end() - 1
               signing_close = matching_brace(source, signing_open)
               signing_body = source[signing_open + 1:signing_close]
-              has_release = re.search(r'(?:create\\s*\\(\\s*["\\']release["\\']\\s*\\)|release)\\s*\\{', signing_body)
+              has_release = re.search(r'(?:create\s*\(\s*["\']release["\']\s*\)|release)\s*\{', signing_body)
               if not has_release:
                   release_config = (
                       '''
@@ -435,7 +435,7 @@ workflows:
                   )
                   source = source[:signing_close] + release_config + source[signing_close:]
           else:
-              android_match = re.search(r"android\\s*\\{", source)
+              android_match = re.search(r"android\s*\{", source)
               if not android_match:
                   raise SystemExit("Could not find Android Gradle block")
               android_open = android_match.end() - 1
@@ -464,23 +464,23 @@ workflows:
               )
               source = source[:android_open + 1] + release_config + source[android_open + 1:]
 
-          build_types_match = re.search(r"buildTypes\\s*\\{", source)
+          build_types_match = re.search(r"buildTypes\s*\{", source)
           if not build_types_match:
               raise SystemExit("Could not find buildTypes block")
           build_types_open = build_types_match.end() - 1
           build_types_close = matching_brace(source, build_types_open)
           build_types_body = source[build_types_open + 1:build_types_close]
-          release_match = re.search(r'(?:getByName\\s*\\(\\s*["\\']release["\\']\\s*\\)|release)\\s*\\{', build_types_body)
+          release_match = re.search(r'(?:getByName\s*\(\s*["\']release["\']\s*\)|release)\s*\{', build_types_body)
           if not release_match:
               raise SystemExit("Could not find release buildType")
           release_open = build_types_open + 1 + release_match.end() - 1
           release_close = matching_brace(source, release_open)
           release_body = source[release_open + 1:release_close]
-          release_body = re.sub(r"(?m)^\\s*signingConfig\\s*(?:=\\s*)?(?:signingConfigs\\.debug|signingConfigs\\.release|signingConfigs\\.getByName\\s*\\(\\s*['\\\"](?:debug|release)['\\\"]\\s*\\))\\s*;?\\s*\\n?", "", release_body)
+          release_body = re.sub(r"(?m)^\s*signingConfig\s*(?:=\s*)?(?:signingConfigs\.debug|signingConfigs\.release|signingConfigs\.getByName\s*\(\s*['\\"](?:debug|release)['\\"]\s*\))\s*;?\s*\n?", "", release_body)
           signing_line = (
-              '\\n                signingConfig = signingConfigs.getByName("release")\\n'
+              '\n                signingConfig = signingConfigs.getByName("release")\n'
               if is_kts else
-              '\\n                signingConfig signingConfigs.release\\n'
+              '\n                signingConfig signingConfigs.release\n'
           )
           source = source[:release_open + 1] + signing_line + release_body + source[release_close:]
           build_file.write_text(source)
