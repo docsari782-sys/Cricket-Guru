@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .database import connect_sqlite, enable_wal
 from .verifier import verify_with_provider
-from .live_scores import sync_live_scores
+from .live_scores import sync_live_scores, normalize_live_score_payload
 from .provider_config import encrypt_provider_token, load_provider_config
 from .ai_gateway import router as ai_router
 from .approvals import router as approvals_router
