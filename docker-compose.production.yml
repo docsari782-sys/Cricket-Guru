@@ -2,6 +2,9 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set a URL-safe REDIS_PASSWORD in the private .env file}
     command:
@@ -25,6 +28,15 @@ services:
       context: .
       dockerfile: server/Dockerfile
     restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
     environment:
       CRICFY_ADMIN_TOKEN: ${CRICFY_ADMIN_TOKEN:?Set CRICFY_ADMIN_TOKEN in the private .env file}
       CRICFY_CONFIG_ENCRYPTION_KEY: ${CRICFY_CONFIG_ENCRYPTION_KEY:?Set CRICFY_CONFIG_ENCRYPTION_KEY in the private .env file}
