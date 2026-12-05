@@ -278,7 +278,7 @@ async def sync_live_scores() -> dict:
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
-    updated = rejected = accepted = quality_warnings = 0
+    updated = rejected = accepted = quality_warnings = score_alerts = 0
     failures: list[str] = []
     async with httpx.AsyncClient(timeout=httpx.Timeout(8.0), follow_redirects=False, trust_env=False) as client:
         for match in matches:
@@ -312,6 +312,21 @@ async def sync_live_scores() -> dict:
                         continue
                 if store_live_scorecard(match["id"], data, path):
                     updated += 1
+                    score_changed = previous_row is None
+                    if previous_row is not None:
+                        try:
+                            score_changed = json.loads(previous_row["teams_json"]) != data["teams"]
+                        except (TypeError, ValueError):
+                            score_changed = True
+                    if score_changed:
+                        try:
+                            from .notifications import publish_score_update
+                            alert = publish_score_update(match["id"], match["title"], data["teams"])
+                            if alert.get("published"):
+                                score_alerts += 1
+                        except Exception:
+                            # Notification delivery must never interrupt trusted score ingestion.
+                            failures.append("score_notification_publish_failed")
             except (httpx.HTTPError, ValueError, TypeError) as exc:
                 rejected += 1
                 if isinstance(exc, httpx.HTTPStatusError):
@@ -336,5 +351,6 @@ async def sync_live_scores() -> dict:
         "updated": updated,
         "rejected": rejected,
         "quality_warnings": quality_warnings,
+        "score_alerts": score_alerts,
         "health": health,
     }
