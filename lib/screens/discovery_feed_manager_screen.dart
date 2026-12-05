@@ -16,6 +16,8 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
   String _type = 'auto';
   int _scanInterval = 5;
   int _retryAttempts = 1;
+  bool _autoPauseEnabled = true;
+  int _failureThreshold = 3;
   List<Map<String, dynamic>> _feeds = [];
   String? _historyFeedId;
   List<Map<String, dynamic>> _history = [];
@@ -65,6 +67,8 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
       country: _country.text.trim(),
       scanIntervalMinutes: _scanInterval,
       retryAttempts: _retryAttempts,
+      autoPauseEnabled: _autoPauseEnabled,
+      failureThreshold: _failureThreshold,
     );
     _url.clear();
     _provider.clear();
@@ -263,6 +267,29 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
                 ],
                 onChanged: _busy ? null : (value) { if (value != null) setState(() => _retryAttempts = value); },
               ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _autoPauseEnabled,
+                activeColor: Colors.amber,
+                title: const Text('Auto-pause broken feed', style: TextStyle(color: Colors.white, fontSize: 13)),
+                subtitle: const Text('পরপর ব্যর্থ হলে Feed স্বয়ংক্রিয়ভাবে Pause হবে।', style: TextStyle(color: Colors.white54, fontSize: 10)),
+                onChanged: _busy ? null : (value) => setState(() => _autoPauseEnabled = value),
+              ),
+              DropdownButtonFormField<int>(
+                value: _failureThreshold,
+                dropdownColor: const Color(0xFF1c222d),
+                style: const TextStyle(color: Colors.white),
+                decoration: _decoration('Consecutive Failure Threshold'),
+                items: const [
+                  DropdownMenuItem(value: 1, child: Text('1 failure')),
+                  DropdownMenuItem(value: 2, child: Text('2 failures')),
+                  DropdownMenuItem(value: 3, child: Text('3 failures')),
+                  DropdownMenuItem(value: 5, child: Text('5 failures')),
+                  DropdownMenuItem(value: 10, child: Text('10 failures')),
+                ],
+                onChanged: _busy ? null : (value) { if (value != null) setState(() => _failureThreshold = value); },
+              ),
               const SizedBox(height: 10),
               _button('Add Feed', Icons.add_link, _add),
               const SizedBox(height: 6),
@@ -304,6 +331,20 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
                         style: const TextStyle(color: Colors.white60, fontSize: 10)),
                     Text('${feed['feed_type']} • ${(feed['country'] ?? '').toString().isEmpty ? 'Country unspecified' : feed['country']} • every ${feed['scan_interval_minutes'] ?? 5} min • retries ${feed['retry_attempts'] ?? 1} • ${enabled ? 'Enabled' : 'Paused'}',
                         style: TextStyle(color: enabled ? Colors.greenAccent : Colors.orangeAccent, fontSize: 10)),
+                    const SizedBox(height: 5),
+                    Text(
+                      'Health: ${(feed['last_status'] ?? 'unknown').toString().toUpperCase()} • consecutive failures: ${feed['consecutive_failures'] ?? 0}/${feed['failure_threshold'] ?? 3}',
+                      style: const TextStyle(color: Colors.white70, fontSize: 10),
+                    ),
+                    if ((feed['last_checked_at'] ?? '').toString().isNotEmpty)
+                      Text('Last checked: ${_formatStamp(feed['last_checked_at'])}',
+                          style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                    if ((feed['last_error_code'] ?? '').toString().isNotEmpty)
+                      Text('Last error: ${feed['last_error_code']}',
+                          style: const TextStyle(color: Colors.orangeAccent, fontSize: 10)),
+                    if ((feed['auto_paused_at'] ?? '').toString().isNotEmpty)
+                      const Text('AUTO-PAUSED: বারবার ব্যর্থ হওয়ায় Feed বন্ধ। Switch দিয়ে Owner পুনরায় চালু করতে পারবেন।',
+                          style: TextStyle(color: Colors.redAccent, fontSize: 10)),
                     Wrap(alignment: WrapAlignment.end, spacing: 4, children: [
                       TextButton.icon(
                         onPressed: _busy || !enabled ? null : () => _scanNow(feed),
