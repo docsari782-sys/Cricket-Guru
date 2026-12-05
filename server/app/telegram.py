@@ -14,6 +14,7 @@ from typing import Any, Awaitable, Callable
 
 import httpx
 from fastapi import APIRouter, Header, HTTPException
+from .security import require_owner_access, emergency_lock_status
 
 router = APIRouter()
 
@@ -214,8 +215,11 @@ async def poll_telegram_commands(
                             else:
                                 permitted = False
                                 remaining = max(1, int(cooldown - (current_time - last_run)))
-                        response_text = (await handler(command_text[:200], user_id) if permitted
-                                         else f"Command rate limit: wait {remaining}s before using {command}.")
+                        if emergency_lock_status() and command not in {"/status", "/help", "/start"}:
+                            response_text = "⛔ CRICFY TV Emergency Lock is active. Privileged Telegram commands are blocked; use the authenticated Owner security endpoint to unlock."
+                        else:
+                            response_text = (await handler(command_text[:200], user_id) if permitted
+                                             else f"Command rate limit: wait {remaining}s before using {command}.")
                         if response_text:
                             sent = await client.post(
                                 f"https://api.telegram.org/bot{token}/sendMessage",
@@ -354,13 +358,7 @@ def build_daily_recovery_report_message(report: dict[str, Any]) -> str:
 
 
 def require_admin(authorization: str | None) -> None:
-    expected = os.getenv("CRICFY_ADMIN_TOKEN", "").strip()
-    supplied = authorization or ""
-    if not expected or not supplied.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Admin authentication required")
-    import hmac
-    if not hmac.compare_digest(supplied[7:].strip(), expected):
-        raise HTTPException(status_code=401, detail="Invalid admin token")
+    require_owner_access(authorization)
 
 
 @router.get("/v1/telegram/status")
