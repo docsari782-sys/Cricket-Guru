@@ -1,4 +1,5 @@
 """Tests for isolated, approved pre-match preview feeds."""
+import asyncio
 import os
 import tempfile
 import unittest
