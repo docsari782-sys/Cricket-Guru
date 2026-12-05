@@ -143,6 +143,85 @@ def publish_match_status_change(
     return {"published": True, "notification_id": notification_id, "push_delivery": delivery}
 
 
+
+def _publish_event(event_key: str, title: str, body: str) -> dict:
+    """Persist a deduplicated viewer event before attempting optional FCM delivery."""
+    created_at = datetime.now(timezone.utc).isoformat()
+    with _connect() as db:
+        cursor = db.execute(
+            "INSERT OR IGNORE INTO viewer_notification_events(event_key,created_at) VALUES(?,?)",
+            (event_key, created_at),
+        )
+        if cursor.rowcount == 0:
+            return {"published": False, "reason": "duplicate"}
+        notification = db.execute(
+            "INSERT INTO viewer_notifications(title,body,created_at) VALUES(?,?,?)",
+            (title[:120], body[:500], created_at),
+        )
+        notification_id = int(notification.lastrowid)
+        db.execute(
+            "UPDATE viewer_notification_events SET notification_id=? WHERE event_key=?",
+            (notification_id, event_key),
+        )
+    delivery = "inbox_only"
+    if firebase_configured():
+        try:
+            send_topic_notification(title[:120], body[:500])
+            delivery = "sent_to_fcm"
+        except Exception:
+            delivery = "fcm_failed"
+    with _connect() as db:
+        db.execute(
+            "UPDATE viewer_notification_events SET push_delivery=? WHERE event_key=?",
+            (delivery, event_key),
+        )
+    return {"published": True, "notification_id": notification_id, "push_delivery": delivery}
+
+
+def publish_match_schedule_change(
+    match_id: str, match_title: str, previous_schedule: str, new_schedule: str,
+) -> dict:
+    """Notify viewers only when an existing match's actual kickoff time changes."""
+    if not previous_schedule or not new_schedule or previous_schedule == new_schedule:
+        return {"published": False, "reason": "schedule_not_changed_or_missing"}
+    event_key = hashlib.sha256(
+        f"schedule:{match_id[:120]}:{previous_schedule[:64]}:{new_schedule[:64]}".encode("utf-8")
+    ).hexdigest()
+    title = f"Schedule Changed: {str(match_title)[:90]}"
+    body = f"Updated kickoff time (UTC): {str(new_schedule)[:64]}. Open CRICFY TV for the latest schedule."
+    return _publish_event(event_key, title, body)
+
+
+def publish_kickoff_reminder(
+    match_id: str, match_title: str, scheduled_at: str, minutes_before: int,
+    *, now: datetime | None = None, window_seconds: int = 90,
+) -> dict:
+    """Publish one reminder in a bounded due window; event key prevents repeat sends."""
+    try:
+        kickoff = datetime.fromisoformat(str(scheduled_at).replace("Z", "+00:00"))
+        if kickoff.tzinfo is None:
+            return {"published": False, "reason": "schedule_timezone_missing"}
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None:
+            return {"published": False, "reason": "current_timezone_missing"}
+        seconds_until = (kickoff.astimezone(timezone.utc) - current.astimezone(timezone.utc)).total_seconds()
+    except (TypeError, ValueError, OverflowError):
+        return {"published": False, "reason": "invalid_schedule"}
+    minutes_before = int(minutes_before)
+    if minutes_before not in {30, 5}:
+        return {"published": False, "reason": "unsupported_reminder_offset"}
+    window = max(15, min(int(window_seconds), 600))
+    target_seconds = minutes_before * 60
+    if not (target_seconds - window < seconds_until <= target_seconds):
+        return {"published": False, "reason": "not_due"}
+    event_key = hashlib.sha256(
+        f"kickoff:{match_id[:120]}:{kickoff.astimezone(timezone.utc).isoformat()}:{minutes_before}".encode("utf-8")
+    ).hexdigest()
+    title = f"Kickoff in {minutes_before} minutes: {str(match_title)[:80]}"
+    body = f"{str(match_title)[:180]} is scheduled to start in {minutes_before} minutes. Open CRICFY TV for match details."
+    return _publish_event(event_key, title, body)
+
+
 def publish_score_update(match_id: str, match_title: str, teams: list[dict]) -> dict:
     """Publish a deduplicated score-change alert to inbox and, when configured, FCM."""
     safe_teams = [
