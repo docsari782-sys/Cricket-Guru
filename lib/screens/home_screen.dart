@@ -26,6 +26,10 @@ class _HomeScreenState extends State<HomeScreen> {
   String _announcementText = '';
   String _announcementLink = '';
   bool _announcementEnabled = false;
+  String _appName = 'CRICFY TV';
+  String _homeMessage = '';
+  bool _maintenanceEnabled = false;
+  String _maintenanceMessage = '';
   String _matchFilter = 'All';
   String _category = 'All Sports';
   String _searchText = '';
@@ -60,6 +64,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadFavorites();
     _loadMatches();
     _loadAnnouncement();
+    _loadAppConfig();
   }
 
   @override
@@ -85,6 +90,22 @@ class _HomeScreenState extends State<HomeScreen> {
         _isLoadingMatches = false;
         _matchLoadError = error.toString().replaceFirst('Exception: ', '');
       });
+    }
+  }
+
+  Future<void> _loadAppConfig() async {
+    try {
+      final data = await StreamSourceService.fetchAppConfig();
+      if (!mounted) return;
+      setState(() {
+        _appName = (data['app_name'] as String).trim().isEmpty
+            ? 'CRICFY TV' : (data['app_name'] as String).trim();
+        _homeMessage = data['home_message'] as String;
+        _maintenanceEnabled = data['maintenance_enabled'] == true;
+        _maintenanceMessage = data['maintenance_message'] as String;
+      });
+    } catch (_) {
+      // Keep the built-in app identity and continue if remote config is unavailable.
     }
   }
 
@@ -400,12 +421,9 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: () => Scaffold.of(context).openDrawer(),
           ),
         ),
-        title: RichText(text: const TextSpan(children: [
-          TextSpan(text: 'CRICFY ', style: TextStyle(
-            color: Colors.white, fontWeight: FontWeight.w900, fontSize: 22)),
-          TextSpan(text: 'TV', style: TextStyle(
-            color: orange, fontWeight: FontWeight.w900, fontSize: 22)),
-        ])),
+        title: Text(_appName, maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Colors.white,
+            fontWeight: FontWeight.w900, fontSize: 21)),
         actions: [
           IconButton(
             tooltip: 'Notifications',
@@ -450,6 +468,36 @@ class _HomeScreenState extends State<HomeScreen> {
       drawer: const SideDrawer(),
       body: Column(
         children: [
+          if (_maintenanceEnabled && _maintenanceMessage.isNotEmpty)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+              padding: const EdgeInsets.all(11),
+              decoration: BoxDecoration(
+                color: Colors.redAccent.withOpacity(0.12),
+                border: Border.all(color: Colors.redAccent.withOpacity(0.8)),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(children: [
+                const Icon(Icons.build_circle_outlined, color: Colors.orangeAccent),
+                const SizedBox(width: 9),
+                Expanded(child: Text(_maintenanceMessage,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600))),
+              ]),
+            ),
+          if (_homeMessage.isNotEmpty)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: panel,
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: Colors.white12),
+              ),
+              child: Text(_homeMessage,
+                style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            ),
           if (_announcementEnabled)
             InkWell(
               onTap: _announcementLink.isEmpty ? null : () async {
