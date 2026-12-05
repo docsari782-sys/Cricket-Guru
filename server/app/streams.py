@@ -475,7 +475,8 @@ def list_reliability_alerts(
         else:
             rows = db.execute("""
                 SELECT * FROM stream_reliability_alerts WHERE status=?
-                ORDER BY severity DESC,updated_at DESC LIMIT ?
+                ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,
+                         updated_at DESC LIMIT ?
             """, (status, limit)).fetchall()
     result = []
     for row in rows:
