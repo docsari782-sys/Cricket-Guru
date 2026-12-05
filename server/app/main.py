@@ -177,10 +177,33 @@ def restore_database_backup(backup_id: str) -> dict:
     if _sqlite_integrity(source_path) != "ok":
         raise sqlite3.DatabaseError("Selected backup failed integrity check")
     safety = create_database_backup()
-    with closing(sqlite3.connect(source_path, timeout=30)) as source, closing(connect()) as target:
-        source.backup(target)
-    if _sqlite_integrity(DB_PATH) != "ok":
-        raise sqlite3.DatabaseError("Restored database failed integrity check")
+    safety_path = backup_directory() / safety["backup_id"]
+    try:
+        with closing(sqlite3.connect(source_path, timeout=30)) as source, closing(connect()) as target:
+            source.backup(target)
+        if _sqlite_integrity(DB_PATH) != "ok":
+            raise sqlite3.DatabaseError("Restored database failed integrity check")
+    except Exception as restore_error:
+        # A failed restore must not leave the live database in an unknown state.
+        try:
+            if not safety_path.is_file() or _sqlite_integrity(safety_path) != "ok":
+                raise sqlite3.DatabaseError("Pre-restore safety backup is unavailable or invalid")
+            with closing(sqlite3.connect(safety_path, timeout=30)) as safety_source, closing(connect()) as recovery_target:
+                safety_source.backup(recovery_target)
+            if _sqlite_integrity(DB_PATH) != "ok":
+                raise sqlite3.DatabaseError("Automatic recovery from pre-restore backup failed")
+        except Exception as recovery_error:
+            logger.critical(
+                "Database restore failed and automatic recovery also failed; "
+                "pre-restore backup id=%s; recovery error type=%s",
+                safety["backup_id"], type(recovery_error).__name__,
+            )
+            raise sqlite3.DatabaseError(
+                "Restore and automatic recovery failed; preserve the pre-restore backup for manual recovery"
+            ) from restore_error
+        raise sqlite3.DatabaseError(
+            "Restore failed; the database was automatically returned to its pre-restore state"
+        ) from restore_error
     return {"ok": True, "restored_backup_id": backup_id, "pre_restore_backup_id": safety["backup_id"]}
 
 
