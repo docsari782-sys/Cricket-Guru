@@ -282,8 +282,39 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             "/maintenance_on or /maintenance_off — Request maintenance change\n"
             "/ack ALERT_ID — Request alert acknowledgement\n"
             "/confirm CODE — Confirm a pending admin action\n"
+            "/daily_report [YYYY-MM-DD] — Request a daily report\n"
+            "/daily_report_status — Check report delivery status\n"
             "/audit — Recent Telegram admin actions"
         )
+    if command == "/daily_report_status":
+        from .streams import daily_telegram_report_status
+        status = daily_telegram_report_status(5)
+        lines = [
+            "CRICFY TV Daily Report Delivery",
+            f"Telegram: {'READY' if status['telegram_configured'] and status['telegram_enabled'] else 'NOT READY'}",
+            f"Reports sent: {status['sent_reports']} | Pending: {status['pending_reports']}",
+            f"Needs attention: {status['reports_needing_attention']}",
+            f"Delivery health: {status['delivery_health']}",
+        ]
+        for item in status["reports"][:5]:
+            lines.append(f"{item['report_date']} — {item['status']} — attempts {item['attempts']}")
+        return "\\n".join(lines)[:3900]
+    if command == "/daily_report":
+        if len(parts) > 2:
+            return "Usage: /daily_report [YYYY-MM-DD]"
+        report_date = parts[1] if len(parts) == 2 else None
+        from .streams import request_daily_telegram_recovery_report
+        try:
+            result = request_daily_telegram_recovery_report(report_date, resend=False)
+        except HTTPException as exc:
+            return str(exc.detail)
+        if not result.get("queued"):
+            return f"Daily report {result.get('report_date')} is already queued or sent. Use the authenticated Admin API with resend=true to explicitly resend."
+        delivery = result.get("delivery", {})
+        return (f"Daily report {result['report_date']} queued. "
+                f"Sent now: {delivery.get('telegram_daily_reports_sent', 0)}; "
+                f"delivery failures: {delivery.get('telegram_daily_report_failures', 0)}. "
+                "Use /daily_report_status to check delivery.")
     if command == "/status":
         last = WORKER_STATE["last_cycle_at"] or "Not yet completed"
         return (
