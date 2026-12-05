@@ -36,6 +36,7 @@ class TwelveHourRetentionTests(unittest.TestCase):
                    VALUES(?,?,?,?,?,?)""",
                 [
                     (self.old_finished, "Old Finished", "Cricket", "finished", self.stale, self.stale),
+                    ("finished-recent", "Recently Finished", "Cricket", "finished", self.recent, self.recent),
                     ("live-current", "Live Now", "Cricket", "live", None, self.recent),
                     ("upcoming-current", "Upcoming", "Football", "upcoming", None, self.recent),
                 ],
@@ -56,6 +57,16 @@ class TwelveHourRetentionTests(unittest.TestCase):
                 """INSERT INTO playback_runtime_events(match_id,source_id,event,created_at)
                    VALUES(?,?,?,?)""",
                 (self.old_finished, "old-source", "buffering_start", self.stale),
+            )
+            db.execute(
+                """INSERT INTO playback_feedback(match_id,source_id,event,created_at)
+                   VALUES(?,?,?,?)""",
+                ("live-current", "live-source", "failed", self.stale),
+            )
+            db.execute(
+                """INSERT INTO playback_feedback(match_id,source_id,event,created_at)
+                   VALUES(?,?,?,?)""",
+                ("live-current", "live-source", "started", self.recent),
             )
             db.execute(
                 """INSERT INTO stream_health_events
@@ -116,12 +127,22 @@ class TwelveHourRetentionTests(unittest.TestCase):
                 (self.old_finished,),
             ).fetchone()["n"]
         self.assertNotIn(self.old_finished, matches)
+        self.assertIn("finished-recent", matches)
         self.assertIn("live-current", matches)
         self.assertIn("upcoming-current", matches)
         self.assertEqual(sources, 0)
         with streams.db_connect() as db:
+            old_feedback = db.execute(
+                "SELECT COUNT(*) AS n FROM playback_feedback WHERE match_id=?",
+                (self.old_finished,),
+            ).fetchone()["n"]
+            self.assertEqual(old_feedback, 0)
+            live_feedback = db.execute(
+                "SELECT event FROM playback_feedback WHERE match_id='live-current' ORDER BY created_at"
+            ).fetchall()
+            self.assertEqual([row["event"] for row in live_feedback], ["started"])
             for table in (
-                "playback_feedback", "playback_runtime_events", "stream_health_events",
+                "playback_runtime_events", "stream_health_events",
                 "stream_reliability_alerts", "telegram_notification_outbox",
             ):
                 count = db.execute(f"SELECT COUNT(*) AS n FROM {table}").fetchone()["n"]
