@@ -85,6 +85,25 @@ class AutomaticMatchStatusTests(unittest.TestCase):
         with main.connect() as db:
             self.assertEqual(db.execute("SELECT status FROM matches WHERE id='live-1'").fetchone()[0],"live")
 
+    def test_admin_status_control_is_off_by_default(self):
+        result = main.get_match_status_automation()
+        self.assertFalse(result["enabled"])
+        self.assertFalse(result["provider_enabled"])
+
+    def test_admin_cannot_enable_status_without_shared_provider(self):
+        with self.assertRaises(main.HTTPException) as raised:
+            main.update_match_status_automation(main.MatchStatusAutomationInput(enabled=True))
+        self.assertEqual(raised.exception.status_code, 409)
+
+    def test_admin_can_keep_status_automation_disabled(self):
+        result = main.update_match_status_automation(main.MatchStatusAutomationInput(enabled=False))
+        self.assertFalse(result["enabled"])
+        with main.connect() as db:
+            row = db.execute(
+                "SELECT value FROM settings WHERE key='match_status_automation_enabled'"
+            ).fetchone()
+        self.assertEqual(row["value"], "0")
+
 
 if __name__ == "__main__":
     unittest.main()
