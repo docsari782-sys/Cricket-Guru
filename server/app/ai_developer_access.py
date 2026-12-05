@@ -255,6 +255,7 @@ def _public_session(row) -> dict | None:
 @router.get("/v1/ai/developer-access/status")
 def developer_access_status(authorization: str | None = Header(default=None)):
     require_owner_access(authorization)
+    import json
     with _db() as db:
         row = _active_row(db)
         audit = db.execute(
