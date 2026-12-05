@@ -800,6 +800,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     // same source recursively.
     final previousSourceUrl = _sourceIndex >= 0 && _sourceIndex < _sources.length
         ? _sources[_sourceIndex] : '';
+    final switchStartedAt = DateTime.now();
     _reportRuntimeEvent('source_switch_start', sourceUrl: previousSourceUrl,
         detailCode: 'source_change');
     _sourceIndex = nextIndex;
@@ -815,10 +816,17 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       }
       _resetPlaybackWatchdog();
       _cancelNetworkRecovery();
-      _reportRuntimeEvent('source_switch_success');
+      _reportRuntimeEvent(
+        'source_switch_success',
+        durationMs: DateTime.now().difference(switchStartedAt).inMilliseconds.clamp(0, 600000),
+      );
       if (mounted) setState(() => _allSourcesFailed = false);
     } catch (_) {
-      _reportRuntimeEvent('source_switch_failure', detailCode: 'setup_failed');
+      _reportRuntimeEvent(
+        'source_switch_failure',
+        detailCode: 'setup_failed',
+        durationMs: DateTime.now().difference(switchStartedAt).inMilliseconds.clamp(0, 600000),
+      );
       _isSwitching = false;
       await _switchToNextSource();
       return;
