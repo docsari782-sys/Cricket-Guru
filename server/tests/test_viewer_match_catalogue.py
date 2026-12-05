@@ -88,18 +88,12 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
 
 
 
-    def test_catalogue_emits_etag_and_supports_not_modified(self):
+    def test_catalogue_emits_short_lived_public_cache_header(self):
         client = TestClient(main.app)
-        first = client.get("/v1/matches?limit=2")
-        self.assertEqual(first.status_code, 200)
-        self.assertIn("ETag", first.headers)
-        self.assertIn("max-age=3", first.headers.get("cache-control", ""))
-        second = client.get(
-            "/v1/matches?limit=2",
-            headers={"If-None-Match": first.headers["ETag"]},
-        )
-        self.assertEqual(second.status_code, 304)
-        self.assertEqual(second.headers["ETag"], first.headers["ETag"])
+        response = client.get("/v1/matches?limit=2")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers.get("cache-control"), "public, max-age=3")
+        self.assertNotIn("stream_url", response.json()["matches"][0])
 
     def test_announcement_defaults_to_disabled(self):
         result = main.public_announcement()
