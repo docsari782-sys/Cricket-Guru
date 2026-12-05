@@ -105,6 +105,34 @@ class WorkerPhaseResilienceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(main.WORKER_STATE["phase_errors"], {})
         db.close()
 
+    def test_slow_phase_marks_worker_degraded_and_records_warning(self):
+        with patch.object(main, "WORKER_PHASE_SLOW_SECONDS", 30), patch.object(
+            main, "record_event"
+        ) as record_event:
+            marked = main.mark_worker_phase_slow("slow_provider_sync", 42)
+
+        self.assertTrue(marked)
+        self.assertEqual(
+            main.WORKER_STATE["phase_errors"]["slow_provider_sync"],
+            "SlowPhaseWarning",
+        )
+        record_event.assert_called_once_with(
+            "WARNING",
+            "worker_phase_slow",
+            "phase=slow_provider_sync;elapsed_seconds=42;threshold_seconds=30",
+        )
+        self.assertEqual(main.worker_health_snapshot()["health"], "degraded")
+
+    def test_phase_below_slow_threshold_is_not_flagged(self):
+        with patch.object(main, "WORKER_PHASE_SLOW_SECONDS", 60), patch.object(
+            main, "record_event"
+        ) as record_event:
+            marked = main.mark_worker_phase_slow("quick_phase", 59)
+
+        self.assertFalse(marked)
+        self.assertNotIn("quick_phase", main.WORKER_STATE["phase_errors"])
+        record_event.assert_not_called()
+
     def test_phase_error_keeps_worker_health_degraded(self):
         main.WORKER_STATE["running"] = True
         main.WORKER_STATE["heartbeat_at"] = main.utc_now()
