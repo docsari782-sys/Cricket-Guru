@@ -56,6 +56,55 @@ class WorkerPhaseResilienceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(rows[0]["attempts"], 0)
                 self.assertIsNone(rows[0]["sent_at"])
 
+    def test_worker_phase_recovery_alert_uses_shared_outbox_and_deduplicates(self):
+        from app import streams
+        with tempfile.TemporaryDirectory() as directory:
+            dbpath = os.path.join(directory, "worker-recovery-alerts.sqlite3")
+            with patch.object(main, "DB_PATH", Path(dbpath)), patch.object(
+                streams, "DB_PATH", dbpath
+            ), patch.dict(os.environ, {"CRICFY_DB_PATH": dbpath}, clear=True), patch.object(
+                main, "record_event"
+            ):
+                main.initialize_database()
+                phase_started_at = "2026-12-05T10:15:00+00:00"
+                first = main.queue_worker_phase_recovery_alert(
+                    "provider_sync", "TimeoutError", phase_started_at
+                )
+                duplicate = main.queue_worker_phase_recovery_alert(
+                    "provider_sync", "TimeoutError", phase_started_at
+                )
+                self.assertEqual(first, duplicate)
+                with streams.db_connect() as db:
+                    rows = db.execute(
+                        "SELECT alert_id,payload_json,attempts,sent_at FROM telegram_notification_outbox"
+                    ).fetchall()
+                self.assertEqual(len(rows), 1)
+                payload = json.loads(rows[0]["payload_json"])
+                self.assertEqual(payload["title"], "Worker Phase Recovered")
+                self.assertEqual(payload["severity"], "info")
+                self.assertEqual(payload["source_id"], "provider_sync")
+                self.assertIn("TimeoutError", payload["details"]["message"])
+                self.assertEqual(rows[0]["attempts"], 0)
+                self.assertIsNone(rows[0]["sent_at"])
+
+    async def test_successful_phase_retry_queues_recovery_notice(self):
+        main.WORKER_STATE["phase_errors"]["recovered_test_phase"] = "TimeoutError"
+
+        async def succeed():
+            return {"ok": True}
+
+        with patch.object(main, "record_event"), patch.object(
+            main, "queue_worker_phase_recovery_alert", return_value="recovery-alert"
+        ) as queue_alert:
+            result = await main.run_worker_phase("recovered_test_phase", succeed())
+
+        self.assertEqual(result, {"ok": True})
+        queue_alert.assert_called_once()
+        args = queue_alert.call_args.args
+        self.assertEqual(args[0], "recovered_test_phase")
+        self.assertEqual(args[1], "TimeoutError")
+        self.assertTrue(args[2])
+
     async def test_slow_phase_delivery_reuses_existing_outbox_dispatcher(self):
         expected = {"telegram_notifications_sent": 1}
         with patch.object(
