@@ -218,6 +218,8 @@ workflows:
           else:
               source = re.sub(r'signingConfig\s*=\s*signingConfigs.getByName\("debug"\)',
                               'signingConfig = signingConfigs.getByName("release")', source, count=1)
+              source = re.sub(r'signingConfig\s+signingConfigs\.debug',
+                              'signingConfig signingConfigs.release', source, count=1)
           build_file.write_text(source)
           print("Configured release APK signing from Codemagic-provided keystore.")
           PY
@@ -285,6 +287,8 @@ workflows:
           else:
               source = re.sub(r'signingConfig\s*=\s*signingConfigs.getByName\("debug"\)',
                               'signingConfig = signingConfigs.getByName("release")', source, count=1)
+              source = re.sub(r'signingConfig\s+signingConfigs\.debug',
+                              'signingConfig signingConfigs.release', source, count=1)
           build_file.write_text(source)
           print("Configured release APK signing from Codemagic-provided keystore.")
           PY
