@@ -59,7 +59,7 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
         result = main.viewer_matches(limit=2, offset=0)
         self.assertEqual(len(result["matches"]), 2)
         self.assertEqual(result["pagination"], {
-            "limit": 2, "offset": 0, "total": 3, "has_more": True,
+            "limit": 2, "offset": 0, "total": None, "has_more": True,
         })
         next_page = main.viewer_matches(limit=2, offset=2)
         self.assertEqual(len(next_page["matches"]), 1)
@@ -79,11 +79,11 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
                 ("live-2", "Team D v Team E", "Football", "live", main.utc_now()),
             )
         cached = main.viewer_matches()
-        self.assertEqual(first["pagination"]["total"], 3)
-        self.assertEqual(cached["pagination"]["total"], 3)
+        self.assertEqual(len(first["matches"]), 3)
+        self.assertEqual(len(cached["matches"]), 3)
         main._clear_match_catalogue_cache()
         refreshed = main.viewer_matches()
-        self.assertEqual(refreshed["pagination"]["total"], 4)
+        self.assertEqual(len(refreshed["matches"]), 4)
 
 
     def test_announcement_defaults_to_disabled(self):
