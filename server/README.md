@@ -599,6 +599,7 @@ private/admin chat:
   one-time Owner approval proposal.
 - `/match_priority_approve ACTION_ID|CODE` — approve and execute the pending proposal.
 - `/match_priority_cancel ACTION_ID` — cancel a pending proposal.
+- `/approvals` — list pending Owner approvals (without exposing confirmation hashes).
 
 Telegram calls the same server-side Owner Approval service used by the Admin
 Dashboard; it does not maintain a separate priority-change mechanism. The
