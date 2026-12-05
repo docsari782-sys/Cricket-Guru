@@ -168,6 +168,31 @@ class TelegramNotificationTests(unittest.TestCase):
 
 
 
+    def test_telegram_approvals_lists_pending_actions_without_confirmation_secrets(self):
+        from app import approvals
+        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "server-owner-secret"}):
+            with patch.object(approvals, "list_actions", return_value={"actions": [
+                {"action_id": "pending-1", "action": "stream_priority_set", "status": "pending",
+                 "match_id": "match-01", "source_id": "backup-01", "target_priority": 1,
+                 "expires_at": time.time() + 120, "confirmation_hash": "must-not-leak"},
+                {"action_id": "done-1", "action": "bot_stop", "status": "executed",
+                 "expires_at": time.time() + 120},
+            ]}) as listing:
+                response = asyncio.run(main.handle_telegram_admin_command("/approvals", "12345"))
+        self.assertIn("pending-1", response)
+        self.assertIn("match-01", response)
+        self.assertIn("backup-01", response)
+        self.assertNotIn("done-1", response)
+        self.assertNotIn("must-not-leak", response)
+        self.assertEqual(listing.call_args.args[0], "Bearer server-owner-secret")
+
+    def test_telegram_approvals_reports_empty_queue(self):
+        from app import approvals
+        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "server-owner-secret"}):
+            with patch.object(approvals, "list_actions", return_value={"actions": []}):
+                response = asyncio.run(main.handle_telegram_admin_command("/approvals", "12345"))
+        self.assertIn("No pending", response)
+
     def test_telegram_help_lists_ai_and_owner_priority_commands(self):
         with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "server-owner-secret"}):
             response = asyncio.run(main.handle_telegram_admin_command("/help", "12345"))
