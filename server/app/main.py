@@ -393,7 +393,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                 ).fetchone()["n"]
             db_state = "OK"
         except sqlite3.Error:
-            return "Server Health: DEGRADED\\nDatabase query failed; inspect server logs."
+            return "Server Health: DEGRADED\nDatabase query failed; inspect server logs."
         channel_state = "Unavailable"
         try:
             from .channels import db_connect as channel_db_connect, ensure_schema as ensure_channel_schema
@@ -408,15 +408,15 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         worker_state = "RUNNING" if WORKER_STATE["running"] else "STOPPED"
         last_error = WORKER_STATE["last_error"]
         return (
-            "CRICFY TV Server Health\\n"
-            f"Database: {db_state}\\n"
-            f"Worker: {worker_state} | cycles: {WORKER_STATE['cycle_count']}\\n"
-            f"Last cycle: {WORKER_STATE['last_cycle_at'] or 'Never'}\\n"
-            f"Last worker error: {(str(last_error)[:180] if last_error else 'None reported')}\\n"
-            f"Matches: live {match_counts.get('live', 0)}, upcoming {match_counts.get('upcoming', 0)}, finished {match_counts.get('finished', 0)}\\n"
-            f"Match streams: {stream_counts['total'] or 0} total, {stream_counts['eligible'] or 0} eligible, {stream_counts['unhealthy'] or 0} unhealthy\\n"
-            f"Open reliability alerts: {alert_count} | Pending Owner approvals: {pending_actions}\\n"
-            f"Channels: {channel_state}\\n"
+            "CRICFY TV Server Health\n"
+            f"Database: {db_state}\n"
+            f"Worker: {worker_state} | cycles: {WORKER_STATE['cycle_count']}\n"
+            f"Last cycle: {WORKER_STATE['last_cycle_at'] or 'Never'}\n"
+            f"Last worker error: {(str(last_error)[:180] if last_error else 'None reported')}\n"
+            f"Matches: live {match_counts.get('live', 0)}, upcoming {match_counts.get('upcoming', 0)}, finished {match_counts.get('finished', 0)}\n"
+            f"Match streams: {stream_counts['total'] or 0} total, {stream_counts['eligible'] or 0} eligible, {stream_counts['unhealthy'] or 0} unhealthy\n"
+            f"Open reliability alerts: {alert_count} | Pending Owner approvals: {pending_actions}\n"
+            f"Channels: {channel_state}\n"
             f"Telegram: {'READY' if telegram_status()['configured'] and telegram_status()['enabled'] else 'NOT READY'}"
         )[:3800]
     if command == "/matches":
