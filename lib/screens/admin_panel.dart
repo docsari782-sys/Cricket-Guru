@@ -3370,6 +3370,137 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     );
   }
 
+  Future<void> _showSecurityDashboard() async {
+    if (_streamAdminToken.isEmpty) {
+      _showSnackBar('Owner login required for Security Dashboard.', Colors.orange);
+      return;
+    }
+    bool busy = false;
+    Map<String, dynamic>? status;
+    String? errorText;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          Future<void> load() async {
+            setDialogState(() { busy = true; errorText = null; });
+            try {
+              final result = await StreamSourceService.fetchSecurityStatus(
+                adminToken: _streamAdminToken,
+              );
+              setDialogState(() { status = result; busy = false; });
+            } catch (error) {
+              setDialogState(() { errorText = error.toString(); busy = false; });
+            }
+          }
+
+          Future<void> changeLock(bool locked) async {
+            final confirmed = await showDialog<bool>(
+              context: dialogContext,
+              builder: (confirmContext) => AlertDialog(
+                backgroundColor: const Color(0xFF1c222d),
+                title: Text(locked ? 'Activate Emergency Lock?' : 'Deactivate Emergency Lock?',
+                    style: const TextStyle(color: Colors.white)),
+                content: Text(
+                  locked
+                      ? 'এটি privileged server operations সাময়িকভাবে বন্ধ করবে। Owner security recovery access থাকবে।'
+                      : 'এতে privileged operations আবার চালু হবে। আপনি কি নিশ্চিত?',
+                  style: const TextStyle(color: Colors.white70),
+                ),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(confirmContext, false),
+                      child: const Text('Cancel')),
+                  ElevatedButton(
+                    onPressed: () => Navigator.pop(confirmContext, true),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: locked ? Colors.redAccent : Colors.green,
+                    ),
+                    child: Text(locked ? 'Activate Lock' : 'Unlock'),
+                  ),
+                ],
+              ),
+            );
+            if (confirmed != true) return;
+            setDialogState(() { busy = true; errorText = null; });
+            try {
+              await StreamSourceService.setEmergencyLock(
+                adminToken: _streamAdminToken,
+                locked: locked,
+              );
+              final refreshed = await StreamSourceService.fetchSecurityStatus(
+                adminToken: _streamAdminToken,
+              );
+              setDialogState(() { status = refreshed; busy = false; });
+            } catch (error) {
+              setDialogState(() { errorText = error.toString(); busy = false; });
+            }
+          }
+
+          if (status == null && !busy && errorText == null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (dialogContext.mounted) load();
+            });
+          }
+          final locked = status?['emergency_lock'] == true;
+          return AlertDialog(
+            backgroundColor: const Color(0xFF1c222d),
+            title: const Text('Security & Emergency Lock',
+                style: TextStyle(color: Colors.amber)),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (busy) const LinearProgressIndicator(color: Colors.amber),
+                  if (status != null) ...[
+                    Row(children: [
+                      Icon(locked ? Icons.lock : Icons.lock_open,
+                          color: locked ? Colors.redAccent : Colors.greenAccent),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          locked ? 'Emergency Lock ACTIVE' : 'Emergency Lock INACTIVE',
+                          style: TextStyle(
+                            color: locked ? Colors.redAccent : Colors.greenAccent,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ]),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Emergency Lock Owner-authenticated recovery access রেখে privileged operations বন্ধ করে।',
+                      style: TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
+                  ],
+                  if (errorText != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(errorText!, style: const TextStyle(color: Colors.redAccent)),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: busy ? null : load, child: const Text('Refresh')),
+              if (status != null)
+                ElevatedButton(
+                  onPressed: busy ? null : () => changeLock(!locked),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: locked ? Colors.green : Colors.redAccent,
+                  ),
+                  child: Text(locked ? 'Deactivate Lock' : 'Activate Lock'),
+                ),
+              TextButton(onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Close')),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _showViewerAnalytics() async {
     if (_streamAdminToken.isEmpty) {
       _showSnackBar('Connect to the server before viewing analytics.', Colors.orange);
@@ -4166,6 +4297,20 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.lightGreenAccent,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: _showSecurityDashboard,
+                icon: const Icon(Icons.security, color: Colors.white),
+                label: const Text('Security & Emergency Lock',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.redAccent,
                   padding: const EdgeInsets.symmetric(vertical: 13),
                 ),
               ),
