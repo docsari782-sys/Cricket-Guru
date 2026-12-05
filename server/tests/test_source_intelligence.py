@@ -4,6 +4,7 @@ from app.source_intelligence import (
     annotate_failover_candidate,
     build_priority_proposal,
     failover_recommendation_key,
+    historical_domain_metrics,
     playback_duration_metrics,
     source_intelligence,
 )
@@ -136,6 +137,49 @@ class SourceIntelligenceTests(unittest.TestCase):
         self.assertEqual([item["source_id"] for item in proposal], ["higher", "lower"])
         self.assertEqual([item["proposed_priority"] for item in proposal], [100, 300])
         self.assertEqual([item["previous_priority"] for item in proposal], [300, 100])
+
+
+    def test_historical_domain_requires_three_other_matches_and_twenty_samples(self):
+        index = {"cdn.example": [
+            {"match_id": "m1", "event": "started", "amount": 8},
+            {"match_id": "m2", "event": "recovered", "amount": 7},
+            {"match_id": "m3", "event": "failed", "amount": 4},
+        ]}
+        result = historical_domain_metrics(index, "cdn.example", "current")
+        self.assertFalse(result["historical_domain_qualified"])
+        self.assertIsNone(result["historical_domain_score"])
+        self.assertEqual(result["historical_domain_match_count"], 3)
+        self.assertEqual(result["historical_domain_sample_count"], 19)
+
+    def test_historical_domain_excludes_current_match_and_qualifies_other_matches(self):
+        index = {"cdn.example": [
+            {"match_id": "current", "event": "failed", "amount": 100},
+            {"match_id": "m1", "event": "started", "amount": 8},
+            {"match_id": "m2", "event": "recovered", "amount": 7},
+            {"match_id": "m3", "event": "failed", "amount": 5},
+        ]}
+        result = historical_domain_metrics(index, "cdn.example", "current")
+        self.assertTrue(result["historical_domain_qualified"])
+        self.assertEqual(result["historical_domain_sample_count"], 20)
+        self.assertEqual(result["historical_domain_match_count"], 3)
+        self.assertEqual(result["historical_domain_score"], 65.0)
+
+    def test_historical_score_adjustment_is_bounded_and_requires_evidence(self):
+        no_history = source_intelligence(
+            "healthy", 0, 0, 0, 0, historical_domain_score=100,
+            historical_domain_sample_count=19, historical_domain_match_count=3,
+        )
+        high = source_intelligence(
+            "healthy", 0, 0, 0, 0, historical_domain_score=100,
+            historical_domain_sample_count=20, historical_domain_match_count=3,
+        )
+        low = source_intelligence(
+            "healthy", 0, 0, 0, 0, historical_domain_score=0,
+            historical_domain_sample_count=200, historical_domain_match_count=10,
+        )
+        self.assertEqual(no_history["historical_domain_adjustment"], 0)
+        self.assertEqual(high["historical_domain_adjustment"], 8)
+        self.assertEqual(low["historical_domain_adjustment"], -8)
 
 
 if __name__ == "__main__":
