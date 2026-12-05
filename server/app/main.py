@@ -189,6 +189,7 @@ def initialize_database() -> None:
           teams_json TEXT NOT NULL DEFAULT '[]',
           statistics_json TEXT NOT NULL DEFAULT '[]',
           updated_at TEXT NOT NULL,
+          provider_source TEXT NOT NULL DEFAULT '',
           FOREIGN KEY(match_id) REFERENCES matches(id) ON DELETE CASCADE
         );
         CREATE TABLE IF NOT EXISTS settings (
@@ -221,6 +222,9 @@ def initialize_database() -> None:
           FOREIGN KEY(match_id) REFERENCES matches(id) ON DELETE CASCADE
         );
         """)
+        detail_columns = {row["name"] for row in db.execute("PRAGMA table_info(match_details)").fetchall()}
+        if "provider_source" not in detail_columns:
+            db.execute("ALTER TABLE match_details ADD COLUMN provider_source TEXT NOT NULL DEFAULT ''")
         stream_columns = {row["name"] for row in db.execute("PRAGMA table_info(stream_sources)").fetchall()}
         if "quality_urls" not in stream_columns:
             db.execute("ALTER TABLE stream_sources ADD COLUMN quality_urls TEXT NOT NULL DEFAULT '{}'")
@@ -2315,7 +2319,7 @@ def viewer_match_detail(match_id: str):
     with connect() as db:
         row = db.execute(
             """SELECT m.id,m.title,m.sport,m.status,m.scheduled_at,m.finished_at,m.updated_at,
-                      d.venue,d.summary,d.teams_json,d.statistics_json,d.updated_at AS details_updated_at
+                      d.venue,d.summary,d.teams_json,d.statistics_json,d.updated_at AS details_updated_at,d.provider_source
                FROM matches m LEFT JOIN match_details d ON d.match_id=m.id WHERE m.id=?""",
             (normalized_id,),
         ).fetchone()
@@ -2336,11 +2340,12 @@ def update_match_data(match_id: str, payload: MatchDataInput):
         if exists is None:
             raise HTTPException(status_code=404, detail="Match not found")
         db.execute(
-            """INSERT INTO match_details(match_id,venue,summary,teams_json,statistics_json,updated_at)
-               VALUES(?,?,?,?,?,?)
+            """INSERT INTO match_details(match_id,venue,summary,teams_json,statistics_json,updated_at,provider_source)
+               VALUES(?,?,?,?,?,?, '')
                ON CONFLICT(match_id) DO UPDATE SET venue=excluded.venue,
                  summary=excluded.summary,teams_json=excluded.teams_json,
-                 statistics_json=excluded.statistics_json,updated_at=excluded.updated_at""",
+                 statistics_json=excluded.statistics_json,updated_at=excluded.updated_at,
+                 provider_source=''""",
             (normalized_id, payload.venue, payload.summary,
              json.dumps([item.model_dump() for item in payload.teams], ensure_ascii=False),
              json.dumps([item.model_dump() for item in payload.statistics], ensure_ascii=False),
