@@ -396,6 +396,22 @@ class StreamSourceService {
     return result;
   }
 
+  static Future<Map<String, dynamic>> fetchNotificationStatus({
+    required String adminToken,
+  }) async {
+    final result = await _priorityProposalRequest(
+      _endpoint('/v1/notifications/status'),
+      adminToken,
+      method: 'GET',
+    );
+    if (result['provider'] != 'firebase_cloud_messaging' ||
+        result['configured'] is! bool ||
+        result['inbox_count'] is! int) {
+      throw const FormatException('Invalid notification delivery status.');
+    }
+    return result;
+  }
+
   static Future<Map<String, dynamic>> sendPushNotification({
     required String adminToken,
     required String title,
