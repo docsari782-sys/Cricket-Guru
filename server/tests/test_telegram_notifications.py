@@ -232,13 +232,16 @@ if __name__ == "__main__":
                 main.initialize_database()
                 with main.connect() as db:
                     db.execute("INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",("known","Known Match","Cricket","live","2026-01-01"))
-                req=asyncio.run(main.handle_telegram_admin_command("/match_source_add known|src1|Primary|https://example.com/live.m3u8|10","12345"))
+                with patch("app.streams.validate_public_url"):
+                    req=asyncio.run(main.handle_telegram_admin_command("/match_source_add known|src1|Primary|https://example.com/live.m3u8|10","12345"))
                 code=req.split("/confirm ",1)[1].split()[0]
-                result=asyncio.run(main.handle_telegram_admin_command(f"/confirm {code}","12345"))
+                with patch("app.streams.validate_public_url"):
+                    result=asyncio.run(main.handle_telegram_admin_command(f"/confirm {code}","12345"))
                 self.assertIn("UNAPPROVED",result)
                 with main.connect() as db:
                     row=db.execute("SELECT approved,health FROM stream_sources WHERE match_id='known' AND source_id='src1'").fetchone()
                 self.assertEqual(row["approved"],0)
                 self.assertEqual(row["health"],"pending")
-                missing=asyncio.run(main.handle_telegram_admin_command("/match_source_add wrong|src2|Other|https://example.com/a.m3u8|10","12345"))
+                with patch("app.streams.validate_public_url"):
+                    missing=asyncio.run(main.handle_telegram_admin_command("/match_source_add wrong|src2|Other|https://example.com/a.m3u8|10","12345"))
                 self.assertIn("not found",missing.lower())
