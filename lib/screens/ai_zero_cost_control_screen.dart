@@ -97,84 +97,6 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
   }
 
 
-  Future<void> _editPermissions() async {
-    if (_busy || _developerStatus?['session'] is! Map) return;
-    final availableScopes = ((_developerStatus?['available_scopes'] as List?) ?? const [])
-        .map((value) => value.toString()).toSet();
-    final options = <String, String>{
-      'diagnostics_read': 'Read sanitized diagnostics',
-      'change_proposals': 'Submit change proposals',
-      if (availableScopes.contains('repository_review'))
-        'repository_review': 'Read-only public GitHub repository review',
-    }..removeWhere((key, value) => !availableScopes.contains(key));
-    final session = _developerStatus!['session'] as Map;
-    final current = ((session['scopes'] as List?) ?? const [])
-        .map((value) => value.toString())
-        .where(availableScopes.contains)
-        .toSet();
-    final selected = await showDialog<Set<String>>(
-      context: context,
-      builder: (dialogContext) {
-        final draft = Set<String>.from(current);
-        return StatefulBuilder(builder: (context, setDialogState) {
-          return AlertDialog(
-            title: const Text('Manage AI Developer Permissions'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: options.entries.map((entry) => CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: draft.contains(entry.key),
-                title: Text(entry.value, style: const TextStyle(fontSize: 13)),
-                onChanged: (checked) => setDialogState(() {
-                  if (checked == true) {
-                    draft.add(entry.key);
-                  } else {
-                    draft.remove(entry.key);
-                  }
-                }),
-              )).toList(),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text('Cancel')),
-              ElevatedButton(
-                onPressed: draft.isEmpty ? null : () =>
-                    Navigator.pop(dialogContext, Set<String>.from(draft)),
-                child: const Text('Save permissions'),
-              ),
-            ],
-          );
-        });
-      },
-    );
-    if (selected == null || !mounted) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Confirm permission change'),
-        content: Text('The active AI session permissions will be replaced with: ${selected.join(', ')}. Removed permissions stop working immediately.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel')),
-          ElevatedButton(onPressed: () => Navigator.pop(context, true),
-              child: const Text('Confirm')),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    setState(() { _busy = true; _error = null; });
-    try {
-      await _request('/v1/ai/developer-access/permissions',
-          method: 'POST', body: {'scopes': selected.toList()});
-      await _refreshAfterAction();
-      if (mounted) _message('AI Developer permissions updated.');
-    } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   Future<void> _revoke() async {
     if (_busy) return;
     final confirmed = await showDialog<bool>(
@@ -264,26 +186,20 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
           _panel(
             'Temporary AI Developer Access',
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              _statusLine('Access', accessStatus,
+              _statusLine('Full Access Session', accessStatus,
                   _developerStatus == null || accessEnabled ? Colors.orangeAccent : Colors.greenAccent),
               if (session is Map) ...[
-                _statusLine('Scopes', ((session['scopes'] as List?) ?? const []).join(', '), Colors.white70),
+                _statusLine('Access mode', _developerStatus?['full_access'] == true ? 'FULL PROJECT ACCESS' : 'Legacy limited session', Colors.white70),
+                _statusLine('Enabled project tools', ((session['scopes'] as List?) ?? const []).join(', '), Colors.white70),
                 _statusLine('Expires', _date(session['expires_at']), Colors.white70),
               ],
               const SizedBox(height: 8),
               const Text(
-                'এই Zero-Cost ধাপে নতুন AI session চালু করা হচ্ছে না। কোনো Runtime/connector যুক্ত না থাকায় Access OFF রাখুন। বিদ্যমান session থাকলে এখান থেকে revoke করা যাবে।',
+                'একটি Owner grant-এই সংযুক্ত CRICFY TV project-এর সব বাস্তবায়িত developer tools চালু হবে—প্রতিটি permission আলাদা করে বাছাই করতে হবে না। Session সর্বোচ্চ ৬০ মিনিট; Owner যেকোনো সময় revoke করতে পারবেন। Runtime/connector ও deployed HTTPS backend এখনো যুক্ত না থাকায় এখানে নতুন grant চালু করা হয়নি।',
                 style: TextStyle(color: Colors.white70, fontSize: 12),
               ),
               if (accessEnabled) ...[
                 const SizedBox(height: 10),
-                SizedBox(width: double.infinity, child: OutlinedButton.icon(
-                  onPressed: _busy ? null : _editPermissions,
-                  icon: const Icon(Icons.tune, color: Colors.amber),
-                  label: const Text('Manage AI Developer Permissions',
-                      style: TextStyle(color: Colors.amber)),
-                )),
-                const SizedBox(height: 8),
                 SizedBox(width: double.infinity, child: OutlinedButton.icon(
                   onPressed: _busy ? null : _revoke,
                   icon: const Icon(Icons.lock, color: Colors.redAccent),
