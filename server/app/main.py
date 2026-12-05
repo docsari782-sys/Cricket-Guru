@@ -2301,19 +2301,26 @@ def get_live_score_provider_config():
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     with connect() as db:
-        row = db.execute(
-            "SELECT value FROM settings WHERE key='live_score_provider_sync_status'"
-        ).fetchone()
+        rows = db.execute(
+            "SELECT key,value FROM settings WHERE key IN "
+            "('live_score_provider_sync_status','live_score_provider_quality_status')"
+        ).fetchall()
+    settings = {row["key"]: row["value"] for row in rows}
     try:
-        sync_status = json.loads(row["value"]) if row else {}
+        sync_status = json.loads(settings.get("live_score_provider_sync_status", "{}"))
     except (TypeError, ValueError):
         sync_status = {}
+    try:
+        quality_status = json.loads(settings.get("live_score_provider_quality_status", "{}"))
+    except (TypeError, ValueError):
+        quality_status = {}
     return {
         "endpoint_url": config["url"],
         "enabled": config["enabled"],
         "token_configured": config["token_configured"],
         "encryption_ready": encryption_ready,
         "sync_status": sync_status,
+        "quality_status": quality_status,
     }
 
 
