@@ -216,16 +216,16 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
               else ...[
                 const SizedBox(height: 10),
                 _operationLine('Automation Bot',
-                    (_operations!['bot']?['bot_enabled'] == true ||
-                     _operations!['bot']?['bot_enabled'] == 1 ||
-                     _operations!['bot']?['bot_enabled'] == '1') ? 'Enabled' : 'Stopped'),
+                    (_operations!['bot']?['enabled'] == true ||
+                     _operations!['bot']?['enabled'] == 1 ||
+                     _operations!['bot']?['enabled'] == '1') ? 'Enabled' : 'Stopped'),
                 _operationLine('Live stream sources',
                     '${_operations!['streams']?['live_source_count'] ?? 0}'),
                 _operationLine('Stream reliability groups',
                     (_operations!['streams']?['by_reliability'] ?? {}).toString()),
                 _operationLine('Playback recovery (12h)',
-                    'Switch success: ${_operations!['recovery']?['runtime']?['switch_success'] ?? _operations!['recovery']?['switch_success'] ?? '—'}'
-                    ' | Failed: ${_operations!['recovery']?['runtime']?['switch_failed'] ?? _operations!['recovery']?['switch_failed'] ?? '—'}'),
+                    'Switch success: ${_operations!['recovery']?['player']?['source_switch_success'] ?? _operations!['recovery']?['player']?['source_switch_success'] ?? '—'}'
+                    ' | Failed: ${_operations!['recovery']?['player']?['source_switch_failed'] ?? _operations!['recovery']?['player']?['source_switch_failed'] ?? '—'}'),
                 _operationLine('Open reliability alerts',
                     '${_operations!['alerts']?['count'] ?? 0}'),
                 _operationLine('Telegram',
