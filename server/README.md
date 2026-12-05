@@ -464,3 +464,12 @@ Stopping Automation Bot or enabling Maintenance Mode pauses automation, match-so
 - All lookups and writes use the composite exact key `(match_id, source_id)`; a source ID under another match cannot be controlled accidentally.
 - Approval is rejected unless the source is currently enabled and the server probe health is `healthy`. A newly registered Telegram source remains unapproved/pending until the server health worker verifies it. This check is repeated at confirmation time.
 - These commands do not change source URLs, headers or match identity, and do not bypass the separate Admin Panel review workflow. Health state is controlled by the server probe, not by Telegram commands.
+
+
+## Telegram match recovery and source history commands
+
+- `/match_recovery MATCH_ID [HOURS]` creates a report scoped to the exact match, with source health counts, Player buffering and source-switch events, setup success ratio, quality fallback, exhausted retry, network recovery, viewer feedback and alert counts. The window is 1–168 hours; default 24.
+- `/match_history MATCH_ID [LIMIT]` merges recent source health transitions, Player runtime events and reliability alert changes into one time-ordered timeline. Limit 1–30; default 15.
+- `/match_alerts MATCH_ID` shows reliability alerts for that exact match, prioritizes open/critical items and includes same-match backup source IDs when available.
+- These commands never expose source URLs, HTTP headers, Telegram secrets or credentials. They are read-only and do not modify source state.
+- Reports are based on best-effort Player telemetry and server probe history. Missing Player telemetry does not prove that playback was uninterrupted. Source-switch duration is setup duration, not a measured first-frame or visual interruption time.
