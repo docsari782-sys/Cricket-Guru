@@ -787,3 +787,15 @@ and writes its result to the 12-hour scan history. Missing feed IDs return 404;
 paused feeds and duplicate in-flight manual requests return 409. A missing
 `CRICFY_DISCOVERY_TOKEN` is recorded as a `blocked` run. Manual scanning does
 not approve, register, or expose discovered sources to viewers.
+
+
+### Per-feed automatic scan schedule and retry policy
+
+Each Owner-managed feed stores a scan interval from 1 to 1,440 minutes and
+0–3 network/parser retries. The worker checks feeds on its normal cycle but
+fetches only feeds whose interval has elapsed since their last completed scan.
+Retry waits are bounded exponential delays (1, 2, then at most 8 seconds),
+and retries apply to fetching/parsing before any candidate submission. Manual
+Scan Now bypasses the interval but still uses the configured retry limit.
+Existing feeds migrate to a five-minute interval and one retry. Paused feeds
+remain excluded from scheduled scans.
