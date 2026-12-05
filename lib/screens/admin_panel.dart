@@ -2134,6 +2134,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 13),
                       ),
                     ),
+                  ),
                   const SizedBox(height: 8),
                   SizedBox(
                     width: double.infinity,
@@ -2150,7 +2151,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 13),
                       ),
                     ),
-                  ),
                   ),
                 ],
               ),
@@ -2181,7 +2181,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     width: double.infinity,
                     child: ElevatedButton.icon(
                       onPressed: _manageMatchStreams,
-                      icon: const Icon(Icons.playlist_add_link, color: Colors.black),
+                      icon: const Icon(Icons.playlist_add, color: Colors.black),
                       label: const Text('Manage Match Sources',
                           style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                       style: ElevatedButton.styleFrom(
