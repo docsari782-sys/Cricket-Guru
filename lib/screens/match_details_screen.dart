@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/match_model.dart';
 import '../services/stream_source_service.dart';
@@ -11,7 +12,7 @@ class MatchDetailsScreen extends StatefulWidget {
   State<MatchDetailsScreen> createState() => _MatchDetailsScreenState();
 }
 
-class _MatchDetailsScreenState extends State<MatchDetailsScreen> {
+class _MatchDetailsScreenState extends State<MatchDetailsScreen> with WidgetsBindingObserver {
   static const Color _background = Color(0xFF080B11);
   static const Color _panel = Color(0xFF151B26);
   static const Color _orange = Color(0xFFFF6B00);
@@ -19,12 +20,19 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> {
   late Map<String, dynamic> _details;
   bool _loading = false;
   String? _error;
+  Timer? _refreshTimer;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _details = _fallbackDetails();
     _refreshDetails();
+    _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        unawaited(_refreshDetails());
+      }
+    });
   }
 
   Map<String, dynamic> _fallbackDetails() => {
@@ -36,6 +44,18 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> {
     'scheduled_at': widget.match.scheduledAt?.toUtc().toIso8601String(),
     'finished_at': widget.match.finishedAt?.toUtc().toIso8601String(),
   };
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_refreshDetails());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
 
   Future<void> _refreshDetails() async {
     if (_loading) return;
@@ -74,7 +94,7 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> {
   MatchModel _currentMatch() {
     final status = (_details['status'] ?? 'upcoming').toString().toLowerCase();
     final title = (_details['title'] ?? widget.match.title).toString();
-    final teams = title.split(RegExp(r'\\s+(?:vs?\\.?|v)\\s+', caseSensitive: false));
+    final teams = title.split(RegExp(r'\s+(?:vs?\.?|v)\s+', caseSensitive: false));
     final scheduled = DateTime.tryParse((_details['scheduled_at'] ?? '').toString())?.toLocal();
     final finished = DateTime.tryParse((_details['finished_at'] ?? '').toString())?.toLocal();
     return MatchModel(
@@ -128,7 +148,7 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> {
               decoration: BoxDecoration(
                 color: _panel,
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: _orange.withValues(alpha: 0.35)),
+                border: Border.all(color: _orange.withOpacity(0.35)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -138,7 +158,7 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                         decoration: BoxDecoration(
-                          color: live ? Colors.red.withValues(alpha: 0.16) : Colors.white10,
+                          color: live ? Colors.red.withOpacity(0.16) : Colors.white10,
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(statusText, style: TextStyle(
