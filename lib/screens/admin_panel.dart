@@ -1647,6 +1647,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final duration = status?['last_cycle_duration_ms'];
     final age = status?['seconds_since_last_cycle'];
     final running = status?['worker_running'] == true;
+    final workerHealth = status?['worker_health'] is Map
+        ? status!['worker_health'] as Map
+        : const <dynamic, dynamic>{};
+    final phaseErrors = workerHealth['phase_errors'] is Map
+        ? workerHealth['phase_errors'] as Map
+        : const <dynamic, dynamic>{};
+    final currentPhase = workerHealth['current_phase'] ?? status?['worker_phase'];
+    final lastPhase = workerHealth['last_phase'] ?? status?['last_worker_phase'];
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
@@ -1674,7 +1682,26 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               status?['worker_health'] is Map
                   ? (status!['worker_health']['restart_count'] ?? 0).toString()
                   : '0', Colors.white70),
+          _buildServerRow('Current Worker Phase',
+              currentPhase?.toString() ?? 'Idle', Colors.cyanAccent),
+          _buildServerRow('Last Completed Phase',
+              lastPhase?.toString() ?? '—', Colors.white70),
           _buildServerRow('Completed Cycles', cycleCount.toString(), Colors.white70),
+          const SizedBox(height: 8),
+          const Text('Worker Phase Errors',
+              style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+          if (phaseErrors.isEmpty)
+            const Text('No unresolved phase errors.',
+                style: TextStyle(color: Colors.greenAccent, fontSize: 11))
+          else
+            ...phaseErrors.entries.take(8).map((entry) => Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: _buildServerRow(
+                    entry.key.toString(),
+                    entry.value.toString(),
+                    Colors.redAccent,
+                  ),
+                )),
           _buildServerRow('Cycle Interval', '${interval}s', Colors.white70),
           _buildServerRow('Current / Last Cycle Started',
               _formatEventTime(status?['cycle_started_at']), Colors.white70),
