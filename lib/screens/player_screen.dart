@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:better_player_enhanced/better_player.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import '../models/match_model.dart';
 import '../services/stream_source_service.dart';
 import '../services/channel_service.dart';
@@ -32,6 +33,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   Timer? _networkRecoveryTimer;
   Timer? _stablePlaybackTimer;
   Timer? _matchStatusTimer;
+  Timer? _connectivityRefreshTimer;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
+  String? _lastConnectivitySignature;
   bool _isLiveNow = false;
   Duration? _lastPlaybackPosition;
   DateTime _lastPlaybackProgressAt = DateTime.now();
@@ -61,6 +65,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _connectivitySubscription = Connectivity().onConnectivityChanged.listen(
+      _handleConnectivityChange,
+      onError: (_) {},
+    );
     _isLiveNow = widget.match.isLive;
     _sources = widget.match.isUpcoming ? <String>[] : widget.match.orderedStreamUrls.toList();
     _isLoadingRemoteSources = _sources.isEmpty;
@@ -350,6 +358,55 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           _recoverFromStall('buffering_timeout');
         }
       });
+    }
+  }
+
+  void _handleConnectivityChange(List<ConnectivityResult> results) {
+    final signature = results.map((result) => result.name).toSet().toList()
+      ..sort();
+    final nextSignature = signature.join(',');
+    final previousSignature = _lastConnectivitySignature;
+    _lastConnectivitySignature = nextSignature;
+
+    // The first event establishes the baseline; only later transitions matter.
+    if (previousSignature == null || previousSignature == nextSignature) return;
+
+    // A disconnect alone must not interrupt the current decoder. Refresh only
+    // after a usable network becomes available again.
+    final hasUsableNetwork =
+        results.any((result) => result != ConnectivityResult.none);
+    if (!hasUsableNetwork || !mounted || !_isAppInForeground) return;
+
+    _connectivityRefreshTimer?.cancel();
+    _connectivityRefreshTimer = Timer(const Duration(milliseconds: 1200), () {
+      _connectivityRefreshTimer = null;
+      unawaited(_refreshAfterConnectivityChange());
+    });
+  }
+
+  Future<void> _refreshAfterConnectivityChange() async {
+    if (!mounted || !_isAppInForeground) return;
+    if (_isSwitching || _isLoadingRemoteSourceRecords ||
+        _isRecoveringFromStall || _isRefreshingChannelHealth) {
+      _connectivityRefreshTimer?.cancel();
+      _connectivityRefreshTimer = Timer(const Duration(seconds: 2), () {
+        _connectivityRefreshTimer = null;
+        unawaited(_refreshAfterConnectivityChange());
+      });
+      return;
+    }
+
+    // Reuse the existing approved-source pathways. A healthy active stream is
+    // left alone; the existing loaders only add/promote eligible alternatives.
+    if (_isPreviewSession) {
+      await _loadRemotePreviewSources();
+    } else {
+      await _loadRemoteSources();
+    }
+
+    if (!mounted || !_isAppInForeground) return;
+    if (_allSourcesFailed) {
+      unawaited(_retryPlayback());
     }
   }
 
@@ -985,6 +1042,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _playbackWatchdog?.cancel();
     _channelHealthRefreshTimer?.cancel();
     _matchStatusTimer?.cancel();
+    _connectivityRefreshTimer?.cancel();
+    _connectivitySubscription?.cancel();
     _cancelNetworkRecovery();
     _cancelStablePlaybackReset();
     WidgetsBinding.instance.removeObserver(this);
