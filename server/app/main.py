@@ -26,6 +26,7 @@ from .approvals import router as approvals_router
 from .security import verify_owner, require_owner_access, emergency_lock_status, set_emergency_lock
 from .streams import (router as streams_router, check_live_sources, check_stream_reliability_alerts, queue_daily_telegram_recovery_report, dispatch_pending_telegram_daily_reports)
 from .channels import router as channels_router, check_channel_sources
+from .discovery import router as discovery_router
 from .telegram import (
     router as telegram_router,
     telegram_status,
@@ -276,6 +277,19 @@ async def automation_cycle() -> None:
         # Server event history is operational telemetry, not permanent data.
         db.execute("DELETE FROM events WHERE created_at < ?", (cutoff.isoformat(),))
         db.commit()
+
+    # Discovery candidates are temporary operational data (12-hour retention).
+    try:
+        from .discovery import ensure_schema as ensure_discovery_schema, db_connect as discovery_db_connect
+        ensure_discovery_schema()
+        with discovery_db_connect() as discovery_db:
+            discovery_db.execute(
+                "DELETE FROM discovered_stream_sources WHERE submitted_at < ?",
+                (cutoff.isoformat(),),
+            )
+    except sqlite3.Error:
+        logger.exception("Discovery candidate retention cleanup failed")
+        raise
 
     cleanup = purge_expired_operational_data(now)
     if deleted_matches or any(cleanup["deleted"].values()):
@@ -1270,6 +1284,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="CRICFY TV Automation API", version="0.2.0", lifespan=lifespan)
 app.include_router(streams_router)
 app.include_router(channels_router)
+app.include_router(discovery_router)
 app.include_router(telegram_router)
 app.include_router(ai_router)
 app.include_router(approvals_router)
