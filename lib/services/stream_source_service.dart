@@ -1113,6 +1113,24 @@ class StreamSourceService {
     return result;
   }
 
+  static Future<Map<String, dynamic>> fetchWorkerSlowPhaseAlerts({
+    required String adminToken,
+    int limit = 50,
+  }) async {
+    if (limit < 1 || limit > 100) {
+      throw ArgumentError.value(limit, 'limit', 'Must be between 1 and 100.');
+    }
+    final result = await _priorityProposalRequest(
+      _endpoint('/v1/telegram/notification-outbox?limit=$limit'),
+      adminToken,
+    );
+    if (result['alerts'] is! List ||
+        result['delivery_health'] is! String) {
+      throw const FormatException('Invalid worker alert delivery status.');
+    }
+    return result;
+  }
+
   static Future<Map<String, dynamic>> requestDailyTelegramReport({
     required String adminToken,
     String? reportDate,
