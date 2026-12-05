@@ -22,7 +22,7 @@ FETCH_TIMEOUT = httpx.Timeout(8.0, connect=4.0)
 M3U_ATTR = re.compile(r'([A-Za-z0-9_-]+)="([^"]*)"')
 
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import uuid
 
 from fastapi import APIRouter, Header, HTTPException
@@ -205,7 +205,7 @@ def _record_feed_run(feed: dict, *, status: str, entries_seen: int = 0,
             str(feed.get("country", ""))[:100], status, entries_seen, submitted,
             duplicates, rejected, error_code[:80], started_at, completed_at,
         ))
-        cutoff = (datetime.now(timezone.utc) - __import__("datetime").timedelta(hours=12)).isoformat()
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
         db.execute("DELETE FROM discovery_feed_runs WHERE completed_at < ?", (cutoff,))
 
 
