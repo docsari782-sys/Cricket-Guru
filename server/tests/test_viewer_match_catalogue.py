@@ -18,6 +18,7 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
         self.env.start()
         main.DB_PATH = Path(self.db_path)
         main.initialize_database()
+        main._clear_match_catalogue_cache()
         with main.connect() as db:
             db.execute(
                 "INSERT INTO matches(id,title,sport,status,scheduled_at,updated_at) VALUES(?,?,?,?,?,?)",
@@ -52,6 +53,38 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as raised:
             main.viewer_matches(status="pending")
         self.assertEqual(raised.exception.status_code, 422)
+
+
+    def test_catalogue_returns_bounded_pagination_metadata(self):
+        result = main.viewer_matches(limit=2, offset=0)
+        self.assertEqual(len(result["matches"]), 2)
+        self.assertEqual(result["pagination"], {
+            "limit": 2, "offset": 0, "total": 3, "has_more": True,
+        })
+        next_page = main.viewer_matches(limit=2, offset=2)
+        self.assertEqual(len(next_page["matches"]), 1)
+        self.assertFalse(next_page["pagination"]["has_more"])
+        self.assertEqual(next_page["pagination"]["offset"], 2)
+
+    def test_catalogue_clamps_page_size_and_offset(self):
+        result = main.viewer_matches(limit=999, offset=-5)
+        self.assertEqual(result["pagination"]["limit"], 200)
+        self.assertEqual(result["pagination"]["offset"], 0)
+
+    def test_catalogue_cache_is_reused_and_can_be_invalidated(self):
+        first = main.viewer_matches()
+        with main.connect() as db:
+            db.execute(
+                "INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",
+                ("live-2", "Team D v Team E", "Football", "live", main.utc_now()),
+            )
+        cached = main.viewer_matches()
+        self.assertEqual(first["pagination"]["total"], 3)
+        self.assertEqual(cached["pagination"]["total"], 3)
+        main._clear_match_catalogue_cache()
+        refreshed = main.viewer_matches()
+        self.assertEqual(refreshed["pagination"]["total"], 4)
+
 
     def test_announcement_defaults_to_disabled(self):
         result = main.public_announcement()
