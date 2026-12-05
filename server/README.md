@@ -930,3 +930,10 @@ cannot be considered operational; inbox persistence continues to work.
 The mobile app reads the public, read-only `GET /v1/app-config` endpoint at startup. The Owner-only `PUT /v1/app-config` endpoint updates the app name, Home Screen message, and optional maintenance notice in the server settings database. Changes are picked up the next time the Home Screen loads the configuration; no APK reinstall is needed.
 
 The maintenance notice is informational only and does not block app access. When enabled, a non-empty maintenance message is required. The endpoint exposes only these allowlisted display settings and never returns admin credentials or other secrets. The Admin Panel's **Remote App Configuration** editor requires the Owner API token.
+
+
+## Viewer analytics
+
+The viewer app sends coarse events to `POST /v1/analytics/events`: `app_open`, `match_open`, and `player_open`. The API accepts only those event names, validates match IDs against the catalogue, and stores server timestamps. It does not collect account identifiers, device IDs, IP addresses, stream URLs, or playback credentials. Analytics requests are best-effort and never block navigation or playback.
+
+The Owner-only `GET /v1/analytics/summary?hours=24` endpoint provides total events, event-type counts, the ten most-opened matches, and hourly aggregate counts. The reporting window is bounded to 1–720 hours. The Admin Panel exposes this report under **Viewer Analytics**. These are aggregate event counts, not unique-user or audience estimates.
