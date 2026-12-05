@@ -148,14 +148,7 @@ class WorkerPhaseResilienceTests(unittest.IsolatedAsyncioTestCase):
             main.restore_worker_phase_errors()
         self.assertEqual(
             main.WORKER_STATE["phase_durations_ms"],
-            {"unsafe": 900 if False else 0} if False else {
-                "unsafe": 0
-            } if False else {
-                "unsafe": 0
-            } if False else {
-                "provider_sync": 1250,
-                "telegram_poll": 340,
-            },
+            {"provider_sync": 1250, "telegram_poll": 340},
         )
         self.assertEqual(main.WORKER_STATE["last_phase"], "provider_sync")
         self.assertEqual(main.WORKER_STATE["last_phase_duration_ms"], 1250)
