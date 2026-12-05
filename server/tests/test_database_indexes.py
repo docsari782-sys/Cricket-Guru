@@ -53,7 +53,7 @@ class DatabaseIndexTests(unittest.TestCase):
             "ORDER BY scheduled_at LIMIT 5",
             ("2099-01-01T00:00:00+00:00",),
         )
-        self.assertIn("idx_pre_match_alerts_due", plan)
+        self.assertIn("idx_pre_match_alerts_pending", plan)
 
     def test_playback_and_reliability_history_use_composite_indexes(self):
         runtime = self._plan(
