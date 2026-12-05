@@ -527,15 +527,47 @@ def list_database_backups(limit: int = 20) -> dict:
     return {"backups": items, "count": len(files)}
 
 
+def inspect_database_backup_snapshot(backup_id: str) -> dict:
+    """Validate backup identity, storage boundary, SQLite integrity, and core schema."""
+    if (not backup_id or Path(backup_id).name != backup_id
+            or not backup_id.startswith("cricfy-") or not backup_id.endswith(".sqlite3")):
+        raise ValueError("Invalid backup identifier")
+    directory = backup_directory().resolve()
+    source_path = directory / backup_id
+    if source_path.is_symlink():
+        raise ValueError("Symbolic-link backups are not eligible for restore")
+    if not source_path.exists():
+        raise FileNotFoundError("Backup not found")
+    resolved = source_path.resolve(strict=True)
+    if resolved.parent != directory or not resolved.is_file():
+        raise ValueError("Backup file is outside the configured backup directory")
+    integrity = _sqlite_integrity(resolved)
+    with closing(sqlite3.connect(f"file:{resolved}?mode=ro", uri=True, timeout=15)) as probe:
+        tables = {row[0] for row in probe.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        ).fetchall()}
+    required = {"matches", "settings"}
+    missing = sorted(required - tables)
+    return {
+        "backup_id": backup_id,
+        "integrity": integrity,
+        "schema_valid": not missing,
+        "missing_tables": missing,
+        "table_count": len(tables),
+    }
+
+
 def restore_database_backup(backup_id: str) -> dict:
     """Restore only a verified backup; preserve a pre-restore safety snapshot first."""
-    if not backup_id or Path(backup_id).name != backup_id or not backup_id.startswith("cricfy-") or not backup_id.endswith(".sqlite3"):
-        raise ValueError("Invalid backup identifier")
-    source_path = backup_directory() / backup_id
-    if not source_path.is_file():
-        raise FileNotFoundError("Backup not found")
-    if _sqlite_integrity(source_path) != "ok":
+    snapshot = inspect_database_backup_snapshot(backup_id)
+    if snapshot["integrity"] != "ok":
         raise sqlite3.DatabaseError("Selected backup failed integrity check")
+    if not snapshot["schema_valid"]:
+        raise sqlite3.DatabaseError(
+            "Selected backup is missing required core tables: "
+            + ", ".join(snapshot["missing_tables"])
+        )
+    source_path = backup_directory().resolve() / backup_id
     safety = create_database_backup()
     safety_path = backup_directory() / safety["backup_id"]
     try:
@@ -3326,28 +3358,25 @@ def admin_database_restore_preflight(payload: dict):
             or not str(backup_id).startswith("cricfy-")
             or not str(backup_id).endswith(".sqlite3")):
         raise HTTPException(status_code=422, detail="Invalid backup identifier")
-    source_path = backup_directory() / str(backup_id)
-    if not source_path.is_file():
-        raise HTTPException(status_code=404, detail="Backup not found")
     checks: list[dict] = []
 
     def add(name: str, passed: bool, detail: str) -> None:
         checks.append({"name": name, "passed": bool(passed), "detail": detail})
 
     try:
-        source_integrity = _sqlite_integrity(source_path)
+        snapshot = inspect_database_backup_snapshot(str(backup_id))
+        source_integrity = snapshot["integrity"]
         add("selected_backup_integrity", source_integrity == "ok",
             "Selected snapshot passed SQLite integrity check." if source_integrity == "ok"
             else "Selected snapshot failed SQLite integrity check.")
-        with closing(sqlite3.connect(f"file:{source_path}?mode=ro", uri=True, timeout=15)) as probe:
-            tables = {row[0] for row in probe.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            ).fetchall()}
-        required = {"matches", "settings"}
-        missing = sorted(required - tables)
-        add("minimum_schema", not missing,
-            "Required core tables are present." if not missing
+        missing = snapshot["missing_tables"]
+        add("minimum_schema", snapshot["schema_valid"],
+            "Required core tables are present." if snapshot["schema_valid"]
             else "Missing required core tables: " + ", ".join(missing))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Backup not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid backup file") from exc
     except (OSError, sqlite3.Error) as exc:
         add("selected_backup_integrity", False,
             "Snapshot inspection failed: " + type(exc).__name__)
