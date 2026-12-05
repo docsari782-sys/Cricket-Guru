@@ -5,8 +5,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from cryptography.fernet import Fernet
+
 from app import main
 from app.live_scores import normalize_live_score_payload, store_live_scorecard
+from app.provider_config import load_provider_config
 
 
 class LiveScoreIngestionTests(unittest.TestCase):
@@ -69,6 +72,56 @@ class LiveScoreIngestionTests(unittest.TestCase):
         bad_wickets["teams"][0]["wickets"] = 11
         with self.assertRaises(ValueError):
             normalize_live_score_payload(bad_wickets, "live-1")
+
+    def test_owner_provider_configuration_encrypts_token_and_never_returns_it(self):
+        key = Fernet.generate_key().decode("ascii")
+        client = TestClient(main.app)
+        with patch.dict(os.environ, {
+            "CRICFY_OWNER_TOKEN": "owner-secret",
+            "CRICFY_CONFIG_ENCRYPTION_KEY": key,
+        }):
+            denied = client.get("/v1/admin/live-score-provider")
+            self.assertEqual(denied.status_code, 401)
+            saved = client.put(
+                "/v1/admin/live-score-provider",
+                headers={"Authorization": "Bearer owner-secret"},
+                json={
+                    "endpoint_url": "https://scores.example/api/live",
+                    "access_token": "provider-private-token",
+                    "enabled": True,
+                },
+            )
+            self.assertEqual(saved.status_code, 200)
+            self.assertTrue(saved.json()["enabled"])
+            self.assertTrue(saved.json()["token_configured"])
+            self.assertNotIn("access_token", saved.json())
+            config = load_provider_config(self.db_path)
+            self.assertEqual(config["token"], "provider-private-token")
+            with main.connect() as db:
+                stored = db.execute(
+                    "SELECT value FROM settings WHERE key='live_score_provider_token_enc'"
+                ).fetchone()[0]
+            self.assertNotIn("provider-private-token", stored)
+
+    def test_provider_configuration_rejects_non_https_and_missing_encryption_key(self):
+        client = TestClient(main.app)
+        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "owner-secret"}, clear=True):
+            invalid = client.put(
+                "/v1/admin/live-score-provider",
+                headers={"Authorization": "Bearer owner-secret"},
+                json={"endpoint_url": "http://scores.example/live", "enabled": False},
+            )
+            self.assertEqual(invalid.status_code, 422)
+            missing_key = client.put(
+                "/v1/admin/live-score-provider",
+                headers={"Authorization": "Bearer owner-secret"},
+                json={
+                    "endpoint_url": "https://scores.example/live",
+                    "access_token": "secret",
+                    "enabled": True,
+                },
+            )
+            self.assertEqual(missing_key.status_code, 503)
 
     def test_persists_only_live_match_and_skips_unchanged_scorecard(self):
         data = normalize_live_score_payload(self.payload(), "live-1")
