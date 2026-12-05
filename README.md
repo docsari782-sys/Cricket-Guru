@@ -98,4 +98,4 @@ The production safety runbook documents Owner security, legal stream-source appr
 - Searches run at most once every 15 minutes and cover up to eight upcoming/live matches per scan.
 - Results are stored only in the existing Owner Pending Discovery queue. They are not automatically registered, approved, enabled, or shown to viewers.
 - The Main Admin Panel includes **Internet-wide Search Status**. If the key is missing, this feature remains disabled; configured M3U/JSON feed discovery continues independently.
-- Search results are candidate web pages, not verified stream URLs or proof of playback rights. Owner review and the existing source health/approval workflow remain mandatory.
+- Only HTTPS direct playlist-manifest URLs ending in .m3u8, .m3u, or .mpd are admitted; credential-bearing URLs and non-manifest pages are rejected. These are still unverified candidates, not proof of playback rights. Owner review and the existing source health/approval workflow remain mandatory.
