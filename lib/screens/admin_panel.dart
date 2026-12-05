@@ -714,7 +714,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   final lines = items.take(20).map((item) {
                     if (item is! Map) return '';
                     final eligible = item['viewer_eligible'] == true ? 'VIEWER-ELIGIBLE' : 'NOT CURRENTLY ELIGIBLE';
-                    return '${item['label'] ?? item['source_id']} • ${item['health']} • score ${item['reliability_score']}/100 • priority ${item['priority']} • $eligible\n  ${item['failover_advice']}';
+                    final recoveryScore = item['recovery_prediction_score'] == null
+                        ? 'insufficient evidence'
+                        : '${item['recovery_prediction_score']}/100';
+                    return '${item['label'] ?? item['source_id']} • ${item['health']} • reliability ${item['reliability_score']}/100 • priority ${item['priority']} • $eligible'
+                        '\n  Recovery prediction: $recoveryScore (${item['recovery_prediction_confidence']})'
+                        '\n  Decision: ${item['recovery_prediction_decision']}'
+                        '\n  ${item['failover_advice']}';
                   }).join('\n\n');
                   setDialogState(() => resultText = items.isEmpty
                       ? 'No enabled sources registered for this match.'
