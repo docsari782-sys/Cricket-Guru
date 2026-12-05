@@ -1,4 +1,5 @@
 """Tests for trusted-provider live score ingestion."""
+import json
 import os
 import tempfile
 import unittest
