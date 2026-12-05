@@ -106,6 +106,38 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
             main.update_app_config(payload)
         self.assertEqual(raised.exception.status_code, 422)
 
+    def test_app_health_events_store_only_safe_aggregate_diagnostics(self):
+        self.assertEqual(main.record_app_health_event(
+            main.AppHealthEventInput(event_type="app_start", app_version="1.0.0+1")
+        ), {"ok": True})
+        main.record_app_health_event(
+            main.AppHealthEventInput(
+                event_type="flutter_fatal",
+                error_code="uncaught_flutter_error",
+                app_version="1.0.0+1",
+            )
+        )
+        report = main.app_health_summary(hours=24)
+        self.assertEqual(report["total_events"], 2)
+        counts = {item["event_type"]: item["count"] for item in report["by_type"]}
+        self.assertEqual(counts, {"app_start": 1, "flutter_fatal": 1})
+        self.assertEqual(report["recent_errors"][0]["error_code"], "uncaught_flutter_error")
+        self.assertIn("no stack trace, account, device ID", report["privacy"])
+
+    def test_app_health_rejects_unknown_event_types_and_unsafe_error_codes(self):
+        with self.assertRaises(Exception):
+            main.AppHealthEventInput(event_type="custom_event")
+        with self.assertRaises(Exception):
+            main.AppHealthEventInput(
+                event_type="flutter_fatal", error_code="email@example.com"
+            )
+
+    def test_app_health_summary_bounds_hours(self):
+        with self.assertRaises(HTTPException):
+            main.app_health_summary(hours=0)
+        with self.assertRaises(HTTPException):
+            main.app_health_summary(hours=721)
+
     def test_viewer_analytics_records_aggregate_events_without_identity(self):
         self.assertEqual(main.record_viewer_analytics(
             main.ViewerAnalyticsEventInput(event_name="app_open")
