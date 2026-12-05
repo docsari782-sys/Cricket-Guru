@@ -326,3 +326,17 @@ python -m unittest discover -s tests -p 'test_network_fault_injection.py' -v
 The tests verify client-observable timeout, HTTP status, transport disconnect, and successful retry after a simulated fault. The server shuts down after each test context and does not contact any external provider or production stream. The fixture is deliberately separate from production `probe_http_media`, which rejects loopback/private destinations as an SSRF safeguard.
 
 This validates HTTP client/network fault behavior only. It does not run the Flutter BetterPlayer, trigger Android connectivity changes, measure playback continuity, or prove a seamless live-stream failover. Those require a staging APK and controlled, licensed test streams on a physical device.
+
+
+## Android Player runtime diagnostics and recovery timeline
+
+The Player now sends best-effort lifecycle events to the exact-match endpoint:
+
+- `POST /v1/matches/{match_id}/streams/{source_id}/runtime-event`
+- Supported events: `buffering_start`, `buffering_end`, `source_switch_start`, `source_switch_success`, `source_switch_failure`, `quality_fallback`, `retry_scheduled`, `retry_exhausted`, and `network_recovered`.
+- Optional `detail_code` is capped at 80 characters and `duration_ms` at 600,000 ms. A per-match/source/event two-second cooldown limits duplicate reports.
+- Events are retained in a bounded table capped at the newest 5,000 records. The runtime event endpoint accepts only a source ID already registered to the exact match. Telemetry does not change source health, approval, enabled state, URL, or priority.
+
+Admins can load `GET /v1/matches/{match_id}/streams/runtime-timeline?limit=100` with Bearer authentication (limit 1–500). The Main Admin Panel's Match Stream Sources dialog includes **View Player Runtime Timeline**, showing timestamps, event type, source ID, optional duration, and detail code for the selected exact match.
+
+The Flutter Player sends these reports asynchronously; telemetry errors are swallowed and cannot block playback. Events are best-effort and can be missing when the app is killed, the device is offline, or the source is not registered in the server. The timeline is operational diagnostics, not a complete trace, unique-viewer analytics, or proof that playback recovered. It does not measure decoder frame continuity or guarantee a seamless switch.
