@@ -187,3 +187,124 @@ async def ask_ai(
         "mode": "read_only_advisory",
         "answer": answer[:12000],
     }
+
+
+
+class StreamAnalysisRequest(BaseModel):
+    match_id: str = Field(min_length=1, max_length=160)
+
+
+@router.post("/v1/ai/stream-analysis")
+async def analyze_match_streams(
+    body: StreamAnalysisRequest,
+    authorization: str | None = Header(default=None),
+):
+    """Ask AI to explain sanitized, exact-match failover evidence; never changes sources."""
+    require_owner_access(authorization)
+    if not _enabled():
+        raise HTTPException(status_code=503, detail="OpenAI API is not configured on the server")
+
+    # Reuse the existing server-side ranking and quality evidence for this exact match.
+    from .streams import match_stream_recommendations, match_stream_quality_comparison
+    recommendations = match_stream_recommendations(body.match_id, authorization)
+    comparison = match_stream_quality_comparison(body.match_id, 12, authorization)
+
+    safe_candidates = []
+    for item in recommendations.get("recommendations", []):
+        safe_candidates.append({
+            "source_id": str(item.get("source_id", ""))[:120],
+            "label": str(item.get("label", ""))[:120],
+            "approved": bool(item.get("approved")),
+            "enabled": bool(item.get("enabled")),
+            "health": str(item.get("health", "unknown"))[:30],
+            "consecutive_failures": int(item.get("consecutive_failures") or 0),
+            "viewer_eligible": bool(item.get("viewer_eligible")),
+            "recovery_prediction_score": item.get("recovery_prediction_score"),
+            "recovery_prediction_decision": str(item.get("recovery_prediction_decision", ""))[:100],
+        })
+    safe_quality = [{
+        "source_id": str(item.get("source_id", ""))[:120],
+        "health": str(item.get("health", "unknown"))[:30],
+        "viewer_eligible": bool(item.get("viewer_eligible")),
+        "quality_score": item.get("quality_score"),
+        "failed": int(item.get("failed") or 0),
+        "stalled": int(item.get("stalled") or 0),
+        "recovered": int(item.get("recovered") or 0),
+        "average_recovery_duration_ms": item.get("average_recovery_duration_ms"),
+    } for item in comparison.get("sources", [])]
+
+    request_id = str(uuid.uuid4())
+    _reserve_request(request_id)
+    instructions = (
+        "You are CRICFY TV's read-only stream reliability analyst. "
+        "Analyze only the supplied candidates for this exact match_id. "
+        "Never suggest a source from another match, invent URLs, or claim a stream was tested or switched. "
+        "Prioritize approved, enabled, viewer-eligible sources with healthy and recent evidence. "
+        "Explain uncertainty when evidence is missing or stale. "
+        "Do not expose or request URLs, credentials, headers, API keys, or tokens. "
+        "Give a concise summary, likely failure signals, and a ranked recommendation using only supplied source IDs. "
+        "This is advisory only: do not change priorities, approve sources, or execute actions."
+    )
+    payload = {
+        "model": _model(),
+        "instructions": instructions,
+        "input": {
+            "match_id": body.match_id,
+            "recommendation_order_is_advisory": True,
+            "candidates": safe_candidates,
+            "quality_evidence_last_12_hours": safe_quality,
+        },
+        "max_output_tokens": 700,
+        "store": False,
+    }
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(45.0, connect=8.0), follow_redirects=False,
+        ) as client:
+            response = await client.post(
+                "https://api.openai.com/v1/responses",
+                headers={
+                    "Authorization": f"Bearer {os.getenv('OPENAI_API_KEY', '').strip()}",
+                    "Content-Type": "application/json",
+                    "X-Client-Request-Id": request_id,
+                },
+                json=payload,
+            )
+    except httpx.TimeoutException:
+        _record(request_id, "stream_analysis_timeout")
+        raise HTTPException(status_code=504, detail="AI stream analysis timed out")
+    except httpx.HTTPError:
+        _record(request_id, "stream_analysis_network_error")
+        raise HTTPException(status_code=502, detail="AI provider connection failed")
+
+    if response.status_code == 429:
+        _record(request_id, "provider_rate_limited")
+        raise HTTPException(status_code=503, detail="AI provider is temporarily rate limited")
+    if response.status_code >= 500:
+        _record(request_id, "provider_error")
+        raise HTTPException(status_code=502, detail="AI provider is temporarily unavailable")
+    if response.status_code != 200:
+        _record(request_id, "provider_rejected")
+        raise HTTPException(status_code=502, detail="AI provider rejected the request")
+    try:
+        data = response.json()
+    except ValueError:
+        _record(request_id, "invalid_response")
+        raise HTTPException(status_code=502, detail="AI provider returned an invalid response")
+    answer = _extract_text(data) if isinstance(data, dict) else ""
+    if not answer:
+        _record(request_id, "empty_response")
+        raise HTTPException(status_code=502, detail="AI provider returned no text response")
+    _record(request_id, "stream_analysis_success")
+    return {
+        "ok": True,
+        "request_id": request_id,
+        "match_id": body.match_id,
+        "model": _model(),
+        "mode": "read_only_exact_match_advisory",
+        "candidate_count": len(safe_candidates),
+        "viewer_eligible_count": recommendations.get("viewer_eligible_count", 0),
+        "recommendations": safe_candidates,
+        "analysis": answer[:12000],
+        "stored_priorities_changed": False,
+    }
