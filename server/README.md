@@ -473,3 +473,13 @@ Stopping Automation Bot or enabling Maintenance Mode pauses automation, match-so
 - `/match_alerts MATCH_ID` shows reliability alerts for that exact match, prioritizes open/critical items and includes same-match backup source IDs when available.
 - These commands never expose source URLs, HTTP headers, Telegram secrets or credentials. They are read-only and do not modify source state.
 - Reports are based on best-effort Player telemetry and server probe history. Missing Player telemetry does not prove that playback was uninterrupted. Source-switch duration is setup duration, not a measured first-frame or visual interruption time.
+
+
+## Telegram automatic recovery notifications
+
+- The server queues a recovery notice when a live match source transitions from `degraded` or `unhealthy` to `healthy` after a successful server media probe.
+- When Player telemetry reports `source_switch_success` for a live match, a backup-switch notice is queued. It is deduplicated per exact match/source in a 10-minute bucket to avoid viewer-driven message floods.
+- Recovery notices use a separate SQLite `telegram_recovery_outbox`, with unique event keys, bounded batches, and exponential retry from 60 seconds up to one hour. They are dispatched by the existing server worker when Telegram is configured and enabled; otherwise they remain queued.
+- Messages include only match/source IDs and labels, health transition or Player setup outcome. They never include stream URLs, HTTP headers, credentials or Telegram secrets.
+- A server-probe recovery confirms the bounded HTTP media probe passed, not that a full broadcast decodes. A Player switch success confirms setup completion, not first decoded frame or measured visual interruption.
+- This feature requires the server worker to be deployed and running, plus valid Telegram token, chat ID and enabled setting. No client APK update is needed for the server-only notification logic.
