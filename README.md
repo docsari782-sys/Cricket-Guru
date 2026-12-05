@@ -40,3 +40,13 @@ Built with Flutter.
 - Only upcoming-to-live and live-to-finished transitions are accepted. Unknown/postponed/abandoned values, wrong IDs, missing/naive finish timestamps, provider failures, and unsupported transitions do not change status. A database compare-and-set prevents overwriting a concurrent Owner edit.
 - Finished time is stored from the provider timestamp normalized to UTC; the server never invents it. Existing match-status notifications are published only after a successful database transition.
 - The Owner control and sync-health record are stored in the existing server settings table. The Admin Panel shows provider readiness, last attempt, checked/changed/rejected counts, and the latest issue. Provider compatibility, deployment, and live operation have not been verified by this repository change.
+
+
+## Match preview and automatic live handoff
+
+- Stream sources support `source_type=preview` or `source_type=live`; existing records migrate to `live` by default.
+- Preview feeds are returned only for an exact upcoming match within ten minutes of its timezone-aware scheduled kickoff, and only when the source is explicitly approved, enabled, healthy, and probed within the last 180 seconds. Pending/unapproved sources are never returned.
+- The background source health worker probes upcoming preview sources only inside that ten-minute window. Normal live source delivery remains restricted to matches with status `live` and `source_type=live`.
+- The Match Details screen offers **WATCH PREVIEW** only when an eligible preview feed exists. The Player ignores embedded/bundled URLs for upcoming matches and loads only server-approved preview feeds.
+- While preview is playing, the Player checks trusted match metadata every ten seconds. Once the server confirms the exact match as live and at least one approved, healthy live source is available, playback switches to the live source. If no live source is ready, the preview continues and the Player retries; no unapproved source is exposed.
+- Source creation uses the existing authenticated `POST /v1/matches/{match_id}/streams` API with `source_type=preview` or `source_type=live`. New sources default to `approved=false` and require the existing Owner approval and health workflow.
