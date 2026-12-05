@@ -53,6 +53,13 @@ def ensure_feed_schema() -> None:
             enabled INTEGER NOT NULL DEFAULT 1,
             scan_interval_minutes INTEGER NOT NULL DEFAULT 5,
             retry_attempts INTEGER NOT NULL DEFAULT 1,
+            consecutive_failures INTEGER NOT NULL DEFAULT 0,
+            last_status TEXT NOT NULL DEFAULT 'unknown',
+            last_checked_at TEXT,
+            last_error_code TEXT NOT NULL DEFAULT '',
+            auto_paused_at TEXT,
+            auto_pause_enabled INTEGER NOT NULL DEFAULT 1,
+            failure_threshold INTEGER NOT NULL DEFAULT 3,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
           )
@@ -63,6 +70,18 @@ def ensure_feed_schema() -> None:
             db.execute("ALTER TABLE discovery_feeds ADD COLUMN scan_interval_minutes INTEGER NOT NULL DEFAULT 5")
         if "retry_attempts" not in columns:
             db.execute("ALTER TABLE discovery_feeds ADD COLUMN retry_attempts INTEGER NOT NULL DEFAULT 1")
+        feed_migrations = {
+            "consecutive_failures": "INTEGER NOT NULL DEFAULT 0",
+            "last_status": "TEXT NOT NULL DEFAULT 'unknown'",
+            "last_checked_at": "TEXT",
+            "last_error_code": "TEXT NOT NULL DEFAULT ''",
+            "auto_paused_at": "TEXT",
+            "auto_pause_enabled": "INTEGER NOT NULL DEFAULT 1",
+            "failure_threshold": "INTEGER NOT NULL DEFAULT 3",
+        }
+        for column, definition in feed_migrations.items():
+            if column not in columns:
+                db.execute(f"ALTER TABLE discovery_feeds ADD COLUMN {column} {definition}")
         db.execute("""
           CREATE TABLE IF NOT EXISTS discovery_feed_runs (
             run_id TEXT PRIMARY KEY,
@@ -102,6 +121,8 @@ class DiscoveryFeedInput(BaseModel):
     enabled: bool = True
     scan_interval_minutes: int = Field(default=5, ge=1, le=1440)
     retry_attempts: int = Field(default=1, ge=0, le=3)
+    auto_pause_enabled: bool = True
+    failure_threshold: int = Field(default=3, ge=1, le=10)
 
 
 class DiscoveryFeedPatch(BaseModel):
@@ -112,6 +133,8 @@ class DiscoveryFeedPatch(BaseModel):
     enabled: bool | None = None
     scan_interval_minutes: int | None = Field(default=None, ge=1, le=1440)
     retry_attempts: int | None = Field(default=None, ge=0, le=3)
+    auto_pause_enabled: bool | None = None
+    failure_threshold: int | None = Field(default=None, ge=1, le=10)
 
 
 def _feed_dict(row) -> dict:
@@ -120,6 +143,11 @@ def _feed_dict(row) -> dict:
         "feed_type": row["feed_type"], "provider": row["provider"],
         "country": row["country"], "enabled": bool(row["enabled"]),
         "scan_interval_minutes": row["scan_interval_minutes"], "retry_attempts": row["retry_attempts"],
+        "consecutive_failures": row["consecutive_failures"],
+        "last_status": row["last_status"], "last_checked_at": row["last_checked_at"],
+        "last_error_code": row["last_error_code"], "auto_paused_at": row["auto_paused_at"],
+        "auto_pause_enabled": bool(row["auto_pause_enabled"]),
+        "failure_threshold": row["failure_threshold"],
         "created_at": row["created_at"], "updated_at": row["updated_at"],
     }
 
@@ -146,11 +174,11 @@ def create_discovery_feed(payload: DiscoveryFeedInput, authorization: str | None
             raise HTTPException(409, f"Maximum {MAX_FEEDS_PER_CYCLE} discovery feeds allowed")
         try:
             db.execute("""
-              INSERT INTO discovery_feeds(feed_id,url,feed_type,provider,country,enabled,scan_interval_minutes,retry_attempts,created_at,updated_at)
-              VALUES(?,?,?,?,?,?,?,?,?,?)
+              INSERT INTO discovery_feeds(feed_id,url,feed_type,provider,country,enabled,scan_interval_minutes,retry_attempts,auto_pause_enabled,failure_threshold,created_at,updated_at)
+              VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
             """, (feed_id, url, payload.feed_type, payload.provider.strip(),
                   payload.country.strip(), int(payload.enabled), payload.scan_interval_minutes,
-                  payload.retry_attempts, stamp, stamp))
+                  payload.retry_attempts, int(payload.auto_pause_enabled), payload.failure_threshold, stamp, stamp))
         except Exception as exc:
             if "UNIQUE" in str(exc).upper():
                 raise HTTPException(409, "This feed URL is already registered")
@@ -175,6 +203,13 @@ def update_discovery_feed(feed_id: str, payload: DiscoveryFeedPatch,
         changes["provider"] = changes["provider"].strip()
     if "country" in changes and changes["country"] is not None:
         changes["country"] = changes["country"].strip()
+    if "auto_pause_enabled" in changes:
+        changes["auto_pause_enabled"] = int(changes["auto_pause_enabled"])
+    if changes.get("enabled") == 1:
+        # An explicit Owner re-enable clears the auto-pause state and starts a fresh health window.
+        changes["consecutive_failures"] = 0
+        changes["auto_paused_at"] = None
+        changes["last_error_code"] = ""
     stamp = datetime.now(timezone.utc).isoformat()
     with _db_connect() as db:
         existing = db.execute("SELECT feed_id FROM discovery_feeds WHERE feed_id=?", (feed_id,)).fetchone()
@@ -215,6 +250,35 @@ def _record_feed_run(feed: dict, *, status: str, entries_seen: int = 0,
                      started_at: str) -> None:
     completed_at = datetime.now(timezone.utc).isoformat()
     with _db_connect() as db:
+        feed_id = feed.get("feed_id")
+        if feed_id:
+            current = db.execute(
+                "SELECT consecutive_failures,auto_pause_enabled,failure_threshold,enabled "
+                "FROM discovery_feeds WHERE feed_id=?", (feed_id,)
+            ).fetchone()
+            if current:
+                failures = int(current["consecutive_failures"] or 0)
+                if status in {"success", "partial"}:
+                    failures = 0
+                elif status == "error":
+                    failures += 1
+                # A blocked run is a server configuration issue, not evidence that the feed is broken.
+                should_pause = (
+                    status == "error" and bool(current["auto_pause_enabled"])
+                    and failures >= int(current["failure_threshold"])
+                    and bool(current["enabled"])
+                )
+                db.execute("""
+                  UPDATE discovery_feeds
+                  SET consecutive_failures=?,last_status=?,last_checked_at=?,
+                      last_error_code=?,auto_paused_at=CASE WHEN ? THEN ? ELSE auto_paused_at END,
+                      enabled=CASE WHEN ? THEN 0 ELSE enabled END,
+                      updated_at=?
+                  WHERE feed_id=?
+                """, (
+                    failures, status, completed_at, error_code[:80],
+                    int(should_pause), completed_at, int(should_pause), completed_at, feed_id,
+                ))
         db.execute("""
           INSERT INTO discovery_feed_runs
             (run_id,feed_id,provider,country,status,entries_seen,submitted,
@@ -246,6 +310,8 @@ async def scan_discovery_feed_now(feed_id: str, authorization: str | None = Head
         result = await discover_from_configured_feeds(selected_feed={
             "feed_id": row["feed_id"], "url": row["url"], "type": row["feed_type"],
             "provider": row["provider"], "country": row["country"],
+            "scan_interval_minutes": row["scan_interval_minutes"],
+            "retry_attempts": row["retry_attempts"],
         })
         return {"ok": True, **result}
     finally:
@@ -290,6 +356,11 @@ def _configured_feeds() -> list[dict]:
         "feed_id": row["feed_id"], "url": row["url"], "type": row["feed_type"],
         "provider": row["provider"], "country": row["country"],
         "scan_interval_minutes": row["scan_interval_minutes"], "retry_attempts": row["retry_attempts"],
+        "consecutive_failures": row["consecutive_failures"],
+        "last_status": row["last_status"], "last_checked_at": row["last_checked_at"],
+        "last_error_code": row["last_error_code"], "auto_paused_at": row["auto_paused_at"],
+        "auto_pause_enabled": bool(row["auto_pause_enabled"]),
+        "failure_threshold": row["failure_threshold"],
     } for row in rows]
     # Environment configuration remains supported for deployments migrating
     # from the initial adapter, but database-managed Owner feeds take priority.
