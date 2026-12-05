@@ -36,7 +36,8 @@ def connect_sqlite(
     database_path.parent.mkdir(parents=True, exist_ok=True)
     busy_timeout_ms = max(1000, min(int(timeout * 1000), DEFAULT_BUSY_TIMEOUT_MS))
     db = sqlite3.connect(
-        database_path, timeout=busy_timeout_ms / 1000, cached_statements=256,\n        isolation_level=isolation_level,
+        database_path, timeout=busy_timeout_ms / 1000, cached_statements=256,
+        isolation_level=isolation_level,
         factory=ClosingSQLiteConnection,
     )
     try:
