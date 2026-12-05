@@ -24,6 +24,7 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
   Map<String, dynamic>? _account;
   List<Map<String, dynamic>> _categories = [];
   List<Map<String, dynamic>> _streams = [];
+  final Set<String> _selectedStreamIds = <String>{};
 
   @override
   void initState() {
@@ -128,14 +129,14 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
           .whereType<Map>()
           .map((item) => Map<String, dynamic>.from(item))
           .toList();
-      if (mounted) setState(() { _categories = rows; _streams = []; });
+      if (mounted) setState(() { _categories = rows; _streams = []; _selectedStreamIds.clear(); });
     } catch (error) {
       if (mounted) setState(() => _status = 'Category load failed: $error');
     }
   }
 
   Future<void> _loadStreams(String categoryId) async {
-    setState(() { _selectedCategory = categoryId; _streams = []; _status = 'Loading channels…'; });
+    setState(() { _selectedCategory = categoryId; _streams = []; _selectedStreamIds.clear(); _status = 'Loading channels…'; });
     try {
       final result = await ChannelService.xtreamRequest(
         token: widget.adminToken,
@@ -148,10 +149,43 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
       if (!mounted) return;
       setState(() {
         _streams = rows;
-        _status = '${rows.length} provider channels loaded. No channels have been imported yet.';
+        _selectedStreamIds.clear();
+        _status = '${rows.length} provider channels loaded. Select the channels you want to import.';
       });
     } catch (error) {
       if (mounted) setState(() => _status = 'Channel list failed: $error');
+    }
+  }
+
+
+  Future<void> _importSelected() async {
+    final categoryId = _selectedCategory;
+    if (categoryId == null || _selectedStreamIds.isEmpty) {
+      setState(() => _status = 'Select at least one provider channel first.');
+      return;
+    }
+    setState(() { _saving = true; _status = 'Importing selected channels…'; });
+    try {
+      final result = await ChannelService.xtreamRequest(
+        token: widget.adminToken,
+        path: '/import',
+        method: 'POST',
+        body: {
+          'stream_ids': _selectedStreamIds.toList(),
+          'category_id': categoryId,
+          'country': 'International',
+        },
+      );
+      if (!mounted) return;
+      final count = (result['imported'] as num?)?.toInt() ?? 0;
+      setState(() {
+        _status = '$count channels imported into the CRICFY TV server directory.';
+        _selectedStreamIds.clear();
+      });
+    } catch (error) {
+      if (mounted) setState(() => _status = 'Channel import failed: $error');
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -297,19 +331,35 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
                   const Text('Provider Channels',
                       style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
-                  for (final stream in _streams)
-                    ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.live_tv, color: Colors.orangeAccent),
-                      title: Text((stream['name'] ?? '').toString(),
-                          style: const TextStyle(color: Colors.white)),
-                      subtitle: Text('ID: ${stream['stream_id']} • ${stream['stream_type']}',
-                          style: const TextStyle(color: Colors.white38, fontSize: 11)),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: ElevatedButton.icon(
+                      onPressed: _saving || _selectedStreamIds.isEmpty ? null : _importSelected,
+                      icon: const Icon(Icons.download),
+                      label: Text(_saving ? 'Importing…' : 'Import selected (${_selectedStreamIds.length})'),
                     ),
+                  ),
+                  for (final stream in _streams)
+                    Builder(builder: (context) {
+                      final id = (stream['stream_id'] ?? '').toString();
+                      return CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        value: _selectedStreamIds.contains(id),
+                        onChanged: _saving || id.isEmpty ? null : (selected) => setState(() {
+                          if (selected == true) { _selectedStreamIds.add(id); }
+                          else { _selectedStreamIds.remove(id); }
+                        }),
+                        secondary: const Icon(Icons.live_tv, color: Colors.orangeAccent),
+                        title: Text((stream['name'] ?? '').toString(),
+                            style: const TextStyle(color: Colors.white)),
+                        subtitle: Text('ID: $id • ${stream['stream_type']}',
+                            style: const TextStyle(color: Colors.white38, fontSize: 11)),
+                      );
+                    }),
                 ],
                 const SizedBox(height: 12),
-                const Text('This first stage securely connects the provider and reads its account status, expiry, categories and channel catalogue. Channel import and playback routing will be added only after the secure stream-proxy path is in place; provider passwords will not be placed in viewer stream URLs.',
+                const Text('Selected Xtream channels are imported into the shared server directory. Playback uses a server-side proxy; provider credentials are never placed in Viewer URLs.',
                     style: TextStyle(color: Colors.white38, fontSize: 11)),
               ],
             ),
