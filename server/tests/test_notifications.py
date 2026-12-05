@@ -101,7 +101,7 @@ class NotificationTests(unittest.TestCase):
         unchanged = notifications.publish_match_schedule_change(
             "match-schedule", "Match", "2026-12-06T10:00:00+00:00", "2026-12-06T10:00:00+00:00",
         )
-        missing = notifications.publish_match_schedule_change("match-schedule", "Match", "", "2026-12-06T11:00:00+00:00")
+        missing = notifications.publish_match_schedule_change("match-schedule", "Match", "2026-12-06T10:00:00+00:00", "")
         self.assertEqual(unchanged["reason"], "schedule_not_changed_or_new_time_missing")
         self.assertEqual(missing["reason"], "schedule_not_changed_or_new_time_missing")
         self.assertEqual(notifications.list_notifications()["notifications"], [])
