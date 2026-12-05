@@ -151,6 +151,11 @@ def build_priority_proposal(candidates: list[dict], minimum_feedback_samples: in
             "proposed_priority": proposed_priority,
             "reliability_score": int(item.get("reliability_score") or 0),
             "feedback_sample_count": int(item.get("feedback_sample_count") or 0),
+            "historical_domain": str(item.get("historical_domain") or ""),
+            "historical_domain_score": item.get("historical_domain_score"),
+            "historical_domain_sample_count": int(item.get("historical_domain_sample_count") or 0),
+            "historical_domain_match_count": int(item.get("historical_domain_match_count") or 0),
+            "historical_domain_used": bool(item.get("historical_domain_used")),
             "health": str(item.get("health") or "pending"),
             "checked_at": str(item.get("checked_at") or ""),
         })
