@@ -17,6 +17,8 @@ class TwelveHourRetentionTests(unittest.TestCase):
         self.main_path = main.DB_PATH
         self.streams_path = streams.DB_PATH
         self.channels_path = channels.DB_PATH
+        self.admin_token = streams.ADMIN_TOKEN
+        streams.ADMIN_TOKEN = "retention-test-token"
         main.DB_PATH = Path(self.database)
         streams.DB_PATH = self.database
         channels.DB_PATH = self.database
@@ -102,6 +104,7 @@ class TwelveHourRetentionTests(unittest.TestCase):
         main.DB_PATH = self.main_path
         streams.DB_PATH = self.streams_path
         channels.DB_PATH = self.channels_path
+        streams.ADMIN_TOKEN = self.admin_token
         self.temp.cleanup()
 
     def test_finished_match_and_all_match_linked_data_expire_after_12_hours(self):
@@ -123,6 +126,23 @@ class TwelveHourRetentionTests(unittest.TestCase):
             ):
                 count = db.execute(f"SELECT COUNT(*) AS n FROM {table}").fetchone()["n"]
                 self.assertEqual(count, 0, table)
+
+
+    def test_stream_analytics_reject_windows_over_12_hours(self):
+        from fastapi import HTTPException
+
+        authorization = "Bearer retention-test-token"
+        checks = (
+            lambda: streams.stream_recovery_performance(13, authorization),
+            lambda: streams.stream_failure_analytics(13, authorization),
+            lambda: streams.match_stream_quality_comparison("live-current", 13, authorization),
+            lambda: streams.match_recovery_quality_report("live-current", 13, authorization),
+        )
+        for index, check in enumerate(checks):
+            with self.subTest(endpoint=index):
+                with self.assertRaises(HTTPException) as raised:
+                    check()
+                self.assertEqual(raised.exception.status_code, 422)
 
     def test_channel_directory_and_current_health_survive_history_cleanup(self):
         asyncio.run(main.automation_cycle())
