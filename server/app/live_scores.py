@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
@@ -118,16 +119,61 @@ def store_live_scorecard(match_id: str, data: dict, db_path: str | None = None) 
         return True
 
 
+def _record_sync_status(
+    db_path: str,
+    *,
+    health: str,
+    checked: int = 0,
+    accepted: int = 0,
+    updated: int = 0,
+    rejected: int = 0,
+    failures: list[str] | None = None,
+) -> dict:
+    """Persist bounded, credential-free provider health and failure history."""
+    now = datetime.now(timezone.utc).isoformat()
+    with connect_sqlite(db_path, timeout=20) as db:
+        row = db.execute(
+            "SELECT value FROM settings WHERE key='live_score_provider_sync_status'"
+        ).fetchone()
+        try:
+            previous = json.loads(row["value"]) if row else {}
+        except (TypeError, ValueError):
+            previous = {}
+        history = list(previous.get("recent_failures", []))
+        for reason in (failures or []):
+            history.append({"at": now, "reason": str(reason)[:100]})
+        status = {
+            "health": health,
+            "last_attempt_at": now,
+            "last_success_at": previous.get("last_success_at"),
+            "matches_checked": max(0, int(checked)),
+            "accepted": max(0, int(accepted)),
+            "updated": max(0, int(updated)),
+            "rejected": max(0, int(rejected)),
+            "recent_failures": history[-10:],
+        }
+        if accepted > 0:
+            status["last_success_at"] = now
+        db.execute(
+            "INSERT INTO settings(key,value) VALUES(?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            ("live_score_provider_sync_status", json.dumps(status, separators=(",", ":"))),
+        )
+    return status
+
+
 async def sync_live_scores() -> dict:
     """Poll at most 20 current live matches from the configured trusted provider."""
     path = os.getenv("CRICFY_DB_PATH", DB_PATH)
     try:
         saved = load_provider_config(str(path))
     except RuntimeError:
+        _record_sync_status(str(path), health="error", failures=["provider_secret_decryption_failed"])
         return {"configured": True, "matches_checked": 0, "updated": 0, "rejected": 0,
                 "error": "provider_secret_decryption_failed"}
     if saved["url"]:
         if not saved["enabled"]:
+            _record_sync_status(str(path), health="disabled")
             return {"configured": True, "enabled": False, "matches_checked": 0, "updated": 0, "rejected": 0}
         url = saved["url"]
         token = saved["token"]
@@ -135,8 +181,10 @@ async def sync_live_scores() -> dict:
         url = os.getenv("CRICFY_LIVE_SCORE_PROVIDER_URL", "").strip()
         token = os.getenv("CRICFY_LIVE_SCORE_PROVIDER_TOKEN", "").strip()
     if not url:
+        _record_sync_status(str(path), health="not_configured")
         return {"configured": False, "matches_checked": 0, "updated": 0, "rejected": 0}
     if not url.lower().startswith("https://"):
+        _record_sync_status(str(path), health="error", failures=["provider_url_must_use_https"])
         return {"configured": True, "matches_checked": 0, "updated": 0, "rejected": 0,
                 "error": "provider_url_must_use_https"}
 
@@ -145,13 +193,15 @@ async def sync_live_scores() -> dict:
             "SELECT id,title,sport FROM matches WHERE status='live' ORDER BY updated_at DESC LIMIT 20"
         ).fetchall()
     if not matches:
+        _record_sync_status(str(path), health="idle")
         return {"configured": True, "matches_checked": 0, "updated": 0, "rejected": 0}
 
     headers = {"Accept": "application/json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
-    updated = rejected = 0
+    updated = rejected = accepted = 0
+    failures: list[str] = []
     async with httpx.AsyncClient(timeout=httpx.Timeout(8.0), follow_redirects=False, trust_env=False) as client:
         for match in matches:
             try:
@@ -164,13 +214,31 @@ async def sync_live_scores() -> dict:
                 if len(response.content) > 256_000:
                     raise ValueError("provider_response_too_large")
                 data = normalize_live_score_payload(response.json(), match["id"])
+                accepted += 1
                 if store_live_scorecard(match["id"], data, path):
                     updated += 1
-            except (httpx.HTTPError, ValueError, TypeError):
+            except (httpx.HTTPError, ValueError, TypeError) as exc:
                 rejected += 1
+                if isinstance(exc, httpx.HTTPStatusError):
+                    failures.append(f"provider_http_{exc.response.status_code}")
+                elif isinstance(exc, httpx.TimeoutException):
+                    failures.append("provider_timeout")
+                elif isinstance(exc, httpx.HTTPError):
+                    failures.append("provider_network_error")
+                else:
+                    failures.append(str(exc)[:100] or "provider_invalid_response")
+    health = "healthy" if accepted > 0 and rejected == 0 else (
+        "degraded" if accepted > 0 else "error"
+    )
+    _record_sync_status(
+        str(path), health=health, checked=len(matches), accepted=accepted,
+        updated=updated, rejected=rejected, failures=failures,
+    )
     return {
         "configured": True,
         "matches_checked": len(matches),
+        "accepted": accepted,
         "updated": updated,
         "rejected": rejected,
+        "health": health,
     }
