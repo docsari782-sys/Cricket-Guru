@@ -135,14 +135,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     return total;
   }
 
-  List<Map<String, dynamic>> _problemStreamSources() {
-    final sources = _streamHealth?['sources'];
-    if (sources is! List) return const [];
-    return sources.whereType<Map>().map((item) => Map<String, dynamic>.from(item))
-        .where((item) => item['reliability_label'] != 'healthy')
-        .take(8).toList();
-  }
-
   List<Map<String, dynamic>> _problemChannels() {
     final channels = _channelHealth?['channels'];
     if (channels is! List) return const [];
@@ -673,8 +665,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             }
           }
           if (busy && lastSync.isEmpty && errorText == null) load();
-          final statusColor = lastSync['error'] == null
-              ? Colors.greenAccent : Colors.orangeAccent;
           return AlertDialog(
             backgroundColor: const Color(0xFF1c222d),
             title: const Text('Automatic Match Status',
@@ -5149,25 +5139,5 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     );
   }
 
-  Widget _buildActionButton(IconData icon, String text, Color color, VoidCallback onTap) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        decoration: BoxDecoration(
-          color: color.withOpacity(0.1),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: color.withOpacity(0.4)),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, color: color, size: 22),
-            const SizedBox(height: 6),
-            Text(text, textAlign: TextAlign.center, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.bold)),
-          ],
-        ),
-      ),
-    );
-  }
+
 }
