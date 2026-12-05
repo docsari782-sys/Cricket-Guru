@@ -1258,4 +1258,36 @@ class StreamSourceService {
   }
 
 
+  static Future<List<Map<String, dynamic>>> fetchDatabaseBackups({
+    required String adminToken,
+    int limit = 20,
+  }) async {
+    final result = await _discoveryFeedRequest(
+      path: '/v1/admin/database/backups?limit=$limit',
+      adminToken: adminToken,
+    );
+    final raw = result['backups'];
+    if (raw is! List) throw const FormatException('Invalid database backup response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> createDatabaseBackup({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/backups',
+    adminToken: adminToken,
+    method: 'POST',
+  );
+
+  static Future<Map<String, dynamic>> restoreDatabaseBackup({
+    required String adminToken,
+    required String backupId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/restore',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'backup_id': backupId},
+  );
+
+
 }
