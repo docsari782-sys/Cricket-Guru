@@ -22,8 +22,15 @@ from pydantic import BaseModel, Field
 from .verifier import verify_with_provider
 from .streams import router as streams_router, check_live_sources, check_stream_reliability_alerts
 from .channels import router as channels_router, check_channel_sources
-from .telegram import (router as telegram_router, telegram_status, poll_telegram_commands,
-                       create_admin_confirmation, consume_admin_confirmation,\n                       record_admin_audit, recent_admin_audit)
+from .telegram import (
+    router as telegram_router,
+    telegram_status,
+    poll_telegram_commands,
+    create_admin_confirmation,
+    consume_admin_confirmation,
+    record_admin_audit,
+    recent_admin_audit,
+)
 
 APP_STARTED = time.time()
 DB_PATH = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
