@@ -19,6 +19,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
         self.env = patch.dict(os.environ, {
             "CRICFY_DB_PATH": str(Path(self.temp.name) / "mcp.sqlite3"),
             "CRICFY_OWNER_TOKEN": "owner-test-secret",
+            "CRICFY_AI_GITHUB_PUBLIC_REPOSITORY": "",
         }, clear=False)
         self.env.start()
         security.set_emergency_lock(False)
@@ -241,7 +242,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
     def test_repository_review_is_not_grantable_until_public_repo_is_configured(self):
         status = access.developer_access_status("Bearer owner-test-secret")
         self.assertNotIn("repository_review", status["available_scopes"])
-        with self.assertRaises(Exception):
+        with self.assertRaises(HTTPException):
             access.grant_developer_access(
                 access.GrantRequest(scopes=["repository_review"]),
                 "Bearer owner-test-secret",
@@ -280,8 +281,29 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
                     },
                 )
             self.assertFalse(response.json()["result"]["isError"])
-            self.assertTrue(response.json()["result"]["structuredContent"]["read_only"] if "read_only" in response.json()["result"]["structuredContent"] else True)
+            self.assertEqual(response.json()["result"]["structuredContent"]["repository"], "docsari782-sys/cricfy_tv")
             listing.assert_awaited_once_with("server/app")
+
+            access.update_developer_permissions(
+                access.PermissionUpdateRequest(scopes=["change_proposals"]),
+                "Bearer owner-test-secret",
+            )
+            revoked_tool = self.client.post(
+                "/v1/ai/developer-access/mcp",
+                headers=headers,
+                json={
+                    "jsonrpc": "2.0", "id": 32, "method": "tools/call",
+                    "params": {
+                        "name": "list_repository_files",
+                        "arguments": {"path": ""},
+                    },
+                },
+            )
+            self.assertTrue(revoked_tool.json()["result"]["isError"])
+            self.assertIn(
+                "permission scope not granted",
+                revoked_tool.json()["result"]["content"][0]["text"],
+            )
 
     def test_repository_review_rejects_path_traversal_and_private_repository(self):
         with self.assertRaises(ValueError):
