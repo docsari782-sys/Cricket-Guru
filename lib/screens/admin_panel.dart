@@ -787,6 +787,63 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   setDialogState(() => resultText = 'Match ID and admin token are required.');
                   return;
                 }
+                setDialogState(() { busy = true; resultText = 'Building exact-match recovery report...'; });
+                try {
+                  final report = await StreamSourceService.fetchMatchRecoveryQualityReport(
+                    matchId: matchId.text.trim(),
+                    adminToken: token.text.trim(),
+                    hours: 24,
+                  );
+                  final summary = report['summary'] as Map;
+                  final sources = report['sources'] as List;
+                  final lines = sources.take(20).map((item) {
+                    if (item is! Map) return '';
+                    final score = item['quality_score'] == null
+                        ? 'quality score unavailable'
+                        : 'quality ${item['quality_score']}/100';
+                    return '${item['label'] ?? item['source_id']} • ${item['health']} • $score'
+                        '\\n  Buffer ${item['runtime_buffering'] ?? 0}'
+                        ' • Switch ${item['runtime_switch_started'] ?? 0}'
+                        ' • Success ${item['runtime_switch_success'] ?? 0}'
+                        ' • Failed ${item['runtime_switch_failed'] ?? 0}'
+                        '\\n  Feedback: started ${item['feedback_started'] ?? 0}'
+                        ' / stalled ${item['feedback_stalled'] ?? 0}'
+                        ' / failed ${item['feedback_failed'] ?? 0}'
+                        ' / recovered ${item['feedback_recovered'] ?? 0}'
+                        '\\n  Avg switch setup ${item['average_switch_setup_ms'] ?? '—'} ms'
+                        ' • Viewer eligible: ${item['viewer_eligible'] == true ? 'Yes' : 'No'}';
+                  }).where((line) => line.isNotEmpty).join('\\n\\n');
+                  setDialogState(() => resultText =
+                      'MATCH RECOVERY QUALITY REPORT\\n'
+                      'Match: ${report['match_id']} • Window: ${report['window_hours']}h'
+                      '\\nSources ranked: ${summary['ranked_source_count']}/${summary['source_count']}'
+                      '\\n\\nBUFFERING: ${summary['buffering_starts'] ?? 0}'
+                      ' • Switch attempts: ${summary['source_switch_started'] ?? 0}'
+                      ' • Success: ${summary['source_switch_success'] ?? 0}'
+                      ' • Failed: ${summary['source_switch_failed'] ?? 0}'
+                      '\\nSwitch success rate: ${summary['source_switch_success_rate_percent'] == null ? 'N/A' : '${summary['source_switch_success_rate_percent']}%'}'
+                      '\\nQuality fallbacks: ${summary['quality_fallbacks'] ?? 0}'
+                      ' • Retries: ${summary['retries_scheduled'] ?? 0}'
+                      ' • Exhausted: ${summary['retry_exhausted'] ?? 0}'
+                      '\\nNetwork recovered: ${summary['network_recovered'] ?? 0}'
+                      ' • Avg switch setup: ${summary['average_switch_setup_ms'] ?? '—'} ms'
+                      '\\n\\nPER-SOURCE DETAILS\\n$lines'
+                      '\\n\\nExact-match only. Quality scores are advisory; no source priority or health state was changed.');
+                  _streamAdminToken = token.text.trim();
+                } catch (error) {
+                  setDialogState(() => resultText = error.toString());
+                } finally {
+                  setDialogState(() => busy = false);
+                }
+              },
+              child: const Text('Generate Match Recovery Quality Report'),
+            ),
+            TextButton(
+              onPressed: busy ? null : () async {
+                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Match ID and admin token are required.');
+                  return;
+                }
                 setDialogState(() { busy = true; resultText = 'Comparing source quality for this exact match...'; });
                 try {
                   final report = await StreamSourceService.fetchMatchQualityComparison(
