@@ -7,7 +7,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/match_model.dart';
 import '../widgets/side_drawer.dart';
-import 'player_screen.dart';
 import 'match_details_screen.dart';
 import 'multi_screen.dart';
 import 'channel_manager_screen.dart';
