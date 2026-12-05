@@ -198,200 +198,6 @@ workflows:
           from pathlib import Path
           import re
 
-          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
-          build_file = next((p for p in candidates if p.exists()), None)
-          if build_file is None:
-              raise SystemExit("Android Gradle build file was not found")
-          source = build_file.read_text()
-          if not re.search(r"signingConfigs\s*\{", source):
-              android = re.search(r"android\s*\{", source)
-              if not android:
-                  raise SystemExit("Could not find Android Gradle block")
-              if build_file.suffix == ".kts":
-                  signing = '''
-              signingConfigs {
-                  create("release") {
-                      storeFile = file(System.getenv("CM_KEYSTORE_PATH"))
-                      storePassword = System.getenv("CM_KEYSTORE_PASSWORD")
-                      keyAlias = System.getenv("CM_KEY_ALIAS")
-                      keyPassword = System.getenv("CM_KEY_PASSWORD")
-                  }
-              }
-          '''
-              else:
-                  signing = '''
-              signingConfigs {
-                  release {
-                      storeFile file(System.getenv("CM_KEYSTORE_PATH"))
-                      storePassword System.getenv("CM_KEYSTORE_PASSWORD")
-                      keyAlias System.getenv("CM_KEY_ALIAS")
-                      keyPassword System.getenv("CM_KEY_PASSWORD")
-                  }
-              }
-          '''
-              source = source[:android.end()] + signing + source[android.end():]
-
-          build_types = re.search(r"buildTypes\s*\{", source)
-          if not build_types:
-              raise SystemExit("Could not find buildTypes block")
-          tail = source[build_types.end():]
-          release = re.search(r'(?:getByName\("release"\)|release)\s*\{', tail)
-          if not release:
-              raise SystemExit("Could not find release buildType")
-          release_start = build_types.end() + release.end()
-          closing = source.find("}", release_start)
-          if closing < 0:
-              raise SystemExit("Could not find release buildType closing brace")
-          release_body = source[release_start:closing]
-          if "signingConfig" not in release_body:
-              line = ('\n                signingConfig = signingConfigs.getByName("release")'
-                      if build_file.suffix == ".kts"
-                      else '\n                signingConfig signingConfigs.release')
-              source = source[:release_start] + line + source[release_start:]
-          else:
-              source = re.sub(r'signingConfig\s*=\s*signingConfigs.getByName\("debug"\)',
-                              'signingConfig = signingConfigs.getByName("release")', source, count=1)
-              source = re.sub(r'signingConfig\s+signingConfigs\.debug',
-                              'signingConfig signingConfigs.release', source, count=1)
-          build_file.write_text(source)
-          print("Configured release APK signing from Codemagic-provided keystore.")
-          PY
-      - name: Analyze Flutter project
-        script: flutter analyze --no-fatal-infos --no-fatal-warnings
-      - name: Build obfuscated release APK
-        script: |
-          mkdir -p build/obfuscation-symbols
-          : "${CRICFY_API_BASE_URL:?Set CRICFY_API_BASE_URL in the Codemagic environment before building the Viewer APK.}"
-          flutter build apk --release --obfuscate --split-debug-info=build/obfuscation-symbols --dart-define=CRICFY_API_BASE_URL="$CRICFY_API_BASE_URL"
-          test -n "$(find build/app/outputs/flutter-apk -maxdepth 1 -name '*.apk' -print -quit)"
-          echo "Release APK built with Dart obfuscation. Keep build/obfuscation-symbols private."
-    artifacts:
-      - build/app/outputs/flutter-apk/*.apk
-
-  cricfy-tv-admin-android:
-    name: CRICFY TV Admin Android APK
-    max_build_duration: 60
-    environment:
-      flutter: stable
-      android_signing:
-        - cricfy_tv_admin_release_keystore
-    scripts:
-      - name: Generate Android platform files if missing
-        script: |
-          if [ ! -d android ]; then
-            flutter create --platforms=android --no-pub .
-          fi
-      - name: Configure Admin application ID, SDK and network permissions
-        script: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
-          build_file = next((p for p in candidates if p.exists()), None)
-          if build_file is None:
-              raise SystemExit("Android app Gradle build file was not generated")
-          source = build_file.read_text()
-          if build_file.suffix == ".kts":
-              source, sdk_count = re.subn(r"compileSdk\s*=\s*(?:flutter\.compileSdkVersion|\d+)", "compileSdk = 36", source, count=1)
-              source, app_count = re.subn(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.cricfy.tv.admin"', source, count=1)
-          else:
-              source, sdk_count = re.subn(r"compileSdkVersion\s+(?:flutter\.compileSdkVersion|\d+)", "compileSdkVersion 36", source, count=1)
-              source, app_count = re.subn(r'applicationId\s+"[^"]+"', 'applicationId "com.cricfy.tv.admin"', source, count=1)
-          if not sdk_count or not app_count:
-              raise SystemExit("Could not safely configure compileSdk/applicationId")
-          build_file.write_text(source)
-
-          manifest = Path("android/app/src/main/AndroidManifest.xml")
-          content = manifest.read_text()
-          permissions = [
-              '    <uses-permission android:name="android.permission.INTERNET" />',
-              '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
-          ]
-          missing = [p for p in permissions if p.split('"')[1] not in content]
-          if missing:
-              match = re.search(r'<manifest\b[^>]*>', content)
-              if not match:
-                  raise SystemExit("AndroidManifest.xml has no manifest opening tag")
-              content = content[:match.end()] + "\n" + "\n".join(missing) + content[match.end():]
-              manifest.write_text(content)
-          print("Admin package: com.cricfy.tv.admin")
-          PY
-      - name: Configure Admin Firebase Android app when Admin Codemagic config is supplied
-        script: |
-          set -e
-          if [ -n "${CRICFY_ADMIN_GOOGLE_SERVICES_JSON:-}" ] || [ -n "${CRICFY_ADMIN_GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
-            mkdir -p android/app
-            if [ -n "${CRICFY_ADMIN_GOOGLE_SERVICES_JSON:-}" ]; then
-              printf '%s' "$CRICFY_ADMIN_GOOGLE_SERVICES_JSON" > android/app/google-services.json
-            else
-              printf '%s' "$CRICFY_ADMIN_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
-            fi
-            python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          settings = next((p for p in (Path("android/settings.gradle.kts"), Path("android/settings.gradle")) if p.exists()), None)
-          app_gradle = next((p for p in (Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")) if p.exists()), None)
-          if settings is None or app_gradle is None:
-              raise SystemExit("Generated Admin Android Gradle files were not found")
-          for path, plugin_line in (
-              (settings, '    id("com.google.gms.google-services") version "4.4.2" apply false'),
-              (settings, '    id("com.google.firebase.crashlytics") version "3.0.3" apply false'),
-              (app_gradle, '    id("com.google.gms.google-services")'),
-              (app_gradle, '    id("com.google.firebase.crashlytics")'),
-          ):
-              source = path.read_text()
-              plugin_id = plugin_line.split('"')[1]
-              if plugin_id not in source:
-                  match = re.search(r"plugins\s*\{", source)
-                  if not match:
-                      raise SystemExit("No plugins block found in " + str(path))
-                  source = source[:match.end()] + "\n" + plugin_line + source[match.end():]
-                  path.write_text(source)
-          print("Configured Firebase plugins for Admin package com.cricfy.tv.admin.")
-          PY
-          else
-            echo "Admin Firebase config not supplied; Admin APK will run without Firebase push/crash reporting."
-          fi
-      - name: Install Flutter dependencies
-        script: flutter pub get
-      - name: Set better_player_enhanced compile SDK to 36
-        script: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
-          package_dirs = sorted(cache.glob("better_player_enhanced-*"))
-          if not package_dirs:
-              raise SystemExit("better_player_enhanced package was not found in Pub cache")
-          changed = []
-          for package_dir in package_dirs:
-              for gradle_file in (package_dir / "android" / "build.gradle", package_dir / "android" / "build.gradle.kts"):
-                  if not gradle_file.exists():
-                      continue
-                  source = gradle_file.read_text()
-                  updated, count = re.subn(r"compileSdkVersion\s+(?:flutter\.compileSdkVersion|\d+)", "compileSdkVersion 36", source)
-                  if count == 0:
-                      updated, count = re.subn(r"compileSdk\s*=\s*(?:flutter\.compileSdkVersion|\d+)", "compileSdk = 36", source)
-                  if count:
-                      gradle_file.write_text(updated)
-                      changed.append(str(gradle_file))
-          if not changed:
-              raise SystemExit("Could not update better_player_enhanced compile SDK")
-          PY
-      - name: Configure Android release signing
-        script: |
-          set -e
-          : "${CM_KEYSTORE_PATH:?Upload the workflow keystore in Codemagic Code signing identities.}"
-          : "${CM_KEYSTORE_PASSWORD:?Codemagic keystore password is missing.}"
-          : "${CM_KEY_ALIAS:?Codemagic key alias is missing.}"
-          : "${CM_KEY_PASSWORD:?Codemagic key password is missing.}"
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
           def matching_brace(text, opening):
               depth = 0
               quote = None
@@ -518,6 +324,131 @@ workflows:
           source = source[:release_open + 1] + signing_line + release_body + source[release_close:]
           build_file.write_text(source)
           print("Configured dedicated release signing from the workflow keystore.")
+          PY
+      - name: Analyze Flutter project
+        script: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Build obfuscated release APK
+        script: |
+          mkdir -p build/obfuscation-symbols
+          : "${CRICFY_API_BASE_URL:?Set CRICFY_API_BASE_URL in the Codemagic environment before building the Viewer APK.}"
+          flutter build apk --release --obfuscate --split-debug-info=build/obfuscation-symbols --dart-define=CRICFY_API_BASE_URL="$CRICFY_API_BASE_URL"
+          test -n "$(find build/app/outputs/flutter-apk -maxdepth 1 -name '*.apk' -print -quit)"
+          echo "Release APK built with Dart obfuscation. Keep build/obfuscation-symbols private."
+    artifacts:
+      - build/app/outputs/flutter-apk/*.apk
+
+  cricfy-tv-admin-android:
+    name: CRICFY TV Admin Android APK
+    max_build_duration: 60
+    environment:
+      flutter: stable
+      android_signing:
+        - cricfy_tv_admin_release_keystore
+    scripts:
+      - name: Generate Android platform files if missing
+        script: |
+          if [ ! -d android ]; then
+            flutter create --platforms=android --no-pub .
+          fi
+      - name: Configure Admin application ID, SDK and network permissions
+        script: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          build_file = next((p for p in candidates if p.exists()), None)
+          if build_file is None:
+              raise SystemExit("Android app Gradle build file was not generated")
+          source = build_file.read_text()
+          if build_file.suffix == ".kts":
+              source, sdk_count = re.subn(r"compileSdk\s*=\s*(?:flutter\.compileSdkVersion|\d+)", "compileSdk = 36", source, count=1)
+              source, app_count = re.subn(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.cricfy.tv.admin"', source, count=1)
+          else:
+              source, sdk_count = re.subn(r"compileSdkVersion\s+(?:flutter\.compileSdkVersion|\d+)", "compileSdkVersion 36", source, count=1)
+              source, app_count = re.subn(r'applicationId\s+"[^"]+"', 'applicationId "com.cricfy.tv.admin"', source, count=1)
+          if not sdk_count or not app_count:
+              raise SystemExit("Could not safely configure compileSdk/applicationId")
+          build_file.write_text(source)
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          content = manifest.read_text()
+          permissions = [
+              '    <uses-permission android:name="android.permission.INTERNET" />',
+              '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
+          ]
+          missing = [p for p in permissions if p.split('"')[1] not in content]
+          if missing:
+              match = re.search(r'<manifest\b[^>]*>', content)
+              if not match:
+                  raise SystemExit("AndroidManifest.xml has no manifest opening tag")
+              content = content[:match.end()] + "\n" + "\n".join(missing) + content[match.end():]
+              manifest.write_text(content)
+          print("Admin package: com.cricfy.tv.admin")
+          PY
+      - name: Configure Admin Firebase Android app when Admin Codemagic config is supplied
+        script: |
+          set -e
+          if [ -n "${CRICFY_ADMIN_GOOGLE_SERVICES_JSON:-}" ] || [ -n "${CRICFY_ADMIN_GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
+            mkdir -p android/app
+            if [ -n "${CRICFY_ADMIN_GOOGLE_SERVICES_JSON:-}" ]; then
+              printf '%s' "$CRICFY_ADMIN_GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            else
+              printf '%s' "$CRICFY_ADMIN_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
+            fi
+            python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          settings = next((p for p in (Path("android/settings.gradle.kts"), Path("android/settings.gradle")) if p.exists()), None)
+          app_gradle = next((p for p in (Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")) if p.exists()), None)
+          if settings is None or app_gradle is None:
+              raise SystemExit("Generated Admin Android Gradle files were not found")
+          for path, plugin_line in (
+              (settings, '    id("com.google.gms.google-services") version "4.4.2" apply false'),
+              (settings, '    id("com.google.firebase.crashlytics") version "3.0.3" apply false'),
+              (app_gradle, '    id("com.google.gms.google-services")'),
+              (app_gradle, '    id("com.google.firebase.crashlytics")'),
+          ):
+              source = path.read_text()
+              plugin_id = plugin_line.split('"')[1]
+              if plugin_id not in source:
+                  match = re.search(r"plugins\s*\{", source)
+                  if not match:
+                      raise SystemExit("No plugins block found in " + str(path))
+                  source = source[:match.end()] + "\n" + plugin_line + source[match.end():]
+                  path.write_text(source)
+          print("Configured Firebase plugins for Admin package com.cricfy.tv.admin.")
+          PY
+          else
+            echo "Admin Firebase config not supplied; Admin APK will run without Firebase push/crash reporting."
+          fi
+      - name: Install Flutter dependencies
+        script: flutter pub get
+      - name: Set better_player_enhanced compile SDK to 36
+        script: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+          package_dirs = sorted(cache.glob("better_player_enhanced-*"))
+          if not package_dirs:
+              raise SystemExit("better_player_enhanced package was not found in Pub cache")
+          changed = []
+          for package_dir in package_dirs:
+              for gradle_file in (package_dir / "android" / "build.gradle", package_dir / "android" / "build.gradle.kts"):
+                  if not gradle_file.exists():
+                      continue
+                  source = gradle_file.read_text()
+                  updated, count = re.subn(r"compileSdkVersion\s+(?:flutter\.compileSdkVersion|\d+)", "compileSdkVersion 36", source)
+                  if count == 0:
+                      updated, count = re.subn(r"compileSdk\s*=\s*(?:flutter\.compileSdkVersion|\d+)", "compileSdk = 36", source)
+                  if count:
+                      gradle_file.write_text(updated)
+                      changed.append(str(gradle_file))
+          if not changed:
+              raise SystemExit("Could not update better_player_enhanced compile SDK")
           PY
       - name: Analyze Flutter project
         script: flutter analyze --no-fatal-infos --no-fatal-warnings
