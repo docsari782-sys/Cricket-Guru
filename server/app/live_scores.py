@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 
 from .database import connect_sqlite
+from .provider_config import load_provider_config
 
 DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
 DEFAULT_INTERVAL_SECONDS = 60
@@ -119,14 +120,26 @@ def store_live_scorecard(match_id: str, data: dict, db_path: str | None = None) 
 
 async def sync_live_scores() -> dict:
     """Poll at most 20 current live matches from the configured trusted provider."""
-    url = os.getenv("CRICFY_LIVE_SCORE_PROVIDER_URL", "").strip()
+    path = os.getenv("CRICFY_DB_PATH", DB_PATH)
+    try:
+        saved = load_provider_config(str(path))
+    except RuntimeError:
+        return {"configured": True, "matches_checked": 0, "updated": 0, "rejected": 0,
+                "error": "provider_secret_decryption_failed"}
+    if saved["url"]:
+        if not saved["enabled"]:
+            return {"configured": True, "enabled": False, "matches_checked": 0, "updated": 0, "rejected": 0}
+        url = saved["url"]
+        token = saved["token"]
+    else:
+        url = os.getenv("CRICFY_LIVE_SCORE_PROVIDER_URL", "").strip()
+        token = os.getenv("CRICFY_LIVE_SCORE_PROVIDER_TOKEN", "").strip()
     if not url:
         return {"configured": False, "matches_checked": 0, "updated": 0, "rejected": 0}
     if not url.lower().startswith("https://"):
         return {"configured": True, "matches_checked": 0, "updated": 0, "rejected": 0,
                 "error": "provider_url_must_use_https"}
 
-    path = os.getenv("CRICFY_DB_PATH", DB_PATH)
     with connect_sqlite(path, timeout=20) as db:
         matches = db.execute(
             "SELECT id,title,sport FROM matches WHERE status='live' ORDER BY updated_at DESC LIMIT 20"
@@ -135,12 +148,11 @@ async def sync_live_scores() -> dict:
         return {"configured": True, "matches_checked": 0, "updated": 0, "rejected": 0}
 
     headers = {"Accept": "application/json"}
-    token = os.getenv("CRICFY_LIVE_SCORE_PROVIDER_TOKEN", "").strip()
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
     updated = rejected = 0
-    async with httpx.AsyncClient(timeout=httpx.Timeout(8.0)) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(8.0), follow_redirects=False, trust_env=False) as client:
         for match in matches:
             try:
                 response = await client.get(
@@ -149,6 +161,8 @@ async def sync_live_scores() -> dict:
                     headers=headers,
                 )
                 response.raise_for_status()
+                if len(response.content) > 256_000:
+                    raise ValueError("provider_response_too_large")
                 data = normalize_live_score_payload(response.json(), match["id"])
                 if store_live_scorecard(match["id"], data, path):
                     updated += 1
