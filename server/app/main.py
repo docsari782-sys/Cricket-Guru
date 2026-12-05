@@ -534,13 +534,13 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
 
     if command == "/match_recovery":
         if len(parts) not in {2,3}:
-            return "Usage: /match_recovery MATCH_ID [HOURS 1-168]"
+            return "Usage: /match_recovery MATCH_ID [HOURS 1-12]"
         match_id=parts[1].strip()
         try:
-            hours=int(parts[2]) if len(parts)==3 else 24
-            if not 1<=hours<=168: raise ValueError()
+            hours=int(parts[2]) if len(parts)==3 else 12
+            if not 1<=hours<=12: raise ValueError()
         except ValueError:
-            return "Hours must be an integer from 1 to 168."
+            return "Hours must be an integer from 1 to 12."
         from .streams import db_connect as stream_db_connect, ensure_feedback_schema
         cutoff=(datetime.now(timezone.utc)-timedelta(hours=hours)).isoformat()
         with stream_db_connect() as db:
