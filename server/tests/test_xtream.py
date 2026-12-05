@@ -94,15 +94,18 @@ class XtreamAccountTests(unittest.TestCase):
     def test_hls_playlist_rewrites_segments_to_encrypted_proxy_tokens(self):
         account = {"username": "u", "password": "p"}
         playlist = "#EXTM3U\n#EXTINF:6,Test\n/live/u/p/123.ts\n"
+        captured = []
         with patch.object(xtream, "_load_account", return_value=account), patch.object(
-            xtream, "encrypt_provider_token", side_effect=lambda value: "encrypted:" + value
+            xtream, "encrypt_provider_token",
+            side_effect=lambda value: captured.append(value) or "opaque-token"
         ):
             rewritten = xtream._rewrite_hls_playlist(
                 playlist, "https://provider.example/live/u/p/123.m3u8",
                 "https://provider.example", 9999999999
             )
-        self.assertIn("/v1/xtream/proxy/encrypted:", rewritten)
+        self.assertIn("/v1/xtream/proxy/opaque-token", rewritten)
         self.assertNotIn("/live/u/p/123.ts", rewritten)
+        self.assertIn('"/live/u/p/123.ts"', captured[0])
 
     def test_hls_playlist_rejects_external_segment_urls(self):
         account = {"username": "u", "password": "p"}
