@@ -289,7 +289,7 @@ def _proxy_resource_token(resource_path: str, extension: str, expires_at: int) -
         raise HTTPException(502, "Provider playlist referenced an unsupported resource.")
     raw_path, _, query = resource_path.partition("?")
     decoded_tail = unquote(raw_path[len(prefix):])
-    if not decoded_tail or any(part in {".", ".."} for part in decoded_tail.split("/")) or len(query) > 2048:
+    if not decoded_tail or "\\" in decoded_tail or any(ord(char) < 32 or ord(char) == 127 for char in decoded_tail) or any(part in {".", ".."} for part in decoded_tail.split("/")) or len(query) > 2048:
         raise HTTPException(502, "Provider playlist referenced an unsafe resource path.")
     suffix = decoded_tail.rsplit("/", 1)[-1].rsplit(".", 1)
     actual_extension = suffix[-1].lower() if len(suffix) == 2 else "ts"
@@ -447,7 +447,7 @@ async def proxy_xtream_stream(token: str, range_header: str | None = Header(defa
         raise HTTPException(404, 'Stream resource is invalid.')
     raw_path, _, query = resource_path.partition('?')
     decoded_tail = unquote(raw_path[len(prefix):])
-    if not decoded_tail or any(part in {'.', '..'} for part in decoded_tail.split('/')) or len(query) > 2048 or any(ord(char) < 32 or ord(char) == 127 for char in resource_path):
+    if not decoded_tail or '\\' in decoded_tail or any(ord(char) < 32 or ord(char) == 127 for char in decoded_tail) or any(part in {'.', '..'} for part in decoded_tail.split('/')) or len(query) > 2048 or any(ord(char) < 32 or ord(char) == 127 for char in resource_path):
         raise HTTPException(404, 'Stream resource is invalid.')
     suffix = decoded_tail.rsplit('/', 1)[-1].rsplit('.', 1)
     actual_extension = suffix[-1].lower() if len(suffix) == 2 else 'ts'
