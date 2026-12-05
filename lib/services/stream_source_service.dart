@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 /// Read-only viewer access and authenticated admin access to per-match sources.
 class StreamSourceService {
@@ -53,6 +54,75 @@ class StreamSourceService {
         }
         return record;
       }).toList(growable: false);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static String? _activeViewerSessionId;
+
+  static String _viewerSessionId() {
+    return _activeViewerSessionId ??= List.generate(
+      32,
+      (_) => Random.secure().nextInt(16).toRadixString(16),
+    ).join();
+  }
+
+  static Future<Map<String, dynamic>> _viewerSessionRequest(
+    String path, {
+    String? matchId,
+    bool includeSessionId = true,
+  }) async {
+    final uri = _endpoint(path);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+    try {
+      final request = await client.postUrl(uri).timeout(const Duration(seconds: 4));
+      request.headers.contentType = ContentType.json;
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      request.write(jsonEncode({
+        if (includeSessionId) 'session_id': _viewerSessionId(),
+        if (matchId != null && matchId.isNotEmpty) 'match_id': matchId,
+      }));
+      final response = await request.close().timeout(const Duration(seconds: 5));
+      final raw = await response.transform(utf8.decoder).join();
+      final decoded = raw.isEmpty ? <String, dynamic>{} : jsonDecode(raw);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception('Viewer session request failed (${response.statusCode}).');
+      }
+      return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<void> heartbeatActiveViewer({String? matchId}) async {
+    await _viewerSessionRequest('/v1/analytics/sessions/heartbeat', matchId: matchId);
+  }
+
+  static Future<void> endActiveViewerSession() async {
+    try {
+      await _viewerSessionRequest('/v1/analytics/sessions/end');
+    } finally {
+      _activeViewerSessionId = null;
+    }
+  }
+
+  static Future<Map<String, dynamic>> fetchActiveViewerCount({String? matchId}) async {
+    final suffix = matchId == null || matchId.isEmpty
+        ? '/v1/analytics/active'
+        : '/v1/analytics/active?match_id=${Uri.encodeQueryComponent(matchId)}';
+    final uri = _endpoint(suffix);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+    try {
+      final request = await client.getUrl(uri).timeout(const Duration(seconds: 4));
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(const Duration(seconds: 5));
+      final raw = await response.transform(utf8.decoder).join();
+      final decoded = raw.isEmpty ? <String, dynamic>{} : jsonDecode(raw);
+      if (response.statusCode != 200 || decoded is! Map<String, dynamic>) {
+        throw Exception('Active viewer count is unavailable.');
+      }
+      return decoded;
     } finally {
       client.close(force: true);
     }
