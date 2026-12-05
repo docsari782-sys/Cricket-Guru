@@ -41,8 +41,9 @@ def telegram_status() -> dict[str, Any]:
 
 
 def _allowed_user_ids() -> set[str]:
-    raw = os.getenv("CRICFY_TELEGRAM_ALLOWED_USER_IDS", "")
-    return {item.strip() for item in raw.split(",") if item.strip().isdigit()}
+    # CRICFY TV has one Telegram Owner, not a shared administrator allowlist.
+    owner_id = os.getenv("CRICFY_TELEGRAM_OWNER_USER_ID", "").strip()
+    return {owner_id} if owner_id.isdigit() else set()
 
 
 def _telegram_db():
