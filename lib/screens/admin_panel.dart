@@ -583,7 +583,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   final items = report['items'] as List? ?? const [];
                   final lines = items.map((item) {
                     if (item is! Map) return '';
-                    return '${item['label']} • score ${item['reliability_score']}/100 • ${item['previous_priority']} → ${item['proposed_priority']}';
+                    final history = item['historical_domain_used'] == true
+                        ? ' • 90d host ${item['historical_domain_score']}/100 (${item['historical_domain_match_count']} matches)'
+                        : ' • 90d host history: insufficient';
+                    return '${item['label']} • score ${item['reliability_score']}/100$history • ${item['previous_priority']} → ${item['proposed_priority']}';
                   }).join('\n');
                   setDialogState(() => resultText =
                       'Pending Admin Approval • Proposal: $proposalId\n'
@@ -621,7 +624,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     final items = proposal['items'] as List? ?? const [];
                     final lines = items.map((item) {
                       if (item is! Map) return '';
-                      return '${item['label']} • ${item['previous_priority']} → ${item['proposed_priority']}';
+                      final history = item['historical_domain_used'] == true
+                          ? ' • host history ${item['historical_domain_score']}/100'
+                          : ' • host history insufficient';
+                      return '${item['label']}$history • ${item['previous_priority']} → ${item['proposed_priority']}';
                     }).join('\n');
                     setDialogState(() => resultText =
                         'Pending proposal: ${priorityProposalId.text}\nExpires: ${proposal['expires_at']}\n$lines');
