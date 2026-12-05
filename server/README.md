@@ -706,13 +706,13 @@ Feed formats:
   Playlist title matching alone is not sufficient to assign a source to a match.
 - JSON feeds may return an array, or an object containing a `sources` or
   `items` array. Each accepted item must include exact `match_id` and
-  `url` (or `stream_url`), plus optional `label`, `country`, and `quality`.
+  `url` (or `stream_url`), plus optional `label`, `country`, and `quality`. Candidates may target an existing `upcoming` or `live` match.
 - Only feeds explicitly configured by the Owner are fetched. The adapter
   disables redirects, ignores proxy environment variables, uses bounded
   timeouts and a 2 MiB response limit, and validates public HTTP(S) URLs.
 - Each candidate must map to an existing match whose server status is exactly
-  `live`. Unknown, upcoming, finished, ambiguous, malformed, or unsafe
-  candidates are rejected. Duplicate Match ID + URL records are ignored.
+  `live`. Unknown, finished, ambiguous, malformed, or unsafe
+  candidates are rejected. Upcoming and live matches are eligible for the pending review queue. Duplicate Match ID + URL records are ignored.
 - All accepted discoveries enter the 12-hour Pending review queue. They are
   never automatically registered, marked healthy, approved, or sent to viewers.
   Owner review, separate stream registration, health verification, and explicit
@@ -759,7 +759,7 @@ The Admin Panel's **Review Discovered Sources** screen uses Owner-only endpoints
 Accepting a candidate only marks it accepted in the review queue. The separate
 Register action copies an accepted candidate into the exact match's
 `stream_sources` registry with `approved=0` and `health='pending'`.
-Registration is idempotent. The exact match must still be live. A registered
+Registration is idempotent. The exact match must still be upcoming or live. A registered
 source is not returned to viewers until a later health check reports healthy
 and an Owner explicitly enables approval. Rejected or still-pending candidates
 cannot be registered. Discovery queue records remain subject to the 12-hour
