@@ -14,6 +14,7 @@ import sqlite3
 import time
 import uuid
 from pathlib import Path, PurePosixPath
+from urllib.parse import quote
 from typing import Literal
 
 import httpx
@@ -121,7 +122,7 @@ def _grantable_scopes() -> set[str]:
 
 
 def _validate_repository_path(value: str, allow_empty: bool = False) -> str:
-    if not isinstance(value, str) or len(value) > 300 or "\\\\" in value:
+    if not isinstance(value, str) or len(value) > 300 or chr(92) in value:
         raise ValueError("Invalid repository path")
     if not value and allow_empty:
         return ""
@@ -150,7 +151,7 @@ async def _github_public_request(path: str):
         raise HTTPException(status_code=503, detail="GitHub repository service is temporarily unavailable")
     if response.status_code == 404:
         raise HTTPException(status_code=404, detail="Repository path not found")
-    if response.status_code == 403:
+    if response.status_code in {403, 429}:
         raise HTTPException(status_code=503, detail="GitHub API rate limit or access restriction")
     if response.status_code != 200:
         raise HTTPException(status_code=502, detail="GitHub repository request failed")
@@ -172,7 +173,7 @@ async def _verify_public_repository() -> str:
 async def _list_public_repository_files(path: str) -> dict:
     normalized = _validate_repository_path(path, allow_empty=True)
     repository = await _verify_public_repository()
-    suffix = "/contents" + ("/" + normalized if normalized else "")
+    suffix = "/contents" + ("/" + quote(normalized, safe="/") if normalized else "")
     entries = await _github_public_request(suffix)
     if isinstance(entries, dict):
         entries = [entries]
@@ -195,7 +196,7 @@ async def _list_public_repository_files(path: str) -> dict:
 async def _read_public_repository_file(path: str) -> dict:
     normalized = _validate_repository_path(path)
     repository = await _verify_public_repository()
-    item = await _github_public_request("/contents/" + normalized)
+    item = await _github_public_request("/contents/" + quote(normalized, safe="/"))
     if not isinstance(item, dict) or item.get("type") != "file":
         raise HTTPException(status_code=400, detail="Only regular repository files can be read")
     size = int(item.get("size") or 0)
