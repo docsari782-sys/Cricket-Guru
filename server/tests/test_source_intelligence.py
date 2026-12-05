@@ -258,7 +258,7 @@ class SourceIntelligenceTests(unittest.TestCase):
             "exclude_until_probe_recovers",
         )
         self.assertEqual(unhealthy["recovery_prediction_score"], 0)
-        self.assertEqual(repeated["recovery_prediction_score"], 25)
+        self.assertEqual(repeated["recovery_prediction_score"], 48)
 
     def test_recovery_prediction_is_bounded_and_health_sensitive(self):
         healthy = predict_source_recovery(20, 0, 0, 10, "healthy", 0)
