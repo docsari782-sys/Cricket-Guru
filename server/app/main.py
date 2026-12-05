@@ -1829,7 +1829,7 @@ async def security_headers_and_owner_rate_limit(request: Request, call_next):
                 else:
                     response = await call_next(request)
             elif path.startswith("/v1/"):
-                status = owner_rate_limit_status(client_ip)
+                status = await asyncio.to_thread(owner_rate_limit_status, client_ip)
                 if status["blocked"]:
                     response = JSONResponse(
                         status_code=429,
@@ -1839,7 +1839,7 @@ async def security_headers_and_owner_rate_limit(request: Request, call_next):
                 else:
                     response = await call_next(request)
                     if response.status_code == 401:
-                        failure = record_owner_auth_failure(client_ip)
+                        failure = await asyncio.to_thread(record_owner_auth_failure, client_ip)
                         if failure["blocked"]:
                             response = JSONResponse(
                                 status_code=429,
@@ -1849,7 +1849,7 @@ async def security_headers_and_owner_rate_limit(request: Request, call_next):
                     elif response.status_code in (200, 201, 202, 204, 423):
                         try:
                             verify_owner(request.headers.get("authorization"))
-                            clear_owner_auth_failures(client_ip)
+                            await asyncio.to_thread(clear_owner_auth_failures, client_ip)
                         except HTTPException:
                             pass
             else:
