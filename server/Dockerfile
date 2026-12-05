@@ -50,7 +50,8 @@ RUN apt-get update \
 
 COPY --from=python-runtime /usr/local /usr/local
 COPY --from=python-runtime --chown=cricfy:cricfy /app/app ./app
-RUN find /usr/local /usr/lib \( -iname '*setuptools*' -o -iname '*70.3.0*' \) -print
+RUN find /usr/local /usr/lib -iname '*setuptools*' -exec rm -rf {} + \
+    && test -z "$(find /usr/local /usr/lib -iname '*setuptools*' -print -quit)"
 
 USER cricfy
 
