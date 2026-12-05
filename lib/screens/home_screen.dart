@@ -62,6 +62,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _loadFavorites();
+    unawaited(StreamSourceService.trackViewerEvent(eventName: 'app_open'));
     _loadMatches();
     _loadAnnouncement();
     _loadAppConfig();
