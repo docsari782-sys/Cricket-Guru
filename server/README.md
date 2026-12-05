@@ -1056,3 +1056,12 @@ The public `GET /v1/matches/{match_id}/details` endpoint returns the exact match
 The server stores optional public match details in a separate `match_details` table linked to the exact match. Owner-only `PUT /v1/matches/{match_id}/data` accepts a venue, short match summary, up to two team score records (team name, score, overs, wickets), and up to twelve labeled statistics. Public `GET /v1/matches/{match_id}/details` includes these fields while continuing to exclude stream URLs and Owner-only metadata. The Flutter Match Details screen renders only fields actually supplied; empty scorecards remain empty rather than displaying invented scores.
 
 This is a data contract and manual/Owner ingestion foundation, not a live-score provider integration. No external score feed is configured by this change. To automate real scores, select a licensed/trusted provider, configure its server-side credentials and ingestion schedule, and map its verified responses into the Owner-only data endpoint. Never place provider secrets in the APK or public response.
+
+
+## Trusted live score provider integration
+
+Configure `CRICFY_LIVE_SCORE_PROVIDER_URL` as a fixed HTTPS JSON endpoint and optionally set `CRICFY_LIVE_SCORE_PROVIDER_TOKEN` on the server only. Never place this credential in Flutter or commit it to Git. The worker polls up to 20 database records currently marked `live` on each enabled automation cycle (default worker interval: 60 seconds).
+
+For each request, the adapter sends `match_id`, `title`, and `sport` query parameters. The provider must return JSON with the exact same `match_id`, a live status (`live`, `in_progress`, or `ongoing`), and a non-empty `source` label. Optional `venue`, `summary`, up to two `teams` (each with `team_name`, optional `score`, `overs`, `wickets`), and up to twelve labeled `statistics` are validated before storage. Wrong-match, non-live, malformed, oversized, or failed responses are rejected. Unchanged scorecards are not rewritten. Provider source attribution is stored and displayed with the scorecard.
+
+This is a provider-neutral adapter contract, not a subscription or a live provider service. A compatible provider endpoint, valid credentials, deployment, and operational testing are still required before real automatic score updates can occur. The poller runs only while the server worker and Automation Bot are enabled and the service is not in maintenance mode.
