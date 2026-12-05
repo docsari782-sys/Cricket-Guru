@@ -170,6 +170,58 @@ class TelegramNotificationTests(unittest.TestCase):
 
 
 
+    def test_worker_slow_phase_outbox_status_is_owner_scoped_and_sanitized(self):
+        from pathlib import Path
+        from app import streams
+        with tempfile.TemporaryDirectory() as directory:
+            dbpath = os.path.join(directory, "worker-outbox.sqlite3")
+            with patch.object(main, "DB_PATH", Path(dbpath)), \
+                 patch.object(streams, "DB_PATH", dbpath), \
+                 patch.dict(os.environ, {"CRICFY_DB_PATH": dbpath}, clear=True), \
+                 patch.object(streams, "admin") as owner_check:
+                main.initialize_database()
+                with streams.db_connect() as db:
+                    streams.ensure_feedback_schema(db)
+                    db.execute(
+                        """INSERT INTO telegram_notification_outbox
+                           (alert_id,payload_json,attempts,next_attempt_at,sent_at,last_error,created_at)
+                           VALUES(?,?,?,?,?,?,?)""",
+                        ("worker-alert-1", __import__("json").dumps({
+                            "title": "Worker Phase Slow Warning",
+                            "source_id": "provider_sync",
+                            "details": {"message": "Phase provider_sync exceeded threshold"},
+                        }), 3, "2026-12-05T10:00:00+00:00", None,
+                         "telegram_http_500", "2026-12-05T09:00:00+00:00"),
+                    )
+                    db.execute(
+                        """INSERT INTO telegram_notification_outbox
+                           (alert_id,payload_json,attempts,next_attempt_at,sent_at,last_error,created_at)
+                           VALUES(?,?,?,?,?,?,?)""",
+                        ("stream-alert-1", __import__("json").dumps({
+                            "title": "Stream Reliability Alert", "source_id": "stream-1",
+                        }), 0, "2026-12-05T10:00:00+00:00", None, "", "2026-12-05T09:00:00+00:00"),
+                    )
+                result = streams.telegram_notification_outbox_status(
+                    limit=20, authorization="Bearer owner"
+                )
+                owner_check.assert_called_once_with("Bearer owner")
+        self.assertEqual(result["total_alerts"], 1)
+        self.assertEqual(result["alerts_needing_attention"], 1)
+        self.assertEqual(result["alerts"][0]["phase"], "provider_sync")
+        self.assertEqual(result["alerts"][0]["status"], "needs_attention")
+        self.assertEqual(result["alerts"][0]["last_error"], "telegram_http_500")
+        self.assertNotIn("payload_json", str(result))
+        self.assertNotIn("bot_token", str(result).lower())
+
+    def test_worker_slow_phase_outbox_status_rejects_invalid_limit(self):
+        from app import streams
+        with patch.object(streams, "admin"):
+            with self.assertRaises(HTTPException) as raised:
+                streams.telegram_notification_outbox_status(
+                    limit=101, authorization="Bearer owner"
+                )
+        self.assertEqual(raised.exception.status_code, 422)
+
     def test_telegram_server_health_reports_database_and_operational_counts(self):
         from pathlib import Path
         from app import streams
