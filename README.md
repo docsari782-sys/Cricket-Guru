@@ -22,3 +22,11 @@ Built with Flutter.
 - Accepting a discovery candidate does not register it as a playback source. Use `/discovery_register DISCOVERY_ID` as a separate confirmed action.
 - Registration is allowed only for accepted candidates and creates a source with `approved=0` and `health=pending`. It is not viewer-eligible; normal health checks and explicit source approval are still required.
 - All requests and confirmed outcomes are recorded in the Telegram Admin Audit log. These commands use the existing configured Telegram Owner identity and server-held Owner token.
+
+## Owner-approved AI operation proposals
+
+- The Owner-only `POST /v1/ai/operations/propose` endpoint and Telegram `/ai_action INSTRUCTION` command translate one natural-language request into a strict allowlisted action proposal.
+- The currently supported AI actions are `bot_start`, `bot_stop`, `maintenance_on`, `maintenance_off`, and `stream_priority_set`. Stream priority requires exact match and source IDs plus a bounded integer priority.
+- AI never receives tools or direct privileged execution access. Unsupported or ambiguous requests (including stream approval/publication, match status changes, schedule edits, discovery and registration) are rejected without creating an approval.
+- Every supported proposal remains pending for explicit Owner confirmation. Telegram approval/cancellation commands are `/ai_action_approve ACTION_ID|CODE` and `/ai_action_cancel ACTION_ID`; the existing approval service revalidates exact-match source health before applying a priority change.
+- The one-time confirmation expires after five minutes. Proposals are audit logged by the existing approval store. AI prompt/response text and provider credentials are not persisted by this proposal flow.
