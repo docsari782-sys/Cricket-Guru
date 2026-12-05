@@ -1,0 +1,47 @@
+# CRICFY AI Developer Access
+
+## Purpose
+
+Provide an Owner-controlled, temporary AI developer identity for CRICFY TV. Access is OFF by default. The Owner explicitly activates it for a bounded session and can revoke it immediately.
+
+## Existing implementation found during audit
+
+- `server/app/ai_gateway.py` currently provides Owner-authenticated read-only advice, stream analysis, and allowlisted action proposals.
+- `server/app/approvals.py` queues a limited set of operations for explicit Owner confirmation; AI proposals do not execute automatically.
+- `server/app/security.py` authenticates the Owner and supports an emergency lock.
+- `lib/screens/admin_ai_assistant_screen.dart` exposes the existing read-only assistant and proposal UI.
+- There is no temporary AI Developer principal, session grant/revoke lifecycle, or broad developer tool permission in the current implementation.
+
+## Security model
+
+1. Default deny: no AI Developer session exists until the Owner activates one.
+2. Separate identity: AI Developer credentials must never reuse the Owner token, Admin token, Telegram token, Firebase credentials, or deployment secrets.
+3. Short-lived sessions: each grant has an explicit expiry (maximum 60 minutes in the first release).
+4. Immediate revocation: revocation invalidates the active session server-side; every privileged request checks the live session record, not only a self-contained JWT expiry.
+5. Narrow scopes: first release supports read-only diagnostics, code/repository review, and draft change proposals. It does not grant arbitrary shell, database, credential, deployment, or user-account access.
+6. Owner confirmation: writes, releases, data restore/delete, role changes, billing, and security changes require a separate Owner confirmation. Destructive/high-impact operations remain unavailable to autonomous execution.
+7. Audit trail: record session grant, expiry, revocation, attempted action, result, and actor; never record bearer tokens, passwords, API keys, or raw stream credentials.
+8. Emergency lock: AI Developer requests are denied while the existing emergency lock is active.
+9. Fail closed: database, clock, or authorization errors deny access.
+10. No self-renewal: AI cannot activate, extend, or restore its own access.
+
+## Planned API contract
+
+- `GET /v1/ai/developer-access/status` — Owner-only; returns active state, scopes, expiry, and audit-safe metadata.
+- `POST /v1/ai/developer-access/grant` — Owner-only; creates a random high-entropy session credential, stores only its SHA-256 hash, returns the credential once, and enforces a maximum 60-minute TTL and an allowlisted scope set.
+- `POST /v1/ai/developer-access/revoke` — Owner-only; revokes the active session immediately.
+- AI Developer requests authenticate with a dedicated bearer credential and are checked against the live database session and requested scope on every request.
+
+The grant credential must be delivered only to an explicitly configured AI runtime. It must not be embedded in either APK, returned by ordinary status endpoints, or stored in source control.
+
+## Delivery phases
+
+1. Access lifecycle and backend tests: grant, status, expiry, revocation, emergency lock, scope enforcement, and token non-disclosure.
+2. Owner UI: explicit Activate/Deactivate controls, duration, scope summary, active-session warning, and audit history.
+3. Restricted developer tools: repository inspection, test execution, code-diff proposals, and diagnostics; all writes remain proposal/approval based.
+4. Optional integrations: connect a dedicated AI runtime only after the Owner configures provider credentials and explicitly enables it.
+5. Production verification: test expiry and revocation against a deployed backend and confirm all replicas observe revocation.
+
+## Important limitation
+
+This feature does not make the ChatGPT conversation itself a permanently logged-in account. The application needs a separately configured AI runtime/connector to present the temporary credential. Until that integration exists, this repository can implement the secure permission system and Owner controls, but cannot claim that ChatGPT can independently log into the live app.
