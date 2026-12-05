@@ -52,27 +52,10 @@ class CrashReportingService {
   }
 
   static Future<void> _sendHealthEvent(String eventType, String errorCode) async {
-    try {
-      final uri = Uri.parse(
-        '${StreamSourceService.apiBaseUrl}/v1/app-health/events',
-      );
-      final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
-      try {
-        final request = await client.postUrl(uri).timeout(const Duration(seconds: 4));
-        request.headers.contentType = ContentType.json;
-        request.headers.set(HttpHeaders.acceptHeader, 'application/json');
-        request.write(jsonEncode({
-          'event_type': eventType,
-          'error_code': errorCode,
-          'app_version': _appVersion,
-        }));
-        final response = await request.close().timeout(const Duration(seconds: 5));
-        await response.drain<void>();
-      } finally {
-        client.close(force: true);
-      }
-    } catch (_) {
-      // Diagnostics are best-effort and must not affect app availability.
-    }
+    await StreamSourceService.reportAppHealthEvent(
+      eventType: eventType,
+      errorCode: errorCode,
+      appVersion: _appVersion,
+    );
   }
 }
