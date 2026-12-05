@@ -101,7 +101,8 @@ def notification_status(authorization: str | None = Header(default=None)):
         "provider": "firebase_cloud_messaging",
         "configured": firebase_configured(),
         "topic": "cricfy_tv_all",
-        "credentials_stored_on_server": True,
+        "credentials_stored_on_server": firebase_configured(),
+        "delivery_mode": "firebase_and_inbox" if firebase_configured() else "inbox_only",
         "inbox_count": int(total),
     }
 
