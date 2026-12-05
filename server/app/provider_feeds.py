@@ -129,7 +129,7 @@ def update_discovery_feed(feed_id: str, payload: DiscoveryFeedPatch,
                           authorization: str | None = Header(default=None)):
     require_owner_access(authorization)
     ensure_feed_schema()
-    changes = payload.model_dump(exclude_unset=True)
+    changes = {key: value for key, value in payload.model_dump(exclude_unset=True).items() if value is not None}
     if not changes:
         raise HTTPException(422, "No feed changes supplied")
     if "url" in changes and changes["url"] is not None:
