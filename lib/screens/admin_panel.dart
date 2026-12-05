@@ -3387,6 +3387,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               ? report!['by_event'] as List : const <dynamic>[];
           final matches = report?['top_matches'] is List
               ? report!['top_matches'] as List : const <dynamic>[];
+          final activeMatches = report?['active_by_match'] is List
+              ? report!['active_by_match'] as List : const <dynamic>[];
           final hourly = report?['hourly'] is List
               ? report!['hourly'] as List : const <dynamic>[];
           Future<void> load() async {
@@ -3451,8 +3453,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   const SizedBox(height: 12),
                   if (report != null) ...[
                     Row(children: [
-                      metric('Total events', report!['total_events']),
+                      metric('Active viewers now', report!['active_viewers'] ?? 0),
                       const SizedBox(width: 8),
+                      metric('Total events', report!['total_events']),
+                    ]),
+                    const SizedBox(height: 8),
+                    Row(children: [
                       metric('Match opens', events.where((e) =>
                         e is Map && e['event_name'] == 'match_open')
                         .fold<int>(0, (sum, e) => sum + ((e['count'] as int?) ?? 0))),
@@ -3486,6 +3492,23 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                               style: const TextStyle(color: Colors.white70)),
                             trailing: Text('${item['count']}',
                               style: const TextStyle(color: Colors.amber)),
+                          ),
+                    const Divider(color: Colors.white24),
+                    const Text('Currently watching by match',
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                    if (activeMatches.isEmpty)
+                      const Text('No active match sessions in the last 90 seconds.',
+                        style: TextStyle(color: Colors.white54))
+                    else
+                      for (final item in activeMatches)
+                        if (item is Map)
+                          ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text('${item['title'] ?? item['match_id']}',
+                              style: const TextStyle(color: Colors.white70)),
+                            trailing: Text('${item['count']}',
+                              style: const TextStyle(color: Colors.greenAccent)),
                           ),
                     const Divider(color: Colors.white24),
                     Text('Hourly activity: ${hourly.length} time buckets',
