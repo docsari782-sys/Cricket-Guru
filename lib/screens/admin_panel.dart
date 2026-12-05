@@ -1507,6 +1507,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     }
     List<Map<String, dynamic>> backups = [];
     List<Map<String, dynamic>> offsiteBackups = [];
+    Map<String, dynamic> readiness = {};
+    String? readinessError;
     final Map<String, Map<String, dynamic>> drillResults = {};
     bool loading = true;
     bool busy = false;
@@ -1526,6 +1528,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         );
       } catch (e) {
         offsiteError = e.toString();
+      }
+      try {
+        readiness = await StreamSourceService.fetchProductionReadiness(
+          adminToken: _streamAdminToken,
+        );
+      } catch (e) {
+        readinessError = e.toString();
       }
     }
     await initialLoad();
@@ -1556,6 +1565,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               setDialogState(() => offsiteBackups = result);
             } catch (e) {
               setDialogState(() => offsiteError = e.toString());
+            }
+            try {
+              final result = await StreamSourceService.fetchProductionReadiness(
+                adminToken: _streamAdminToken,
+              );
+              setDialogState(() { readiness = result; readinessError = null; });
+            } catch (e) {
+              setDialogState(() => readinessError = e.toString());
             }
             setDialogState(() => loading = false);
           }
@@ -1622,6 +1639,33 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               setDialogState(() => busy = false);
             }
           }
+          final localLatest = backups.isNotEmpty ? backups.first : null;
+          final cloudLatest = offsiteBackups.isNotEmpty ? offsiteBackups.first : null;
+          final checks = readiness['checks'] is List
+              ? (readiness['checks'] as List).whereType<Map>().toList()
+              : <Map>[];
+          Map? check(String name) {
+            for (final item in checks) {
+              if (item['name'] == name) return item;
+            }
+            return null;
+          }
+          final cloudReady = check('encrypted_offsite_backup')?['status'] == 'ready';
+          final versioningReady = check('offsite_bucket_versioning')?['status'] == 'ready';
+          final retentionReady = check('offsite_bucket_retention')?['status'] == 'ready';
+          final latestDrill = cloudLatest == null ? null : drillResults[cloudLatest['backup_id']];
+          final latestDrillPassed = latestDrill?['status'] == 'verified';
+          Widget healthLine(String label, String value, {Color color = Colors.white70}) =>
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(children: [
+                Expanded(child: Text(label,
+                  style: const TextStyle(color: Colors.white60, fontSize: 11))),
+                Flexible(child: Text(value, textAlign: TextAlign.right,
+                  style: TextStyle(color: color, fontSize: 11,
+                    fontWeight: FontWeight.w600))),
+              ]),
+            );
           Widget sectionTitle(String title, int count) => Padding(
             padding: const EdgeInsets.only(top: 12, bottom: 6),
             child: Row(children: [
@@ -1644,6 +1688,49 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   const Text(
                     'Local snapshots can be restored with a safety copy. Cloud Recovery Drill verifies an encrypted backup without changing the live database.',
                     style: TextStyle(color: Colors.white70, fontSize: 12)),
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF252E3B),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.white12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text('BACKUP HEALTH OVERVIEW',
+                          style: TextStyle(color: Colors.white,
+                            fontWeight: FontWeight.bold, fontSize: 12)),
+                        const SizedBox(height: 6),
+                        healthLine('Local backups', '${backups.length} available',
+                          color: backups.isNotEmpty ? Colors.greenAccent : Colors.orangeAccent),
+                        healthLine('Latest local backup',
+                          localLatest == null ? 'Not available'
+                            : (localLatest['modified_at'] ?? 'Timestamp unavailable').toString()),
+                        healthLine('Cloud backups', offsiteError != null
+                          ? 'Unavailable' : '${offsiteBackups.length} available',
+                          color: cloudReady ? Colors.greenAccent : Colors.orangeAccent),
+                        healthLine('Latest cloud backup',
+                          cloudLatest == null ? 'Not available'
+                            : (cloudLatest['modified_at'] ?? 'Timestamp unavailable').toString()),
+                        healthLine('Cloud integrity drill',
+                          latestDrillPassed ? 'Latest cloud backup verified'
+                            : 'Not verified in this session',
+                          color: latestDrillPassed ? Colors.greenAccent : Colors.orangeAccent),
+                        healthLine('Bucket versioning',
+                          versioningReady ? 'Enabled' : 'Needs attention',
+                          color: versioningReady ? Colors.greenAccent : Colors.orangeAccent),
+                        healthLine('Retention policy',
+                          retentionReady ? 'Ready' : 'Needs attention',
+                          color: retentionReady ? Colors.greenAccent : Colors.orangeAccent),
+                        if (readinessError != null)
+                          Text('Readiness check unavailable: $readinessError',
+                            style: const TextStyle(color: Colors.orangeAccent, fontSize: 10)),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   if (loading) const LinearProgressIndicator(),
                   if (error != null) Text('Local backup: $error',
