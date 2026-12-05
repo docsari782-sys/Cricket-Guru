@@ -273,6 +273,9 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             "/matches — Live and upcoming match summary\n"
             "/alerts — Open source reliability alerts\n"
             "/channels — Country channel health summary\n"
+            "/channel CHANNEL_ID — View one channel's status\n"
+            "/channel_enable ID or /channel_disable ID — Request channel control\n"
+            "/channel_check — Run country channel health checks\n"
             "/check — Run live source and reliability checks now\n"
             "/bot_start or /bot_stop — Request automation control\n"
             "/maintenance_on or /maintenance_off — Request maintenance change\n"
@@ -338,6 +341,70 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             )
         except sqlite3.Error:
             return "Channel health data is temporarily unavailable."
+    if command == "/channel":
+        if len(parts) != 2 or len(parts[1]) > 120:
+            return "Usage: /channel CHANNEL_ID"
+        try:
+            from .channels import db_connect as channel_db_connect, ensure_schema as ensure_channel_schema
+            ensure_channel_schema()
+            with channel_db_connect() as db:
+                row = db.execute("""
+                    SELECT channel_id,name,country,category,enabled
+                    FROM channels WHERE channel_id=?
+                """, (parts[1],)).fetchone()
+                if row is None:
+                    return "Channel not found."
+                health = db.execute("""
+                    SELECT health,COUNT(*) AS sources
+                    FROM channel_stream_health WHERE channel_id=? GROUP BY health
+                """, (parts[1],)).fetchall()
+            counts = {item["health"]: item["sources"] for item in health}
+            return (
+                f"Channel: {row['name']}\\n"
+                f"ID: {row['channel_id']}\\n"
+                f"Country: {row['country']} | Category: {row['category']}\\n"
+                f"Status: {'ENABLED' if row['enabled'] else 'DISABLED'}\\n"
+                f"Sources — Healthy: {counts.get('healthy', 0)}, "
+                f"Degraded: {counts.get('degraded', 0)}, "
+                f"Unhealthy: {counts.get('unhealthy', 0)}, "
+                f"Pending: {counts.get('pending', 0)}"
+            )
+        except sqlite3.Error:
+            return "Channel status is temporarily unavailable."
+    if command in {"/channel_enable", "/channel_disable"}:
+        if len(parts) != 2 or len(parts[1]) > 120:
+            return f"Usage: {command} CHANNEL_ID"
+        channel_id = parts[1]
+        try:
+            from .channels import db_connect as channel_db_connect, ensure_schema as ensure_channel_schema
+            ensure_channel_schema()
+            with channel_db_connect() as db:
+                row = db.execute(
+                    "SELECT name,enabled FROM channels WHERE channel_id=?", (channel_id,)
+                ).fetchone()
+            if row is None:
+                return "Channel not found; no change was requested."
+        except sqlite3.Error:
+            return "Channel directory is temporarily unavailable."
+        enabled = command == "/channel_enable"
+        action = "channel_enable" if enabled else "channel_disable"
+        if bool(row["enabled"]) == enabled:
+            return f"Channel {row['name']} is already {'enabled' if enabled else 'disabled'}."
+        code = create_admin_confirmation(telegram_user_id, action, channel_id)
+        record_admin_audit(telegram_user_id, action, "requested", f"channel_id={channel_id};confirmation issued")
+        return (
+            f"CONFIRMATION REQUIRED\\n"
+            f"{'Enable' if enabled else 'Disable'} channel: {row['name']} ({channel_id})\\n"
+            f"Send /confirm {code} within 90 seconds."
+        )
+    if command == "/channel_check":
+        result = await check_channel_sources()
+        return (
+            "Country Channel Health Check completed.\\n"
+            f"Channels scanned: {result.get('channels_checked', result.get('checked_channels', 0))}\\n"
+            f"Sources checked: {result.get('sources_checked', result.get('checked_sources', 0))}\\n"
+            f"Healthy: {result.get('healthy', 0)} | Unhealthy: {result.get('unhealthy', 0)}"
+        )
     if command == "/alerts":
         try:
             from .streams import db_connect, ensure_feedback_schema
@@ -412,6 +479,19 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         elif action == "maintenance_off":
             set_setting("maintenance_mode", "0")
             result = "Maintenance Mode DISABLED."
+        elif action in {"channel_enable", "channel_disable"}:
+            from .channels import db_connect as channel_db_connect, ensure_schema as ensure_channel_schema, now as channel_now
+            ensure_channel_schema()
+            enabled = 1 if action == "channel_enable" else 0
+            with channel_db_connect() as db:
+                cursor = db.execute(
+                    "UPDATE channels SET enabled=?,updated_at=? WHERE channel_id=?",
+                    (enabled, channel_now(), pending["payload"]),
+                )
+                if cursor.rowcount:
+                    result = f"Channel {pending['payload']} {'enabled' if enabled else 'disabled'}."
+                else:
+                    result = f"Channel {pending['payload']} no longer exists; no change applied."
         elif action == "ack_alert":
             from .streams import db_connect, ensure_feedback_schema
             with db_connect() as db:
