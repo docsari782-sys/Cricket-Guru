@@ -1609,6 +1609,16 @@ class StreamSourceService {
     method: 'POST',
   );
 
+  static Future<Map<String, dynamic>> preflightDatabaseRestore({
+    required String adminToken,
+    required String backupId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/restore-preflight',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'backup_id': backupId},
+  );
+
   static Future<Map<String, dynamic>> restoreDatabaseBackup({
     required String adminToken,
     required String backupId,
