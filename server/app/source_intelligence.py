@@ -196,3 +196,46 @@ def historical_domain_metrics(index: dict, domain: str | None,
         "historical_domain_qualified": qualified,
         "historical_domain_events": totals,
     }
+
+
+def match_quality_metrics(started: int, stalled: int, failed: int,
+                          recovered: int, probe_health: str,
+                          approved: bool, enabled: bool,
+                          checked_at: str | None, freshness_cutoff: str) -> dict:
+    """Compare source telemetry within one exact match; confidence-gate viewer evidence."""
+    counts = {
+        "started": max(0, int(started or 0)),
+        "stalled": max(0, int(stalled or 0)),
+        "failed": max(0, int(failed or 0)),
+        "recovered": max(0, int(recovered or 0)),
+    }
+    samples = sum(counts.values())
+    failures = counts["failed"] + counts["stalled"]
+    positive = counts["started"] + counts["recovered"]
+    playback_score = round(100.0 * positive / samples, 1) if samples else None
+    failure_rate = round(100.0 * failures / samples, 1) if samples else None
+    health = str(probe_health or "pending").lower()
+    health_score = {"healthy": 100, "degraded": 45, "pending": 30, "unhealthy": 0}.get(health, 20)
+    confidence = "strong" if samples >= 20 else "developing" if samples >= 5 else "low"
+    quality_score = (
+        round(health_score * 0.65 + playback_score * 0.35)
+        if samples >= 5 and playback_score is not None else None
+    )
+    fresh = bool(checked_at and checked_at >= freshness_cutoff)
+    viewer_eligible = bool(approved and enabled and health == "healthy" and fresh)
+    rankable = bool(viewer_eligible and quality_score is not None)
+    return {
+        "feedback_sample_count": samples,
+        "feedback_started": counts["started"],
+        "feedback_stalled": counts["stalled"],
+        "feedback_failed": counts["failed"],
+        "feedback_recovered": counts["recovered"],
+        "playback_success_score": playback_score,
+        "failure_rate_percent": failure_rate,
+        "probe_health_score": health_score,
+        "quality_score": quality_score,
+        "confidence": confidence,
+        "probe_fresh": fresh,
+        "viewer_eligible": viewer_eligible,
+        "rankable": rankable,
+    }
