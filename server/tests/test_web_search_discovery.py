@@ -1,0 +1,108 @@
+"""Tests for broad web search discovery and strict Pending-only intake."""
+import asyncio
+import json
+import os
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+from app import main, web_search_discovery
+
+
+class FakeResponse:
+    status_code = 200
+    content = b'{}'
+
+    def json(self):
+        return {
+            "web": {
+                "results": [
+                    {"title": "Official match broadcast information", "url": "https://example.com/match"},
+                    {"title": "Insecure result", "url": "http://example.com/live"},
+                ]
+            }
+        }
+
+
+class FakeAsyncClient:
+    def __init__(self, **kwargs):
+        self.calls = []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+    async def get(self, url, *, params, headers):
+        self.calls.append((url, params, headers))
+        return FakeResponse()
+
+
+class WebSearchDiscoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = str(Path(self.temp.name) / "web-search.sqlite3")
+        self.env = patch.dict(os.environ, {
+            "CRICFY_DB_PATH": self.db_path,
+            "CRICFY_BRAVE_SEARCH_API_KEY": "test-search-key",
+        }, clear=True)
+        self.env.start()
+        self.db_patch = patch.object(main, "DB_PATH", Path(self.db_path))
+        self.db_patch.start()
+        main.initialize_database()
+        scheduled = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+        with main.connect() as db:
+            db.execute(
+                "INSERT INTO matches(id,title,sport,status,scheduled_at,updated_at) "
+                "VALUES(?,?,?,?,?,?)",
+                ("match-web-1", "Team Alpha vs Team Beta", "Cricket", "upcoming",
+                 scheduled, main.utc_now()),
+            )
+
+    def tearDown(self):
+        self.db_patch.stop()
+        self.env.stop()
+        self.temp.cleanup()
+
+    def test_web_results_enter_pending_queue_only_and_are_deduplicated(self):
+        fake_client = FakeAsyncClient()
+        with patch.object(web_search_discovery.httpx, "AsyncClient", return_value=fake_client), \
+             patch.object(web_search_discovery, "validate_public_url"):
+            result = asyncio.run(web_search_discovery.discover_web_candidates())
+            self.assertEqual(result["last_status"], "success")
+            self.assertEqual(result["submitted"], 1)
+            self.assertEqual(result["rejected"], 1)
+            self.assertEqual(len(fake_client.calls), 1)
+            self.assertEqual(fake_client.calls[0][1]["country"], "ALL")
+            self.assertEqual(fake_client.calls[0][2]["X-Subscription-Token"], "test-search-key")
+            with main.connect() as db:
+                rows = db.execute(
+                    "SELECT discovery_method,status,url,evidence_json FROM discovered_stream_sources"
+                ).fetchall()
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["discovery_method"], "brave_web_search")
+            self.assertEqual(rows[0]["status"], "pending")
+            self.assertEqual(rows[0]["url"], "https://example.com/match")
+            evidence = json.loads(rows[0]["evidence_json"])
+            self.assertEqual(evidence["provider"], "Brave Search API")
+
+            duplicate_scan = asyncio.run(web_search_discovery.discover_web_candidates())
+            self.assertTrue(duplicate_scan["skipped"])
+            self.assertEqual(len(fake_client.calls), 1)
+
+    def test_search_is_disabled_without_server_secret(self):
+        with patch.dict(os.environ, {"CRICFY_BRAVE_SEARCH_API_KEY": ""}, clear=False):
+            result = asyncio.run(web_search_discovery.discover_web_candidates())
+        self.assertTrue(result["skipped"])
+        self.assertEqual(result["reason"], "api_key_missing")
+
+    def test_non_https_results_are_rejected_before_url_validation(self):
+        self.assertIsNone(web_search_discovery._candidate_url("http://example.com/live"))
+        self.assertIsNone(web_search_discovery._candidate_url("javascript:alert(1)"))
+
+
+if __name__ == "__main__":
+    unittest.main()
