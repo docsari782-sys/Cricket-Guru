@@ -776,3 +776,14 @@ exception/error code, and timestamps. Feed URLs and credentials are not copied
 into scan history. History is retained for 12 hours and is visible from each
 feed's **Scan History** action in the Admin Panel. A missing discovery-agent
 token is recorded as a blocked scan rather than silently appearing successful.
+
+
+### Manual discovery feed scan
+
+The Owner can trigger one enabled configured feed immediately with
+`POST /v1/discovery/feeds/admin/{feed_id}/scan`. The action uses the same
+bounded public-feed parser and Pending discovery intake as the scheduled worker,
+and writes its result to the 12-hour scan history. Missing feed IDs return 404;
+paused feeds and duplicate in-flight manual requests return 409. A missing
+`CRICFY_DISCOVERY_TOKEN` is recorded as a `blocked` run. Manual scanning does
+not approve, register, or expose discovered sources to viewers.
