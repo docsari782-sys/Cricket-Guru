@@ -701,6 +701,10 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             "/match_priority_approve ACTION_ID|CODE — Approve pending priority change\n"
             "/match_priority_cancel ACTION_ID — Cancel pending priority change\n"
             "/approvals — List pending Owner approval requests\n"
+            "/discovery_pending [LIMIT] — List pending discovered stream candidates\n"
+            "/discovery_accept ID [NOTE] — Request approval of a discovery candidate\n"
+            "/discovery_reject ID [NOTE] — Reject a discovery candidate\n"
+            "/discovery_register ID — Register an accepted candidate as unapproved source\n"
             "/server_health — Database, stream, alert and worker diagnostics\n"
             "/audit — Recent Telegram admin actions"
         )
@@ -977,6 +981,79 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         record_admin_audit(telegram_user_id,"match_source_add","requested",f"match_id={match_id};source_id={source_id};unapproved")
         return f"CONFIRMATION REQUIRED\\nAttach source {source_id} to exact match {match_id}. It will remain UNAPPROVED until separately reviewed.\\nSend /confirm {code} within 90 seconds."
 
+
+    if command == "/discovery_pending":
+        if len(parts) > 2:
+            return "Usage: /discovery_pending [LIMIT 1-20]"
+        try:
+            limit = int(parts[1]) if len(parts) == 2 else 10
+            if not 1 <= limit <= 20:
+                raise ValueError("limit out of range")
+            from .discovery import list_discovered_sources
+            authorization = _telegram_owner_authorization()
+            if not authorization:
+                return "Owner authorization is not configured on the server."
+            result = list_discovered_sources(status="pending", limit=limit, authorization=authorization)
+            candidates = result.get("sources", [])
+            if not candidates:
+                return "No pending discovery candidates."
+            lines = [f"Pending Stream Discovery ({len(candidates)})"]
+            for item in candidates:
+                host = str(item.get("source_host") or "unknown-host")[:100]
+                label = str(item.get("label") or "Candidate")[:100]
+                lines.append(
+                    f"ID: {item.get('discovery_id')}\\n"
+                    f"Match: {item.get('match_id')}\\n"
+                    f"Source: {label} ({host})\\n"
+                    f"Quality: {item.get('quality') or 'unknown'} | Method: {item.get('discovery_method') or 'unknown'}"
+                )
+            lines.append("Use /discovery_accept ID [NOTE] or /discovery_reject ID [NOTE].")
+            return "\\n\\n".join(lines)[:3800]
+        except (ValueError, HTTPException) as exc:
+            detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
+            return f"Discovery list unavailable: {detail}"
+
+    if command in {"/discovery_accept", "/discovery_reject"}:
+        if len(parts) < 2 or len(parts[1]) != 32 or any(ch not in "0123456789abcdef" for ch in parts[1].lower()):
+            return f"Usage: {command} DISCOVERY_ID [NOTE]"
+        discovery_id = parts[1].lower()
+        note = " ".join(parts[2:])[:500]
+        decision = "accept" if command == "/discovery_accept" else "reject"
+        action = "discovery_review"
+        payload = json.dumps(
+            {"discovery_id": discovery_id, "decision": decision, "note": note},
+            separators=(",", ":"),
+        )
+        code = create_admin_confirmation(telegram_user_id, action, payload)
+        record_admin_audit(
+            telegram_user_id, action, "requested",
+            f"discovery_id={discovery_id};decision={decision}",
+        )
+        return (
+            f"CONFIRMATION REQUIRED\\n"
+            f"{decision.title()} discovery candidate {discovery_id}?\\n"
+            f"This does not publish or register the stream.\\n"
+            f"Send /confirm {code} within 90 seconds."
+        )
+
+    if command == "/discovery_register":
+        if len(parts) != 2 or len(parts[1]) != 32 or any(ch not in "0123456789abcdef" for ch in parts[1].lower()):
+            return "Usage: /discovery_register DISCOVERY_ID"
+        discovery_id = parts[1].lower()
+        code = create_admin_confirmation(
+            telegram_user_id, "discovery_register",
+            json.dumps({"discovery_id": discovery_id}, separators=(",", ":")),
+        )
+        record_admin_audit(
+            telegram_user_id, "discovery_register", "requested",
+            f"discovery_id={discovery_id}",
+        )
+        return (
+            f"CONFIRMATION REQUIRED\\n"
+            f"Register accepted candidate {discovery_id} as a pending, UNAPPROVED stream source?\\n"
+            f"It will not become viewer-eligible.\\n"
+            f"Send /confirm {code} within 90 seconds."
+        )
 
     if command == "/approvals":
         authorization = _telegram_owner_authorization()
@@ -1567,6 +1644,52 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             except Exception as exc:
                 record_admin_audit(telegram_user_id, action, "rejected", type(exc).__name__)
                 return "Channel change rejected; no update was applied. Check channel data and try again."
+        elif action == "discovery_review":
+            try:
+                from .discovery import DiscoveryReviewInput, review_discovered_source
+                change = json.loads(pending["payload"])
+                discovery_id = str(change.get("discovery_id", ""))
+                decision = str(change.get("decision", ""))
+                if len(discovery_id) != 32 or any(ch not in "0123456789abcdef" for ch in discovery_id.lower()):
+                    raise ValueError("invalid discovery ID")
+                if decision not in {"accept", "reject"}:
+                    raise ValueError("invalid discovery decision")
+                authorization = _telegram_owner_authorization()
+                if not authorization:
+                    raise ValueError("Owner authorization is not configured")
+                reviewed = review_discovered_source(
+                    discovery_id,
+                    DiscoveryReviewInput(decision=decision, note=str(change.get("note", ""))[:500]),
+                    authorization=authorization,
+                )
+                result = (
+                    f"Discovery candidate {discovery_id} {reviewed['status']}. "
+                    "It remains outside the viewer stream registry; registration and stream approval are separate steps."
+                )
+            except Exception as exc:
+                record_admin_audit(telegram_user_id, action, "rejected", type(exc).__name__)
+                return "Discovery review rejected; no change was applied. Check candidate ID and current review status."
+        elif action == "discovery_register":
+            try:
+                from .discovery import register_accepted_discovery_source
+                change = json.loads(pending["payload"])
+                discovery_id = str(change.get("discovery_id", ""))
+                if len(discovery_id) != 32 or any(ch not in "0123456789abcdef" for ch in discovery_id.lower()):
+                    raise ValueError("invalid discovery ID")
+                authorization = _telegram_owner_authorization()
+                if not authorization:
+                    raise ValueError("Owner authorization is not configured")
+                registered = register_accepted_discovery_source(
+                    discovery_id, authorization=authorization,
+                )
+                result = (
+                    f"Candidate registered for match {registered['match_id']} as source "
+                    f"{registered['source_id']}. approved={registered['approved']}; "
+                    f"health={registered['health']}; viewer_eligible={registered['viewer_eligible']}."
+                )
+            except Exception as exc:
+                record_admin_audit(telegram_user_id, action, "rejected", type(exc).__name__)
+                return "Discovery registration rejected; no source was registered. Candidate must be Owner-accepted and match must still be upcoming/live."
         elif action == "ack_alert":
             from .streams import db_connect, ensure_feedback_schema
             with db_connect() as db:
