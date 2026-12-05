@@ -26,6 +26,52 @@ class StreamSourceService {
     );
   }
 
+  static Future<Map<String, dynamic>> fetchAnnouncement() async {
+    final uri = _endpoint('/v1/announcement');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.getUrl(uri).timeout(const Duration(seconds: 6));
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(const Duration(seconds: 10));
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = body.isEmpty ? <String, dynamic>{} : jsonDecode(body);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception('Announcement request failed (${response.statusCode}).');
+      }
+      if (decoded is! Map<String, dynamic> || decoded['text'] is! String ||
+          decoded['enabled'] is! bool || decoded['link_url'] is! String) {
+        throw const FormatException('Invalid announcement response.');
+      }
+      return decoded;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<Map<String, dynamic>> updateAnnouncement({
+    required String adminToken,
+    required String text,
+    required bool enabled,
+    String linkUrl = '',
+  }) async {
+    if (text.trim().isEmpty || text.trim().length > 240) {
+      throw ArgumentError.value(text, 'text', 'Announcement must be 1–240 characters.');
+    }
+    if (linkUrl.trim().isNotEmpty) {
+      final uri = Uri.tryParse(linkUrl.trim());
+      if (uri == null || !uri.hasAuthority ||
+          (uri.scheme != 'https' && uri.scheme != 'http')) {
+        throw ArgumentError.value(linkUrl, 'linkUrl', 'Use a valid HTTP or HTTPS URL.');
+      }
+    }
+    return _priorityProposalRequest(
+      _endpoint('/v1/announcement'),
+      adminToken,
+      method: 'PUT',
+      body: {'text': text.trim(), 'enabled': enabled, 'link_url': linkUrl.trim()},
+    );
+  }
+
   static Future<List<Map<String, dynamic>>> fetchMatches({int limit = 100}) async {
     if (limit < 1 || limit > 200) {
       throw ArgumentError.value(limit, 'limit', 'Must be between 1 and 200.');
