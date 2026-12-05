@@ -327,7 +327,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       return;
     }
     final old = editIndex == null ? null : _channels[editIndex];
-    _idController.text = old?['id'] ?? 'local-${(old?['name'] ?? 'channel')!.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}';
+    _idController.text = old?['id'] ?? 'local-${(old?['name'] ?? 'channel').toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}';
     _nameController.text = old?['name'] ?? '';
     _countryController.text = old?['country'] ?? 'Bangladesh';
     _categoryController.text = old?['category'] ?? 'Sports';
@@ -497,7 +497,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         logo = RegExp(r'tvg-logo="([^"]*)"').firstMatch(line)?.group(1) ?? '';
         country = RegExp(r'tvg-country="([^"]*)"').firstMatch(line)?.group(1) ?? 'Bangladesh';
       } else if (line.startsWith('http://') || line.startsWith('https://')) {
-        final channelName = (name == null || name!.isEmpty) ? 'Unnamed Channel' : name!;
+        final channelName = name != null && name.isNotEmpty ? name : 'Unnamed Channel';
         imported.add({
           'id': 'ch-${channelName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}-${imported.length}',
           'name': channelName, 'country': country, 'category': category,
