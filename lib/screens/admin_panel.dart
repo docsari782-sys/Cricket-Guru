@@ -878,14 +878,23 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       _showSnackBar('Admin token is required.', Colors.orangeAccent);
       return;
     }
+    List<Map<String, dynamic>> backups = [];
+    bool loading = true;
+    bool busy = false;
+    String? error;
+    try {
+      backups = await StreamSourceService.fetchDatabaseBackups(
+        adminToken: _streamAdminToken,
+      );
+    } catch (e) {
+      error = e.toString();
+    }
+    loading = false;
+    if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) {
-          List<Map<String, dynamic>> backups = [];
-          bool loading = true;
-          bool busy = false;
-          String? error;
           Future<void> load() async {
             setDialogState(() { loading = true; error = null; });
             try {
@@ -904,11 +913,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 adminToken: _streamAdminToken,
               );
               await load();
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Backup verified: ${result['backup_id']}')),
-                );
-              }
+              if (mounted) _showSnackBar(
+                'Backup verified: ${result['backup_id']}', Colors.greenAccent);
             } catch (e) {
               setDialogState(() => error = e.toString());
             } finally {
@@ -936,19 +942,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 adminToken: _streamAdminToken, backupId: id,
               );
               await load();
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Restored. Safety copy: ${result['pre_restore_backup_id']}')),
-                );
-              }
+              if (mounted) _showSnackBar(
+                'Restored. Safety copy: ${result['pre_restore_backup_id']}',
+                Colors.greenAccent);
             } catch (e) {
               setDialogState(() => error = e.toString());
             } finally {
               setDialogState(() => busy = false);
             }
-          }
-          if (loading && backups.isEmpty && error == null) {
-            // Load is started after the first frame below.
           }
           return AlertDialog(
             backgroundColor: const Color(0xFF1c222d),
