@@ -131,6 +131,11 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
             self.assertEqual(raised.exception.status_code, 422)
 
     def test_match_updates_clamps_limit_and_reports_more(self):
+        with main.connect() as db:
+            db.execute(
+                "UPDATE matches SET updated_at=?",
+                ("2026-12-05T11:00:00+00:00",),
+            )
         for index in range(205):
             with main.connect() as db:
                 db.execute(
