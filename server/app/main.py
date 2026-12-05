@@ -222,46 +222,73 @@ async def verify_pending_matches() -> None:
 
 
 async def automation_cycle() -> None:
-    """Verify finished matches first, then apply conservative 24-hour cleanup."""
-    await verify_pending_matches()
+    """Apply the 12-hour live-sports data retention policy."""
+    from .streams import purge_expired_operational_data
+
     now = datetime.now(timezone.utc)
-    cutoff = now.timestamp() - 24 * 60 * 60
-    verify_cutoff = now.timestamp() - VERIFY_MAX_AGE_SECONDS
+    cutoff = now - timedelta(hours=12)
+    deleted_matches: list[str] = []
+    awaiting_timestamp = 0
+
+    # Delete only records explicitly marked finished and carrying a valid
+    # finish timestamp. Live/upcoming matches and undated records are retained.
     with connect() as db:
         rows = db.execute(
-            "SELECT id, finished_at, status_verified, verification_source, verified_at "
-            "FROM matches WHERE status='finished'"
+            "SELECT id,finished_at FROM matches WHERE status='finished'"
         ).fetchall()
-        deleted = 0
-        awaiting = 0
         for row in rows:
             try:
-                finished = datetime.fromisoformat(row["finished_at"]).timestamp() if row["finished_at"] else 0
-                verified_at = datetime.fromisoformat(row["verified_at"]).timestamp() if row["verified_at"] else 0
+                finished_at = datetime.fromisoformat(row["finished_at"]) if row["finished_at"] else None
+                if finished_at is not None and finished_at.tzinfo is None:
+                    finished_at = finished_at.replace(tzinfo=timezone.utc)
             except (TypeError, ValueError):
-                finished, verified_at = 0, 0
-            eligible = (
-                finished > 0
-                and finished <= cutoff
-                and bool(row["status_verified"])
-                and bool(row["verification_source"])
-                and verified_at >= verify_cutoff
-            )
-            if eligible:
-                db.execute("DELETE FROM matches WHERE id=?", (row["id"],))
-                deleted += 1
-            elif finished > 0 and finished <= cutoff:
-                awaiting += 1
-        if deleted:
+                finished_at = None
+            if finished_at is None:
+                awaiting_timestamp += 1
+                continue
+            if finished_at <= cutoff:
+                deleted_matches.append(str(row["id"]))
+
+        if deleted_matches:
+            # Child rows are explicitly removed because SQLite foreign-key
+            # enforcement is not enabled on every existing connection.
+            from .streams import ensure_feedback_schema
+            ensure_feedback_schema(db)
+            for match_id in deleted_matches:
+                db.execute("DELETE FROM stream_sources WHERE match_id=?", (match_id,))
+                for table in (
+                    "playback_feedback", "playback_runtime_events",
+                    "stream_simulation_runs", "stream_health_events",
+                    "stream_priority_proposals", "stream_reliability_alerts",
+                    "telegram_recovery_outbox",
+                ):
+                    db.execute(f"DELETE FROM {table} WHERE match_id=?", (match_id,))
+                db.execute(
+                    "DELETE FROM telegram_notification_outbox WHERE alert_id IN "
+                    "(SELECT alert_id FROM stream_reliability_alerts WHERE match_id=?)",
+                    (match_id,),
+                )
+                db.execute("DELETE FROM matches WHERE id=?", (match_id,))
             db.execute(
                 "INSERT INTO events(level,event,details,created_at) VALUES(?,?,?,?)",
-                ("INFO", "verified_finished_matches_deleted", str(deleted), utc_now()),
+                ("INFO", "finished_matches_expired_12h", str(len(deleted_matches)), utc_now()),
             )
-        if awaiting:
-            db.execute(
-                "INSERT INTO events(level,event,details,created_at) VALUES(?,?,?,?)",
-                ("WARNING", "finished_matches_waiting_for_verification", str(awaiting), utc_now()),
-            )
+
+        # Server event history is operational telemetry, not permanent data.
+        db.execute("DELETE FROM events WHERE created_at < ?", (cutoff.isoformat(),))
+        db.commit()
+
+    cleanup = purge_expired_operational_data(now)
+    if deleted_matches or any(cleanup["deleted"].values()):
+        record_event(
+            "INFO", "12_hour_retention_cleanup",
+            f"matches={len(deleted_matches)};tables={sum(cleanup['deleted'].values())}",
+        )
+    if awaiting_timestamp:
+        record_event(
+            "WARNING", "finished_match_missing_finish_timestamp",
+            str(awaiting_timestamp),
+        )
 
 async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "") -> str:
     """Allowlisted operational commands; every state-changing action requires confirmation."""
