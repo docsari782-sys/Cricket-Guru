@@ -82,7 +82,7 @@ class XtreamAccountTests(unittest.TestCase):
         self.assertIsNone(xtream._load_account())
 
     def test_proxy_token_is_encrypted_and_scoped_to_stream(self):
-        with patch.object(xtream, "encrypt_provider_token", side_effect=lambda value: "encrypted:" + value):
+        with patch.object(xtream, "_load_account", return_value={"username": "u", "password": "p"}), patch.object(xtream, "encrypt_provider_token", side_effect=lambda value: "encrypted:" + value):
             token = xtream.create_proxy_token("12345", "ts")
         self.assertFalse(token.startswith("{"))
         with patch.object(xtream, "decrypt_provider_token", side_effect=lambda value: value.removeprefix("encrypted:")):
@@ -90,6 +90,29 @@ class XtreamAccountTests(unittest.TestCase):
         self.assertEqual(claims["stream_id"], "12345")
         self.assertEqual(claims["extension"], "ts")
         self.assertGreater(claims["expires_at"], int(__import__("time").time()))
+
+    def test_hls_playlist_rewrites_segments_to_encrypted_proxy_tokens(self):
+        account = {"username": "u", "password": "p"}
+        playlist = "#EXTM3U\n#EXTINF:6,Test\n/live/u/p/123.ts\n"
+        with patch.object(xtream, "_load_account", return_value=account), patch.object(
+            xtream, "encrypt_provider_token", side_effect=lambda value: "encrypted:" + value
+        ):
+            rewritten = xtream._rewrite_hls_playlist(
+                playlist, "https://provider.example/live/u/p/123.m3u8",
+                "https://provider.example", 9999999999
+            )
+        self.assertIn("/v1/xtream/proxy/encrypted:", rewritten)
+        self.assertNotIn("/live/u/p/123.ts", rewritten)
+
+    def test_hls_playlist_rejects_external_segment_urls(self):
+        account = {"username": "u", "password": "p"}
+        playlist = "#EXTM3U\nhttps://attacker.example/steal.ts\n"
+        with patch.object(xtream, "_load_account", return_value=account):
+            with self.assertRaises(HTTPException):
+                xtream._rewrite_hls_playlist(
+                    playlist, "https://provider.example/live/u/p/123.m3u8",
+                    "https://provider.example", 9999999999
+                )
 
     def test_proxy_token_rejects_invalid_stream_ids_and_extensions(self):
         with self.assertRaises(HTTPException):
