@@ -118,7 +118,7 @@ class XtreamAccountTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             xtream.create_proxy_token("../admin", "ts")
         with self.assertRaises(HTTPException):
-            xtream.create_proxy_token("12345", "m3u8")
+            xtream.create_proxy_token("12345", "avi")
 
     def test_proxy_token_rejects_expired_or_invalid_claims(self):
         expired = '{"stream_id":"12345","extension":"ts","expires_at":1}'
