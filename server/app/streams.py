@@ -1277,8 +1277,9 @@ def admin_streams(match_id: str, authorization: str | None = Header(default=None
         ensure_feedback_schema(db)
         rows = db.execute("""
             SELECT source_id,label,url,priority,approved,enabled,health,consecutive_failures,
-                   checked_at,last_error,quality_urls
-            FROM stream_sources WHERE match_id=? ORDER BY priority
+                   checked_at,last_error,quality_urls,source_type
+            FROM stream_sources WHERE match_id=? ORDER BY
+              CASE source_type WHEN 'preview' THEN 0 ELSE 1 END, priority
         """, (match_id,)).fetchall()
         history_index = historical_domain_index(db)
         sources = [enrich_source(db, match_id, row, history_index) for row in rows]
