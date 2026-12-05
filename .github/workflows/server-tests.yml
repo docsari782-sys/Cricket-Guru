@@ -63,15 +63,44 @@ jobs:
         run: |
           docker build --pull --file server/Dockerfile --tag cricfy-tv-server:ci .
 
-      - name: Scan production image for HIGH and CRITICAL vulnerabilities
+      - name: Scan production image and save detailed vulnerability report
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: cricfy-tv-server:ci
-          format: table
-          exit-code: "1"
+          format: json
+          output: trivy-results.json
+          exit-code: "0"
           ignore-unfixed: true
           vuln-type: os,library
           severity: HIGH,CRITICAL
+
+      - name: Report exact HIGH and CRITICAL package locations
+        run: |
+          python - <<'PY'
+          import json
+          import sys
+
+          with open("trivy-results.json", encoding="utf-8") as report_file:
+              report = json.load(report_file)
+
+          findings = []
+          for target in report.get("Results") or []:
+              for item in target.get("Vulnerabilities") or []:
+                  if item.get("Severity") in {"HIGH", "CRITICAL"}:
+                      findings.append((target.get("Target", "unknown"), item))
+
+          for target, item in findings:
+              print(
+                  f"{item.get('Severity')} {item.get('VulnerabilityID')} "
+                  f"package={item.get('PkgName')} "
+                  f"installed={item.get('InstalledVersion')} "
+                  f"fixed={item.get('FixedVersion')} target={target}"
+              )
+
+          if findings:
+              sys.exit(f"Found {len(findings)} HIGH/CRITICAL vulnerability(s).")
+          print("No HIGH or CRITICAL vulnerabilities found.")
+          PY
 
   dependency-audit:
     name: Python dependency vulnerability audit
