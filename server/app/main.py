@@ -1905,9 +1905,6 @@ def queue_worker_phase_failure_alert(name: str, error_type: str, phase_started_a
                VALUES(?,?,0,?,?)""",
             (alert_id, json.dumps(payload, ensure_ascii=False), stamp, stamp),
         )
-    if cursor.rowcount:
-        record_event("ERROR", "worker_phase_failure_alert_queued",
-                     f"phase={phase};alert_id={alert_id}")
     return alert_id
 
 
