@@ -227,3 +227,82 @@ class DistributedSourceHealthProbeLockTests(unittest.IsolatedAsyncioTestCase):
                     await streams.run_exclusive_source_health_check(operation)
 
         self.assertEqual(calls, [])
+
+
+    async def test_lost_redis_lease_cancels_active_probe(self):
+        from unittest.mock import patch
+
+        started = asyncio.Event()
+        cancelled = asyncio.Event()
+
+        class FakeLock:
+            def __init__(self):
+                self.released = False
+
+            async def acquire(self):
+                return True
+
+            async def extend(self, additional_time, replace_ttl=False):
+                return False
+
+            async def release(self):
+                self.released = True
+
+        class FakeRedis:
+            def __init__(self):
+                self.lock_instance = FakeLock()
+                self.closed = False
+
+            def lock(self, name, timeout, blocking_timeout):
+                return self.lock_instance
+
+            async def aclose(self):
+                self.closed = True
+
+        fake_redis = FakeRedis()
+
+        async def operation():
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+
+        with patch("redis.asyncio.Redis.from_url", return_value=fake_redis):
+            with patch.object(streams, "_SOURCE_HEALTH_REDIS_RENEW_SECONDS", 0.001):
+                with self.assertRaisesRegex(RuntimeError, "renewal failed"):
+                    await streams._run_with_redis_source_health_lock(
+                        operation, "redis://localhost:6379/0"
+                    )
+
+        self.assertTrue(started.is_set())
+        self.assertTrue(cancelled.is_set())
+        self.assertTrue(fake_redis.lock_instance.released)
+        self.assertTrue(fake_redis.closed)
+
+
+@unittest.skipUnless(
+    os.getenv("CRICFY_TEST_REDIS_URL"),
+    "Set CRICFY_TEST_REDIS_URL to run real shared-Redis lock contention test",
+)
+class RedisSourceHealthLockIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_independent_redis_clients_never_run_probes_concurrently(self):
+        redis_url = os.environ["CRICFY_TEST_REDIS_URL"]
+        active = 0
+        peak_active = 0
+
+        async def operation():
+            nonlocal active, peak_active
+            active += 1
+            peak_active = max(peak_active, active)
+            try:
+                await asyncio.sleep(0.05)
+            finally:
+                active -= 1
+
+        await asyncio.gather(
+            streams._run_with_redis_source_health_lock(operation, redis_url),
+            streams._run_with_redis_source_health_lock(operation, redis_url),
+        )
+        self.assertEqual(peak_active, 1)
