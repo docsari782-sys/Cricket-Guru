@@ -594,6 +594,25 @@ class StreamSourceService {
     );
   }
 
+  static Future<Map<String, dynamic>> fetchTelegramStatus({
+    required String adminToken,
+  }) async {
+    return _priorityProposalRequest(
+      _endpoint('/v1/telegram/status'),
+      adminToken,
+    );
+  }
+
+  static Future<Map<String, dynamic>> sendTelegramTest({
+    required String adminToken,
+  }) async {
+    return _priorityProposalRequest(
+      _endpoint('/v1/telegram/test'),
+      adminToken,
+      method: 'POST',
+    );
+  }
+
   static Future<Map<String, dynamic>> _priorityProposalRequest(
     Uri uri,
     String adminToken, {
