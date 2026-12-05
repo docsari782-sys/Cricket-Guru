@@ -856,3 +856,19 @@ Configure `CRICFY_VERIFIER_URL` (and optional `CRICFY_VERIFIER_TOKEN`) on the
 server to enable provider checks. This connects the existing verification
 feature to the worker; it does not create a new results provider or infer match
 results from the scheduled kickoff time.
+
+
+## Firebase Cloud Messaging push notifications
+
+Owner-only endpoints:
+
+- `GET /v1/notifications/status`
+- `POST /v1/notifications/send` with JSON `{"title":"...","body":"..."}`
+
+Configure Firebase Admin credentials only in the private server environment:
+
+- `CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON` (service-account JSON string), or
+- `CRICFY_FIREBASE_SERVICE_ACCOUNT_PATH` (path to a protected service-account file)
+- Optional: `CRICFY_FIREBASE_PROJECT_ID`
+
+Never commit service-account credentials to GitHub or put them in the Android app. Messages are sent to the FCM topic `cricfy_tv_all`. Android app installations must be initialized with the matching Firebase project and subscribe to that topic before they can receive these messages. A successful API response confirms Firebase accepted the message; it does not prove that any device received or displayed it. Without server credentials the API returns HTTP 503 and does not report a successful send.
