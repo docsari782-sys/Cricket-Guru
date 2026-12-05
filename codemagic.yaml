@@ -119,7 +119,12 @@ workflows:
       - name: Build obfuscated release APK
         script: |
           mkdir -p build/obfuscation-symbols
-          flutter build apk --release --obfuscate --split-debug-info=build/obfuscation-symbols
+          if [ -n "${CRICFY_API_BASE_URL:-}" ]; then
+            flutter build apk --release --obfuscate --split-debug-info=build/obfuscation-symbols --dart-define=CRICFY_API_BASE_URL="$CRICFY_API_BASE_URL"
+          else
+            echo "WARNING: CRICFY_API_BASE_URL is not configured; server-backed Home Screen features will show a connection error."
+            flutter build apk --release --obfuscate --split-debug-info=build/obfuscation-symbols
+          fi
           test -n "$(find build/app/outputs/flutter-apk -maxdepth 1 -name '*.apk' -print -quit)"
           echo "Release APK built with Dart obfuscation. Keep build/obfuscation-symbols private."
     artifacts:
