@@ -127,6 +127,31 @@ class ApprovalTests(unittest.TestCase):
                 "Bearer owner-approval-secret")
         self.assertEqual(stale.exception.status_code, 409)
 
+
+    def test_stream_priority_revalidates_source_at_approval_time(self):
+        self._create_eligible_source()
+        proposal = approvals.propose_action(
+            approvals.ActionProposal(
+                action="stream_priority_set", match_id="match-A",
+                source_id="backup-A", target_priority=1,
+                reason="Promote verified backup for this exact match"),
+            "Bearer owner-approval-secret")
+        with approvals._db() as db:
+            db.execute("UPDATE stream_sources SET health='unhealthy' WHERE match_id='match-A' AND source_id='backup-A'")
+        with self.assertRaises(HTTPException) as rejected:
+            approvals.approve_action(
+                proposal["action_id"],
+                approvals.ActionApproval(confirmation=proposal["confirmation"]),
+                "Bearer owner-approval-secret")
+        self.assertEqual(rejected.exception.status_code, 409)
+        with approvals._db() as db:
+            self.assertEqual(db.execute(
+                "SELECT priority FROM stream_sources WHERE match_id='match-A' AND source_id='backup-A'"
+            ).fetchone()[0], 50)
+            self.assertEqual(db.execute(
+                "SELECT status FROM ai_action_approvals WHERE action_id=?",
+                (proposal["action_id"],)).fetchone()[0], "pending")
+
     def test_cancelled_proposal_cannot_be_approved(self):
         result = approvals.propose_action(
             approvals.ActionProposal(action="maintenance_off", reason="Resume service"),
