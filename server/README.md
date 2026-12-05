@@ -185,6 +185,14 @@ The Main Admin Panel's Live Match Stream Sources section now lists up to 12 enab
 Server probe state and player feedback remain separate signals. The feedback score is diagnostic only; anonymous viewer reports do not automatically disable a source, change approval, or override the authoritative server probe. The dashboard refreshes through the existing authenticated health-summary request. This view is limited to the first 12 rows returned by the API and is not a complete historical event log; use the bounded failure-analytics report for longer-window aggregates.
 
 
+## Exact-match source quality comparison
+
+The authenticated endpoint `GET /v1/matches/{match_id}/streams/quality-comparison?hours=24` compares registered stream sources only within the exact requested match ID. The window can be set from 1 to 168 hours. It reports per-source Started, Stalled, Failed and Recovered feedback, failure rate, average recovery/failure duration, current server probe health, probe freshness and viewer eligibility.
+
+A numeric quality score is withheld until at least five feedback events exist for that source in the selected match/window. The score combines current probe health (65%) with playback feedback success (35%); confidence is labelled low (<5 samples), developing (5–19), or strong (20+). A source can be ranked only when it is currently approved, enabled, healthy and has a server probe no older than 180 seconds. The comparison never changes stored source priority, approval, enabled state or viewer failover behavior.
+
+This is a diagnostic comparison, not a guarantee of stream quality. Feedback is anonymous and may be sparse or noisy; HTTP media probes do not prove full decoder compatibility. Sources from other matches are never mixed into this exact-match comparison, and hostname history is not used to infer stream identity.
+
 ## 90-day historical domain reliability
 
 The server now stores a source-host snapshot with each newly accepted player feedback event. Only the hostname is stored (not URL path, query parameters, credentials, or tokens). Existing feedback rows are deliberately left unattributed because the source URL may have changed since those events occurred.
