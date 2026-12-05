@@ -4267,7 +4267,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: ElevatedButton.icon(
                       onPressed: () => Navigator.push(
                         context,
-                        MaterialPageRoute(builder: (_) => const ChannelManagerScreen()),
+                        MaterialPageRoute(
+                           builder: (_) => ChannelManagerScreen(
+                             adminMode: true,
+                             adminToken: _streamAdminToken,
+                           ),
+                         ),
                       ),
                       icon: const Icon(Icons.public, color: Colors.black),
                       label: const Text('Manage Country Channels',
