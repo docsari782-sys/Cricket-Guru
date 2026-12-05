@@ -403,6 +403,51 @@ class StreamSourceService {
     }
   }
 
+  static Future<List<Map<String, String>>> fetchPreviewSourceRecords(String matchId) async {
+    if (_baseUrl.isEmpty) return const [];
+    final uri = _endpoint('/v1/matches/${Uri.encodeComponent(matchId)}/preview-streams');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.getUrl(uri).timeout(const Duration(seconds: 6));
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(const Duration(seconds: 8));
+      if (response.statusCode != HttpStatus.ok) return const [];
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = jsonDecode(body);
+      if (decoded is! Map<String, dynamic> ||
+          decoded['match_id'] != matchId || decoded['sources'] is! List ||
+          decoded['preview_available'] != true) return const [];
+      final records = <Map<String, String>>[];
+      for (final item in decoded['sources'] as List) {
+        if (item is! Map<String, dynamic> || item['health'] != 'healthy') continue;
+        final rawUrl = item['url'];
+        final rawId = item['source_id'];
+        final parsed = rawUrl is String ? Uri.tryParse(rawUrl.trim()) : null;
+        if (parsed == null || rawId is! String || rawId.isEmpty ||
+            !(parsed.scheme == 'http' || parsed.scheme == 'https') || parsed.host.isEmpty) continue;
+        final record = <String, String>{'source_id': rawId, 'url': parsed.toString()};
+        final qualities = item['quality_urls'];
+        if (qualities is Map) {
+          for (final entry in qualities.entries) {
+            if (entry.key is String && entry.value is String &&
+                const {'240p','360p','480p','720p','1080p'}.contains(entry.key)) {
+              final q = Uri.tryParse((entry.value as String).trim());
+              if (q != null && (q.scheme == 'http' || q.scheme == 'https') && q.host.isNotEmpty) {
+                record['quality:${entry.key}'] = q.toString();
+              }
+            }
+          }
+        }
+        records.add(record);
+      }
+      return records.take(10).toList(growable: false);
+    } catch (_) {
+      return const [];
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   static Future<List<Map<String, String>>> fetchHealthySourceRecords(String matchId) async {
     if (_baseUrl.isEmpty) return const [];
     Uri uri;
