@@ -971,3 +971,10 @@ Owner-only endpoints:
 - `POST /v1/admin/database/restore` with JSON `{"backup_id":"cricfy-...sqlite3"}` restores a selected verified backup. It always creates a verified pre-restore safety backup first and checks the restored database integrity.
 
 The Admin Panel exposes **Database Backup & Recovery** for listing, creating, and restoring backups with a confirmation prompt. Restore is a high-impact operation and requires the Owner token. Backups on the same disk are not protection against disk loss: configure the backup directory on persistent storage and arrange encrypted off-host copies using the hosting/storage provider. Never commit database files or backups to Git. Configure the host's persistent volume and backup directory before relying on daily backups. The application does not automatically restore after corruption; an Owner must select and confirm a verified backup.
+
+
+## Production deployment readiness audit
+
+The Owner-only `GET /v1/admin/production-readiness` endpoint and Admin Panel **Production Readiness Audit** perform an application-level preflight. Checks include a sufficiently long Owner credential, SQLite integrity, backup-directory write access, a backup no older than 26 hours, worker heartbeat health, and Telegram configuration. The report returns check names/status/details only; it never returns credential values.
+
+Before production, configure `CRICFY_OWNER_TOKEN` with a cryptographically random secret of at least 32 characters, `CRICFY_DB_PATH` on persistent storage, and `CRICFY_BACKUP_DIR` on persistent storage with encrypted off-host copies. Configure Telegram token/chat/Owner user ID as required. Use HTTPS/reverse proxy, restrict inbound ports, configure a process-level restart policy and external health checks, and monitor storage capacity. The audit does not test provider connectivity, validate hosting firewall/TLS settings, or prove off-host backups; those must be verified at the hosting/provider level. A warning or failed check should be resolved before relying on production automation.
