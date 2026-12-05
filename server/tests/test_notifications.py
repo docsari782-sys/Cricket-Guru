@@ -30,6 +30,8 @@ class NotificationTests(unittest.TestCase):
         result = notifications.notification_status("Bearer owner-secret")
         self.assertFalse(result["configured"])
         self.assertEqual(result["inbox_count"], 0)
+        self.assertFalse(result["credentials_stored_on_server"])
+        self.assertEqual(result["delivery_mode"], "inbox_only")
         with self.assertRaises(HTTPException) as caught:
             notifications.notification_status("Bearer wrong")
         self.assertEqual(caught.exception.status_code, 401)
