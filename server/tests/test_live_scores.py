@@ -9,7 +9,10 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
 from app import main
-from app.live_scores import _record_sync_status, normalize_live_score_payload, store_live_scorecard
+from app.live_scores import (
+    _record_sync_status, compare_scorecard_consistency, normalize_live_score_payload,
+    store_live_scorecard,
+)
 from app.provider_config import load_provider_config
 
 
@@ -48,6 +51,85 @@ class LiveScoreIngestionTests(unittest.TestCase):
             ],
             "statistics": [{"label": "Required run rate", "value": "7.2"}],
         }
+
+    def test_scorecard_consistency_detects_regressions_and_team_changes(self):
+        previous = {"teams": [
+            {"team_name": "Bangladesh", "score": "120/3", "overs": "14.2", "wickets": 3},
+            {"team_name": "India", "score": "180/7", "overs": "20.0", "wickets": 7},
+        ]}
+        regressed = {"teams": [
+            {"team_name": "Bangladesh", "score": "115/2", "overs": "13.5", "wickets": 2},
+            {"team_name": "India", "score": "180/7", "overs": "20.0", "wickets": 7},
+        ]}
+        flags = compare_scorecard_consistency(previous, regressed)
+        self.assertIn("score_regressed", flags)
+        self.assertIn("overs_regressed", flags)
+        self.assertIn("wickets_regressed", flags)
+        changed = {"teams": [{"team_name": "Pakistan", "score": "10/0"}]}
+        self.assertEqual(
+            compare_scorecard_consistency(previous, changed),
+            ["team_identity_changed"],
+        )
+
+    def test_scorecard_consistency_accepts_forward_progress(self):
+        previous = {"teams": [
+            {"team_name": "Bangladesh", "score": "120/3", "overs": "14.2", "wickets": 3},
+        ]}
+        incoming = {"teams": [
+            {"team_name": "Bangladesh", "score": "125/4", "overs": "15.1", "wickets": 4},
+        ]}
+        self.assertEqual(compare_scorecard_consistency(previous, incoming), [])
+
+    def test_sync_holds_regressed_provider_score_and_records_quality_alert(self):
+        import asyncio
+        from app import live_scores
+
+        previous = {
+            "venue": "National Stadium",
+            "summary": "Earlier trusted score",
+            "teams": [{"team_name": "Bangladesh", "score": "120/3", "overs": "14.2", "wickets": 3}],
+            "statistics": [],
+            "source": "Trusted Score Provider",
+        }
+        store_live_scorecard("live-1", previous, self.db_path)
+
+        class FakeResponse:
+            status_code = 200
+            content = b'{}'
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {
+                    "match_id": "live-1", "status": "live", "source": "Trusted Score Provider",
+                    "teams": [{"team_name": "Bangladesh", "score": "110/2", "overs": "13.0", "wickets": 2}],
+                    "statistics": [],
+                }
+
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def get(self, *args, **kwargs):
+                return FakeResponse()
+
+        with patch("app.live_scores.load_provider_config", return_value={
+            "url": "https://scores.example/api/live", "enabled": True, "token": "",
+        }), patch("app.live_scores.httpx.AsyncClient", return_value=FakeClient()):
+            result = asyncio.run(live_scores.sync_live_scores())
+
+        self.assertEqual(result["quality_warnings"], 1)
+        self.assertEqual(result["health"], "degraded")
+        with main.connect() as db:
+            row = db.execute(
+                "SELECT teams_json FROM match_details WHERE match_id='live-1'"
+            ).fetchone()
+            status = db.execute(
+                "SELECT value FROM settings WHERE key='live_score_provider_quality_status'"
+            ).fetchone()
+        self.assertEqual(json.loads(row["teams_json"])[0]["score"], "120/3")
+        quality = json.loads(status["value"])
+        self.assertIn("score_regressed", quality["recent_mismatches"][-1]["flags"])
 
     def test_normalizes_exact_live_match_payload(self):
         result = normalize_live_score_payload(self.payload(), "live-1")
