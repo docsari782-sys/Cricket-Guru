@@ -17,7 +17,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from .media_probe import probe_http_media
-from .telegram import build_reliability_alert_message, send_telegram_message, telegram_status
+from .telegram import (build_recovery_notification_message, build_reliability_alert_message, send_telegram_message, telegram_status)
 from .source_intelligence import (
     annotate_failover_candidate,
     build_priority_proposal,
@@ -167,6 +167,41 @@ def ensure_feedback_schema(db):
         ON telegram_notification_outbox(sent_at, next_attempt_at)
     """)
 
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS telegram_recovery_outbox (
+          outbox_id INTEGER PRIMARY KEY AUTOINCREMENT,
+          event_key TEXT NOT NULL UNIQUE,
+          match_id TEXT NOT NULL,
+          source_id TEXT NOT NULL,
+          event_type TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          next_attempt_at TEXT NOT NULL,
+          sent_at TEXT,
+          last_error TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        )
+    """)
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_telegram_recovery_pending
+        ON telegram_recovery_outbox(sent_at,next_attempt_at)
+    """)
+
+
+
+def queue_recovery_notification(db, event_key: str, match_id: str, source_id: str,
+                                event_type: str, payload: dict, stamp: str) -> bool:
+    """Queue a deduplicated, URL-free recovery notice for the Telegram worker."""
+    if event_type not in {"probe_recovered", "player_backup_switch"}:
+        return False
+    cursor = db.execute("""
+        INSERT OR IGNORE INTO telegram_recovery_outbox
+          (event_key,match_id,source_id,event_type,payload_json,attempts,
+           next_attempt_at,created_at)
+        VALUES(?,?,?,?,?,0,?,?)
+    """, (event_key, match_id, source_id, event_type,
+          json.dumps(payload, ensure_ascii=False), stamp, stamp))
+    return cursor.rowcount == 1
 
 def admin(authorization):
     if not ADMIN_TOKEN:
@@ -531,10 +566,59 @@ def dispatch_pending_telegram_notifications(limit: int = 5) -> dict:
                 WHERE outbox_id=? AND sent_at IS NULL
             """, (attempts, next_attempt, reason, row["outbox_id"]))
         failed += 1
+    recovery = dispatch_pending_telegram_recovery_notifications(limit=limit)
     return {
         "telegram_notifications_pending": len(pending) - sent,
         "telegram_notifications_sent": sent,
         "telegram_send_failures": failed,
+        **recovery,
+    }
+
+
+def dispatch_pending_telegram_recovery_notifications(limit: int = 5) -> dict:
+    """Deliver recovery notices with the same bounded retry policy as alerts."""
+    stamp = now()
+    status = telegram_status()
+    if not status["configured"] or not status["enabled"]:
+        return {"telegram_recovery_pending": 0, "telegram_recovery_sent": 0,
+                "telegram_recovery_failures": 0}
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        pending = db.execute("""
+            SELECT outbox_id,payload_json,attempts FROM telegram_recovery_outbox
+            WHERE sent_at IS NULL AND next_attempt_at<=?
+            ORDER BY outbox_id LIMIT ?
+        """, (stamp, min(max(limit, 1), 100))).fetchall()
+    sent = failed = 0
+    for row in pending:
+        try:
+            payload = json.loads(row["payload_json"])
+            result = send_telegram_message(build_recovery_notification_message(payload))
+        except (ValueError, TypeError):
+            result = {"sent": False, "reason": "invalid_recovery_payload"}
+        if result.get("sent"):
+            with db_connect() as db:
+                db.execute("""
+                    UPDATE telegram_recovery_outbox SET sent_at=?,last_error=''
+                    WHERE outbox_id=? AND sent_at IS NULL
+                """, (now(), row["outbox_id"]))
+            sent += 1
+            continue
+        attempts = int(row["attempts"] or 0) + 1
+        delay = min(3600, 60 * (2 ** min(attempts - 1, 6)))
+        next_attempt = (datetime.now(timezone.utc) + timedelta(seconds=delay)).isoformat()
+        reason = str(result.get("reason", "telegram_send_failed"))[:120]
+        with db_connect() as db:
+            db.execute("""
+                UPDATE telegram_recovery_outbox
+                SET attempts=?,next_attempt_at=?,last_error=?
+                WHERE outbox_id=? AND sent_at IS NULL
+            """, (attempts, next_attempt, reason, row["outbox_id"]))
+        failed += 1
+    return {
+        "telegram_recovery_pending": len(pending) - sent,
+        "telegram_recovery_sent": sent,
+        "telegram_recovery_failures": failed,
     }
 
 
@@ -792,6 +876,25 @@ def playback_runtime_event(match_id: str, source_id: str, payload: PlaybackRunti
             DELETE FROM playback_runtime_events
             WHERE id NOT IN (SELECT id FROM playback_runtime_events ORDER BY id DESC LIMIT 5000)
         """)
+        if payload.event == "source_switch_success":
+            match = db.execute("SELECT title,status FROM matches WHERE id=?", (match_id,)).fetchone()
+            source = db.execute("SELECT label FROM stream_sources WHERE match_id=? AND source_id=?",
+                                (match_id, source_id)).fetchone()
+            if match and match["status"] == "live" and source:
+                bucket = int(datetime.now(timezone.utc).timestamp() // 600)
+                queue_recovery_notification(
+                    db, f"player_backup_switch:{match_id}:{source_id}:{bucket}",
+                    match_id, source_id, "player_backup_switch",
+                    {
+                        "event_type": "player_backup_switch",
+                        "match_id": match_id,
+                        "match_title": match["title"],
+                        "source_id": source_id,
+                        "source_label": source["label"],
+                        "title": "Player successfully switched to a backup source",
+                        "details": "This notice is deduplicated per match/source in a 10-minute window.",
+                    }, stamp,
+                )
     return {"ok": True, "accepted": True}
 
 
@@ -1587,7 +1690,7 @@ async def check_live_sources():
     with db_connect() as db:
         ensure_feedback_schema(db)
         rows = db.execute("""
-            SELECT s.match_id,s.source_id,s.url
+            SELECT s.match_id,s.source_id,s.url,s.label,m.title AS match_title
             FROM stream_sources s JOIN matches m ON m.id=s.match_id
             WHERE m.status='live' AND s.enabled=1
             ORDER BY s.priority LIMIT 200
@@ -1621,6 +1724,21 @@ async def check_live_sources():
                         VALUES(?,?,?,?,?,?)
                     """, (row["match_id"], row["source_id"], old_health, health,
                           error or ("probe_recovered" if health == "healthy" else "probe_failed"), stamp))
+                    if old_health in {"degraded", "unhealthy"} and health == "healthy":
+                        queue_recovery_notification(
+                            db,
+                            f"probe_recovered:{row['match_id']}:{row['source_id']}:{stamp}",
+                            row["match_id"], row["source_id"], "probe_recovered",
+                            {
+                                "event_type": "probe_recovered",
+                                "match_id": row["match_id"],
+                                "match_title": row["match_title"],
+                                "source_id": row["source_id"],
+                                "source_label": row["label"],
+                                "title": "Previously unhealthy source is healthy again",
+                                "details": f"Previous state: {old_health}; current state: healthy. The server probe succeeded.",
+                            }, stamp,
+                        )
                 db.execute("""
                     DELETE FROM stream_health_events
                     WHERE id NOT IN (SELECT id FROM stream_health_events ORDER BY id DESC LIMIT 5000)
