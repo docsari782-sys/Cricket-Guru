@@ -58,17 +58,23 @@ def _record(request_id: str, outcome: str) -> None:
         db.execute("DELETE FROM ai_gateway_audit WHERE created_at < ?", (now - 12 * 60 * 60,))
 
 
-def _rate_limit() -> None:
+def _reserve_request(request_id: str) -> None:
     now = time.time()
+    limit = max(1, min(int(os.getenv("CRICFY_AI_REQUESTS_PER_MINUTE", "10")), 30))
     with _db() as db:
+        db.execute("BEGIN IMMEDIATE")
         db.execute("DELETE FROM ai_gateway_audit WHERE created_at < ?", (now - 12 * 60 * 60,))
         count = db.execute(
             "SELECT COUNT(*) FROM ai_gateway_audit WHERE created_at >= ?",
             (now - 60,),
         ).fetchone()[0]
-    limit = max(1, min(int(os.getenv("CRICFY_AI_REQUESTS_PER_MINUTE", "10")), 30))
-    if count >= limit:
-        raise HTTPException(status_code=429, detail="AI request rate limit reached; try again shortly")
+        if count >= limit:
+            raise HTTPException(status_code=429, detail="AI request rate limit reached; try again shortly")
+        # Reserve the slot before contacting the provider to prevent concurrent bursts.
+        db.execute(
+            "INSERT INTO ai_gateway_audit(request_id,outcome,created_at) VALUES(?,?,?)",
+            (request_id, "pending", now),
+        )
 
 
 def _extract_text(payload: dict[str, Any]) -> str:
@@ -109,10 +115,9 @@ async def ask_ai(
     require_owner_access(authorization)
     if not _enabled():
         raise HTTPException(status_code=503, detail="OpenAI API is not configured on the server")
-    _rate_limit()
-
     api_key = os.getenv("OPENAI_API_KEY", "").strip()
     request_id = str(uuid.uuid4())
+    _reserve_request(request_id)
     instructions = (
         "You are the read-only CRICFY TV operations assistant. "
         "Give concise, evidence-aware technical advice. "
