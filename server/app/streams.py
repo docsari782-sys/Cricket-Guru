@@ -127,6 +127,28 @@ def ensure_feedback_schema(db):
         CREATE INDEX IF NOT EXISTS idx_stream_priority_proposals_match
         ON stream_priority_proposals(match_id, created_at DESC)
     """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS stream_reliability_alerts (
+          alert_id TEXT PRIMARY KEY,
+          dedupe_key TEXT NOT NULL UNIQUE,
+          match_id TEXT NOT NULL,
+          source_id TEXT NOT NULL,
+          alert_type TEXT NOT NULL,
+          severity TEXT NOT NULL,
+          title TEXT NOT NULL,
+          details_json TEXT NOT NULL DEFAULT '{}',
+          recommendations_json TEXT NOT NULL DEFAULT '[]',
+          status TEXT NOT NULL DEFAULT 'open',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          acknowledged_at TEXT,
+          resolved_at TEXT
+        )
+    """)
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_stream_reliability_alerts_status
+        ON stream_reliability_alerts(status, updated_at DESC)
+    """)
 
 
 def admin(authorization):
@@ -277,6 +299,217 @@ def enrich_source(db, match_id: str, row, history_index=None):
     # This score is advisory only: it never mutates stored priority,
     # approval, enabled state, or server probe health.
     return item
+
+
+def check_stream_reliability_alerts() -> dict:
+    """Create or resolve advisory alerts from live source health and Player evidence."""
+    stamp = now()
+    freshness_cutoff = (datetime.now(timezone.utc) - timedelta(seconds=180)).isoformat()
+    feedback_cutoff = (datetime.now(timezone.utc) - timedelta(minutes=15)).isoformat()
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        sources = db.execute("""
+            SELECT s.match_id,s.source_id,s.label,s.health,s.consecutive_failures,
+                   s.checked_at,s.last_error
+            FROM stream_sources s
+            JOIN matches m ON m.id=s.match_id
+            WHERE m.status='live' AND s.enabled=1
+            ORDER BY s.match_id,s.priority LIMIT 500
+        """).fetchall()
+        created_or_updated = 0
+        resolved = 0
+        for source in sources:
+            match_id = str(source["match_id"])
+            source_id = str(source["source_id"])
+            health = str(source["health"] or "pending")
+            feedback = db.execute("""
+                SELECT COUNT(*) AS samples,
+                  SUM(CASE WHEN event IN ('failed','stalled') THEN 1 ELSE 0 END) AS failures
+                FROM playback_feedback
+                WHERE match_id=? AND source_id=? AND created_at>=?
+            """, (match_id, source_id, feedback_cutoff)).fetchone()
+            runtime = db.execute("""
+                SELECT
+                  SUM(CASE WHEN event='buffering_start' THEN 1 ELSE 0 END) AS buffering,
+                  SUM(CASE WHEN event='source_switch_start' THEN 1 ELSE 0 END) AS switch_started,
+                  SUM(CASE WHEN event='source_switch_failure' THEN 1 ELSE 0 END) AS switch_failed,
+                  SUM(CASE WHEN event='retry_exhausted' THEN 1 ELSE 0 END) AS retry_exhausted
+                FROM playback_runtime_events
+                WHERE match_id=? AND source_id=? AND created_at>=?
+            """, (match_id, source_id, feedback_cutoff)).fetchone()
+            samples = int(feedback["samples"] or 0)
+            failures = int(feedback["failures"] or 0)
+            buffering = int(runtime["buffering"] or 0)
+            switch_started = int(runtime["switch_started"] or 0)
+            switch_failed = int(runtime["switch_failed"] or 0)
+            retry_exhausted = int(runtime["retry_exhausted"] or 0)
+            active = {}
+
+            if health == "unhealthy":
+                active["probe_unhealthy"] = (
+                    "critical", "Source probe reports unhealthy",
+                    f"Server probe marked this source unhealthy after {int(source['consecutive_failures'] or 0)} consecutive failures. Last error: {source['last_error'] or 'not provided'}",
+                )
+            elif health == "degraded":
+                active["probe_degraded"] = (
+                    "warning", "Source probe reports degraded",
+                    f"Server probe recorded {int(source['consecutive_failures'] or 0)} consecutive failure(s). Last error: {source['last_error'] or 'not provided'}",
+                )
+
+            if samples >= 5 and failures >= 4 and failures / samples >= 0.6:
+                active["viewer_failure_rate"] = (
+                    "warning", "Repeated viewer playback failures",
+                    f"{failures} failed/stalled reports from {samples} feedback events in the last 15 minutes. Viewer reports are advisory, not probe truth.",
+                )
+            if retry_exhausted >= 2:
+                active["retry_exhaustion"] = (
+                    "critical", "Player repeatedly exhausted retries",
+                    f"Player reported {retry_exhausted} exhausted retry event(s) in the last 15 minutes.",
+                )
+            if switch_started >= 4 and switch_failed / max(1, switch_started) >= 0.5:
+                active["switch_failure_rate"] = (
+                    "warning", "Repeated backup switch setup failures",
+                    f"{switch_failed} failed switch setup event(s) across {switch_started} attempts in the last 15 minutes.",
+                )
+            if buffering >= 5:
+                active["repeated_buffering"] = (
+                    "warning", "Repeated playback buffering",
+                    f"Player reported {buffering} buffering start event(s) in the last 15 minutes.",
+                )
+
+            backups = db.execute("""
+                SELECT source_id,label,health,checked_at,priority
+                FROM stream_sources
+                WHERE match_id=? AND source_id!=? AND approved=1 AND enabled=1
+                  AND health='healthy' AND checked_at IS NOT NULL AND checked_at>=?
+                ORDER BY priority ASC LIMIT 5
+            """, (match_id, source_id, freshness_cutoff)).fetchall()
+            recommendations = [{
+                "source_id": row["source_id"],
+                "label": row["label"],
+                "health": row["health"],
+                "checked_at": row["checked_at"],
+                "priority": row["priority"],
+                "reason": "Same-match source is approved, enabled, healthy, and recently probed",
+            } for row in backups]
+
+            for alert_type, (severity, title, details) in active.items():
+                dedupe_key = f"{match_id}:{source_id}:{alert_type}"
+                db.execute("""
+                    INSERT INTO stream_reliability_alerts
+                      (alert_id,dedupe_key,match_id,source_id,alert_type,severity,title,
+                       details_json,recommendations_json,status,created_at,updated_at)
+                    VALUES(?,?,?,?,?,?,?,?,?,'open',?,?)
+                    ON CONFLICT(dedupe_key) DO UPDATE SET
+                      severity=excluded.severity,title=excluded.title,
+                      details_json=excluded.details_json,
+                      recommendations_json=excluded.recommendations_json,
+                      status=CASE WHEN stream_reliability_alerts.status='resolved'
+                                  THEN 'open' ELSE stream_reliability_alerts.status END,
+                      acknowledged_at=CASE WHEN stream_reliability_alerts.status='resolved'
+                                            THEN NULL ELSE stream_reliability_alerts.acknowledged_at END,
+                      resolved_at=NULL,updated_at=excluded.updated_at
+                """, (
+                    uuid.uuid4().hex, dedupe_key, match_id, source_id, alert_type,
+                    severity, title, json.dumps({"message": details, "feedback_samples": samples,
+                    "feedback_failures": failures, "buffering_events": buffering,
+                    "switch_attempts": switch_started, "switch_failures": switch_failed,
+                    "retry_exhausted": retry_exhausted}, ensure_ascii=False),
+                    json.dumps(recommendations, ensure_ascii=False), stamp, stamp,
+                ))
+                created_or_updated += 1
+
+            existing = db.execute("""
+                SELECT alert_id,alert_type FROM stream_reliability_alerts
+                WHERE match_id=? AND source_id=? AND status IN ('open','acknowledged')
+            """, (match_id, source_id)).fetchall()
+            for old in existing:
+                if old["alert_type"] not in active:
+                    db.execute("""
+                        UPDATE stream_reliability_alerts
+                        SET status='resolved',resolved_at=?,updated_at=?
+                        WHERE alert_id=? AND status IN ('open','acknowledged')
+                    """, (stamp, stamp, old["alert_id"]))
+                    resolved += 1
+
+        # If a match is no longer live or a source has been disabled/deleted,
+        # close its outstanding alert rather than leaving a stale warning open.
+        db.execute("""
+            UPDATE stream_reliability_alerts
+            SET status='resolved',resolved_at=?,updated_at=?
+            WHERE status IN ('open','acknowledged')
+              AND NOT EXISTS (
+                SELECT 1 FROM stream_sources s JOIN matches m ON m.id=s.match_id
+                WHERE s.match_id=stream_reliability_alerts.match_id
+                  AND s.source_id=stream_reliability_alerts.source_id
+                  AND s.enabled=1 AND m.status='live'
+              )
+        """, (stamp, stamp))
+    return {"checked_sources": len(sources), "alerts_created_or_updated": created_or_updated,
+            "alerts_resolved": resolved, "checked_at": stamp}
+
+
+@router.post("/v1/streams/reliability-alerts/check")
+def check_reliability_alerts_now(authorization: str | None = Header(default=None)):
+    admin(authorization)
+    return check_stream_reliability_alerts()
+
+
+@router.get("/v1/streams/reliability-alerts")
+def list_reliability_alerts(
+    status: str = "open",
+    limit: int = 100,
+    authorization: str | None = Header(default=None),
+):
+    admin(authorization)
+    if status not in {"open", "acknowledged", "resolved", "all"}:
+        raise HTTPException(422, detail="status must be open, acknowledged, resolved, or all")
+    limit = min(max(limit, 1), 200)
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        if status == "all":
+            rows = db.execute("""
+                SELECT * FROM stream_reliability_alerts
+                ORDER BY updated_at DESC LIMIT ?
+            """, (limit,)).fetchall()
+        else:
+            rows = db.execute("""
+                SELECT * FROM stream_reliability_alerts WHERE status=?
+                ORDER BY severity DESC,updated_at DESC LIMIT ?
+            """, (status, limit)).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["details"] = json.loads(item.pop("details_json") or "{}")
+        item["recommendations"] = json.loads(item.pop("recommendations_json") or "[]")
+        result.append(item)
+    return {"alerts": result, "count": len(result), "status_filter": status}
+
+
+@router.post("/v1/streams/reliability-alerts/{alert_id}/acknowledge")
+def acknowledge_reliability_alert(
+    alert_id: str,
+    authorization: str | None = Header(default=None),
+):
+    admin(authorization)
+    stamp = now()
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        cursor = db.execute("""
+            UPDATE stream_reliability_alerts
+            SET status='acknowledged',acknowledged_at=?,updated_at=?
+            WHERE alert_id=? AND status='open'
+        """, (stamp, stamp, alert_id))
+        if cursor.rowcount == 0:
+            row = db.execute(
+                "SELECT status FROM stream_reliability_alerts WHERE alert_id=?",
+                (alert_id,),
+            ).fetchone()
+            if row is None:
+                raise HTTPException(404, detail="Alert not found")
+            if row["status"] != "acknowledged":
+                raise HTTPException(409, detail=f"Alert is already {row['status']}")
+    return {"ok": True, "alert_id": alert_id, "status": "acknowledged"}
 
 
 @router.post("/v1/matches/{match_id}/streams")
