@@ -371,6 +371,8 @@ async def ai_developer_mcp_runtime(request: Request):
     if not isinstance(request, Request):
         raise HTTPException(status_code=400, detail="Invalid MCP request")
     authorization = request.headers.get("authorization")
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="AI Developer bearer credential required")
     # MCP initialize and every subsequent tool request require a live AI session.
     session = None
     try:
@@ -382,7 +384,12 @@ async def ai_developer_mcp_runtime(request: Request):
             raise
 
     try:
-        payload = await request.json()
+        raw_body = await request.body()
+        if len(raw_body) > 65536:
+            raise HTTPException(status_code=413, detail="MCP request exceeds the 64 KiB limit")
+        payload = json.loads(raw_body)
+    except HTTPException:
+        raise
     except Exception:
         return JSONResponse(_mcp_jsonrpc(None, error={"code": -32700, "message": "Parse error"}), status_code=400)
     if not isinstance(payload, dict) or payload.get("jsonrpc") != "2.0" or not isinstance(payload.get("method"), str):
