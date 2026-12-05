@@ -1658,6 +1658,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final phaseDurations = workerHealth['phase_durations_ms'] is Map
         ? workerHealth['phase_durations_ms'] as Map
         : const <dynamic, dynamic>{};
+    final cyclePhaseDuration = workerHealth['last_cycle_phase_duration_ms'];
+    final cycleUnaccounted = workerHealth['last_cycle_unaccounted_ms'];
+    final cycleTimingAnomaly = workerHealth['last_cycle_timing_anomaly'] == true;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
@@ -1721,6 +1724,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           _buildServerRow('Current / Last Cycle Started',
               _formatEventTime(status?['cycle_started_at']), Colors.white70),
           _buildServerRow('Last Cycle Duration', duration == null ? '—' : '${duration}ms', Colors.white70),
+          _buildServerRow('Cycle Phase Time',
+              cyclePhaseDuration == null ? '—' : '${cyclePhaseDuration}ms', Colors.white70),
+          _buildServerRow('Unaccounted Cycle Time',
+              cycleUnaccounted == null ? '—' : '${cycleUnaccounted}ms',
+              cycleTimingAnomaly ? Colors.orangeAccent : Colors.white70),
+          if (cycleTimingAnomaly)
+            const Text('Worker cycle timing anomaly detected. Check recent server events.',
+                style: TextStyle(color: Colors.orangeAccent, fontSize: 11)),
           _buildServerRow('Last Cycle Age', age == null ? '—' : '${age}s ago', Colors.white70),
           _buildServerRow('Pending Match Verification',
               (status?['finished_waiting_for_verification'] ?? '—').toString(), Colors.orangeAccent),
