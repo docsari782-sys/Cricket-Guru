@@ -634,6 +634,158 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     link.dispose();
   }
 
+  Future<void> _showLiveScoreProviderEditor() async {
+    if (_streamAdminToken.isEmpty) {
+      _showSnackBar('Connect to the server before configuring the score provider.', Colors.orange);
+      return;
+    }
+    final endpoint = TextEditingController();
+    final token = TextEditingController();
+    bool enabled = false;
+    bool busy = true;
+    bool loadStarted = false;
+    bool tokenConfigured = false;
+    bool encryptionReady = false;
+    String? errorText;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          Future<void> load() async {
+            try {
+              final config = await StreamSourceService.fetchLiveScoreProviderConfig(
+                adminToken: _streamAdminToken,
+              );
+              endpoint.text = (config['endpoint_url'] ?? '').toString();
+              setDialogState(() {
+                enabled = config['enabled'] == true;
+                tokenConfigured = config['token_configured'] == true;
+                encryptionReady = config['encryption_ready'] == true;
+                busy = false;
+              });
+            } catch (error) {
+              setDialogState(() { busy = false; errorText = error.toString(); });
+            }
+          }
+          if (!loadStarted) {
+            loadStarted = true;
+            load();
+          }
+          return AlertDialog(
+            backgroundColor: const Color(0xFF1c222d),
+            title: const Text('Live Score Provider',
+              style: TextStyle(color: Colors.amber)),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  if (errorText != null)
+                    Text(errorText!, style: const TextStyle(color: Colors.redAccent)),
+                  TextField(
+                    controller: endpoint,
+                    enabled: !busy,
+                    style: const TextStyle(color: Colors.white),
+                    keyboardType: TextInputType.url,
+                    decoration: const InputDecoration(
+                      labelText: 'Provider HTTPS API endpoint',
+                      hintText: 'https://api.provider.example/live-score',
+                      labelStyle: TextStyle(color: Colors.white70),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: token,
+                    enabled: !busy,
+                    obscureText: true,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: InputDecoration(
+                      labelText: tokenConfigured
+                          ? 'Access token (blank keeps saved token)'
+                          : 'Provider access token',
+                      labelStyle: const TextStyle(color: Colors.white70),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Saved token: ${tokenConfigured ? 'configured (hidden)' : 'not configured'}',
+                      style: const TextStyle(color: Colors.white60, fontSize: 12),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Server encryption: ${encryptionReady ? 'ready' : 'not configured'}',
+                      style: TextStyle(
+                        color: encryptionReady ? Colors.greenAccent : Colors.orangeAccent,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Enable automatic score polling',
+                      style: TextStyle(color: Colors.white)),
+                    subtitle: const Text('Only the configured HTTPS provider is polled.',
+                      style: TextStyle(color: Colors.white54, fontSize: 11)),
+                    value: enabled,
+                    activeColor: Colors.amber,
+                    onChanged: busy ? null : (value) =>
+                      setDialogState(() => enabled = value),
+                  ),
+                  const Text(
+                    'The access token is sent to the server once and stored encrypted. It is never returned to this screen or included in the APK.',
+                    style: TextStyle(color: Colors.white54, fontSize: 11),
+                  ),
+                ]),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: busy ? null : () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: busy ? null : () async {
+                  setDialogState(() { busy = true; errorText = null; });
+                  try {
+                    final result = await StreamSourceService.updateLiveScoreProviderConfig(
+                      adminToken: _streamAdminToken,
+                      endpointUrl: endpoint.text,
+                      enabled: enabled,
+                      accessToken: token.text,
+                    );
+                    if (dialogContext.mounted) Navigator.pop(dialogContext);
+                    if (mounted) {
+                      final active = result['enabled'] == true;
+                      _showSnackBar(
+                        active ? 'Live Score Provider saved and enabled.' :
+                          'Live Score Provider settings saved (disabled).',
+                        Colors.green,
+                      );
+                    }
+                  } catch (error) {
+                    setDialogState(() { busy = false; errorText = error.toString(); });
+                  }
+                },
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
+                child: Text(busy ? 'Working...' : 'Save',
+                  style: const TextStyle(color: Colors.black)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    endpoint.dispose();
+    token.dispose();
+  }
+
   Future<void> _showAppConfigEditor() async {
     if (_streamAdminToken.isEmpty) {
       _showSnackBar('Connect to the server before editing app configuration.', Colors.orange);
@@ -3435,6 +3587,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     ],
                   ),
                   const Divider(color: Colors.white10, height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _showLiveScoreProviderEditor,
+                      icon: const Icon(Icons.scoreboard, color: Colors.lightGreenAccent),
+                      label: const Text('Live Score Provider Configuration',
+                        style: TextStyle(color: Colors.lightGreenAccent)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
