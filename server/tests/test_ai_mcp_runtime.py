@@ -106,5 +106,75 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
         self.assertEqual(denied.status_code, 401)
 
 
+    def test_owner_can_approve_proposal_without_executing_changes(self):
+        grant = self._grant(["change_proposals"])
+        headers = {"Authorization": "Bearer " + grant["credential"]}
+        created = self.client.post(
+            "/v1/ai/developer-access/mcp",
+            headers=headers,
+            json={
+                "jsonrpc": "2.0", "id": 11, "method": "tools/call",
+                "params": {
+                    "name": "submit_change_proposal",
+                    "arguments": {
+                        "title": "Review admin navigation",
+                        "description": "Review the admin navigation structure for clarity and accessibility.",
+                        "affected_area": "admin_app",
+                        "risk": "low",
+                    },
+                },
+            },
+        ).json()["result"]["structuredContent"]
+        reviewed = self.client.post(
+            f"/v1/ai/developer-access/proposals/{created['proposal_id']}/review",
+            headers=self.owner,
+            json={"decision": "approve_for_implementation", "reason": "Reviewed by Owner"},
+        )
+        self.assertEqual(reviewed.status_code, 200)
+        self.assertEqual(reviewed.json()["status"], "owner_approved_for_implementation")
+        self.assertFalse(reviewed.json()["executed"])
+        proposals = self.client.get(
+            "/v1/ai/developer-access/proposals", headers=self.owner
+        ).json()["proposals"]
+        self.assertEqual(proposals[0]["status"], "owner_approved_for_implementation")
+
+    def test_proposal_review_is_owner_only_and_cannot_be_repeated(self):
+        grant = self._grant(["change_proposals"])
+        headers = {"Authorization": "Bearer " + grant["credential"]}
+        created = self.client.post(
+            "/v1/ai/developer-access/mcp",
+            headers=headers,
+            json={
+                "jsonrpc": "2.0", "id": 12, "method": "tools/call",
+                "params": {
+                    "name": "submit_change_proposal",
+                    "arguments": {
+                        "title": "Review backend logging",
+                        "description": "Review backend logging for unnecessary sensitive information.",
+                        "affected_area": "backend",
+                        "risk": "medium",
+                    },
+                },
+            },
+        ).json()["result"]["structuredContent"]
+        url = f"/v1/ai/developer-access/proposals/{created['proposal_id']}/review"
+        denied = self.client.post(
+            url,
+            headers={"Authorization": "Bearer " + grant["credential"]},
+            json={"decision": "reject", "reason": "AI cannot approve its own proposal"},
+        )
+        self.assertEqual(denied.status_code, 401)
+        first = self.client.post(
+            url, headers=self.owner,
+            json={"decision": "reject", "reason": "Not accepted by Owner"},
+        )
+        self.assertEqual(first.status_code, 200)
+        repeated = self.client.post(
+            url, headers=self.owner,
+            json={"decision": "approve_for_implementation", "reason": "Trying to change decision"},
+        )
+        self.assertEqual(repeated.status_code, 409)
+
+
 if __name__ == "__main__":
     unittest.main()
