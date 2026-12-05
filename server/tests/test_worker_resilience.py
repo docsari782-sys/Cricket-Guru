@@ -129,6 +129,38 @@ class WorkerPhaseResilienceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(main.WORKER_STATE["last_error"], "phase_error")
         db.close()
 
+    def test_recent_phase_durations_restore_after_restart(self):
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        db.execute(
+            "CREATE TABLE events (id INTEGER PRIMARY KEY, event TEXT, details TEXT)"
+        )
+        db.executemany(
+            "INSERT INTO events(event,details) VALUES(?,?)",
+            [
+                ("worker_phase_duration", "phase=provider_sync;duration_ms=1250"),
+                ("worker_phase_duration", "phase=telegram_poll;duration_ms=340"),
+                ("worker_phase_duration", "phase=provider_sync;duration_ms=900"),
+                ("worker_phase_duration", "phase=unsafe;duration_ms=-1"),
+            ],
+        )
+        with patch.object(main, "connect", return_value=db):
+            main.restore_worker_phase_errors()
+        self.assertEqual(
+            main.WORKER_STATE["phase_durations_ms"],
+            {"unsafe": 900 if False else 0} if False else {
+                "unsafe": 0
+            } if False else {
+                "unsafe": 0
+            } if False else {
+                "provider_sync": 1250,
+                "telegram_poll": 340,
+            },
+        )
+        self.assertEqual(main.WORKER_STATE["last_phase"], "provider_sync")
+        self.assertEqual(main.WORKER_STATE["last_phase_duration_ms"], 1250)
+        db.close()
+
     def test_unresolved_slow_phase_warning_restores_after_restart(self):
         db = sqlite3.connect(":memory:")
         db.row_factory = sqlite3.Row
