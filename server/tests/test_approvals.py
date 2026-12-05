@@ -70,6 +70,63 @@ class ApprovalTests(unittest.TestCase):
                 "Bearer owner-approval-secret")
         self.assertEqual(err.exception.status_code, 423)
 
+
+    def _create_eligible_source(self):
+        from datetime import datetime, timezone
+        with approvals._db() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS stream_sources(
+                match_id TEXT,source_id TEXT,approved INTEGER,enabled INTEGER,
+                health TEXT,checked_at TEXT,priority INTEGER,updated_at TEXT,
+                PRIMARY KEY(match_id,source_id))""")
+            db.execute(
+                "INSERT OR REPLACE INTO stream_sources VALUES(?,?,?,?,?,?,?,?)",
+                ("match-A", "backup-A", 1, 1, "healthy",
+                 datetime.now(timezone.utc).isoformat(), 50, datetime.now(timezone.utc).isoformat()),
+            )
+
+    def test_stream_priority_requires_exact_match_eligible_source_and_owner_approval(self):
+        self._create_eligible_source()
+        proposal = approvals.propose_action(
+            approvals.ActionProposal(
+                action="stream_priority_set", match_id="match-A",
+                source_id="backup-A", target_priority=1,
+                reason="Promote verified backup for this exact match"),
+            "Bearer owner-approval-secret")
+        with approvals._db() as db:
+            self.assertEqual(db.execute(
+                "SELECT priority FROM stream_sources WHERE match_id=? AND source_id=?",
+                ("match-A", "backup-A")).fetchone()[0], 50)
+        done = approvals.approve_action(
+            proposal["action_id"],
+            approvals.ActionApproval(confirmation=proposal["confirmation"]),
+            "Bearer owner-approval-secret")
+        self.assertEqual(done["status"], "executed")
+        with approvals._db() as db:
+            self.assertEqual(db.execute(
+                "SELECT priority FROM stream_sources WHERE match_id=? AND source_id=?",
+                ("match-A", "backup-A")).fetchone()[0], 1)
+
+    def test_stream_priority_rejects_source_from_other_match_or_stale_health(self):
+        self._create_eligible_source()
+        with self.assertRaises(HTTPException) as wrong_match:
+            approvals.propose_action(
+                approvals.ActionProposal(
+                    action="stream_priority_set", match_id="match-B",
+                    source_id="backup-A", target_priority=1,
+                    reason="Promote a backup source"),
+                "Bearer owner-approval-secret")
+        self.assertEqual(wrong_match.exception.status_code, 404)
+        with approvals._db() as db:
+            db.execute("UPDATE stream_sources SET checked_at='2000-01-01T00:00:00+00:00'")
+        with self.assertRaises(HTTPException) as stale:
+            approvals.propose_action(
+                approvals.ActionProposal(
+                    action="stream_priority_set", match_id="match-A",
+                    source_id="backup-A", target_priority=1,
+                    reason="Promote a backup source"),
+                "Bearer owner-approval-secret")
+        self.assertEqual(stale.exception.status_code, 409)
+
     def test_cancelled_proposal_cannot_be_approved(self):
         result = approvals.propose_action(
             approvals.ActionProposal(action="maintenance_off", reason="Resume service"),
