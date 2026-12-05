@@ -340,3 +340,16 @@ The Player now sends best-effort lifecycle events to the exact-match endpoint:
 Admins can load `GET /v1/matches/{match_id}/streams/runtime-timeline?limit=100` with Bearer authentication (limit 1–500). The Main Admin Panel's Match Stream Sources dialog includes **View Player Runtime Timeline**, showing timestamps, event type, source ID, optional duration, and detail code for the selected exact match.
 
 The Flutter Player sends these reports asynchronously for registered live-match stream sources; Channel Directory playback is deliberately excluded because it uses a separate channel registry/API. Telemetry errors are swallowed and cannot block playback. Events are best-effort and can be missing when the app is killed, the device is offline, or the source is not registered in the server. The timeline is operational diagnostics, not a complete trace, unique-viewer analytics, or proof that playback recovered. It does not measure decoder frame continuity or guarantee a seamless switch.
+
+
+## Player Recovery Performance Dashboard
+
+The authenticated endpoint `GET /v1/streams/recovery-performance?hours=24` aggregates Player runtime events and playback feedback for a selectable 1–168 hour window. The Main Admin Panel exposes this as **Player Recovery Performance** beside the existing Stream Analytics action.
+
+The report includes:
+- Buffering starts, source-switch attempts/successes/failures, source-switch success percentage, quality fallbacks, scheduled retries, exhausted retries, and reported network recoveries.
+- Average source-switch duration only when a client supplies a duration value; the current Player integration does not yet measure a reliable end-to-end switch duration, so this field may remain unavailable.
+- Started/stalled/failed/recovered playback feedback totals.
+- Up to 50 match/source rows and up to 168 hourly buckets.
+
+The source-switch success percentage is the ratio of reported successful source-switch setup events to reported switch-start events in the selected window. It is an event ratio, not proof of sustained decoder playback or seamless continuity. Runtime reports are best-effort and can be absent while offline or when the app is terminated, so metrics may undercount. These analytics are diagnostic only and do not change source health, approval, enablement, or priority.
