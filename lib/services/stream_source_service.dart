@@ -26,6 +26,34 @@ class StreamSourceService {
     );
   }
 
+  static Future<List<Map<String, dynamic>>> fetchMatches({int limit = 100}) async {
+    if (limit < 1 || limit > 200) {
+      throw ArgumentError.value(limit, 'limit', 'Must be between 1 and 200.');
+    }
+    final uri = _endpoint('/v1/matches?limit=$limit');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.getUrl(uri).timeout(const Duration(seconds: 6));
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(const Duration(seconds: 10));
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = body.isEmpty ? <String, dynamic>{} : jsonDecode(body);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final message = decoded is Map ? decoded['detail'] : null;
+        throw Exception(message ?? 'Match catalogue request failed (${response.statusCode}).');
+      }
+      if (decoded is! Map<String, dynamic> || decoded['matches'] is! List) {
+        throw const FormatException('Invalid match catalogue response.');
+      }
+      return (decoded['matches'] as List)
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList(growable: false);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   static Future<List<Map<String, String>>> fetchHealthySourceRecords(String matchId) async {
     if (_baseUrl.isEmpty) return const [];
     Uri uri;
