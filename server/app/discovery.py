@@ -274,3 +274,63 @@ def register_accepted_discovery_source(
         "already_registered": False, "approved": False,
         "health": "pending", "viewer_eligible": False,
     }
+
+@router.get("/v1/matches/{match_id}/source-readiness")
+def match_source_readiness(
+    match_id: str,
+    target: int = 5,
+    authorization: str | None = Header(default=None),
+):
+    """Report exact-match preparation against the five-source readiness target.
+
+    Only approved, enabled, healthy sources with a fresh probe count as ready.
+    Pending discovery candidates are reported separately and never counted.
+    """
+    require_owner_access(authorization)
+    if target < 1 or target > 10:
+        raise HTTPException(422, "target must be between 1 and 10")
+    ensure_schema()
+    from . import main
+    cutoff = datetime.now(timezone.utc).timestamp() - 180
+    cutoff_iso = datetime.fromtimestamp(cutoff, timezone.utc).isoformat()
+    with db_connect() as db:
+        match = db.execute(
+            "SELECT id,title,status,scheduled_at FROM matches WHERE id=?",
+            (match_id,),
+        ).fetchone()
+        if match is None:
+            raise HTTPException(404, "Match not found")
+        ready_rows = db.execute("""
+            SELECT source_id,label,priority,health,checked_at
+            FROM stream_sources
+            WHERE match_id=? AND approved=1 AND enabled=1
+              AND health='healthy' AND checked_at IS NOT NULL AND checked_at>=?
+            ORDER BY priority ASC,source_id ASC
+            LIMIT 10
+        """, (match_id, cutoff_iso)).fetchall()
+        pending_count = db.execute("""
+            SELECT COUNT(*) AS n FROM discovered_stream_sources
+            WHERE match_id=? AND status='pending'
+        """, (match_id,)).fetchone()["n"]
+        accepted_count = db.execute("""
+            SELECT COUNT(*) AS n FROM discovered_stream_sources
+            WHERE match_id=? AND status='accepted'
+        """, (match_id,)).fetchone()["n"]
+    ready_count = len(ready_rows)
+    return {
+        "match_id": match["id"],
+        "match_title": match["title"],
+        "match_status": match["status"],
+        "scheduled_at": match["scheduled_at"],
+        "target_sources": target,
+        "ready_sources": ready_count,
+        "missing_sources": max(0, target - ready_count),
+        "ready": ready_count >= target,
+        "freshness_window_seconds": 180,
+        "ready_source_ids": [row["source_id"] for row in ready_rows],
+        "pending_review_candidates": int(pending_count or 0),
+        "accepted_unregistered_candidates": int(accepted_count or 0),
+        "pending_candidates_count_toward_target": False,
+        "scope": "exact_match_only",
+        "note": "Only explicitly approved, enabled, healthy sources with a probe no older than 180 seconds count. Pending candidates require Owner review and do not count toward playback readiness.",
+    }
