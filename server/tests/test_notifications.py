@@ -1,4 +1,4 @@
-"""Tests for owner-authenticated Firebase notification delivery."""
+"""Tests for the public broadcast inbox and Owner-authenticated push sending."""
 import os
 import tempfile
 import unittest
@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from app import notifications, security
 
 
-class FirebaseNotificationTests(unittest.TestCase):
+class NotificationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.env = patch.dict(os.environ, {
@@ -29,25 +29,39 @@ class FirebaseNotificationTests(unittest.TestCase):
     def test_status_is_owner_only(self):
         result = notifications.notification_status("Bearer owner-secret")
         self.assertFalse(result["configured"])
+        self.assertEqual(result["inbox_count"], 0)
         with self.assertRaises(HTTPException) as caught:
             notifications.notification_status("Bearer wrong")
         self.assertEqual(caught.exception.status_code, 401)
 
-    def test_send_fails_closed_without_firebase_credentials(self):
-        payload = notifications.PushNotificationInput(title="Match live", body="Watch now")
-        with self.assertRaises(HTTPException) as caught:
-            notifications.send_notification(payload, "Bearer owner-secret")
-        self.assertEqual(caught.exception.status_code, 503)
-
-    def test_send_uses_fcm_topic_and_returns_message_id(self):
-        os.environ["CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON"] = '{"project_id":"test"}'
+    def test_send_persists_broadcast_without_firebase_credentials(self):
         payload = notifications.PushNotificationInput(title=" Match live ", body=" Watch now ")
+        result = notifications.send_notification(payload, "Bearer owner-secret")
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["stored"])
+        self.assertEqual(result["push_delivery"], "inbox_only")
+        feed = notifications.list_notifications()
+        self.assertEqual(feed["notifications"][0]["title"], "Match live")
+        self.assertEqual(feed["notifications"][0]["body"], "Watch now")
+
+    def test_send_uses_fcm_topic_and_also_persists(self):
+        os.environ["CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON"] = '{"project_id":"test"}'
+        payload = notifications.PushNotificationInput(title="Match live", body="Watch now")
         with patch.object(notifications, "send_topic_notification", return_value="projects/test/messages/1") as sender:
             result = notifications.send_notification(payload, "Bearer owner-secret")
         sender.assert_called_once_with("Match live", "Watch now")
-        self.assertTrue(result["ok"])
-        self.assertEqual(result["topic"], "cricfy_tv_all")
+        self.assertEqual(result["push_delivery"], "sent_to_fcm")
         self.assertEqual(result["message_id"], "projects/test/messages/1")
+        self.assertEqual(len(notifications.list_notifications()["notifications"]), 1)
+
+    def test_public_feed_is_bounded_and_newest_first(self):
+        for title in ("One", "Two", "Three"):
+            notifications.send_notification(
+                notifications.PushNotificationInput(title=title, body="Message"),
+                "Bearer owner-secret",
+            )
+        result = notifications.list_notifications(limit=2)
+        self.assertEqual([item["title"] for item in result["notifications"]], ["Three", "Two"])
 
 
 if __name__ == "__main__":
