@@ -1,0 +1,83 @@
+"""Tests for verified SQLite backup and restore operations."""
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app import main
+
+
+class DatabaseBackupTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.old_db_path = main.DB_PATH
+        self.db_path = self.root / "data" / "cricfy.sqlite3"
+        self.backup_path = self.root / "backups"
+        self.env = patch.dict(os.environ, {
+            "CRICFY_BACKUP_DIR": str(self.backup_path),
+        })
+        self.env.start()
+        main.DB_PATH = self.db_path
+        main.initialize_database()
+        with main.connect() as db:
+            db.execute(
+                "INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",
+                ("match-1", "Team A vs Team B", "Cricket", "upcoming", main.utc_now()),
+            )
+
+    def tearDown(self):
+        main.DB_PATH = self.old_db_path
+        self.env.stop()
+        self.temp.cleanup()
+
+    def test_backup_is_created_and_integrity_checked(self):
+        result = main.create_database_backup()
+        self.assertEqual(result["integrity"], "ok")
+        backup = self.backup_path / result["backup_id"]
+        self.assertTrue(backup.is_file())
+        self.assertGreater(result["size_bytes"], 0)
+        self.assertEqual(main._sqlite_integrity(backup), "ok")
+
+    def test_restore_recovers_database_and_creates_pre_restore_snapshot(self):
+        backup = main.create_database_backup()
+        with main.connect() as db:
+            db.execute("DELETE FROM matches WHERE id='match-1'")
+        result = main.restore_database_backup(backup["backup_id"])
+        with main.connect() as db:
+            row = db.execute("SELECT title FROM matches WHERE id='match-1'").fetchone()
+        self.assertIsNotNone(row)
+        self.assertEqual(row["title"], "Team A vs Team B")
+        self.assertTrue((self.backup_path / result["pre_restore_backup_id"]).is_file())
+        self.assertEqual(main._sqlite_integrity(main.DB_PATH), "ok")
+
+    def test_restore_rejects_path_traversal(self):
+        with self.assertRaises(ValueError):
+            main.restore_database_backup("../outside.sqlite3")
+
+    def test_restore_rejects_corrupt_backup(self):
+        corrupt = self.backup_path / "cricfy-corrupt.sqlite3"
+        corrupt.parent.mkdir(parents=True, exist_ok=True)
+        corrupt.write_bytes(b"not a sqlite database")
+        with self.assertRaises(Exception):
+            main.restore_database_backup(corrupt.name)
+
+    def test_backup_listing_is_newest_first_and_bounded(self):
+        first = main.create_database_backup()
+        second = main.create_database_backup()
+        result = main.list_database_backups(limit=1)
+        self.assertEqual(result["count"], 2)
+        self.assertEqual(len(result["backups"]), 1)
+        self.assertEqual(result["backups"][0]["backup_id"], second["backup_id"])
+        self.assertNotEqual(first["backup_id"], second["backup_id"])
+
+    def test_daily_backup_runs_once_per_utc_day(self):
+        first = main.maybe_create_daily_database_backup()
+        second = main.maybe_create_daily_database_backup()
+        self.assertIsNotNone(first)
+        self.assertIsNone(second)
+
+
+if __name__ == "__main__":
+    unittest.main()
