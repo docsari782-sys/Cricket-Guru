@@ -2262,7 +2262,7 @@ def viewer_matches(limit: int = 100, status: str | None = None, offset: int = 0)
     return dict(payload)
 
 
-@app.get("/v1/matches/{match_id}")
+@app.get("/v1/matches/{match_id}/details")
 def viewer_match_detail(match_id: str):
     """Public safe metadata for one exact match; never expose stream URLs."""
     normalized_id = match_id.strip()
