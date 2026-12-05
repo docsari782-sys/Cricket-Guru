@@ -1,6 +1,7 @@
 import '../services/stream_source_service.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/match_model.dart';
 import '../widgets/side_drawer.dart';
 import 'player_screen.dart';
@@ -21,6 +22,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   bool _isLoadingMatches = true;
   String? _matchLoadError;
+  String _announcementText = '';
+  String _announcementLink = '';
+  bool _announcementEnabled = false;
   String _matchFilter = 'All';
   String _category = 'All Sports';
   String _searchText = '';
@@ -54,6 +58,7 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _loadFavorites();
     _loadMatches();
+    _loadAnnouncement();
   }
 
   @override
@@ -78,6 +83,25 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _isLoadingMatches = false;
         _matchLoadError = error.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _loadAnnouncement() async {
+    try {
+      final data = await StreamSourceService.fetchAnnouncement();
+      if (!mounted) return;
+      setState(() {
+        _announcementText = data['text'] as String;
+        _announcementLink = data['link_url'] as String;
+        _announcementEnabled = data['enabled'] == true && _announcementText.isNotEmpty;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _announcementText = '';
+        _announcementLink = '';
+        _announcementEnabled = false;
       });
     }
   }
@@ -423,25 +447,34 @@ class _HomeScreenState extends State<HomeScreen> {
       drawer: const SideDrawer(),
       body: Column(
         children: [
-          Container(
-            margin: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            decoration: BoxDecoration(
-              color: orange.withOpacity(0.08),
-              border: Border.all(color: orange, width: 1.6),
+          if (_announcementEnabled)
+            InkWell(
+              onTap: _announcementLink.isEmpty ? null : () async {
+                final uri = Uri.tryParse(_announcementLink);
+                if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
+              },
               borderRadius: BorderRadius.circular(13),
-              boxShadow: [BoxShadow(color: orange.withOpacity(0.18), blurRadius: 9)],
+              child: Container(
+                margin: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                decoration: BoxDecoration(
+                  color: orange.withOpacity(0.08),
+                  border: Border.all(color: orange, width: 1.6),
+                  borderRadius: BorderRadius.circular(13),
+                  boxShadow: [BoxShadow(color: orange.withOpacity(0.18), blurRadius: 9)],
+                ),
+                child: Row(children: [
+                  const Icon(Icons.campaign, color: orange, size: 22),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(
+                    _announcementText,
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600))),
+                  if (_announcementLink.isNotEmpty)
+                    const Icon(Icons.chevron_right, color: Colors.white),
+                ]),
+              ),
             ),
-            child: const Row(children: [
-              Icon(Icons.campaign, color: orange, size: 22),
-              SizedBox(width: 10),
-              Expanded(child: Text(
-                'Update your app CRICFY NEW v7.5 for better experience...',
-                maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600))),
-              Icon(Icons.chevron_right, color: Colors.white),
-            ]),
-          ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: SingleChildScrollView(
