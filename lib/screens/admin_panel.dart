@@ -873,6 +873,76 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     body.dispose();
   }
 
+  Future<void> _showProductionReadiness() async {
+    if (_streamAdminToken.isEmpty) {
+      _showSnackBar('Admin token is required.', Colors.orangeAccent);
+      return;
+    }
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => FutureBuilder<Map<String, dynamic>>(
+        future: StreamSourceService.fetchProductionReadiness(
+          adminToken: _streamAdminToken,
+        ),
+        builder: (context, snapshot) {
+          final data = snapshot.data;
+          final checks = data?['checks'] is List
+              ? (data!['checks'] as List).whereType<Map>().toList()
+              : <Map>[];
+          return AlertDialog(
+            backgroundColor: const Color(0xFF1c222d),
+            title: const Text('Production Readiness Audit',
+                style: TextStyle(color: Colors.white)),
+            content: SizedBox(
+              width: 420,
+              child: snapshot.connectionState == ConnectionState.waiting
+                  ? const Center(child: CircularProgressIndicator())
+                  : snapshot.hasError
+                      ? Text('Audit failed: ${snapshot.error}',
+                          style: const TextStyle(color: Colors.redAccent))
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '${data?['overall'] ?? 'unknown'} — ${data?['ready_checks'] ?? 0}/${data?['total_checks'] ?? 0} checks ready',
+                              style: TextStyle(
+                                color: data?['overall'] == 'ready'
+                                    ? Colors.greenAccent : Colors.orangeAccent,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Flexible(
+                              child: ListView(
+                                shrinkWrap: true,
+                                children: checks.map((item) => ListTile(
+                                  dense: true,
+                                  leading: Icon(
+                                    item['status'] == 'ready'
+                                        ? Icons.check_circle : Icons.warning_amber,
+                                    color: item['status'] == 'ready'
+                                        ? Colors.greenAccent : Colors.orangeAccent,
+                                  ),
+                                  title: Text('${item['name']}',
+                                      style: const TextStyle(color: Colors.white)),
+                                  subtitle: Text('${item['detail']}',
+                                      style: const TextStyle(color: Colors.white70)),
+                                )).toList(),
+                              ),
+                            ),
+                          ],
+                        ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Close')),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _showDatabaseBackupManager() async {
     if (_streamAdminToken.isEmpty) {
       _showSnackBar('Admin token is required.', Colors.orangeAccent);
@@ -3296,6 +3366,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       icon: const Icon(Icons.tune, color: Colors.amber),
                       label: const Text('Remote App Configuration',
                         style: TextStyle(color: Colors.amber)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _showProductionReadiness,
+                      icon: const Icon(Icons.fact_check, color: Colors.lightBlueAccent),
+                      label: const Text('Production Readiness Audit',
+                          style: TextStyle(color: Colors.lightBlueAccent)),
                     ),
                   ),
                   const SizedBox(height: 8),
