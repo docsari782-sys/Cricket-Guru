@@ -48,6 +48,17 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   final Map<String, Map<String, String>> _runtimeHeadersByUrl = <String, Map<String, String>>{};
 
   bool get _isChannelMatch => widget.match.sport.toLowerCase() == 'channel';
+
+  // Keep one playback candidate per exact URL, preserving provider priority.
+  // A provider may expose the same URL under multiple source IDs.
+  List<String> _uniqueSourceUrls(Iterable<dynamic> values) {
+    final seen = <String>{};
+    return values
+        .whereType<String>()
+        .map((url) => url.trim())
+        .where((url) => url.isNotEmpty && seen.add(url))
+        .toList(growable: false);
+  }
   bool get _isPreviewSession =>
       !_isChannelMatch && !_isLiveNow && !widget.match.isLive && !widget.match.isFinished;
   String get _channelId => widget.match.id.startsWith('channel-')
@@ -130,7 +141,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         }
         if (url != null && qualities.isNotEmpty) _qualityUrlsBySourceUrl[url] = qualities;
       }
-      final urls = records.map((item) => item['url']).whereType<String>().toList();
+      final urls = _uniqueSourceUrls(records.map((item) => item['url']));
       final additions = urls.where((url) => !_sources.contains(url)).toList();
       if (_sources.isEmpty && additions.isNotEmpty) {
         _sources = additions;
@@ -232,11 +243,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           }
         }
 
-        final remote = records
-            .map((record) => record['url'])
-            .whereType<String>()
-            .where((url) => url.isNotEmpty)
-            .toList();
+        final remote = _uniqueSourceUrls(records.map((record) => record['url']));
         final hadNoSources = _sources.isEmpty;
         if (_isChannelMatch && remote.isNotEmpty) {
           final currentUrl = _sourceIndex >= 0 && _sourceIndex < _sources.length
@@ -910,7 +917,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           final url = record['url'];
           final sourceId = record['source_id'];
           if (url is! String || url.isEmpty) continue;
-          urls.add(url);
           if (sourceId is String) _sourceIdsByUrl[url] = sourceId;
           final qualities = <String, String>{};
           for (final label in const ['240p', '360p', '480p', '720p', '1080p']) {
@@ -919,7 +925,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           }
           if (qualities.isNotEmpty) _qualityUrlsBySourceUrl[url] = qualities;
         }
-        _sources = urls.take(20).toList();
+        _sources = _uniqueSourceUrls(records.map((record) => record['url']))
+            .take(20).toList();
         _sourceIndex = -1;
         _attemptedSources.clear();
       } catch (_) {
@@ -1007,14 +1014,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             if (qualities.isNotEmpty) _qualityUrlsBySourceUrl[url] = qualities;
           }
         }
-        final fresh = <String>[];
-        for (final record in refreshed) {
-          final value = record['url'];
-          if (value is String && value.isNotEmpty &&
-              !_attemptedSources.contains(value)) {
-            fresh.add(value);
-          }
-        }
+        final fresh = _uniqueSourceUrls(
+          refreshed.map((record) => record['url']),
+        ).where((url) => !_attemptedSources.contains(url) &&
+            !_sources.contains(url)).toList();
         _sources = [..._sources, ...fresh].take(20).toList();
       } catch (_) {
         // Keep the already-known backup list if the API is temporarily offline.
