@@ -19,7 +19,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const Color orange = Color(0xFFFF6B00);
   static const Color background = Color(0xFF080B11);
   static const Color panel = Color(0xFF151B26);
@@ -33,6 +33,8 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _matchLoadError;
   String? _loadMoreError;
   final ScrollController _matchScrollController = ScrollController();
+  Timer? _matchUpdateTimer;
+  bool _isSyncingMatchUpdates = false;
   String _announcementText = '';
   String _announcementLink = '';
   bool _announcementEnabled = false;
@@ -71,6 +73,12 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _matchUpdateTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        unawaited(_syncMatchUpdates());
+      }
+    });
     _loadFavorites();
     unawaited(StreamSourceService.trackViewerEvent(eventName: 'app_open'));
     _matchScrollController.addListener(_onMatchScroll);
@@ -80,7 +88,57 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_syncMatchUpdates());
+    }
+  }
+
+  Future<void> _syncMatchUpdates() async {
+    if (!mounted || _isSyncingMatchUpdates || matches.isEmpty ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+    _isSyncingMatchUpdates = true;
+    // A small overlap avoids missing updates at a poll boundary; IDs and timestamps
+    // make applying the same update more than once harmless.
+    final cursor = DateTime.now().toUtc().subtract(const Duration(seconds: 90));
+    try {
+      final updates = await StreamSourceService.fetchMatchUpdates(since: cursor);
+      if (!mounted || updates.isEmpty) return;
+      final existing = {for (final match in matches) match.id: match};
+      final replacements = <String, MatchModel>{};
+      for (final record in updates) {
+        final updated = _matchFromServer(record);
+        final current = existing[updated.id];
+        if (current == null || current.time != updated.time ||
+            current.isLive != updated.isLive || current.isFinished != updated.isFinished ||
+            current.title != updated.title || current.sport != updated.sport ||
+            current.scheduledAt != updated.scheduledAt || current.finishedAt != updated.finishedAt) {
+          replacements[updated.id] = updated;
+        }
+      }
+      if (replacements.isNotEmpty && mounted) {
+        setState(() {
+          for (final entry in replacements.entries) {
+            final index = matches.indexWhere((item) => item.id == entry.key);
+            if (index >= 0) {
+              matches[index] = entry.value;
+            } else {
+              matches.insert(0, entry.value);
+            }
+          }
+        });
+      }
+    } catch (_) {
+      // Live updates are best-effort; keep the last successful catalogue visible.
+    } finally {
+      _isSyncingMatchUpdates = false;
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _matchUpdateTimer?.cancel();
     _matchScrollController
       ..removeListener(_onMatchScroll)
       ..dispose();
