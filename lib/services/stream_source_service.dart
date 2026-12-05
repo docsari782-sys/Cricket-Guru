@@ -318,6 +318,33 @@ class StreamSourceService {
     }
   }
 
+  static Future<Map<String, dynamic>> fetchMatchDetails(String matchId) async {
+    final normalizedId = matchId.trim();
+    if (normalizedId.isEmpty || normalizedId.length > 128) {
+      throw ArgumentError.value(matchId, 'matchId', 'Invalid match ID.');
+    }
+    final encodedId = Uri.encodeComponent(normalizedId);
+    final uri = _endpoint('/v1/matches/$encodedId/details');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.getUrl(uri).timeout(const Duration(seconds: 6));
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(const Duration(seconds: 10));
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = body.isEmpty ? <String, dynamic>{} : jsonDecode(body);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final detail = decoded is Map ? decoded['detail'] : null;
+        throw Exception(detail ?? 'Match details request failed (${response.statusCode}).');
+      }
+      if (decoded is! Map<String, dynamic> || decoded['match'] is! Map) {
+        throw const FormatException('Invalid match details response.');
+      }
+      return Map<String, dynamic>.from(decoded['match'] as Map);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   static Future<Map<String, dynamic>> fetchMatchUpdates({
     required DateTime since,
     int limit = 200,
