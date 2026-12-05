@@ -242,6 +242,49 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
   }
 
 
+
+  Future<void> _reviewProposal(Map item, bool approve) async {
+    if (_busy) return;
+    final decision = approve ? 'approve_for_implementation' : 'reject';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(approve ? 'Approve for implementation?' : 'Reject proposal?'),
+        content: Text(approve
+            ? 'This records Owner approval for planning/implementation. It does NOT execute code or change the app.'
+            : 'This will mark the proposal as rejected.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, true),
+              child: Text(approve ? 'Approve' : 'Reject')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      final id = Uri.encodeComponent((item['proposal_id'] ?? '').toString());
+      if (id.isEmpty) throw Exception('Proposal ID is missing.');
+      await _request('/v1/ai/developer-access/proposals/$id/review',
+          method: 'POST',
+          body: {
+            'decision': decision,
+            'reason': approve
+                ? 'Owner approved for implementation review from Admin Panel'
+                : 'Owner rejected from Admin Panel',
+          });
+      await _refreshAfterAction();
+      if (mounted) _message(approve
+          ? 'Owner review recorded. No changes were executed.'
+          : 'Proposal rejected.');
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Widget _buildAuditList() {
     final items = (_developerStatus?['recent_audit'] as List?) ?? const [];
     if (_developerStatus == null) {
@@ -313,12 +356,26 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
               style: const TextStyle(color: Colors.white54, fontSize: 10)),
           Text('ID: ${item['proposal_id'] ?? '—'}  •  ${_date(item['created_at'])}',
               style: const TextStyle(color: Colors.white38, fontSize: 9)),
-          if (status == 'pending_owner_review')
+          if (status == 'pending_owner_review') ...[
             const Padding(
               padding: EdgeInsets.only(top: 5),
               child: Text('Owner review required • Not executed',
                   style: TextStyle(color: Colors.orangeAccent, fontSize: 10)),
             ),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, children: [
+              OutlinedButton.icon(
+                onPressed: _busy ? null : () => _reviewProposal(item, true),
+                icon: const Icon(Icons.check, size: 14),
+                label: const Text('Approve for implementation'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : () => _reviewProposal(item, false),
+                icon: const Icon(Icons.close, size: 14),
+                label: const Text('Reject'),
+              ),
+            ]),
+          ],
         ]),
       );
     }).toList());
