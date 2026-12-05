@@ -58,6 +58,55 @@ class StreamSourceService {
     }
   }
 
+  static Future<void> trackViewerEvent({
+    required String eventName,
+    String? matchId,
+  }) async {
+    const allowed = {'app_open', 'match_open', 'player_open'};
+    if (!allowed.contains(eventName)) return;
+    if (eventName == 'app_open' && matchId != null) return;
+    if (eventName != 'app_open' && (matchId == null || matchId.isEmpty)) return;
+    try {
+      final uri = _endpoint('/v1/analytics/events');
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+      try {
+        final request = await client.postUrl(uri).timeout(const Duration(seconds: 4));
+        request.headers.contentType = ContentType.json;
+        request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+        request.write(jsonEncode({
+          'event_name': eventName,
+          if (matchId != null) 'match_id': matchId,
+        }));
+        final response = await request.close().timeout(const Duration(seconds: 5));
+        await response.drain<void>();
+      } finally {
+        client.close(force: true);
+      }
+    } catch (_) {
+      // Analytics must never interrupt playback or normal app navigation.
+    }
+  }
+
+  static Future<Map<String, dynamic>> fetchViewerAnalytics({
+    required String adminToken,
+    int hours = 24,
+  }) async {
+    if (hours < 1 || hours > 720) {
+      throw ArgumentError.value(hours, 'hours', 'Must be between 1 and 720.');
+    }
+    final result = await _priorityProposalRequest(
+      _endpoint('/v1/analytics/summary?hours=$hours'),
+      adminToken,
+    );
+    if (result['total_events'] is! int ||
+        result['by_event'] is! List ||
+        result['top_matches'] is! List ||
+        result['hourly'] is! List) {
+      throw const FormatException('Invalid viewer analytics response.');
+    }
+    return result;
+  }
+
   static Future<Map<String, dynamic>> fetchAppConfig() async {
     final uri = _endpoint('/v1/app-config');
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
