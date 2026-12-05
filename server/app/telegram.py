@@ -7,6 +7,7 @@ from __future__ import annotations
 import html
 import os
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
@@ -30,7 +31,9 @@ def telegram_status() -> dict[str, Any]:
             in {"1", "true", "yes", "on"},
         "token_present": bool(os.getenv("CRICFY_TELEGRAM_BOT_TOKEN", "").strip()),
         "chat_id_present": bool(os.getenv("CRICFY_TELEGRAM_CHAT_ID", "").strip()),
-        "commands_enabled": bool(_allowed_user_ids()),
+        "commands_enabled": telegram_configured()
+            and os.getenv("CRICFY_TELEGRAM_ENABLED", "1").strip().lower() in {"1", "true", "yes", "on"}
+            and bool(_allowed_user_ids()),
         "allowed_users_count": len(_allowed_user_ids()),
     }
 
@@ -49,6 +52,14 @@ def _telegram_db():
         CREATE TABLE IF NOT EXISTS telegram_processed_updates (
           update_id INTEGER PRIMARY KEY,
           processed_at TEXT NOT NULL
+        )
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS telegram_command_rate_limits (
+          user_id TEXT NOT NULL,
+          command TEXT NOT NULL,
+          last_run REAL NOT NULL,
+          PRIMARY KEY(user_id,command)
         )
     """)
     return db
@@ -101,13 +112,38 @@ async def poll_telegram_commands(
                     user_id = str(sender.get("id", ""))
                     command_text = message.get("text")
                     if chat_id == configured_chat and user_id in allowed_users and isinstance(command_text, str):
-                        response_text = await handler(command_text[:200])
+                        command = command_text.strip().split()[0].split("@", 1)[0].lower() if command_text.strip() else ""
+                        cooldown = 120 if command == "/check" else 3
+                        current_time = time.time()
+                        with _telegram_db() as db:
+                            previous = db.execute(
+                                "SELECT last_run FROM telegram_command_rate_limits WHERE user_id=? AND command=?",
+                                (user_id, command),
+                            ).fetchone()
+                            last_run = float(previous["last_run"]) if previous else 0.0
+                            if current_time - last_run >= cooldown:
+                                db.execute("""
+                                    INSERT INTO telegram_command_rate_limits(user_id,command,last_run)
+                                    VALUES(?,?,?)
+                                    ON CONFLICT(user_id,command) DO UPDATE SET last_run=excluded.last_run
+                                """, (user_id, command, current_time))
+                                permitted = True
+                            else:
+                                permitted = False
+                                remaining = max(1, int(cooldown - (current_time - last_run)))
+                        response_text = (await handler(command_text[:200]) if permitted
+                                         else f"Command rate limit: wait {remaining}s before using {command}.")
                         if response_text:
-                            await client.post(
+                            sent = await client.post(
                                 f"https://api.telegram.org/bot{token}/sendMessage",
                                 json={"chat_id": configured_chat, "text": response_text[:3900],
                                       "disable_web_page_preview": True},
                             )
+                            if sent.status_code != 200:
+                                break
+                            sent_data = sent.json()
+                            if not isinstance(sent_data, dict) or sent_data.get("ok") is not True:
+                                break
                         processed += 1
                 with _telegram_db() as db:
                     db.execute(
