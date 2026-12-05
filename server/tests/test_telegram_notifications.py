@@ -204,3 +204,41 @@ if __name__ == "__main__":
                         row=db.execute("SELECT backup_urls,source_headers FROM channels WHERE channel_id='edit_me'").fetchone()
                     self.assertEqual(len(__import__("json").loads(row["backup_urls"])),2)
                     self.assertEqual(row["source_headers"],"{}")
+
+    def test_telegram_match_add_and_status_edit_require_confirmation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            dbpath=os.path.join(directory,"bot.sqlite3")
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+                main.initialize_database()
+                req=asyncio.run(main.handle_telegram_admin_command("/match_add game_1|Team A vs Team B|Cricket|upcoming|2026-12-06T15:00:00Z","12345"))
+                code=req.split("/confirm ",1)[1].split()[0]
+                with main.connect() as db:
+                    self.assertIsNone(db.execute("SELECT 1 FROM matches WHERE id='game_1'").fetchone())
+                result=asyncio.run(main.handle_telegram_admin_command(f"/confirm {code}","12345"))
+                self.assertIn("added",result.lower())
+                req=asyncio.run(main.handle_telegram_admin_command("/match_edit game_1|status|live","12345"))
+                code=req.split("/confirm ",1)[1].split()[0]
+                result=asyncio.run(main.handle_telegram_admin_command(f"/confirm {code}","12345"))
+                self.assertIn("updated",result.lower())
+                with main.connect() as db:
+                    row=db.execute("SELECT status,status_verified FROM matches WHERE id='game_1'").fetchone()
+                self.assertEqual(row["status"],"live")
+                self.assertEqual(row["status_verified"],0)
+
+    def test_telegram_match_source_is_exact_match_and_unapproved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            dbpath=os.path.join(directory,"bot.sqlite3")
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+                main.initialize_database()
+                with main.connect() as db:
+                    db.execute("INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",("known","Known Match","Cricket","live","2026-01-01"))
+                req=asyncio.run(main.handle_telegram_admin_command("/match_source_add known|src1|Primary|https://example.com/live.m3u8|10","12345"))
+                code=req.split("/confirm ",1)[1].split()[0]
+                result=asyncio.run(main.handle_telegram_admin_command(f"/confirm {code}","12345"))
+                self.assertIn("UNAPPROVED",result)
+                with main.connect() as db:
+                    row=db.execute("SELECT approved,health FROM stream_sources WHERE match_id='known' AND source_id='src1'").fetchone()
+                self.assertEqual(row["approved"],0)
+                self.assertEqual(row["health"],"pending")
+                missing=asyncio.run(main.handle_telegram_admin_command("/match_source_add wrong|src2|Other|https://example.com/a.m3u8|10","12345"))
+                self.assertIn("not found",missing.lower())
