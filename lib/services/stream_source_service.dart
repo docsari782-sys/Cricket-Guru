@@ -1289,6 +1289,13 @@ class StreamSourceService {
     body: {'backup_id': backupId},
   );
 
+  static Future<Map<String, dynamic>> fetchApiPerformance({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/api-performance',
+    adminToken: adminToken,
+  );
+
   static Future<Map<String, dynamic>> fetchProductionReadiness({
     required String adminToken,
   }) => _discoveryFeedRequest(
