@@ -1531,6 +1531,34 @@ def bot_control(payload: BotControlInput):
     return {"ok": True, "action": payload.action}
 
 
+@app.get("/v1/matches")
+def viewer_matches(limit: int = 100, status: str | None = None):
+    """Public, read-only match catalogue for the mobile Home Screen."""
+    limit = min(max(limit, 1), 200)
+    allowed_statuses = {"upcoming", "live", "finished"}
+    if status is not None and status not in allowed_statuses:
+        raise HTTPException(status_code=422, detail="Invalid match status")
+    with connect() as db:
+        if status is None:
+            rows = db.execute(
+                """SELECT id,title,sport,status,scheduled_at,finished_at,updated_at
+                   FROM matches
+                   ORDER BY CASE status WHEN 'live' THEN 0 WHEN 'upcoming' THEN 1 ELSE 2 END,
+                            CASE WHEN scheduled_at IS NULL THEN 1 ELSE 0 END,
+                            scheduled_at ASC, updated_at DESC
+                   LIMIT ?""", (limit,)
+            ).fetchall()
+        else:
+            rows = db.execute(
+                """SELECT id,title,sport,status,scheduled_at,finished_at,updated_at
+                   FROM matches WHERE status=?
+                   ORDER BY CASE WHEN scheduled_at IS NULL THEN 1 ELSE 0 END,
+                            scheduled_at ASC, updated_at DESC
+                   LIMIT ?""", (status, limit)
+            ).fetchall()
+    return {"matches": [dict(row) for row in rows]}
+
+
 @app.put("/v1/matches", dependencies=[Depends(require_admin)])
 def upsert_match(payload: MatchInput):
     finished_at = payload.finished_at
