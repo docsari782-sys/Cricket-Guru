@@ -90,7 +90,6 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
         _developerStatus = results[1];
         _proposals = results[2]['proposals'] is List ? results[2]['proposals'] as List : const [];
         _findings = results[3]['findings'] is List ? results[3]['findings'] as List : const [];
-      _oauthReadiness = results[4];
         _oauthReadiness = results[4];
       });
     } catch (error) {
