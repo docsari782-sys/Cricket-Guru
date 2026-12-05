@@ -139,16 +139,21 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (!mounted || _isLiveNow || _isSwitching) return;
     try {
       final details = await StreamSourceService.fetchMatchDetails(widget.match.id);
-      if (!mounted || (details['status'] ?? '').toString().toLowerCase() != 'live') {
-        if (mounted && _sources.isEmpty) unawaited(_loadRemotePreviewSources());
+      if (!mounted || _isLiveNow || _isSwitching) return;
+      if ((details['status'] ?? '').toString().toLowerCase() != 'live') {
+        if (_sources.isEmpty) unawaited(_loadRemotePreviewSources());
         return;
       }
       final liveRecords = await StreamSourceService.fetchHealthySourceRecords(widget.match.id);
-      if (!mounted || liveRecords.isEmpty) return;
+      // Another timer, watchdog, or user retry may have started a source change
+      // while the live-source request was in flight. Never overlap setupDataSource.
+      if (!mounted || _isLiveNow || _isSwitching || liveRecords.isEmpty) return;
       final liveUrl = liveRecords.first['url'];
       if (liveUrl == null) return;
       _isSwitching = true;
       _isLiveNow = true;
+      // Preview playback position is not meaningful in the live broadcast timeline.
+      _pendingSeekPosition = null;
       _matchStatusTimer?.cancel();
       for (final record in liveRecords) {
         final url = record['url'];
@@ -457,7 +462,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       }
 
       final previousUrl = currentUrl;
-      _pendingSeekPosition ??= widget.match.isLive ? null : _capturePlaybackPosition();
+      _pendingSeekPosition ??= _isLiveNow ? null : _capturePlaybackPosition();
       _isSwitching = true;
       _setupFailedDuringSwitch = false;
       _sourceIndex = _sources.indexOf(bestUrl);
@@ -479,7 +484,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       } finally {
         _isSwitching = false;
       }
-      if (_pendingSeekPosition != null && !widget.match.isLive) {
+      if (_pendingSeekPosition != null && !_isLiveNow) {
         unawaited(_restorePlaybackPosition());
       }
     } catch (_) {
@@ -839,7 +844,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   Future<void> _restorePlaybackPosition() async {
     final position = _pendingSeekPosition;
     final setupGeneration = _sourceSetupGeneration;
-    if (position == null || widget.match.isLive || !mounted) return;
+    if (position == null || _isLiveNow || !mounted) return;
     try {
       await Future<void>.delayed(const Duration(milliseconds: 350));
       // A newer source/quality setup may have completed during this delay.
