@@ -171,19 +171,37 @@ def upload_encrypted_offsite_backup(path: Path) -> dict:
     if settings is None:
         return {"status": "not_configured", "detail": detail}
     from cryptography.fernet import Fernet
-    encrypted = Fernet(settings["encryption_key"].encode("ascii")).encrypt(path.read_bytes())
+    plaintext = path.read_bytes()
+    encrypted = Fernet(settings["encryption_key"].encode("ascii")).encrypt(plaintext)
+    ciphertext_sha256 = hashlib.sha256(encrypted).hexdigest()
+    plaintext_sha256 = hashlib.sha256(plaintext).hexdigest()
     object_key = "cricfy-encrypted-backups/" + path.name + ".fernet"
-    _offsite_s3_client(settings).put_object(
+    client = _offsite_s3_client(settings)
+    client.put_object(
         Bucket=settings["bucket"],
         Key=object_key,
         Body=encrypted,
         ContentType="application/octet-stream",
-        Metadata={"encryption": "fernet", "backup_id": path.name},
+        Metadata={
+            "encryption": "fernet",
+            "backup_id": path.name,
+            "ciphertext_sha256": ciphertext_sha256,
+            "plaintext_sha256": plaintext_sha256,
+        },
     )
+    uploaded = client.head_object(Bucket=settings["bucket"], Key=object_key)
+    uploaded_metadata = uploaded.get("Metadata", {})
+    if (int(uploaded.get("ContentLength", -1)) != len(encrypted)
+            or uploaded_metadata.get("ciphertext_sha256") != ciphertext_sha256
+            or uploaded_metadata.get("plaintext_sha256") != plaintext_sha256
+            or uploaded_metadata.get("encryption") != "fernet"):
+        raise OSError("Uploaded off-site backup failed remote verification")
     return {
         "status": "uploaded",
         "object_key": object_key,
         "encrypted_size_bytes": len(encrypted),
+        "ciphertext_sha256": ciphertext_sha256,
+        "verified": True,
     }
 
 
@@ -198,8 +216,14 @@ def offsite_backup_readiness() -> tuple[bool, str]:
         return False, "Off-site backup is configured, but no local backup exists to verify."
     key = "cricfy-encrypted-backups/" + backups[0].name + ".fernet"
     try:
-        _offsite_s3_client(settings).head_object(Bucket=settings["bucket"], Key=key)
-        return True, "Latest local backup has a matching encrypted off-site object."
+        remote = _offsite_s3_client(settings).head_object(Bucket=settings["bucket"], Key=key)
+        local_sha256 = hashlib.sha256(backups[0].read_bytes()).hexdigest()
+        remote_metadata = remote.get("Metadata", {})
+        if (remote_metadata.get("plaintext_sha256") != local_sha256
+                or remote_metadata.get("encryption") != "fernet"
+                or int(remote.get("ContentLength", 0)) <= 0):
+            return False, "Latest remote backup metadata or plaintext checksum does not match the local snapshot."
+        return True, "Latest encrypted off-site object metadata and local plaintext checksum match."
     except Exception as exc:
         logger.warning("Off-site backup readiness check failed: %s", type(exc).__name__)
         return False, "Latest encrypted off-site backup could not be verified; check bucket access and upload status."
@@ -246,10 +270,17 @@ def restore_encrypted_offsite_backup(backup_id: str) -> dict:
     encrypted = response["Body"].read(512 * 1024 * 1024 + 1)
     if len(encrypted) != encrypted_size or len(encrypted) > 512 * 1024 * 1024:
         raise sqlite3.DatabaseError("Off-site backup download size verification failed")
+    remote_metadata = metadata.get("Metadata", {})
+    if (remote_metadata.get("encryption") != "fernet"
+            or remote_metadata.get("backup_id") != backup_id
+            or remote_metadata.get("ciphertext_sha256") != hashlib.sha256(encrypted).hexdigest()):
+        raise sqlite3.DatabaseError("Off-site backup checksum or metadata verification failed")
     try:
         plaintext = Fernet(settings["encryption_key"].encode("ascii")).decrypt(encrypted)
     except Exception as exc:
         raise sqlite3.DatabaseError("Off-site backup authentication or decryption failed") from exc
+    if remote_metadata.get("plaintext_sha256") != hashlib.sha256(plaintext).hexdigest():
+        raise sqlite3.DatabaseError("Decrypted off-site backup checksum verification failed")
     directory = backup_directory()
     directory.mkdir(parents=True, exist_ok=True)
     staged = directory / (backup_id + ".download.tmp")
