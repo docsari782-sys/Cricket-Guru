@@ -13,12 +13,12 @@ import os
 import socket
 import time
 from datetime import datetime, timezone
-from urllib.parse import quote, urljoin, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
 
 import aiohttp
 import httpx
 from fastapi import APIRouter, Header, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import channels as channel_store
@@ -31,7 +31,9 @@ DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
 MAX_PROVIDER_RESPONSE_BYTES = 4 * 1024 * 1024
 PROXY_TOKEN_TTL_SECONDS = 10 * 60
 HLS_STABLE_RESOURCE_TTL_SECONDS = 7 * 24 * 60 * 60
-ALLOWED_PROXY_EXTENSIONS = {"ts", "mp4", "m3u8"}
+STREAM_IDLE_TIMEOUT_SECONDS = 45
+MAX_HLS_KEY_BYTES = 64 * 1024
+ALLOWED_PROXY_EXTENSIONS = {"ts", "mp4", "m3u8", "m4s", "aac", "key"}
 ALLOWED_STREAM_CONTENT_TYPES = {"video/mp2t", "video/mp4", "application/octet-stream", "video/mpeg", "audio/aac", "audio/mpeg", "video/iso.segment", "application/mp4", "text/plain"}
 class _PinnedPublicResolver(aiohttp.abc.AbstractResolver):
     async def resolve(self, host, port=0, family=socket.AF_UNSPEC):
@@ -276,8 +278,23 @@ def _proxy_resource_token(resource_path: str, extension: str, expires_at: int) -
     if account is None:
         raise HTTPException(404, "Stream is unavailable.")
     prefix = f"/live/{quote(account['username'], safe='')}/{quote(account['password'], safe='')}/"
-    if not resource_path.startswith(prefix) or ".." in resource_path.split("/") or not resource_path.startswith("/"):
+    if (
+        extension not in ALLOWED_PROXY_EXTENSIONS
+        or len(resource_path) > 4096
+        or not resource_path.startswith(prefix)
+        or not resource_path.startswith("/")
+        or "\\\\" in resource_path
+        or any(ord(char) < 32 or ord(char) == 127 for char in resource_path)
+    ):
         raise HTTPException(502, "Provider playlist referenced an unsupported resource.")
+    raw_path, _, query = resource_path.partition("?")
+    decoded_tail = unquote(raw_path[len(prefix):])
+    if not decoded_tail or any(part in {".", ".."} for part in decoded_tail.split("/")) or len(query) > 2048:
+        raise HTTPException(502, "Provider playlist referenced an unsafe resource path.")
+    suffix = decoded_tail.rsplit("/", 1)[-1].rsplit(".", 1)
+    actual_extension = suffix[-1].lower() if len(suffix) == 2 else "ts"
+    if actual_extension != extension:
+        raise HTTPException(502, "Provider playlist resource extension did not match its token.")
     payload = json.dumps({"stream_id": "0", "extension": extension, "resource_path": resource_path, "expires_at": expires_at}, separators=(",", ":"))
     try:
         return encrypt_provider_token(payload)
@@ -301,7 +318,7 @@ def _rewrite_hls_playlist(content: str, playlist_url: str, server_url: str, expi
         ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "ts"
         if ext not in {"ts", "mp4", "m3u8", "m4s", "aac", "key"}:
             raise HTTPException(502, "Provider playlist contains an unsupported resource type.")
-        token_ext = ext if ext in ALLOWED_PROXY_EXTENSIONS else "ts"
+        token_ext = ext
         resource = parsed.path + (("?" + parsed.query) if parsed.query else "")
         # Playlist and encryption-key URLs are reused across many reloads;
         # media segment capabilities remain short-lived.
@@ -426,11 +443,21 @@ async def proxy_xtream_stream(token: str, range_header: str | None = Header(defa
     server_url = account['server_url']
     resource_path = claims['resource_path']
     prefix = f"/live/{quote(account['username'], safe='')}/{quote(account['password'], safe='')}/"
-    if not resource_path.startswith(prefix) or '..' in resource_path.split('/') or not resource_path.startswith('/') or '\\' in resource_path:
+    if not resource_path.startswith(prefix) or not resource_path.startswith('/') or '\\' in resource_path or len(resource_path) > 4096:
         raise HTTPException(404, 'Stream resource is invalid.')
+    raw_path, _, query = resource_path.partition('?')
+    decoded_tail = unquote(raw_path[len(prefix):])
+    if not decoded_tail or any(part in {'.', '..'} for part in decoded_tail.split('/')) or len(query) > 2048 or any(ord(char) < 32 or ord(char) == 127 for char in resource_path):
+        raise HTTPException(404, 'Stream resource is invalid.')
+    suffix = decoded_tail.rsplit('/', 1)[-1].rsplit('.', 1)
+    actual_extension = suffix[-1].lower() if len(suffix) == 2 else 'ts'
+    if actual_extension != claims['extension']:
+        raise HTTPException(404, 'Stream resource extension is invalid.')
+    if claims['extension'] == 'key' and range_header:
+        raise HTTPException(416, 'Byte ranges are not supported for encryption keys.')
     upstream_url = server_url + resource_path
     request_headers = _proxy_request_headers(range_header, if_range)
-    client = _pinned_session(aiohttp.ClientTimeout(total=None, connect=5.0, sock_connect=5.0, sock_read=None), {'User-Agent': 'CRICFY-TV-Stream-Proxy/1.0'})
+    client = _pinned_session(aiohttp.ClientTimeout(total=None, connect=5.0, sock_connect=5.0, sock_read=STREAM_IDLE_TIMEOUT_SECONDS), {'User-Agent': 'CRICFY-TV-Stream-Proxy/1.0'})
     try:
         upstream = await client.get(upstream_url, headers=request_headers, allow_redirects=False)
         if 300 <= upstream.status < 400:
@@ -443,6 +470,23 @@ async def proxy_xtream_stream(token: str, range_header: str | None = Header(defa
             await client.close()
             raise HTTPException(502, f'Provider stream returned HTTP {status}.')
         content_type = upstream.headers.get('Content-Type', '').split(';', 1)[0].lower()
+        if claims['extension'] == 'key':
+            if content_type and content_type not in {'application/octet-stream', 'application/x-binary', 'binary/octet-stream', 'text/plain'}:
+                upstream.release()
+                await client.close()
+                raise HTTPException(502, 'Provider returned an unsupported encryption-key content type.')
+            key_data = bytearray()
+            async for chunk in upstream.content.iter_chunked(8192):
+                key_data.extend(chunk)
+                if len(key_data) > MAX_HLS_KEY_BYTES:
+                    upstream.release()
+                    await client.close()
+                    raise HTTPException(502, 'Provider encryption key exceeded the 64 KiB safety limit.')
+            upstream.release()
+            await client.close()
+            if not key_data:
+                raise HTTPException(502, 'Provider returned an empty encryption key.')
+            return Response(content=bytes(key_data), media_type='application/octet-stream', headers={'Cache-Control': 'no-store', 'Pragma': 'no-cache', 'X-Content-Type-Options': 'nosniff'})
         is_hls = claims['extension'] == 'm3u8' or content_type in {'application/vnd.apple.mpegurl', 'application/x-mpegurl', 'audio/mpegurl'}
         if is_hls:
             data = bytearray()
