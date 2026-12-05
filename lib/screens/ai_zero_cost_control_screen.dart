@@ -197,11 +197,11 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
           _panel(
             'Safety Rules',
             const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              _bullet('No paid API calls by default'),
-              _bullet('No automatic recharge or paid service activation'),
-              _bullet('Temporary access remains Owner-controlled'),
-              _bullet('Changes remain proposals until Owner approval'),
-              _bullet('Emergency Lock blocks AI Developer access'),
+              _Bullet('No paid API calls by default'),
+              _Bullet('No automatic recharge or paid service activation'),
+              _Bullet('Temporary access remains Owner-controlled'),
+              _Bullet('Changes remain proposals until Owner approval'),
+              _Bullet('Emergency Lock blocks AI Developer access'),
             ]),
           ),
           if (_error != null) Padding(
@@ -248,9 +248,9 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
   );
 }
 
-class _bullet extends StatelessWidget {
+class _Bullet extends StatelessWidget {
   final String text;
-  const _bullet(this.text);
+  const _Bullet(this.text);
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 3),
