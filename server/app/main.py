@@ -1480,10 +1480,11 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                 match_title = change["id"]
                 transition_at = utc_now()
                 with connect() as db:
-                    row=db.execute("SELECT status,title FROM matches WHERE id=?",(change["id"],)).fetchone()
+                    row=db.execute("SELECT status,title,scheduled_at FROM matches WHERE id=?",(change["id"],)).fetchone()
                     if not row:
                         raise ValueError("match missing")
                     previous_status = row["status"]
+                    previous_schedule = row["scheduled_at"]
                     match_title = row["title"]
                     if field=="status":
                         finished_at=transition_at if value=="finished" else None
@@ -1497,6 +1498,12 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                         publish_match_status_change(change["id"], match_title, previous_status, value, transition_at)
                     except Exception:
                         record_event("WARNING", "match_status_notification_failed", change["id"])
+                if field == "scheduled_at" and previous_schedule != value:
+                    try:
+                        from .notifications import publish_match_schedule_change
+                        publish_match_schedule_change(change["id"], match_title, previous_schedule or "", value or "")
+                    except Exception:
+                        record_event("WARNING", "match_schedule_notification_failed", change["id"])
                 result=f"Match {change['id']} updated: {field}."
             except Exception:
                 record_admin_audit(telegram_user_id,action,"rejected","match edit rejected")
@@ -1627,6 +1634,36 @@ async def run_worker_phase(name: str, operation):
         WORKER_STATE["heartbeat_at"] = utc_now()
 
 
+def dispatch_kickoff_reminders(now: datetime | None = None) -> dict:
+    """Dispatch 30m/5m viewer reminders from the server worker, independent of app state."""
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    with connect() as db:
+        rows = db.execute(
+            "SELECT id,title,scheduled_at FROM matches "
+            "WHERE status='upcoming' AND scheduled_at IS NOT NULL "
+            "ORDER BY scheduled_at LIMIT 500"
+        ).fetchall()
+    published = failed = examined = 0
+    from .notifications import publish_kickoff_reminder
+    window = max(30, min(WORKER_INTERVAL * 2, 600))
+    for row in rows:
+        examined += 1
+        for minutes in (30, 5):
+            try:
+                result = publish_kickoff_reminder(
+                    row["id"], row["title"], row["scheduled_at"], minutes,
+                    now=current, window_seconds=window,
+                )
+                if result.get("published"):
+                    published += 1
+            except Exception:
+                failed += 1
+                record_event("WARNING", "kickoff_reminder_failed", f"{row['id']};offset={minutes}")
+    return {"matches_examined": examined, "reminders_published": published, "failed": failed}
+
+
 async def worker_loop() -> None:
     logger.info("CRICFY automation worker started")
     WORKER_STATE["running"] = True
@@ -1697,6 +1734,19 @@ async def worker_loop() -> None:
                                  f"cycle={WORKER_STATE['cycle_count']};duration_ms={WORKER_STATE['last_cycle_duration_ms']}")
                 else:
                     WORKER_STATE["cycle_started_at"] = None
+                try:
+                    kickoff_result = await run_worker_phase(
+                        'kickoff_reminders', asyncio.to_thread(dispatch_kickoff_reminders)
+                    )
+                    if kickoff_result.get("reminders_published") or kickoff_result.get("failed"):
+                        record_event(
+                            "INFO", "kickoff_reminder_cycle",
+                            f"examined={kickoff_result.get('matches_examined', 0)};"
+                            f"published={kickoff_result.get('reminders_published', 0)};"
+                            f"failed={kickoff_result.get('failed', 0)}",
+                        )
+                except Exception:
+                    logger.exception("Viewer kickoff reminder cycle failed")
                 try:
                     await run_worker_phase('database_backup', asyncio.to_thread(maybe_create_daily_database_backup))
                 except Exception:
@@ -2569,9 +2619,11 @@ def upsert_match(payload: MatchInput):
         finished_at = utc_now()
     transition_at = utc_now()
     previous_status = None
+    previous_schedule = None
     with connect() as db:
-        previous = db.execute("SELECT status FROM matches WHERE id=?", (payload.id,)).fetchone()
+        previous = db.execute("SELECT status,scheduled_at FROM matches WHERE id=?", (payload.id,)).fetchone()
         previous_status = previous["status"] if previous else None
+        previous_schedule = previous["scheduled_at"] if previous else None
         db.execute("""
           INSERT INTO matches(id,title,sport,status,scheduled_at,finished_at,stream_url,updated_at)
           VALUES(?,?,?,?,?,?,?,?)
@@ -2589,6 +2641,14 @@ def upsert_match(payload: MatchInput):
             )
         except Exception:
             record_event("WARNING", "match_status_notification_failed", payload.id)
+    if previous_status and previous_schedule != payload.scheduled_at:
+        try:
+            from .notifications import publish_match_schedule_change
+            publish_match_schedule_change(
+                payload.id, payload.title, previous_schedule or "", payload.scheduled_at or ""
+            )
+        except Exception:
+            record_event("WARNING", "match_schedule_notification_failed", payload.id)
     _clear_match_catalogue_cache()
     record_event("INFO", "match_upserted", f"{payload.id}:{payload.status}")
     return {"ok": True, "id": payload.id}
