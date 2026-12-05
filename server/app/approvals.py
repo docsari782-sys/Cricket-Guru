@@ -128,9 +128,12 @@ def _prune(db):
 def propose_action(body: ActionProposal, authorization: str | None = Header(default=None)):
     require_owner_access(authorization)
     source_actions = {"stream_priority_set", "stream_source_approve", "stream_source_enable", "stream_source_disable"}
+    match_actions = {"match_status_set", "match_schedule_set"}
+    discovery_actions = {"discovery_accept", "discovery_reject", "discovery_register"}
+    expected_state = None
     if body.action in source_actions:
-        if not body.match_id or not body.source_id:
-            raise HTTPException(status_code=422, detail="exact match_id and source_id are required")
+        if not body.match_id or not body.source_id or body.target_value is not None or body.discovery_id:
+            raise HTTPException(status_code=422, detail="exact match_id and source_id are required for stream actions")
         if body.action == "stream_priority_set":
             if body.target_priority is None:
                 raise HTTPException(status_code=422, detail="target_priority is required")
@@ -138,15 +141,48 @@ def propose_action(body: ActionProposal, authorization: str | None = Header(defa
         elif body.target_priority is not None:
             raise HTTPException(status_code=422, detail="target_priority is only valid for stream_priority_set")
         elif body.action == "stream_source_approve":
-            _validate_source_state(body.match_id, body.source_id, approved=False, enabled=True,
-                                   require_healthy=True, require_fresh=True)
+            _validate_source_state(body.match_id, body.source_id, approved=False, enabled=True, require_healthy=True, require_fresh=True)
         elif body.action == "stream_source_enable":
-            _validate_source_state(body.match_id, body.source_id, approved=True, enabled=False,
-                                   require_healthy=True, require_fresh=True)
+            _validate_source_state(body.match_id, body.source_id, approved=True, enabled=False, require_healthy=True, require_fresh=True)
         else:
             _validate_source_state(body.match_id, body.source_id)
-    elif body.match_id or body.source_id or body.target_priority is not None:
-        raise HTTPException(status_code=422, detail="Match/source fields are only valid for stream actions")
+    elif body.action in match_actions:
+        if not body.match_id or body.source_id or body.target_priority is not None or body.discovery_id or not body.target_value:
+            raise HTTPException(status_code=422, detail="exact match_id and target_value are required")
+        with _db() as db:
+            match = db.execute("SELECT status,scheduled_at FROM matches WHERE id=?", (body.match_id,)).fetchone()
+        if match is None:
+            raise HTTPException(status_code=404, detail="Exact match was not found")
+        if body.action == "match_status_set":
+            if body.target_value not in {"upcoming", "live", "finished"} or body.target_value == match["status"]:
+                raise HTTPException(status_code=409, detail="Requested match status is invalid or unchanged")
+            expected_state = str(match["status"])
+        else:
+            from datetime import datetime
+            try:
+                scheduled = datetime.fromisoformat(body.target_value.replace("Z", "+00:00"))
+                if scheduled.tzinfo is None:
+                    raise ValueError("timezone is required")
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail="Schedule must be ISO-8601 with an explicit timezone") from exc
+            expected_state = str(match["scheduled_at"] or "")
+    elif body.action in discovery_actions:
+        if not body.discovery_id or body.match_id or body.source_id or body.target_priority is not None or body.target_value is not None:
+            raise HTTPException(status_code=422, detail="A discovery ID is required for discovery actions")
+        if any(ch not in "0123456789abcdef" for ch in body.discovery_id.lower()):
+            raise HTTPException(status_code=422, detail="Discovery ID must be 32 hexadecimal characters")
+        from .discovery import ensure_schema, db_connect
+        ensure_schema()
+        with db_connect() as db:
+            candidate = db.execute("SELECT status FROM discovered_stream_sources WHERE discovery_id=?", (body.discovery_id.lower(),)).fetchone()
+        if candidate is None:
+            raise HTTPException(status_code=404, detail="Discovery candidate not found")
+        required = "accepted" if body.action == "discovery_register" else "pending"
+        if candidate["status"] != required:
+            raise HTTPException(status_code=409, detail=f"Discovery candidate must be {required}")
+        expected_state = required
+    elif body.match_id or body.source_id or body.target_priority is not None or body.target_value is not None or body.discovery_id:
+        raise HTTPException(status_code=422, detail="Parameters do not match the selected action")
     action_id = str(uuid.uuid4())
     code = secrets.token_urlsafe(18)
     now = time.time()
@@ -159,11 +195,12 @@ def propose_action(body: ActionProposal, authorization: str | None = Header(defa
             raise HTTPException(status_code=429, detail="Too many pending approval requests")
         db.execute(
             "INSERT INTO ai_action_approvals "
-            "(action_id,action,reason,status,confirmation_hash,created_at,expires_at,match_id,source_id,target_priority) "
-            "VALUES(?,?,?,'pending',?,?,?,?,?,?)",
+            "(action_id,action,reason,status,confirmation_hash,created_at,expires_at,match_id,source_id,target_priority,target_value,discovery_id,expected_state) "
+            "VALUES(?,?,?,'pending',?,?,?,?,?,?,?,?,?)",
             (action_id, body.action, body.reason.strip(),
              __import__('hashlib').sha256(code.encode()).hexdigest(),
-             now, now + TTL_SECONDS, body.match_id, body.source_id, body.target_priority),
+             now, now + TTL_SECONDS, body.match_id, body.source_id, body.target_priority,
+             body.target_value, body.discovery_id.lower() if body.discovery_id else None, expected_state),
         )
     return {
         "ok": True, "action_id": action_id, "action": body.action,
@@ -179,7 +216,7 @@ def list_actions(authorization: str | None = Header(default=None)):
     with _db() as db:
         _prune(db)
         rows = db.execute(
-            "SELECT action_id,action,reason,status,created_at,expires_at,approved_at,executed_at,outcome,match_id,source_id,target_priority "
+            "SELECT action_id,action,reason,status,created_at,expires_at,approved_at,executed_at,outcome,match_id,source_id,target_priority,target_value,discovery_id,expected_state "
             "FROM ai_action_approvals ORDER BY created_at DESC LIMIT 50"
         ).fetchall()
     return {"actions": [dict(row) for row in rows]}
