@@ -937,3 +937,10 @@ The maintenance notice is informational only and does not block app access. When
 The viewer app sends coarse events to `POST /v1/analytics/events`: `app_open`, `match_open`, and `player_open`. The API accepts only those event names, validates match IDs against the catalogue, and stores server timestamps. It does not collect account identifiers, device IDs, IP addresses, stream URLs, or playback credentials. Analytics requests are best-effort and never block navigation or playback.
 
 The Owner-only `GET /v1/analytics/summary?hours=24` endpoint provides total events, event-type counts, the ten most-opened matches, and hourly aggregate counts. The reporting window is bounded to 1–720 hours. The Admin Panel exposes this report under **Viewer Analytics**. These are aggregate event counts, not unique-user or audience estimates.
+
+
+## Firebase Remote Config mobile fallback
+
+The Android app includes the FlutterFire `firebase_remote_config` SDK. After Firebase Core initializes, the app fetches and activates a small allowlist of fallback keys: `app_name`, `home_message`, `maintenance_enabled`, and `maintenance_message`. Production fetches are throttled to at most once per hour; debug builds use a one-minute interval. Defaults are safe and the app continues if Firebase is not configured or a fetch fails.
+
+The Owner-managed server `GET/PUT /v1/app-config` remains authoritative whenever the CRICFY API is reachable. Firebase Remote Config is used only if that server request fails; it is not a second Admin Panel write target. To configure the fallback, publish the four keys above in the same Firebase project used by the Android app. Do not put secrets, admin tokens, stream URLs, or credentials in Remote Config. Firebase Android app configuration is injected at build time using `CRICFY_GOOGLE_SERVICES_JSON` or `CRICFY_GOOGLE_SERVICES_JSON_BASE64` in Codemagic.
