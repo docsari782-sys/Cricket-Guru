@@ -1673,6 +1673,22 @@ class StreamSourceService {
     );
   }
 
+  static Future<Map<String, dynamic>> fetchSecurityStatus({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/security/status',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> setEmergencyLock({
+    required String adminToken,
+    required bool locked,
+  }) => _discoveryFeedRequest(
+    path: locked ? '/v1/security/emergency-lock' : '/v1/security/emergency-unlock',
+    adminToken: adminToken,
+    method: 'POST',
+  );
+
   static Future<Map<String, dynamic>> fetchProductionReadiness({
     required String adminToken,
   }) => _discoveryFeedRequest(
