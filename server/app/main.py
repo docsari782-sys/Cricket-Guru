@@ -428,6 +428,8 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         payload = json.dumps({"channel_id":channel_id,"name":name,"country":country,
                               "category":category,"stream_url":stream_url,"backup_urls":backup_urls},
                              separators=(",", ":"))
+        if len(payload) > 5800:
+            return "Channel details are too large for a secure confirmation request."
         code = create_admin_confirmation(telegram_user_id, "channel_add", payload)
         record_admin_audit(telegram_user_id, "channel_add", "requested",
                            f"channel_id={channel_id};backup_count={len(backup_urls)}")
@@ -463,6 +465,8 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         if not exists:
             return "Channel not found."
         payload = json.dumps({"channel_id":channel_id,"field":field,"value":value},separators=(",", ":"))
+        if len(payload) > 5800:
+            return "Channel details are too large for a secure confirmation request."
         code = create_admin_confirmation(telegram_user_id, "channel_edit", payload)
         record_admin_audit(telegram_user_id, "channel_edit", "requested", f"channel_id={channel_id};field={field}")
         safe_value = f"{len(value)} backup URL(s)" if field == "backup_urls" else "new value"
