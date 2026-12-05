@@ -54,6 +54,14 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(result["message_id"], "projects/test/messages/1")
         self.assertEqual(len(notifications.list_notifications()["notifications"]), 1)
 
+    def test_public_feed_clamps_limit(self):
+        for title in ("One", "Two"):
+            notifications.send_notification(
+                notifications.PushNotificationInput(title=title, body="Message"),
+                "Bearer owner-secret",
+            )
+        self.assertEqual(len(notifications.list_notifications(limit=0)["notifications"]), 1)
+
     def test_public_feed_is_bounded_and_newest_first(self):
         for title in ("One", "Two", "Three"):
             notifications.send_notification(
