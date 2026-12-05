@@ -1784,8 +1784,7 @@ def group_probe_rows_by_match_url(rows):
     return list(grouped.values())
 
 
-@router.post("/v1/matches/{match_id}/streams/check-now")
-async def check_match_streams_now(match_id: str, authorization: str | None = Header(default=None)):
+async def _check_match_streams_now_unlocked(match_id: str, authorization: str | None = Header(default=None)):
     """Run a bounded, authenticated health recheck for one exact match."""
     admin(authorization)
     with db_connect() as db:
@@ -1858,6 +1857,13 @@ async def check_match_streams_now(match_id: str, authorization: str | None = Hea
     counts = {state: sum(1 for item in sources if item.get("health") == state)
               for state in ("healthy", "degraded", "unhealthy")}
     return {"match_id": match_id, "checked": len(sources), **counts, "sources": sources}
+
+
+@router.post("/v1/matches/{match_id}/streams/check-now")
+async def check_match_streams_now(match_id: str, authorization: str | None = Header(default=None)):
+    return await run_exclusive_source_health_check(
+        lambda: _check_match_streams_now_unlocked(match_id, authorization)
+    )
 
 
 @router.get("/v1/streams/health-summary")
@@ -2067,7 +2073,7 @@ async def probe_source(url: str, client: httpx.AsyncClient | None = None):
         return False, type(exc).__name__
 
 
-async def check_live_sources():
+async def _check_live_sources_unlocked():
     with db_connect() as db:
         ensure_feedback_schema(db)
         preview_now = datetime.now(timezone.utc)
@@ -2146,3 +2152,18 @@ async def check_live_sources():
         follow_redirects=False,
     ) as client:
         await asyncio.gather(*(check(group) for group in grouped.values()), return_exceptions=True)
+
+
+# Serialize scheduled, Telegram-triggered and Admin-triggered stream health checks
+# within this server process so overlapping entry points cannot probe the same
+# feeds concurrently. Per-cycle URL grouping still handles duplicate Source IDs.
+_source_health_check_lock = asyncio.Lock()
+
+
+async def run_exclusive_source_health_check(operation):
+    async with _source_health_check_lock:
+        return await operation()
+
+
+async def check_live_sources():
+    return await run_exclusive_source_health_check(_check_live_sources_unlocked)
