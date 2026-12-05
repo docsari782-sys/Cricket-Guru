@@ -1776,6 +1776,15 @@ def simulate_match_stream_failure(
     return result
 
 @router.post("/v1/matches/{match_id}/streams/check-now")
+def group_probe_rows_by_match_url(rows):
+    """Group exact duplicate URLs per match without merging source identities."""
+    grouped = {}
+    for row in rows:
+        key = (row["match_id"], str(row["url"]))
+        grouped.setdefault(key, []).append(row)
+    return list(grouped.values())
+
+
 async def check_match_streams_now(match_id: str, authorization: str | None = Header(default=None)):
     """Run a bounded, authenticated health recheck for one exact match."""
     admin(authorization)
@@ -1794,40 +1803,52 @@ async def check_match_streams_now(match_id: str, authorization: str | None = Hea
             raise HTTPException(404, detail="Match not found")
         return {"match_id": match_id, "checked": 0, "healthy": 0, "degraded": 0, "unhealthy": 0, "sources": []}
 
+    grouped = {
+        (match_id, str(group[0]["url"])): group
+        for group in group_probe_rows_by_match_url(
+            [dict(row, match_id=match_id) for row in rows]
+        )
+    }
+
     semaphore = asyncio.Semaphore(4)
-    async def check(row):
+    async def check(group):
         async with semaphore:
-            ok, error = await probe_source(row["url"], client)
+            # Probe an identical URL once, but update health independently for
+            # every registered source ID that references it.
+            ok, error = await probe_source(group[0]["url"], client)
             stamp = now()
-            old_health = str(row["health"] or "pending")
-            failures = 0 if ok else int(row["consecutive_failures"] or 0) + 1
-            health = "healthy" if ok else ("unhealthy" if failures >= 3 else "degraded")
-            with db_connect() as db:
-                db.execute("""
-                    UPDATE stream_sources
-                    SET health=?,consecutive_failures=?,checked_at=?,last_error=?,updated_at=?
-                    WHERE match_id=? AND source_id=? AND enabled=1
-                """, (health, failures, stamp, error or None, stamp, match_id, row["source_id"]))
-                if health != old_health:
+            checked = []
+            for row in group:
+                old_health = str(row["health"] or "pending")
+                failures = 0 if ok else int(row["consecutive_failures"] or 0) + 1
+                health = "healthy" if ok else ("unhealthy" if failures >= 3 else "degraded")
+                with db_connect() as db:
                     db.execute("""
-                        INSERT INTO stream_health_events
-                        (match_id,source_id,previous_health,current_health,reason,checked_at)
-                        VALUES(?,?,?,?,?,?)
-                    """, (match_id, row["source_id"], old_health, health, error or ("probe_ok" if ok else "probe_failed"), stamp))
-                db.execute("""
-                    DELETE FROM stream_health_events
-                    WHERE id NOT IN (SELECT id FROM stream_health_events ORDER BY id DESC LIMIT 5000)
-                """)
-            return {"source_id": row["source_id"], "health": health,
+                        UPDATE stream_sources
+                        SET health=?,consecutive_failures=?,checked_at=?,last_error=?,updated_at=?
+                        WHERE match_id=? AND source_id=? AND enabled=1
+                    """, (health, failures, stamp, error or None, stamp, match_id, row["source_id"]))
+                    if health != old_health:
+                        db.execute("""
+                            INSERT INTO stream_health_events
+                            (match_id,source_id,previous_health,current_health,reason,checked_at)
+                            VALUES(?,?,?,?,?,?)
+                        """, (match_id, row["source_id"], old_health, health, error or ("probe_ok" if ok else "probe_failed"), stamp))
+                    db.execute("""
+                        DELETE FROM stream_health_events
+                        WHERE id NOT IN (SELECT id FROM stream_health_events ORDER BY id DESC LIMIT 5000)
+                    """)
+                checked.append({"source_id": row["source_id"], "health": health,
                     "previous_health": old_health, "last_error": error or None,
-                    "consecutive_failures": failures, "checked_at": stamp}
+                    "consecutive_failures": failures, "checked_at": stamp})
+            return checked
 
     async with httpx.AsyncClient(
         timeout=httpx.Timeout(8.0, connect=4.0),
         limits=httpx.Limits(max_connections=4, max_keepalive_connections=4),
         follow_redirects=False,
     ) as client:
-        results = await asyncio.gather(*(check(row) for row in rows), return_exceptions=True)
+        results = await asyncio.gather(*(check(group) for group in grouped.values()), return_exceptions=True)
     sources = []
     for result in results:
         if isinstance(result, BaseException):
@@ -2063,58 +2084,65 @@ async def check_live_sources():
             )
             ORDER BY s.priority LIMIT 200
         """, (preview_grace_start, preview_cutoff)).fetchall()
+    grouped = {
+        (group[0]["match_id"], str(group[0]["url"])): group
+        for group in group_probe_rows_by_match_url(rows)
+    }
     semaphore = asyncio.Semaphore(8)
 
-    async def check(row):
+    async def check(group):
         async with semaphore:
-            ok, error = await probe_source(row["url"], client)
+            # One HTTP probe per exact URL within a match; retain separate
+            # health counters, history and recovery notices per source ID.
+            ok, error = await probe_source(group[0]["url"], client)
             stamp = now()
-            with db_connect() as db:
-                previous = db.execute(
-                    "SELECT health,consecutive_failures FROM stream_sources WHERE match_id=? AND source_id=?",
-                    (row["match_id"], row["source_id"]),
-                ).fetchone()
-                if previous is None:
-                    return
-                old_health = str(previous["health"] or "pending")
-                failures = 0 if ok else int(previous["consecutive_failures"] or 0) + 1
-                health = "healthy" if ok else ("unhealthy" if failures >= 3 else "degraded")
-                db.execute("""
-                    UPDATE stream_sources
-                    SET health=?,consecutive_failures=?,checked_at=?,last_error=?,updated_at=?
-                    WHERE match_id=? AND source_id=?
-                """, (health, failures, stamp, error or None, stamp,
-                      row["match_id"], row["source_id"]))
-                if health != old_health:
+            for row in group:
+                with db_connect() as db:
+                    previous = db.execute(
+                        "SELECT health,consecutive_failures FROM stream_sources WHERE match_id=? AND source_id=?",
+                        (row["match_id"], row["source_id"]),
+                    ).fetchone()
+                    if previous is None:
+                        continue
+                    old_health = str(previous["health"] or "pending")
+                    failures = 0 if ok else int(previous["consecutive_failures"] or 0) + 1
+                    health = "healthy" if ok else ("unhealthy" if failures >= 3 else "degraded")
                     db.execute("""
-                        INSERT INTO stream_health_events
-                        (match_id,source_id,previous_health,current_health,reason,checked_at)
-                        VALUES(?,?,?,?,?,?)
-                    """, (row["match_id"], row["source_id"], old_health, health,
-                          error or ("probe_recovered" if health == "healthy" else "probe_failed"), stamp))
-                    if old_health in {"degraded", "unhealthy"} and health == "healthy":
-                        queue_recovery_notification(
-                            db,
-                            f"probe_recovered:{row['match_id']}:{row['source_id']}:{stamp}",
-                            row["match_id"], row["source_id"], "probe_recovered",
-                            {
-                                "event_type": "probe_recovered",
-                                "match_id": row["match_id"],
-                                "match_title": row["match_title"],
-                                "source_id": row["source_id"],
-                                "source_label": row["label"],
-                                "title": "Previously unhealthy source is healthy again",
-                                "details": f"Previous state: {old_health}; current state: healthy. The server probe succeeded.",
-                            }, stamp,
-                        )
-                db.execute("""
-                    DELETE FROM stream_health_events
-                    WHERE id NOT IN (SELECT id FROM stream_health_events ORDER BY id DESC LIMIT 5000)
-                """)
+                        UPDATE stream_sources
+                        SET health=?,consecutive_failures=?,checked_at=?,last_error=?,updated_at=?
+                        WHERE match_id=? AND source_id=?
+                    """, (health, failures, stamp, error or None, stamp,
+                          row["match_id"], row["source_id"]))
+                    if health != old_health:
+                        db.execute("""
+                            INSERT INTO stream_health_events
+                            (match_id,source_id,previous_health,current_health,reason,checked_at)
+                            VALUES(?,?,?,?,?,?)
+                        """, (row["match_id"], row["source_id"], old_health, health,
+                              error or ("probe_recovered" if health == "healthy" else "probe_failed"), stamp))
+                        if old_health in {"degraded", "unhealthy"} and health == "healthy":
+                            queue_recovery_notification(
+                                db,
+                                f"probe_recovered:{row['match_id']}:{row['source_id']}:{stamp}",
+                                row["match_id"], row["source_id"], "probe_recovered",
+                                {
+                                    "event_type": "probe_recovered",
+                                    "match_id": row["match_id"],
+                                    "match_title": row["match_title"],
+                                    "source_id": row["source_id"],
+                                    "source_label": row["label"],
+                                    "title": "Previously unhealthy source is healthy again",
+                                    "details": f"Previous state: {old_health}; current state: healthy. The server probe succeeded.",
+                                }, stamp,
+                            )
+                    db.execute("""
+                        DELETE FROM stream_health_events
+                        WHERE id NOT IN (SELECT id FROM stream_health_events ORDER BY id DESC LIMIT 5000)
+                    """)
 
     async with httpx.AsyncClient(
         timeout=httpx.Timeout(8.0, connect=4.0),
         limits=httpx.Limits(max_connections=8, max_keepalive_connections=8),
         follow_redirects=False,
     ) as client:
-        await asyncio.gather(*(check(row) for row in rows), return_exceptions=True)
+        await asyncio.gather(*(check(group) for group in grouped.values()), return_exceptions=True)
