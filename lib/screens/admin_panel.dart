@@ -873,6 +873,82 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     body.dispose();
   }
 
+  Future<void> _showApiPerformance() async {
+    if (_streamAdminToken.isEmpty) {
+      _showSnackBar('Admin token is required.', Colors.orangeAccent);
+      return;
+    }
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => FutureBuilder<Map<String, dynamic>>(
+        future: StreamSourceService.fetchApiPerformance(
+          adminToken: _streamAdminToken,
+        ),
+        builder: (context, snapshot) {
+          final data = snapshot.data;
+          final routes = data?['routes'] is List
+              ? (data!['routes'] as List).whereType<Map>().toList()
+              : <Map>[];
+          return AlertDialog(
+            backgroundColor: const Color(0xFF1c222d),
+            title: const Text('API Performance Monitor',
+                style: TextStyle(color: Colors.white)),
+            content: SizedBox(
+              width: 460,
+              child: snapshot.connectionState == ConnectionState.waiting
+                  ? const Center(child: CircularProgressIndicator())
+                  : snapshot.hasError
+                      ? Text('Monitor failed: ${snapshot.error}',
+                          style: const TextStyle(color: Colors.redAccent))
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Tracked routes: ${data?['tracked_routes'] ?? 0} · In flight: ${data?['in_flight'] ?? 0}',
+                              style: const TextStyle(color: Colors.white70),
+                            ),
+                            const SizedBox(height: 8),
+                            Flexible(
+                              child: ListView(
+                                shrinkWrap: true,
+                                children: routes.map((item) => ListTile(
+                                  dense: true,
+                                  title: Text(
+                                    '${item['route'] ?? 'Unknown route'}',
+                                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                                  ),
+                                  subtitle: Text(
+                                    'Requests: ${item['requests'] ?? 0} · Errors: ${item['server_errors'] ?? 0} · Active: ${item['in_flight'] ?? 0}',
+                                    style: const TextStyle(color: Colors.white60, fontSize: 11),
+                                  ),
+                                  trailing: Text(
+                                    '${item['average_duration_ms'] ?? 0} ms avg\n${item['max_duration_ms'] ?? 0} ms max',
+                                    textAlign: TextAlign.right,
+                                    style: const TextStyle(color: Colors.lightBlueAccent, fontSize: 11),
+                                  ),
+                                )).toList(),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            const Text(
+                              'Process-local metrics reset when the server restarts. They are diagnostics, not distributed load-test results.',
+                              style: TextStyle(color: Colors.white54, fontSize: 11),
+                            ),
+                          ],
+                        ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _showProductionReadiness() async {
     if (_streamAdminToken.isEmpty) {
       _showSnackBar('Admin token is required.', Colors.orangeAccent);
@@ -3366,6 +3442,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       icon: const Icon(Icons.tune, color: Colors.amber),
                       label: const Text('Remote App Configuration',
                         style: TextStyle(color: Colors.amber)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _showApiPerformance,
+                      icon: const Icon(Icons.speed, color: Colors.cyanAccent),
+                      label: const Text('API Performance Monitor',
+                          style: TextStyle(color: Colors.cyanAccent)),
                     ),
                   ),
                   const SizedBox(height: 8),
