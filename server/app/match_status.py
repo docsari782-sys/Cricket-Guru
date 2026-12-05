@@ -1,0 +1,145 @@
+"""Trusted provider-driven match status transitions.
+
+The status feed is opt-in and shares the encrypted trusted-provider endpoint.
+Only exact-match, explicit upcoming->live or live->finished signals are applied.
+"""
+from __future__ import annotations
+
+import os
+from datetime import datetime, timezone
+from typing import Any
+
+import httpx
+
+from .database import connect_sqlite
+from .provider_config import load_provider_config
+
+
+def _aware_iso(value: Any) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("finished_at_required")
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError("finished_at_invalid") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("finished_at_timezone_required")
+    return parsed.astimezone(timezone.utc).isoformat()
+
+
+def normalize_status_payload(payload: Any, expected_match_id: str, current_status: str) -> dict:
+    if not isinstance(payload, dict):
+        raise ValueError("invalid_provider_response")
+    if payload.get("match_id") != expected_match_id:
+        raise ValueError("provider_match_id_mismatch")
+    source = payload.get("source")
+    if not isinstance(source, str) or not source.strip() or len(source.strip()) > 160:
+        raise ValueError("provider_source_missing")
+    status = str(payload.get("status", "")).strip().lower()
+    if status not in {"upcoming", "live", "in_progress", "ongoing", "finished", "complete", "completed"}:
+        raise ValueError("provider_status_unknown")
+    if current_status == "upcoming" and status in {"live", "in_progress", "ongoing"}:
+        return {"status": "live", "source": source.strip(), "finished_at": None}
+    if current_status == "live" and status in {"finished", "complete", "completed"}:
+        return {"status": "finished", "source": source.strip(),
+                "finished_at": _aware_iso(payload.get("finished_at"))}
+    return {"status": None, "source": source.strip(), "finished_at": None}
+
+
+def apply_status_transition(match_id: str, expected_status: str, transition: dict,
+                            db_path: str | None = None) -> bool:
+    if expected_status not in {"upcoming", "live"} or transition.get("status") not in {"live", "finished"}:
+        return False
+    if expected_status == "upcoming" and transition["status"] != "live":
+        return False
+    if expected_status == "live" and transition["status"] != "finished":
+        return False
+    path = db_path or os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
+    now = datetime.now(timezone.utc).isoformat()
+    with connect_sqlite(path, timeout=20) as db:
+        if transition["status"] == "finished":
+            cursor = db.execute(
+                """UPDATE matches SET status='finished',finished_at=?,updated_at=?,
+                   status_verified=1,verification_source=?,verified_at=?
+                   WHERE id=? AND status='live'""",
+                (transition["finished_at"], now, transition["source"], now, match_id),
+            )
+        else:
+            cursor = db.execute(
+                """UPDATE matches SET status='live',updated_at=?
+                   WHERE id=? AND status='upcoming'""",
+                (now, match_id),
+            )
+        changed = cursor.rowcount == 1
+    if changed:
+        try:
+            from .notifications import publish_match_status_change
+            publish_match_status_change(
+                match_id, _match_title(path, match_id), expected_status,
+                transition["status"], now,
+            )
+        except Exception:
+            # A notification failure must not roll back an authoritative status change.
+            pass
+    return changed
+
+
+def _match_title(path: str, match_id: str) -> str:
+    with connect_sqlite(path, timeout=20) as db:
+        row = db.execute("SELECT title FROM matches WHERE id=?", (match_id,)).fetchone()
+    return str(row["title"]) if row else match_id
+
+
+async def sync_match_statuses() -> dict:
+    """Poll exact upcoming/live matches only when explicitly enabled in server env."""
+    if os.getenv("CRICFY_MATCH_STATUS_PROVIDER_ENABLED", "0").strip() != "1":
+        return {"enabled": False, "checked": 0, "changed": 0, "rejected": 0}
+    path = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
+    try:
+        config = load_provider_config(path)
+    except RuntimeError:
+        return {"enabled": True, "checked": 0, "changed": 0, "rejected": 1,
+                "error": "provider_secret_decryption_failed"}
+    if not config["url"] or not config["enabled"] or not config["url"].lower().startswith("https://"):
+        return {"enabled": True, "checked": 0, "changed": 0, "rejected": 0,
+                "error": "trusted_provider_not_enabled"}
+    with connect_sqlite(path, timeout=20) as db:
+        matches = db.execute(
+            "SELECT id,title,sport,status FROM matches WHERE status IN ('upcoming','live') "
+            "ORDER BY scheduled_at LIMIT 100"
+        ).fetchall()
+    headers = {"Accept": "application/json"}
+    if config["token"]:
+        headers["Authorization"] = f"Bearer {config['token']}"
+    changed = rejected = accepted = 0
+    failures = []
+    async with httpx.AsyncClient(timeout=httpx.Timeout(8.0), follow_redirects=False, trust_env=False) as client:
+        for match in matches:
+            try:
+                response = await client.get(
+                    config["url"],
+                    params={"operation": "match_status", "match_id": match["id"],
+                            "title": match["title"], "sport": match["sport"]},
+                    headers=headers,
+                )
+                response.raise_for_status()
+                if len(response.content) > 64_000:
+                    raise ValueError("provider_response_too_large")
+                transition = normalize_status_payload(response.json(), match["id"], match["status"])
+                accepted += 1
+                if transition["status"] and apply_status_transition(
+                    match["id"], match["status"], transition, path
+                ):
+                    changed += 1
+            except (httpx.HTTPError, ValueError, TypeError) as exc:
+                rejected += 1
+                if isinstance(exc, httpx.TimeoutException):
+                    failures.append("provider_timeout")
+                elif isinstance(exc, httpx.HTTPStatusError):
+                    failures.append(f"provider_http_{exc.response.status_code}")
+                elif isinstance(exc, httpx.HTTPError):
+                    failures.append("provider_network_error")
+                else:
+                    failures.append(str(exc)[:100])
+    return {"enabled": True, "checked": len(matches), "accepted": accepted,
+            "changed": changed, "rejected": rejected, "failures": failures[-10:]}
