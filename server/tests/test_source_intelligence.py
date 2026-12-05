@@ -6,6 +6,7 @@ from app.source_intelligence import (
     failover_recommendation_key,
     historical_domain_metrics,
     match_quality_metrics,
+    predict_source_recovery,
     playback_duration_metrics,
     source_intelligence,
 )
@@ -226,6 +227,49 @@ class SourceIntelligenceTests(unittest.TestCase):
         self.assertEqual(result["probe_health_score"], 45)
         self.assertEqual(result["playback_success_score"], 50.0)
         self.assertEqual(result["quality_score"], 47)
+
+
+    def test_recovery_prediction_requires_five_exact_match_feedback_samples(self):
+        low = predict_source_recovery(2, 1, 0, 0, "healthy", 0)
+        self.assertIsNone(low["recovery_prediction_score"])
+        self.assertEqual(low["recovery_prediction_confidence"], "low")
+        self.assertEqual(
+            low["recovery_prediction_decision"],
+            "insufficient_evidence_keep_priority",
+        )
+
+        qualified = predict_source_recovery(4, 1, 0, 0, "healthy", 0)
+        self.assertEqual(qualified["recovery_prediction_score"], 40)
+        self.assertEqual(qualified["recovery_prediction_confidence"], "developing")
+        self.assertEqual(
+            qualified["recovery_prediction_decision"],
+            "low_recovery_likelihood_keep_as_last_resort",
+        )
+
+    def test_recovery_prediction_never_recommends_unhealthy_or_repeatedly_failing_source(self):
+        unhealthy = predict_source_recovery(15, 0, 0, 5, "unhealthy", 0)
+        repeated = predict_source_recovery(15, 0, 0, 5, "healthy", 3)
+        self.assertEqual(
+            unhealthy["recovery_prediction_decision"],
+            "exclude_until_probe_recovers",
+        )
+        self.assertEqual(
+            repeated["recovery_prediction_decision"],
+            "exclude_until_probe_recovers",
+        )
+        self.assertEqual(unhealthy["recovery_prediction_score"], 0)
+        self.assertEqual(repeated["recovery_prediction_score"], 25)
+
+    def test_recovery_prediction_is_bounded_and_health_sensitive(self):
+        healthy = predict_source_recovery(20, 0, 0, 10, "healthy", 0)
+        degraded = predict_source_recovery(20, 0, 0, 10, "degraded", 0)
+        self.assertGreaterEqual(healthy["recovery_prediction_score"], 0)
+        self.assertLessEqual(healthy["recovery_prediction_score"], 100)
+        self.assertGreater(
+            healthy["recovery_prediction_score"],
+            degraded["recovery_prediction_score"],
+        )
+        self.assertTrue(healthy["recovery_prediction_is_heuristic"])
 
 
 if __name__ == "__main__":
