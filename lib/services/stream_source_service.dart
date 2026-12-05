@@ -318,15 +318,18 @@ class StreamSourceService {
     }
   }
 
-  static Future<List<Map<String, dynamic>>> fetchMatchUpdates({
+  static Future<Map<String, dynamic>> fetchMatchUpdates({
     required DateTime since,
     int limit = 200,
+    int offset = 0,
   }) async {
-    if (limit < 1 || limit > 200) {
-      throw ArgumentError.value(limit, 'limit', 'Must be between 1 and 200.');
+    if (limit < 1 || limit > 200 || offset < 0 || offset > 5000) {
+      throw ArgumentError('Match update page bounds are invalid.');
     }
     final cursor = since.toUtc().toIso8601String();
-    final query = Uri(queryParameters: {'since': cursor, 'limit': '$limit'}).query;
+    final query = Uri(queryParameters: {
+      'since': cursor, 'limit': '$limit', 'offset': '$offset',
+    }).query;
     final uri = _endpoint('/v1/matches/updates?$query');
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
@@ -342,10 +345,14 @@ class StreamSourceService {
       if (decoded is! Map<String, dynamic> || decoded['matches'] is! List) {
         throw const FormatException('Invalid match updates response.');
       }
-      return (decoded['matches'] as List)
-          .whereType<Map>()
-          .map((item) => Map<String, dynamic>.from(item))
-          .toList(growable: false);
+      return {
+        'matches': (decoded['matches'] as List)
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList(growable: false),
+        'has_more': decoded['has_more'] == true,
+        'offset': decoded['offset'] is int ? decoded['offset'] as int : offset,
+      };
     } finally {
       client.close(force: true);
     }
