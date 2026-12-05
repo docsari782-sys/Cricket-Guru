@@ -61,9 +61,10 @@ class AutomaticMatchStatusTests(unittest.TestCase):
             normalize_status_payload({"match_id":"other","status":"live","source":"Trusted"},"up-1","upcoming")
         with self.assertRaisesRegex(ValueError,"provider_status_unknown"):
             normalize_status_payload({"match_id":"up-1","status":"postponed","source":"Trusted"},"up-1","upcoming")
-        with self.assertRaises(ValueError):
-            normalize_status_payload({"match_id":"up-1","status":"finished","source":"Trusted",
-                                      "finished_at":"2026-12-05T12:00:00Z"},"up-1","upcoming")
+        unsupported = normalize_status_payload(
+            {"match_id":"up-1","status":"finished","source":"Trusted",
+             "finished_at":"2026-12-05T12:00:00Z"}, "up-1", "upcoming")
+        self.assertIsNone(unsupported["status"])
 
     def test_compare_and_set_prevents_overwriting_owner_change(self):
         with main.connect() as db:
