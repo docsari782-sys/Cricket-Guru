@@ -1817,7 +1817,13 @@ async def run_worker_phase(name: str, operation):
             done, _ = await asyncio.wait({task}, timeout=15)
             if done:
                 result = task.result()
-                WORKER_STATE.get("phase_errors", {}).pop(name, None)
+                previous_error = WORKER_STATE.get("phase_errors", {}).pop(name, None)
+                if previous_error is not None:
+                    record_event(
+                        "INFO",
+                        "worker_phase_recovered",
+                        f"phase={name};previous_error={previous_error}",
+                    )
                 return result
             WORKER_STATE["heartbeat_at"] = utc_now()
     except Exception as exc:
@@ -1868,6 +1874,36 @@ def dispatch_kickoff_reminders(now: datetime | None = None) -> dict:
     return {"matches_examined": examined, "reminders_published": published, "failed": failed}
 
  
+def restore_worker_phase_errors() -> dict[str, str]:
+    """Restore unresolved phase errors from the persistent event log (12h retention)."""
+    restored: dict[str, str] = {}
+    latest: set[str] = set()
+    with connect() as db:
+        rows = db.execute(
+            "SELECT event,details FROM events "
+            "WHERE event IN ('worker_phase_failed','worker_phase_recovered') "
+            "ORDER BY id DESC LIMIT 2000"
+        ).fetchall()
+    for row in rows:
+        fields = {}
+        for part in str(row["details"] or "").split(";"):
+            if "=" in part:
+                key, value = part.split("=", 1)
+                fields[key.strip()] = value.strip()
+        phase = fields.get("phase", "")
+        if not phase or phase in latest:
+            continue
+        latest.add(phase)
+        if row["event"] == "worker_phase_failed":
+            error_type = fields.get("error", "UnknownError")
+            if error_type.replace("_", "").isalnum():
+                restored[phase] = error_type[:80]
+    WORKER_STATE["phase_errors"] = restored
+    if restored:
+        WORKER_STATE["last_error"] = "phase_error"
+    return restored
+
+
 async def run_worker_phase_resilient(name: str, operation, fallback=None):
     """Run an independent worker phase without preventing later phases from running."""
     try:
@@ -2063,6 +2099,7 @@ def worker_health_snapshot(now: datetime | None = None) -> dict:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     initialize_database()
+    restore_worker_phase_errors()
     supervisor_task = asyncio.create_task(worker_supervisor())
     app.state.worker_supervisor_task = supervisor_task
     record_event("INFO", "server_started", "Automation service initialized")
