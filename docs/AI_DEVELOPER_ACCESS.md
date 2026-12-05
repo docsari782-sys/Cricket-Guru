@@ -62,7 +62,7 @@ The first remote runtime endpoint is implemented in the existing access router:
 - `get_app_diagnostics` (`diagnostics_read`): sanitized worker and database health only; no secrets, stream URLs, or private viewer data.
 - `submit_change_proposal` (`change_proposals`): saves a bounded proposal to the Owner review queue. It does not modify app data, edit source code, run commands, or deploy anything.
 
-The runtime does not expose arbitrary shell, SQL, filesystem, GitHub, account-management, or deployment tools. Repository review is intentionally not grantable until a secure Git provider integration is implemented.
+The runtime does not expose arbitrary shell, SQL, local filesystem, account-management, or deployment tools. Its optional GitHub capability is limited to the single Owner-configured public repository and the read-only file tools documented below.
 
 ### Connecting an OpenAI model after deployment
 
