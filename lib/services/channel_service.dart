@@ -122,4 +122,38 @@ class ChannelService {
       client.close(force: true);
     }
   }
+  static Future<Map<String, dynamic>> xtreamRequest({
+    required String token,
+    required String path,
+    String method = 'GET',
+    Map<String, dynamic>? body,
+  }) async {
+    final uri = _endpoint('/v1/xtream$path');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = switch (method) {
+        'PUT' => await client.putUrl(uri).timeout(const Duration(seconds: 6)),
+        'POST' => await client.postUrl(uri).timeout(const Duration(seconds: 6)),
+        'DELETE' => await client.deleteUrl(uri).timeout(const Duration(seconds: 6)),
+        _ => await client.getUrl(uri).timeout(const Duration(seconds: 6)),
+      };
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      if (body != null) {
+        request.headers.contentType = ContentType.json;
+        request.write(jsonEncode(body));
+      }
+      final response = await request.close().timeout(const Duration(seconds: 15));
+      final text = await response.transform(utf8.decoder).join();
+      final decoded = text.isEmpty ? <String, dynamic>{} : jsonDecode(text);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final message = decoded is Map ? decoded['detail'] : null;
+        throw Exception(message ?? 'Xtream request failed (${response.statusCode}).');
+      }
+      return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+    } finally {
+      client.close(force: true);
+    }
+  }
+
 }
