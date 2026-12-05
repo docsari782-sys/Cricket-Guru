@@ -87,6 +87,10 @@ def ensure_feedback_schema(db):
         ON playback_runtime_events(match_id, id DESC)
     """)
     db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_playback_runtime_match_time
+        ON playback_runtime_events(match_id, created_at)
+    """)
+    db.execute("""
         CREATE TABLE IF NOT EXISTS stream_simulation_runs (
           simulation_id TEXT PRIMARY KEY,
           match_id TEXT NOT NULL,
@@ -151,6 +155,10 @@ def ensure_feedback_schema(db):
     db.execute("""
         CREATE INDEX IF NOT EXISTS idx_stream_reliability_alerts_status
         ON stream_reliability_alerts(status, updated_at DESC)
+    """)
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_stream_reliability_alerts_match_history
+        ON stream_reliability_alerts(match_id, status, updated_at DESC)
     """)
     db.execute("""
         CREATE TABLE IF NOT EXISTS telegram_notification_outbox (
