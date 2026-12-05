@@ -89,6 +89,17 @@ def _first_hls_child(body: bytes, base_url: str) -> tuple[str | None, str]:
     return None, "no_segment_reference"
 
 
+def _first_hls_initialization(body: bytes, base_url: str) -> str | None:
+    text = body.decode("utf-8-sig", errors="replace")
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("#EXT-X-MAP:"):
+            match = re.search(r'(?:^|,)URI="([^"]+)"', line.split(":", 1)[1])
+            if match:
+                return urljoin(base_url, match.group(1))
+    return None
+
+
 def _first_dash_child(body: bytes, base_url: str) -> str | None:
     root = ET.fromstring(body)
     namespace = root.tag.split("}", 1)[0] + "}" if "}" in root.tag else ""
@@ -206,7 +217,25 @@ async def _probe_referenced_media(
                 )
                 if not ok:
                     return False, f"segment_{error}"
+                init_url = _first_hls_initialization(child_body, child_url)
+                if init_url:
+                    if not _validate_public_child_url(init_url):
+                        return False, "unsafe_manifest_reference"
+                    ok, error, _, _ = await _read_bounded(
+                        client, init_url, headers, MAX_SEGMENT_PROBE_BYTES
+                    )
+                    if not ok:
+                        return False, f"initialization_{error}"
                 return True, ""
+            init_url = _first_hls_initialization(manifest_body, manifest_url)
+            if init_url:
+                if not _validate_public_child_url(init_url):
+                    return False, "unsafe_manifest_reference"
+                ok, error, _, _ = await _read_bounded(
+                    client, init_url, headers, MAX_SEGMENT_PROBE_BYTES
+                )
+                if not ok:
+                    return False, f"initialization_{error}"
             return True, ""
         if kind == "dash":
             child_url = _first_dash_child(manifest_body, manifest_url)
