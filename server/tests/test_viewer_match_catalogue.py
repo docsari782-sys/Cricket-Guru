@@ -46,6 +46,20 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
         self.assertEqual(result["matches"][0]["status"], "live")
         self.assertTrue(all("stream_url" not in item for item in result["matches"]))
 
+    def test_public_match_detail_returns_safe_exact_match_metadata(self):
+        result = main.viewer_match_detail("upcoming-1")
+        self.assertEqual(result["match"]["id"], "upcoming-1")
+        self.assertEqual(result["match"]["title"], "Bangladesh vs India")
+        self.assertNotIn("stream_url", result["match"])
+
+    def test_public_match_detail_rejects_missing_or_invalid_id(self):
+        with self.assertRaises(HTTPException) as missing:
+            main.viewer_match_detail("missing-match")
+        self.assertEqual(missing.exception.status_code, 404)
+        with self.assertRaises(HTTPException) as invalid:
+            main.viewer_match_detail(" " * 2)
+        self.assertEqual(invalid.exception.status_code, 422)
+
     def test_match_updates_returns_only_records_changed_after_cursor(self):
         old = "2026-12-01T00:00:00+00:00"
         new = "2026-12-05T12:00:00+00:00"
