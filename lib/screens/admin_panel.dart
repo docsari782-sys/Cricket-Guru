@@ -826,6 +826,43 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   setDialogState(() => resultText = 'Match ID and admin token are required.');
                   return;
                 }
+                setDialogState(() { busy = true; resultText = 'Loading Player runtime timeline...'; });
+                try {
+                  final report = await StreamSourceService.fetchRuntimeTimeline(
+                    matchId: matchId.text.trim(),
+                    adminToken: token.text.trim(),
+                    limit: 100,
+                  );
+                  final events = report['events'] as List? ?? const [];
+                  final lines = events.reversed.take(60).map((item) {
+                    if (item is! Map) return '';
+                    final duration = item['duration_ms'] == null
+                        ? '' : ' • ${item['duration_ms']} ms';
+                    final detail = (item['detail_code'] ?? '').toString();
+                    return '${item['created_at']} • ${item['event']}'
+                        ' • Source ${item['source_id']}$duration'
+                        '${detail.isEmpty ? '' : ' • $detail'}';
+                  }).where((line) => line.isNotEmpty).join('\\n');
+                  _streamAdminToken = token.text.trim();
+                  setDialogState(() => resultText = events.isEmpty
+                      ? 'No Player runtime events recorded for this match yet.'
+                      : 'PLAYER RUNTIME TIMELINE • Exact match: ${report['match_id']}\\n'
+                        'Newest 60 of ${events.length} returned events\\n\\n$lines\\n\\n'
+                        'Best-effort diagnostics; events do not change source health or priority.');
+                } catch (error) {
+                  setDialogState(() => resultText = error.toString());
+                } finally {
+                  setDialogState(() => busy = false);
+                }
+              },
+              child: const Text('View Player Runtime Timeline'),
+            ),
+            TextButton(
+              onPressed: busy ? null : () async {
+                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Match ID and admin token are required.');
+                  return;
+                }
                 setDialogState(() { busy = true; resultText = 'Loading source list...'; });
                 try {
                   final data = await StreamSourceService.adminRequest(
