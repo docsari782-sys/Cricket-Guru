@@ -864,4 +864,39 @@ class StreamSourceService {
     adminToken: adminToken, method: 'DELETE',
   );
 
+  static Future<List<Map<String, dynamic>>> fetchDiscoveredSources({
+    required String adminToken,
+    String status = 'pending',
+    int limit = 100,
+  }) async {
+    final result = await _discoveryFeedRequest(
+      path: '/v1/discovery/sources/admin?status=${Uri.encodeQueryComponent(status)}&limit=$limit',
+      adminToken: adminToken,
+    );
+    final raw = result['sources'];
+    if (raw is! List) throw const FormatException('Invalid discovery source response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> reviewDiscoveredSource({
+    required String adminToken,
+    required String discoveryId,
+    required String decision,
+    String note = '',
+  }) => _discoveryFeedRequest(
+    path: '/v1/discovery/sources/${Uri.encodeComponent(discoveryId)}/review',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'decision': decision, 'note': note},
+  );
+
+  static Future<Map<String, dynamic>> registerAcceptedDiscoverySource({
+    required String adminToken,
+    required String discoveryId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/discovery/sources/${Uri.encodeComponent(discoveryId)}/register',
+    adminToken: adminToken,
+    method: 'POST',
+  );
+
 }
