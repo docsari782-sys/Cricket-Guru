@@ -4,7 +4,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 class AdminAiAssistantScreen extends StatefulWidget {
-  const AdminAiAssistantScreen({super.key});
+  final String adminToken;
+  const AdminAiAssistantScreen({super.key, this.adminToken = ''});
 
   @override
   State<AdminAiAssistantScreen> createState() => _AdminAiAssistantScreenState();
@@ -30,6 +31,12 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
   List<Map<String, dynamic>> _requests = [];
   Map<String, dynamic>? _operations;
   Map<String, dynamic>? _proposal;
+
+  @override
+  void initState() {
+    super.initState();
+    _token.text = widget.adminToken;
+  }
 
   @override
   void dispose() {
