@@ -171,7 +171,7 @@ workflows:
               raise SystemExit("Android Gradle build file was not found")
           source = build_file.read_text()
           if "signingConfigs" not in source:
-              android = re.search(r"android\\s*\\{", source)
+              android = re.search(r"android\s*\{", source)
               if not android:
                   raise SystemExit("Could not find Android Gradle block")
               if build_file.suffix == ".kts":
@@ -198,11 +198,11 @@ workflows:
           '''
               source = source[:android.end()] + signing + source[android.end():]
 
-          build_types = re.search(r"buildTypes\\s*\\{", source)
+          build_types = re.search(r"buildTypes\s*\{", source)
           if not build_types:
               raise SystemExit("Could not find buildTypes block")
           tail = source[build_types.end():]
-          release = re.search(r'(?:getByName\\("release"\\)|release)\\s*\\{', tail)
+          release = re.search(r'(?:getByName\("release"\)|release)\s*\{', tail)
           if not release:
               raise SystemExit("Could not find release buildType")
           release_start = build_types.end() + release.end()
@@ -211,12 +211,12 @@ workflows:
               raise SystemExit("Could not find release buildType closing brace")
           release_body = source[release_start:closing]
           if "signingConfig" not in release_body:
-              line = ('\\n                signingConfig = signingConfigs.getByName("release")'
+              line = ('\n                signingConfig = signingConfigs.getByName("release")'
                       if build_file.suffix == ".kts"
-                      else '\\n                signingConfig signingConfigs.release')
+                      else '\n                signingConfig signingConfigs.release')
               source = source[:release_start] + line + source[release_start:]
           else:
-              source = re.sub(r'signingConfig\\s*=\\s*signingConfigs.getByName\\("debug"\\)',
+              source = re.sub(r'signingConfig\s*=\s*signingConfigs.getByName\("debug"\)',
                               'signingConfig = signingConfigs.getByName("release")', source, count=1)
           build_file.write_text(source)
           print("Configured release APK signing from Codemagic-provided keystore.")
@@ -238,7 +238,7 @@ workflows:
               raise SystemExit("Android Gradle build file was not found")
           source = build_file.read_text()
           if "signingConfigs" not in source:
-              android = re.search(r"android\\s*\\{", source)
+              android = re.search(r"android\s*\{", source)
               if not android:
                   raise SystemExit("Could not find Android Gradle block")
               if build_file.suffix == ".kts":
@@ -265,11 +265,11 @@ workflows:
           '''
               source = source[:android.end()] + signing + source[android.end():]
 
-          build_types = re.search(r"buildTypes\\s*\\{", source)
+          build_types = re.search(r"buildTypes\s*\{", source)
           if not build_types:
               raise SystemExit("Could not find buildTypes block")
           tail = source[build_types.end():]
-          release = re.search(r'(?:getByName\\("release"\\)|release)\\s*\\{', tail)
+          release = re.search(r'(?:getByName\("release"\)|release)\s*\{', tail)
           if not release:
               raise SystemExit("Could not find release buildType")
           release_start = build_types.end() + release.end()
@@ -278,12 +278,12 @@ workflows:
               raise SystemExit("Could not find release buildType closing brace")
           release_body = source[release_start:closing]
           if "signingConfig" not in release_body:
-              line = ('\\n                signingConfig = signingConfigs.getByName("release")'
+              line = ('\n                signingConfig = signingConfigs.getByName("release")'
                       if build_file.suffix == ".kts"
-                      else '\\n                signingConfig signingConfigs.release')
+                      else '\n                signingConfig signingConfigs.release')
               source = source[:release_start] + line + source[release_start:]
           else:
-              source = re.sub(r'signingConfig\\s*=\\s*signingConfigs.getByName\\("debug"\\)',
+              source = re.sub(r'signingConfig\s*=\s*signingConfigs.getByName\("debug"\)',
                               'signingConfig = signingConfigs.getByName("release")', source, count=1)
           build_file.write_text(source)
           print("Configured release APK signing from Codemagic-provided keystore.")
