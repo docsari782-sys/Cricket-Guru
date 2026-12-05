@@ -102,9 +102,16 @@ class NotificationTests(unittest.TestCase):
             "match-schedule", "Match", "2026-12-06T10:00:00+00:00", "2026-12-06T10:00:00+00:00",
         )
         missing = notifications.publish_match_schedule_change("match-schedule", "Match", "", "2026-12-06T11:00:00+00:00")
-        self.assertEqual(unchanged["reason"], "schedule_not_changed_or_missing")
-        self.assertEqual(missing["reason"], "schedule_not_changed_or_missing")
+        self.assertEqual(unchanged["reason"], "schedule_not_changed_or_new_time_missing")
+        self.assertEqual(missing["reason"], "schedule_not_changed_or_new_time_missing")
         self.assertEqual(notifications.list_notifications()["notifications"], [])
+
+    def test_newly_announced_kickoff_time_is_a_schedule_change(self):
+        result = notifications.publish_match_schedule_change(
+            "match-new-time", "Team A vs Team B", "", "2026-12-06T11:00:00+00:00",
+        )
+        self.assertTrue(result["published"])
+        self.assertIn("Previous kickoff (UTC): TBA", notifications.list_notifications()["notifications"][0]["body"])
 
     def test_kickoff_reminder_publishes_once_only_inside_due_window(self):
         now = notifications.datetime.fromisoformat("2026-12-05T10:00:00+00:00")
