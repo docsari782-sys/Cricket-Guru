@@ -2009,7 +2009,7 @@ async def check_live_sources():
 
     async def check(row):
         async with semaphore:
-            ok, error = await probe_source(row["url"])
+            ok, error = await probe_source(row["url"], client)
             stamp = now()
             with db_connect() as db:
                 previous = db.execute(
