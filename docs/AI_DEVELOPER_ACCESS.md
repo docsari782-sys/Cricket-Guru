@@ -18,14 +18,14 @@ Provide an Owner-controlled, temporary AI developer identity for CRICFY TV. Acce
 2. Separate identity: AI Developer credentials must never reuse the Owner token, Admin token, Telegram token, Firebase credentials, or deployment secrets.
 3. Short-lived sessions: each grant has an explicit expiry (maximum 60 minutes in the first release).
 4. Immediate revocation: revocation invalidates the active session server-side; every privileged request checks the live session record, not only a self-contained JWT expiry.
-5. Narrow scopes: first release supports read-only diagnostics, code/repository review, and draft change proposals. It does not grant arbitrary shell, database, credential, deployment, or user-account access.
+5. Narrow scopes: first release supports read-only diagnostics and draft change proposals. It does not grant arbitrary shell, database, credential, deployment, or user-account access.
 6. Owner confirmation: writes, releases, data restore/delete, role changes, billing, and security changes require a separate Owner confirmation. Destructive/high-impact operations remain unavailable to autonomous execution.
 7. Audit trail: record session grant, expiry, revocation, attempted action, result, and actor; never record bearer tokens, passwords, API keys, or raw stream credentials.
 8. Emergency lock: AI Developer requests are denied while the existing emergency lock is active.
 9. Fail closed: database, clock, or authorization errors deny access.
 10. No self-renewal: AI cannot activate, extend, or restore its own access.
 
-## Implemented backend in the first delivery step\n\n- Added `server/app/ai_developer_access.py` and registered its router in `server/app/main.py`.\n- Owner-only status, grant, and revoke endpoints are implemented.\n- Grants are limited to 1–60 minutes and allowlisted scopes: diagnostics, repository review, and change proposals.\n- The random credential is returned once; only its SHA-256 digest is stored.\n- Every privileged scope check consults live session state, so revocation and expiry take effect without waiting for token expiry.\n- A new Owner grant replaces any previous active session. Emergency Lock blocks grants and AI use.\n- Audit events are retained for 90 days without recording credentials.\n- Automated tests cover default-off, Owner authentication, one-time token handling, scope enforcement, replacement, expiry, revocation, and Emergency Lock.\n\n## API contract
+## Implemented backend in the first delivery step\n\n- Added `server/app/ai_developer_access.py` and registered its router in `server/app/main.py`.\n- Owner-only status, grant, and revoke endpoints are implemented.\n- Grants are limited to 1–60 minutes and allowlisted scopes: diagnostics and change proposals.\n- The random credential is returned once; only its SHA-256 digest is stored.\n- Every privileged scope check consults live session state, so revocation and expiry take effect without waiting for token expiry.\n- A new Owner grant replaces any previous active session. Emergency Lock blocks grants and AI use.\n- Audit events are retained for 90 days without recording credentials.\n- Automated tests cover default-off, Owner authentication, one-time token handling, scope enforcement, replacement, expiry, revocation, and Emergency Lock.\n\n## API contract
 
 - `GET /v1/ai/developer-access/status` — Owner-only; returns active state, scopes, expiry, and audit-safe metadata.
 - `POST /v1/ai/developer-access/grant` — Owner-only; creates a random high-entropy session credential, stores only its SHA-256 hash, returns the credential once, and enforces a maximum 60-minute TTL and an allowlisted scope set.
@@ -62,7 +62,7 @@ The first remote runtime endpoint is implemented in the existing access router:
 - `get_app_diagnostics` (`diagnostics_read`): sanitized worker and database health only; no secrets, stream URLs, or private viewer data.
 - `submit_change_proposal` (`change_proposals`): saves a bounded proposal to the Owner review queue. It does not modify app data, edit source code, run commands, or deploy anything.
 
-The runtime does not expose arbitrary shell, SQL, filesystem, GitHub, account-management, or deployment tools. Repository review is not yet connected to a Git provider and is not advertised as an available tool.
+The runtime does not expose arbitrary shell, SQL, filesystem, GitHub, account-management, or deployment tools. Repository review is intentionally not grantable until a secure Git provider integration is implemented.
 
 ### Connecting an OpenAI model after deployment
 
@@ -103,3 +103,8 @@ The screen requires a deployed backend, a configured `CRICFY_API_BASE_URL`, and 
 ## Owner review workflow for runtime change proposals
 
 The Admin App's Zero-Cost AI Control screen can now review runtime change proposals. The Owner may approve a proposal for implementation planning or reject it. Review is Owner-token-only, pending proposals can be reviewed only once, and every decision is recorded in the AI access audit trail. Approval changes the proposal status to `owner_approved_for_implementation`; it does not execute code, deploy a release, modify app data, or grant the AI additional permissions. Actual implementation and any production-impacting action remain separate Owner-controlled steps.
+
+
+## Owner permission management
+
+The Owner can replace the scopes of an active temporary AI Developer session through `POST /v1/ai/developer-access/permissions`. This operation requires Owner authentication, an active session, and a non-empty allowlisted scope set. Scope changes are written to the audit log, and every subsequent AI request checks the updated scopes against the live database. Removing a scope therefore blocks its use immediately without rotating or revealing the credential. The current grantable scopes are only `diagnostics_read` and `change_proposals`; repository review remains unavailable until a secure repository integration exists. At least one scope must remain selected; use the separate revoke endpoint to turn access fully OFF.
