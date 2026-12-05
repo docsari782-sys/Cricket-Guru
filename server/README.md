@@ -49,6 +49,37 @@ The external match-result verifier adapter is now implemented. Configure `CRICFY
 Firebase synchronization, Telegram integration, ChatGPT API integration, stream checker, and production deployment remain separate next steps. Until a provider and server are configured and deployed, this service does not claim to independently discover or verify real-world match results. A server process must be deployed on an always-on host for true 24/7 operation.
 
 
+## Global live-source discovery intake (foundation)
+
+The Owner-only discovery review queue accepts candidate URLs from a separately
+configured discovery agent. It is an intake/review foundation, not a global
+internet crawler and not an automatic source provider.
+
+- `POST /v1/discovery/sources`: authenticated discovery-agent submission.
+  Configure `CRICFY_DISCOVERY_TOKEN` only on the server and on a trusted,
+  separately operated agent. Submissions must reference an existing live
+  Match ID and pass the same public HTTP(S) URL safety validation used by the
+  stream registry.
+- `GET /v1/discovery/sources/admin?status=pending&limit=100`: Owner-only
+  review queue. Status can be pending, accepted, rejected, or all.
+- `POST /v1/discovery/sources/{discovery_id}/review`: Owner-only one-time
+  accept/reject decision.
+
+New candidates are always pending and are never returned to viewers. Accepting
+a candidate only marks it reviewed; it does not register it in the match stream
+registry, mark it healthy, approve it for playback, or change Player behavior.
+A separate source registration, health probe, and explicit stream approval
+remain required. Duplicate submissions for the same exact Match ID and URL are
+idempotent. Evidence is allowlisted and bounded; credentials and request
+headers are not stored. Candidate records expire after 12 hours.
+
+This does not discover every URL on the internet. A trusted discovery agent
+must be integrated with permitted provider APIs, licensed source catalogs, or
+other authorized directories. No broad crawling of private sources, DRM
+circumvention, or access-control bypass is performed. The current server
+change supplies secure intake and review only; no provider adapter, agent
+deployment, regional probe network, or automatic discovery is configured yet.
+
 ## Per-match stream registry and monitoring
 
 - `POST /v1/matches/{match_id}/streams` (admin): register or update a source with `source_id`, `label`, `url`, `priority`, and `approved`.
