@@ -418,7 +418,11 @@ if __name__ == "__main__":
                 main.initialize_database()
                 with streams.db_connect() as db:
                     streams.ensure_feedback_schema(db)
-                report_date=(datetime.now(timezone.utc).date()-timedelta(days=2)).isoformat()
+                report_date=datetime.now(timezone.utc).date().isoformat()
+                old_date=(datetime.now(timezone.utc).date()-timedelta(days=1)).isoformat()
+                with self.assertRaises(HTTPException) as expired:
+                    streams.request_daily_telegram_recovery_report(old_date)
+                self.assertEqual(expired.exception.status_code,422)
                 with patch.object(streams,"dispatch_pending_telegram_daily_reports",return_value={"telegram_daily_reports_sent":0,"telegram_daily_report_failures":0}):
                     first=streams.request_daily_telegram_recovery_report(report_date)
                     duplicate=streams.request_daily_telegram_recovery_report(report_date)
