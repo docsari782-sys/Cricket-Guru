@@ -192,6 +192,8 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> with WidgetsBin
             const SizedBox(height: 10),
             _infoTile(Icons.flag_outlined, 'Match status', statusText),
             const SizedBox(height: 10),
+            _infoTile(Icons.update, 'Last updated', _dateTime(_details['updated_at'])),
+            const SizedBox(height: 10),
             _infoTile(Icons.check_circle_outline, 'Finished at',
               finished ? _dateTime(_details['finished_at']) : 'Not finished'),
             const SizedBox(height: 14),
