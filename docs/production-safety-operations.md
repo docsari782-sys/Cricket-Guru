@@ -39,6 +39,15 @@ Reject or keep disabled any source with unclear, expired, disputed, or unverifia
 
 **Known gap:** the current source approval flag is an operational gate, not a legal evidence-management system. It does not itself validate licences or store independently verified rights documents. Until a rights-evidence workflow is implemented, the Owner must maintain the evidence register and approve manually.
 
+## 2A. Broad web-search discovery
+
+- Optional worldwide match discovery uses the Brave Search API endpoint `https://api.search.brave.com/res/v1/web/search`.
+- Store `CRICFY_BRAVE_SEARCH_API_KEY` only in the private server secret manager/environment. Never put it in the APK, GitHub, logs, or chat.
+- The worker checks at most eight upcoming/live matches per scan and enforces a 15-minute scan interval.
+- Search results enter the existing Pending Discovery queue only. No candidate is registered, approved, enabled, or exposed to viewers automatically.
+- A search result is a candidate page, not a verified direct stream and not evidence of legal playback permission. Owner review and source-health checks remain required.
+- This feature remains inactive until a valid API key is provisioned. API plan limits, quota, and charges are controlled by the Brave account.
+
 ## 3. Disaster Recovery: backups and restoration
 
 ### Existing repository controls
