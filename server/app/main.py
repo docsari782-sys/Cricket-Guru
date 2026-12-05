@@ -3034,6 +3034,87 @@ def deactivate_emergency_lock(authorization: str | None = Header(default=None)):
     return {"ok": True, "emergency_lock": False}
 
 
+@app.get("/v1/admin/database/backup-health", dependencies=[Depends(require_admin)])
+def admin_database_backup_health():
+    now = datetime.now(timezone.utc)
+    today = now.date()
+    last_day = get_setting("last_automatic_backup_day", "")
+    backup_dir = backup_directory()
+    try:
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        local_files = sorted(
+            backup_dir.glob("cricfy-*.sqlite3"),
+            key=lambda item: item.stat().st_mtime,
+            reverse=True,
+        )
+        latest_local = local_files[0] if local_files else None
+        latest_local_data = ({
+            "backup_id": latest_local.name,
+            "size_bytes": latest_local.stat().st_size,
+            "modified_at": datetime.fromtimestamp(
+                latest_local.stat().st_mtime, timezone.utc
+            ).isoformat(),
+        } if latest_local else None)
+    except OSError:
+        local_files = []
+        latest_local_data = None
+
+    try:
+        last_backup_date = date.fromisoformat(last_day) if last_day else None
+    except ValueError:
+        last_backup_date = None
+    backup_completed_today = last_backup_date == today
+    next_backup_date = today + timedelta(days=1) if backup_completed_today else today
+    events = []
+    with connect() as db:
+        rows = db.execute(
+            """
+            SELECT level,event,details,created_at
+            FROM events
+            WHERE event IN (
+                'database_backup_created',
+                'database_backup_failed',
+                'offsite_backup_upload_failed',
+                'offsite_backup_recovery_drill_passed',
+                'offsite_database_backup_restored'
+            )
+            ORDER BY id DESC LIMIT 20
+            """
+        ).fetchall()
+        events = [dict(row) for row in rows]
+    last_success = next(
+        (item for item in events if item["event"] == "database_backup_created"),
+        None,
+    )
+    last_failure = next(
+        (item for item in events if item["event"] in {
+            "database_backup_failed", "offsite_backup_upload_failed"
+        }),
+        None,
+    )
+    return {
+        "checked_at": now.isoformat(),
+        "schedule": "daily_utc",
+        "schedule_timezone": "UTC",
+        "backup_completed_today": backup_completed_today,
+        "last_automatic_backup_day": last_day or None,
+        "next_backup_due_at": datetime.combine(
+            next_backup_date, datetime.min.time(), tzinfo=timezone.utc
+        ).isoformat(),
+        "next_run_note": (
+            "Daily backup already completed; next due date is tomorrow UTC."
+            if backup_completed_today else
+            "Daily backup is due today UTC and runs on the next active worker cycle."
+        ),
+        "worker_interval_seconds": WORKER_INTERVAL,
+        "local_backup_count": len(local_files),
+        "latest_local_backup": latest_local_data,
+        "last_successful_backup": last_success,
+        "last_backup_failure": last_failure,
+        "recent_backup_events": events,
+    }
+
+
 @app.get("/v1/admin/database/backups", dependencies=[Depends(require_admin)])
 def admin_database_backups(limit: int = 20):
     return list_database_backups(limit)
