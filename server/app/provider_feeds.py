@@ -52,6 +52,24 @@ def ensure_feed_schema() -> None:
           )
         """)
         db.execute("CREATE INDEX IF NOT EXISTS idx_discovery_feeds_enabled ON discovery_feeds(enabled,updated_at DESC)")
+        db.execute("""
+          CREATE TABLE IF NOT EXISTS discovery_feed_runs (
+            run_id TEXT PRIMARY KEY,
+            feed_id TEXT,
+            provider TEXT NOT NULL,
+            country TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL,
+            entries_seen INTEGER NOT NULL DEFAULT 0,
+            submitted INTEGER NOT NULL DEFAULT 0,
+            duplicates INTEGER NOT NULL DEFAULT 0,
+            rejected INTEGER NOT NULL DEFAULT 0,
+            error_code TEXT NOT NULL DEFAULT '',
+            started_at TEXT NOT NULL,
+            completed_at TEXT NOT NULL
+          )
+        """)
+        db.execute("CREATE INDEX IF NOT EXISTS idx_discovery_feed_runs_time ON discovery_feed_runs(completed_at DESC)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_discovery_feed_runs_feed ON discovery_feed_runs(feed_id,completed_at DESC)")
 
 
 def _validate_feed_url(value: str) -> str:
@@ -170,13 +188,63 @@ def delete_discovery_feed(feed_id: str, authorization: str | None = Header(defau
     return {"ok": True, "deleted": True}
 
 
+
+def _record_feed_run(feed: dict, *, status: str, entries_seen: int = 0,
+                     submitted: int = 0, duplicates: int = 0,
+                     rejected: int = 0, error_code: str = "",
+                     started_at: str) -> None:
+    completed_at = datetime.now(timezone.utc).isoformat()
+    with _db_connect() as db:
+        db.execute("""
+          INSERT INTO discovery_feed_runs
+            (run_id,feed_id,provider,country,status,entries_seen,submitted,
+             duplicates,rejected,error_code,started_at,completed_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+        """, (
+            uuid.uuid4().hex, feed.get("feed_id"), str(feed.get("provider", "feed"))[:100],
+            str(feed.get("country", ""))[:100], status, entries_seen, submitted,
+            duplicates, rejected, error_code[:80], started_at, completed_at,
+        ))
+        cutoff = (datetime.now(timezone.utc) - __import__("datetime").timedelta(hours=12)).isoformat()
+        db.execute("DELETE FROM discovery_feed_runs WHERE completed_at < ?", (cutoff,))
+
+
+@router.get("/v1/discovery/feeds/admin/history")
+def list_discovery_feed_history(
+    feed_id: str | None = None,
+    limit: int = 50,
+    authorization: str | None = Header(default=None),
+):
+    require_owner_access(authorization)
+    ensure_feed_schema()
+    limit = min(max(limit, 1), 100)
+    cutoff = (datetime.now(timezone.utc) - __import__("datetime").timedelta(hours=12)).isoformat()
+    with _db_connect() as db:
+        if feed_id:
+            rows = db.execute("""
+              SELECT run_id,feed_id,provider,country,status,entries_seen,submitted,
+                     duplicates,rejected,error_code,started_at,completed_at
+              FROM discovery_feed_runs
+              WHERE feed_id=? AND completed_at>=?
+              ORDER BY completed_at DESC LIMIT ?
+            """, (feed_id, cutoff, limit)).fetchall()
+        else:
+            rows = db.execute("""
+              SELECT run_id,feed_id,provider,country,status,entries_seen,submitted,
+                     duplicates,rejected,error_code,started_at,completed_at
+              FROM discovery_feed_runs WHERE completed_at>=?
+              ORDER BY completed_at DESC LIMIT ?
+            """, (cutoff, limit)).fetchall()
+    return {"runs": [dict(row) for row in rows], "retention_hours": 12}
+
+
 def _configured_feeds() -> list[dict]:
     ensure_feed_schema()
     with _db_connect() as db:
         rows = db.execute("SELECT * FROM discovery_feeds WHERE enabled=1 ORDER BY created_at LIMIT ?",
                           (MAX_FEEDS_PER_CYCLE,)).fetchall()
     feeds = [{
-        "url": row["url"], "type": row["feed_type"],
+        "feed_id": row["feed_id"], "url": row["url"], "type": row["feed_type"],
         "provider": row["provider"], "country": row["country"],
     } for row in rows]
     # Environment configuration remains supported for deployments migrating
@@ -199,7 +267,7 @@ def _configured_feeds() -> list[dict]:
             validate_public_url(feed_url)
             parsed = urlsplit(feed_url)
             feeds.append({
-                "url": feed_url, "type": feed_type,
+                "feed_id": None, "url": feed_url, "type": feed_type,
                 "provider": str(item.get("provider", parsed.hostname or "feed"))[:100],
                 "country": str(item.get("country", ""))[:100],
             })
@@ -259,23 +327,31 @@ def _parse_json(text: str, provider: str, country: str) -> list[dict]:
 
 
 async def discover_from_configured_feeds() -> dict:
-    """Fetch configured public M3U/JSON feeds and enqueue exact-match candidates."""
+    """Fetch configured public M3U/JSON feeds and persist bounded scan diagnostics."""
     feeds = _configured_feeds()
     if not feeds:
         return {"configured": False, "feeds_checked": 0, "submitted": 0, "rejected": 0}
 
     agent_token = os.getenv("CRICFY_DISCOVERY_TOKEN", "").strip()
     if not agent_token:
-        return {"configured": True, "feeds_checked": 0, "submitted": 0,
+        for feed in feeds:
+            stamp = datetime.now(timezone.utc).isoformat()
+            _record_feed_run(feed, status="blocked", error_code="discovery_agent_token_missing",
+                             started_at=stamp)
+        return {"configured": True, "feeds_checked": len(feeds), "submitted": 0,
                 "rejected": 0, "error": "discovery_agent_token_missing"}
 
-    submitted = rejected = checked = 0
+    submitted = rejected = checked = duplicates = 0
     errors: list[str] = []
     headers = {"Accept": "application/json, application/x-mpegURL, audio/x-mpegurl, text/plain"}
     async with httpx.AsyncClient(timeout=FETCH_TIMEOUT, follow_redirects=False,
                                  trust_env=False, headers=headers) as client:
         for feed in feeds:
             checked += 1
+            started_at = datetime.now(timezone.utc).isoformat()
+            entries_seen = feed_submitted = feed_rejected = feed_duplicates = 0
+            error_code = ""
+            status = "success"
             try:
                 async with client.stream("GET", feed["url"]) as response:
                     response.raise_for_status()
@@ -293,6 +369,7 @@ async def discover_from_configured_feeds() -> dict:
                 entries = (_parse_m3u(body, feed["provider"], feed["country"])
                            if feed_type == "m3u"
                            else _parse_json(body, feed["provider"], feed["country"]))
+                entries_seen = len(entries)
                 for entry in entries:
                     try:
                         validate_public_url(entry["url"])
@@ -309,18 +386,37 @@ async def discover_from_configured_feeds() -> dict:
                             authorization=f"Bearer {agent_token}",
                         )
                         if result.get("duplicate"):
-                            continue
-                        submitted += 1
-                    except (ValueError, httpx.HTTPError, Exception):
-                        # One bad item must not stop other feed entries. Do not log URLs.
+                            duplicates += 1
+                            feed_duplicates += 1
+                        else:
+                            submitted += 1
+                            feed_submitted += 1
+                    except Exception as exc:
                         rejected += 1
+                        feed_rejected += 1
+                        if not error_code:
+                            error_code = type(exc).__name__[:80]
+                if feed_rejected:
+                    status = "partial" if feed_submitted or feed_duplicates else "error"
+                    if not error_code:
+                        error_code = "entries_rejected"
             except Exception as exc:
                 rejected += 1
-                errors.append(f"{feed['provider']}:{type(exc).__name__}")
+                feed_rejected += 1
+                status = "error"
+                error_code = type(exc).__name__[:80]
+                errors.append(f"{feed['provider']}:{error_code}")
+            _record_feed_run(
+                feed, status=status, entries_seen=entries_seen,
+                submitted=feed_submitted, duplicates=feed_duplicates,
+                rejected=feed_rejected, error_code=error_code,
+                started_at=started_at,
+            )
     return {
         "configured": True,
         "feeds_checked": checked,
         "submitted": submitted,
+        "duplicates": duplicates,
         "rejected": rejected,
         "feed_errors": errors[:10],
     }
