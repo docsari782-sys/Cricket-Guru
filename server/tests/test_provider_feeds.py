@@ -133,5 +133,30 @@ https://1.1.1.1/other.m3u8
 
 
 
+    def test_scan_history_excludes_records_older_than_12_hours(self):
+        import tempfile
+        from datetime import datetime, timedelta, timezone
+        from pathlib import Path
+        from app import main
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = str(Path(directory) / "old-feed-history.sqlite3")
+            with patch.dict(os.environ, {"CRICFY_DB_PATH": db_path, "CRICFY_OWNER_TOKEN": "owner-secret"}):
+                with patch.object(main, "DB_PATH", Path(db_path)):
+                    provider_feeds.ensure_feed_schema()
+                    old = (datetime.now(timezone.utc) - timedelta(hours=13)).isoformat()
+                    with main.connect() as db:
+                        db.execute("""
+                          INSERT INTO discovery_feed_runs
+                            (run_id,feed_id,provider,country,status,entries_seen,submitted,
+                             duplicates,rejected,error_code,started_at,completed_at)
+                          VALUES('old-run','feed-1','Old Feed','BD','success',1,1,0,0,'',?,?)
+                        """, (old, old))
+                    history = provider_feeds.list_discovery_feed_history(
+                        feed_id="feed-1", authorization="Bearer owner-secret",
+                    )
+                    self.assertEqual(history["runs"], [])
+
+
+
 if __name__ == "__main__":
     unittest.main()
