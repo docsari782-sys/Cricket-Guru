@@ -81,6 +81,37 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
         self.assertFalse(response.json()["public_base_url"]["valid_https"])
         self.assertFalse(response.json()["oauth_ready"])
 
+    def test_oauth_readiness_accepts_canonical_https_base_url(self):
+        cases = [
+            "https://cricfy.example",
+            "https://cricfy.example:8443/api",
+            "https://xn--bcher-kva.example/base",
+            "https://[2001:db8::1]:8443",
+        ]
+        for value in cases:
+            with self.subTest(value=value), patch.dict(os.environ, {"CRICFY_PUBLIC_BASE_URL": value}):
+                result = access._oauth_base_url_status()
+                self.assertTrue(result["configured"])
+                self.assertTrue(result["valid_https"])
+
+    def test_oauth_readiness_rejects_ambiguous_or_malformed_urls(self):
+        cases = [
+            "https://user:pass@cricfy.example",
+            "https://cricfy.example?next=/",
+            "https://cricfy.example#fragment",
+            "https://cricfy.example:99999",
+            "https://bad host.example",
+            "https://cricfy.example/../admin",
+            "https://cricfy.example\\\\admin",
+            "https://cricfy.example.",
+            "https://",
+        ]
+        for value in cases:
+            with self.subTest(value=value), patch.dict(os.environ, {"CRICFY_PUBLIC_BASE_URL": value}):
+                result = access._oauth_base_url_status()
+                self.assertTrue(result["configured"])
+                self.assertFalse(result["valid_https"])
+
     def test_oauth_readiness_requires_owner_authentication(self):
         response = self.client.get("/v1/ai/developer-access/oauth-readiness")
         self.assertIn(response.status_code, (401, 403))
