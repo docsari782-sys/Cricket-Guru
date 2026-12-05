@@ -1169,3 +1169,11 @@ Backups uploaded before this checksum metadata was introduced will not pass the 
 - The production readiness report now independently checks S3 bucket versioning and an enabled lifecycle expiration rule applying to the encrypted backup prefix. A missing, disabled, too-short, or unsupported provider policy is reported as a warning/not-ready check.
 - Configure bucket versioning and lifecycle rules in the storage provider console before expecting these checks to pass. The application deliberately does not mutate bucket policies or delete remote objects; this avoids requiring broad storage-administration permissions on the runtime credentials.
 - For versioned buckets, configure noncurrent-version retention separately in the provider lifecycle policy. Validate provider-specific behavior and perform a restore drill before production.
+
+### Non-destructive off-site recovery drill and Owner alerts
+
+- Owner-authenticated `POST /v1/admin/database/verify-offsite` accepts JSON `{"backup_id":"cricfy-....sqlite3"}`.
+- The drill downloads the exact encrypted object from the fixed backup prefix, enforces the 512 MiB cap, verifies object identity and ciphertext SHA-256, authenticates/decrypts with Fernet, checks plaintext SHA-256, and runs SQLite `PRAGMA integrity_check` on an isolated temporary file.
+- This endpoint does **not** import the snapshot, create a local retained backup, or replace/modify the live database. The response explicitly reports `live_database_changed: false`.
+- Failed encrypted uploads, automatic daily snapshot failures, manual snapshot failures, and failed recovery drills enqueue a deduplicated Owner alert through the existing persistent Telegram notification outbox. Delivery still requires Telegram to be configured and enabled; queued alerts are retried by the existing worker.
+- A successful drill proves that the selected object can be downloaded, decrypted, and opened as a valid SQLite database at that time. It does not prove that application-level data is semantically correct or that the production service can be restored without a separate controlled restore exercise.
