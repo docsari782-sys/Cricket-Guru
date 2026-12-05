@@ -1942,6 +1942,18 @@ async def run_worker_phase_resilient(name: str, operation, fallback=None):
         return fallback
 
 
+async def run_database_backup_phase():
+    """Run the daily backup while preserving its legacy event and shared phase diagnostics."""
+    try:
+        return await asyncio.to_thread(maybe_create_daily_database_backup)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.exception("Automatic daily database backup failed")
+        record_event("ERROR", "database_backup_failed", "Automatic daily backup failed")
+        raise
+
+
 async def worker_loop() -> None:
     logger.info("CRICFY automation worker started")
     WORKER_STATE["running"] = True
@@ -2019,11 +2031,9 @@ async def worker_loop() -> None:
                         f"published={kickoff_result.get('reminders_published', 0)};"
                         f"failed={kickoff_result.get('failed', 0)}",
                     )
-                try:
-                    await run_worker_phase('database_backup', asyncio.to_thread(maybe_create_daily_database_backup))
-                except Exception:
-                    logger.exception("Automatic daily database backup failed")
-                    record_event("ERROR", "database_backup_failed", "Automatic daily backup failed")
+                await run_worker_phase_resilient(
+                    'database_backup', run_database_backup_phase()
+                )
                 # Daily reporting is independent of the Automation Bot toggle, but still
                 # requires this server worker process to be running.
                 readiness_delivery = await run_worker_phase_resilient('pre_match_alert_delivery', asyncio.to_thread(dispatch_pre_match_readiness_alerts), {})
