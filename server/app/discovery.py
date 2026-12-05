@@ -185,6 +185,8 @@ def list_discovered_sources(
         "submitted_at": row["submitted_at"],
         "reviewed_at": row["reviewed_at"],
         "review_note": row["review_note"],
+        "registered_source_id": row["registered_source_id"],
+        "registered_at": row["registered_at"],
         "viewer_eligible": False,
     } for row in rows]}
 
