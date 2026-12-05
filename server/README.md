@@ -32,6 +32,7 @@ Use a process manager/container restart policy (systemd, Docker restart policy, 
 
 - `GET /health`: public process health.
 - `GET /v1/matches`: public, read-only match catalogue for the mobile Home Screen (supports `limit` and optional `status` filters; never returns stream URLs).
+- `GET /v1/announcement`: public Home Screen announcement configuration; `PUT /v1/announcement` is Owner-authenticated and controls message visibility and an optional HTTP(S) link.
 - `GET /v1/bot/status`: authenticated bot status and recent events.
 - `POST /v1/bot/control`: authenticated start/stop/maintenance commands.
 - `PUT /v1/matches`: authenticated match upsert.
