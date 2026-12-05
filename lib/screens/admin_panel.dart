@@ -643,10 +643,34 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final body = TextEditingController();
     bool busy = false;
     String? resultText;
+    String statusText = 'Checking Firebase delivery configuration...';
+    bool? firebaseConfigured;
+    int inboxCount = 0;
+    Future<void> loadStatus(StateSetter setDialogState) async {
+      setDialogState(() => statusText = 'Checking server notification status...');
+      try {
+        final status = await StreamSourceService.fetchNotificationStatus(
+          adminToken: _streamAdminToken,
+        );
+        firebaseConfigured = status['configured'] == true;
+        inboxCount = status['inbox_count'] is int ? status['inbox_count'] as int : 0;
+        setDialogState(() => statusText = firebaseConfigured == true
+            ? 'Firebase Admin credentials: Configured\\nPush topic: ${status['topic']}\\nSaved inbox messages: $inboxCount'
+            : 'Firebase Admin credentials: Not configured\\nDelivery: In-app inbox only\\nSaved inbox messages: $inboxCount');
+      } catch (error) {
+        setDialogState(() => statusText = 'Could not check delivery status: $error');
+      }
+    }
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) => AlertDialog(
+        builder: (dialogContext, setDialogState) {
+          if (statusText == 'Checking Firebase delivery configuration...') {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (dialogContext.mounted) loadStatus(setDialogState);
+            });
+          }
+          return AlertDialog(
           backgroundColor: const Color(0xFF1c222d),
           title: const Text('Send Push Notification',
               style: TextStyle(color: Colors.amber)),
@@ -657,6 +681,31 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 _streamField(title, 'Notification title (max 120)'),
                 const SizedBox(height: 10),
                 _streamField(body, 'Message (max 500)', maxLines: 4),
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF10151e),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.white12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Delivery Status', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 5),
+                      Text(statusText, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: busy ? null : () => loadStatus(setDialogState),
+                          child: const Text('Refresh status'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 const SizedBox(height: 10),
                 const Text(
                   'The message is saved to the in-app Notification Center. '
@@ -706,7 +755,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               child: Text(busy ? 'Sending...' : 'Send'),
             ),
           ],
-        ),
+        );
+        },
       ),
     );
     title.dispose();
