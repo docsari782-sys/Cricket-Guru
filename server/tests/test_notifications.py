@@ -111,7 +111,7 @@ class NotificationTests(unittest.TestCase):
             "match-new-time", "Team A vs Team B", "", "2026-12-06T11:00:00+00:00",
         )
         self.assertTrue(result["published"])
-        self.assertIn("Previous kickoff (UTC): TBA", notifications.list_notifications()["notifications"][0]["body"])
+        self.assertIn("Previous kickoff: TBA", notifications.list_notifications()["notifications"][0]["body"])
 
     def test_kickoff_reminder_publishes_once_only_inside_due_window(self):
         now = notifications.datetime.fromisoformat("2026-12-05T09:59:59+00:00")
