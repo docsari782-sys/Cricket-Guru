@@ -106,7 +106,9 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
     }..removeWhere((key, value) => !availableScopes.contains(key));
     final session = _developerStatus!['session'] as Map;
     final current = ((session['scopes'] as List?) ?? const [])
-        .map((value) => value.toString()).toSet();
+        .map((value) => value.toString())
+        .where(availableScopes.contains)
+        .toSet();
     final selected = await showDialog<Set<String>>(
       context: context,
       builder: (dialogContext) {
