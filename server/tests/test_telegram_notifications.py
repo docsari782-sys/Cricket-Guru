@@ -2,6 +2,7 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
 import os
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -168,6 +169,38 @@ class TelegramNotificationTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 409)
 
 
+
+    def test_telegram_server_health_reports_database_and_operational_counts(self):
+        from pathlib import Path
+        from app import streams
+        with tempfile.TemporaryDirectory() as directory:
+            dbpath = os.path.join(directory, "health.sqlite3")
+            with patch.object(main, "DB_PATH", Path(dbpath)), \
+                 patch.object(streams, "DB_PATH", dbpath), \
+                 patch.object(channels, "DB_PATH", dbpath), \
+                 patch.dict(os.environ, {"CRICFY_DB_PATH": dbpath}, clear=True):
+                main.initialize_database()
+                with main.connect() as db:
+                    db.execute(
+                        "INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",
+                        ("health-live", "Live Match", "Cricket", "live", main.utc_now()),
+                    )
+                    db.execute(
+                        "INSERT INTO stream_sources(match_id,source_id,label,url,priority,approved,enabled,health,updated_at) "
+                        "VALUES(?,?,?,?,?,?,?,?,?)",
+                        ("health-live", "healthy-1", "Healthy", "https://example.com/a.m3u8", 1, 1, 1, "healthy", main.utc_now()),
+                    )
+                response = asyncio.run(main.handle_telegram_admin_command("/server_health", "12345"))
+        self.assertIn("Database: OK", response)
+        self.assertIn("live 1", response)
+        self.assertIn("1 total, 1 eligible", response)
+        self.assertIn("Pending Owner approvals: 0", response)
+
+    def test_telegram_server_health_fails_closed_on_database_error(self):
+        with patch.object(main, "connect", side_effect=sqlite3.OperationalError("database offline")):
+            response = asyncio.run(main.handle_telegram_admin_command("/server_health", "12345"))
+        self.assertIn("DEGRADED", response)
+        self.assertNotIn("database offline", response)
 
     def test_telegram_approvals_lists_pending_actions_without_confirmation_secrets(self):
         from app import approvals
