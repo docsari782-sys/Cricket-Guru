@@ -117,6 +117,45 @@ class XtreamAccountTests(unittest.TestCase):
                     "https://provider.example", 9999999999
                 )
 
+    def test_xtream_import_stores_only_internal_proxy_urls(self):
+        import asyncio
+        from unittest.mock import AsyncMock
+        from app import channels
+        rows = [{
+            "stream_id": "77", "name": "Test Sports", "container_extension": "m3u8",
+            "category_id": "9", "stream_icon": "https://provider.example/logo.png",
+        }]
+        categories = [{"category_id": "9", "category_name": "Sports"}]
+        with patch.object(xtream, "require_owner_access"), patch.object(
+            xtream, "_provider_request", new=AsyncMock(side_effect=[rows, categories])
+        ), patch.object(channels, "DB_PATH", self.db_path):
+            result = asyncio.run(xtream.import_xtream_channels(
+                xtream.XtreamImportInput(stream_ids=["77"], category_id="9"),
+                "Bearer owner-secret",
+            ))
+        self.assertEqual(result["imported"], 1)
+        with patch.object(channels, "DB_PATH", self.db_path):
+            channels.ensure_schema()
+            with channels.db_connect() as db:
+                row = db.execute("SELECT * FROM channels WHERE channel_id='xtream-77'").fetchone()
+        self.assertEqual(row["stream_url"], "/v1/xtream/live/77.m3u8")
+        self.assertEqual(row["stream_type"], "hls")
+        self.assertNotIn("provider.example", row["stream_url"])
+        self.assertEqual(row["category"], "Sports")
+
+    def test_xtream_import_rejects_unknown_selected_streams(self):
+        import asyncio
+        from unittest.mock import AsyncMock
+        with patch.object(xtream, "require_owner_access"), patch.object(
+            xtream, "_provider_request", new=AsyncMock(side_effect=[[], []])
+        ):
+            with self.assertRaises(HTTPException) as caught:
+                asyncio.run(xtream.import_xtream_channels(
+                    xtream.XtreamImportInput(stream_ids=["999"], category_id="9"),
+                    "Bearer owner-secret",
+                ))
+        self.assertEqual(caught.exception.status_code, 422)
+
     def test_proxy_token_rejects_invalid_stream_ids_and_extensions(self):
         with self.assertRaises(HTTPException):
             xtream.create_proxy_token("../admin", "ts")
