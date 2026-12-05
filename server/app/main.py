@@ -2780,6 +2780,35 @@ def production_readiness_report() -> dict:
         f"Latest backup is {latest_age_hours} hours old." if latest_age_hours is not None
         else "No database backup found; create the first backup.", "warning")
 
+    latest_backup_integrity = False
+    latest_backup_detail = "No database backup found to validate."
+    if backups:
+        try:
+            latest_backup_integrity = _sqlite_integrity(backups[0]) == "ok"
+            latest_backup_detail = (
+                "Latest backup passed SQLite integrity_check."
+                if latest_backup_integrity else
+                "Latest backup failed SQLite integrity_check; create and investigate a fresh backup."
+            )
+        except (OSError, sqlite3.Error):
+            latest_backup_detail = "Latest backup could not be opened for integrity validation."
+    add("latest_backup_integrity", latest_backup_integrity, latest_backup_detail, "critical")
+
+    backup_separated = False
+    backup_separation_detail = "Database and backup storage could not be compared."
+    try:
+        if DB_PATH.exists() and backup_dir.exists():
+            same_filesystem = DB_PATH.stat().st_dev == backup_dir.stat().st_dev
+            backup_separated = not same_filesystem
+            backup_separation_detail = (
+                "Backup directory is on a different filesystem from the live database."
+                if backup_separated else
+                "Backup directory is on the same filesystem as the live database; disk loss could destroy both."
+            )
+    except OSError:
+        backup_separation_detail = "Filesystem separation could not be verified."
+    add("backup_filesystem_separation", backup_separated, backup_separation_detail, "warning")
+
     worker = worker_health_snapshot()
     add("automation_worker", worker["health"] == "healthy",
         "Worker heartbeat is healthy." if worker["health"] == "healthy"
