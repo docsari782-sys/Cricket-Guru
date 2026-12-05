@@ -2,6 +2,14 @@ import 'package:flutter/material.dart';
 import 'screens/home_screen.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // Keep remote channel logos and UI images bounded in memory. Flutter's
+  // ImageCache uses LRU eviction when either limit is reached.
+  final imageCache = PaintingBinding.instance.imageCache;
+  imageCache.maximumSize = 80;
+  imageCache.maximumSizeBytes = 32 * 1024 * 1024;
+
   runApp(const CricfyApp());
 }
 
