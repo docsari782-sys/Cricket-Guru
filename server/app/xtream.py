@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from datetime import datetime, timezone
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from .channels import validate_public_url
@@ -22,6 +24,9 @@ from .security import require_owner_access
 
 DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
 MAX_PROVIDER_RESPONSE_BYTES = 4 * 1024 * 1024
+PROXY_TOKEN_TTL_SECONDS = 10 * 60
+ALLOWED_PROXY_EXTENSIONS = {"ts", "mp4"}
+ALLOWED_STREAM_CONTENT_TYPES = {"video/mp2t", "video/mp4", "application/octet-stream", "video/mpeg"}
 router = APIRouter()
 
 
@@ -172,6 +177,117 @@ async def _provider_request(action: str | None = None, category_id: str | None =
         return json.loads(chunks.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise HTTPException(502, "Provider returned invalid JSON.") from exc
+
+
+def create_proxy_token(stream_id: str, extension: str) -> str:
+    """Create a short-lived encrypted capability for one provider stream."""
+    if not stream_id.isdigit() or len(stream_id) > 20:
+        raise HTTPException(422, "Invalid provider stream ID.")
+    extension = extension.lower().lstrip(".")
+    if extension not in ALLOWED_PROXY_EXTENSIONS:
+        raise HTTPException(422, "Only TS and MP4 proxy streams are enabled in this stage.")
+    payload = json.dumps({
+        "stream_id": stream_id,
+        "extension": extension,
+        "expires_at": int(time.time()) + PROXY_TOKEN_TTL_SECONDS,
+    }, separators=(",", ":"))
+    try:
+        return encrypt_provider_token(payload)
+    except RuntimeError as exc:
+        raise HTTPException(503, "Server proxy-token encryption is not configured.") from exc
+
+
+def read_proxy_token(token: str) -> dict:
+    if len(token) > 4096:
+        raise HTTPException(404, "Stream token is invalid or expired.")
+    try:
+        payload = json.loads(decrypt_provider_token(token))
+        if (
+            not isinstance(payload, dict)
+            or not str(payload.get("stream_id", "")).isdigit()
+            or payload.get("extension") not in ALLOWED_PROXY_EXTENSIONS
+            or int(payload.get("expires_at", 0)) < int(time.time())
+        ):
+            raise ValueError("invalid token claims")
+        return payload
+    except (RuntimeError, ValueError, TypeError, json.JSONDecodeError, KeyError) as exc:
+        raise HTTPException(404, "Stream token is invalid or expired.") from exc
+
+
+@router.post("/v1/xtream/proxy-token")
+def issue_xtream_proxy_token(
+    stream_id: str = Query(min_length=1, max_length=20),
+    extension: str = Query(default="ts", max_length=8),
+    authorization: str | None = Header(default=None),
+):
+    require_owner_access(authorization)
+    token = create_proxy_token(stream_id, extension)
+    return {
+        "proxy_url": f"/v1/xtream/proxy/{token}",
+        "expires_in": PROXY_TOKEN_TTL_SECONDS,
+        "stream_id": stream_id,
+    }
+
+
+@router.get("/v1/xtream/proxy/{token}")
+async def proxy_xtream_stream(token: str):
+    """Relay a short-lived TS/MP4 stream without exposing provider credentials."""
+    claims = read_proxy_token(token)
+    account = _load_account()
+    if account is None:
+        raise HTTPException(404, "Stream is unavailable.")
+    server_url = account["server_url"]
+    # Revalidate the configured host at use time to reduce DNS-rebinding/SSRF risk.
+    validate_public_url(server_url)
+    upstream_url = (
+        f"{server_url}/live/{account['username']}/{account['password']}/"
+        f"{claims['stream_id']}.{claims['extension']}"
+    )
+    client = httpx.AsyncClient(
+        timeout=httpx.Timeout(10.0, connect=5.0, read=None),
+        follow_redirects=False,
+        trust_env=False,
+        headers={"User-Agent": "CRICFY-TV-Stream-Proxy/1.0"},
+    )
+    try:
+        upstream = await client.send(client.build_request("GET", upstream_url), stream=True)
+        if upstream.is_redirect:
+            await upstream.aclose()
+            await client.aclose()
+            raise HTTPException(502, "Provider stream redirect was blocked.")
+        if upstream.status_code not in {200, 206}:
+            status = upstream.status_code
+            await upstream.aclose()
+            await client.aclose()
+            raise HTTPException(502, f"Provider stream returned HTTP {status}.")
+        content_type = upstream.headers.get("content-type", "").split(";", 1)[0].lower()
+        if content_type and content_type not in ALLOWED_STREAM_CONTENT_TYPES:
+            await upstream.aclose()
+            await client.aclose()
+            raise HTTPException(502, "Provider returned an unsupported stream content type.")
+    except HTTPException:
+        raise
+    except (httpx.TimeoutException, httpx.NetworkError) as exc:
+        await client.aclose()
+        raise HTTPException(502, "Provider stream connection failed.") from exc
+
+    async def relay():
+        try:
+            async for chunk in upstream.aiter_bytes(64 * 1024):
+                yield chunk
+        finally:
+            await upstream.aclose()
+            await client.aclose()
+
+    headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    if upstream.headers.get("content-length", "").isdigit():
+        headers["Content-Length"] = upstream.headers["content-length"]
+    return StreamingResponse(
+        relay(),
+        status_code=upstream.status_code,
+        media_type=content_type or "application/octet-stream",
+        headers=headers,
+    )
 
 
 def _account_summary(payload: object) -> dict:
