@@ -84,6 +84,12 @@ class GrantRequest(BaseModel):
     )
 
 
+class PermissionUpdateRequest(BaseModel):
+    scopes: list[Literal["diagnostics_read", "repository_review", "change_proposals"]] = Field(
+        min_length=1, max_length=3
+    )
+
+
 class RevokeRequest(BaseModel):
     reason: str = Field(default="Owner revoked access", min_length=1, max_length=200)
 
@@ -163,6 +169,42 @@ def grant_developer_access(body: GrantRequest, authorization: str | None = Heade
         "expires_in_seconds": body.duration_minutes * 60,
         "credential_disclosed_once": True,
         "warning": "Store this credential only in the configured AI runtime. It cannot be retrieved again.",
+    }
+
+
+
+@router.post("/v1/ai/developer-access/permissions")
+def update_developer_permissions(
+    body: PermissionUpdateRequest,
+    authorization: str | None = Header(default=None),
+):
+    require_owner_access(authorization)
+    scopes = sorted(set(body.scopes))
+    if not scopes or not set(scopes).issubset(ALLOWED_SCOPES):
+        raise HTTPException(status_code=422, detail="Requested AI Developer scope is not allowed")
+    now = time.time()
+    import json
+    with _db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = _active_row(db, now)
+        if not row:
+            raise HTTPException(status_code=409, detail="No active AI Developer session")
+        previous = json.loads(row["scopes_json"])
+        db.execute(
+            "UPDATE ai_developer_sessions SET scopes_json=? WHERE session_id=? AND status='active'",
+            (json.dumps(scopes), row["session_id"]),
+        )
+        _audit(
+            db, row["session_id"], "permissions_updated",
+            "from=" + ",".join(sorted(previous)) + ";to=" + ",".join(scopes),
+        )
+    return {
+        "ok": True,
+        "enabled": True,
+        "session_id": row["session_id"],
+        "scopes": scopes,
+        "updated_at": now,
+        "credential_disclosed": False,
     }
 
 
