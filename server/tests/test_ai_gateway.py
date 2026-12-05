@@ -30,9 +30,11 @@ class AIGatewayTests(unittest.TestCase):
     def test_status_never_exposes_provider_key_and_is_read_only(self):
         result = ai_gateway.ai_status("Bearer owner-ai-secret")
         self.assertTrue(result["configured"])
-        self.assertEqual(result["mode"], "read_only_advisory")
+        self.assertEqual(result["mode"], "advisory_with_owner_approved_action_proposals")
         self.assertFalse(result["tools_enabled"])
         self.assertFalse(result["privileged_actions_enabled"])
+        self.assertTrue(result["action_proposals_enabled"])
+        self.assertTrue(result["owner_confirmation_required"])
         self.assertNotIn("provider-secret", str(result))
 
     def test_gateway_requires_owner_and_respects_emergency_lock(self):
@@ -127,6 +129,64 @@ class AIGatewayTests(unittest.TestCase):
                 "Bearer owner-ai-secret",
             ))
         self.assertEqual(missing.exception.status_code, 503)
+
+
+    def test_ai_operation_proposal_waits_for_owner_approval(self):
+        response = Mock(status_code=200, headers={})
+        response.json.return_value = {"output": [{"type": "message", "content": [
+            {"type": "output_text", "text": '{"supported":true,"action":"bot_stop","match_id":null,"source_id":null,"target_priority":null,"reason":"Owner requested a controlled bot stop"}'}
+        ]}]}
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(return_value=response)
+
+        async def run():
+            with patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+                return await ai_gateway.propose_operation(
+                    ai_gateway.AIActionIntentRequest(message="Stop the automation bot"),
+                    "Bearer owner-ai-secret",
+                )
+        import asyncio
+        result = asyncio.run(run())
+        self.assertEqual(result["status"], "pending_owner_approval")
+        self.assertFalse(result["executed"])
+        self.assertEqual(result["action"], "bot_stop")
+        from app import approvals
+        with approvals._db() as db:
+            row = db.execute("SELECT status FROM ai_action_approvals WHERE action_id=?",
+                             (result["action_id"],)).fetchone()
+            setting = db.execute("SELECT value FROM settings WHERE key='bot_enabled'").fetchone()
+        self.assertEqual(row["status"], "pending")
+        self.assertIsNone(setting)
+        payload = client.post.call_args.kwargs["json"]
+        self.assertFalse(payload["store"])
+        self.assertNotIn("tools", payload)
+
+    def test_ai_operation_rejects_unsupported_match_action_without_queueing(self):
+        response = Mock(status_code=200, headers={})
+        response.json.return_value = {"output": [{"type": "message", "content": [
+            {"type": "output_text", "text": '{"supported":false,"action":null,"match_id":null,"source_id":null,"target_priority":null,"reason":"Stream publishing is not enabled through AI yet"}'}
+        ]}]}
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(return_value=response)
+
+        async def run():
+            with patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+                return await ai_gateway.propose_operation(
+                    ai_gateway.AIActionIntentRequest(message="Publish this stream live now"),
+                    "Bearer owner-ai-secret",
+                )
+        import asyncio
+        result = asyncio.run(run())
+        self.assertEqual(result["status"], "unsupported")
+        self.assertFalse(result["executed"])
+        from app import approvals
+        with approvals._db() as db:
+            count = db.execute("SELECT COUNT(*) FROM ai_action_approvals").fetchone()[0]
+        self.assertEqual(count, 0)
 
     def test_ask_calls_responses_api_without_tools_or_persistent_storage(self):
         response = Mock(status_code=200, headers={"x-request-id": "provider-request"})
