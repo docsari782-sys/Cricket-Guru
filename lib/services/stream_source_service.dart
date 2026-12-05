@@ -1415,6 +1415,23 @@ class StreamSourceService {
     adminToken: adminToken,
   );
 
+  static Future<Map<String, dynamic>> fetchMatchStatusAutomation({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/match-status-automation',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> updateMatchStatusAutomation({
+    required String adminToken,
+    required bool enabled,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/match-status-automation',
+    adminToken: adminToken,
+    method: 'PUT',
+    body: {'enabled': enabled},
+  );
+
   static Future<Map<String, dynamic>> fetchLiveScoreProviderConfig({
     required String adminToken,
   }) => _discoveryFeedRequest(
