@@ -24,7 +24,7 @@ class _HomeScreenState extends State<HomeScreen> {
   static const Color background = Color(0xFF080B11);
   static const Color panel = Color(0xFF151B26);
 
-  bool _isLoadingMatches = true;
+  bool _isLoadingMatches = false;
   bool _isLoadingMoreMatches = false;
   bool _hasMoreMatches = true;
   int _matchOffset = 0;
