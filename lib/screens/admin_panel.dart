@@ -2097,6 +2097,20 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
 
             const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: _showDailyReportDashboard,
+                icon: const Icon(Icons.summarize, color: Colors.black),
+                label: const Text('Daily Recovery Report Dashboard',
+                    style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.deepPurpleAccent,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
             const Text(
               'Stream Failure & Recovery Analytics',
               style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
