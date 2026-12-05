@@ -96,8 +96,8 @@ class HttpMediaProbeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_hls_probe_checks_initialization_segment(self):
         playlist = (
-            b'#EXTM3U\\n#EXT-X-MAP:URI="init.mp4"\\n'
-            b'#EXTINF:6.0,\\nsegment.m4s\\n'
+            b'#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\n'
+            b'#EXTINF:6.0,\nsegment.m4s\n'
         )
         seen = []
 
