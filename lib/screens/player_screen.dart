@@ -31,6 +31,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   Timer? _channelHealthRefreshTimer;
   Timer? _networkRecoveryTimer;
   Timer? _stablePlaybackTimer;
+  Timer? _matchStatusTimer;
+  bool _isLiveNow = false;
+  bool _isPreviewPlayback = false;
   Duration? _lastPlaybackPosition;
   DateTime _lastPlaybackProgressAt = DateTime.now();
   DateTime? _lastRecoveryAttemptAt;
@@ -57,6 +60,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _isLiveNow = widget.match.isLive;
     _sources = widget.match.orderedStreamUrls.toList();
     _isLoadingRemoteSources = _sources.isEmpty;
     if (_sources.isNotEmpty) _attemptedSources.add(_sources.first);
@@ -85,8 +89,98 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
     _controller.addEventsListener(_handlePlayerEvent);
     _startPlaybackWatchdog();
-    _loadRemoteSources();
+    if (!_isChannelMatch && !widget.match.isLive && !widget.match.isFinished) {
+      _loadRemotePreviewSources();
+      _matchStatusTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+        if (_isAppInForeground) unawaited(_checkForActualLiveStatus());
+      });
+    } else {
+      _loadRemoteSources();
+    }
     if (_isChannelMatch) _startChannelHealthRefresh();
+  }
+
+  Future<void> _loadRemotePreviewSources() async {
+    if (!mounted || _isLoadingRemoteSourceRecords || _isLiveNow) return;
+    _isLoadingRemoteSourceRecords = true;
+    try {
+      final records = await StreamSourceService.fetchPreviewSourceRecords(widget.match.id);
+      if (!mounted || _isLiveNow || records.isEmpty) return;
+      for (final record in records) {
+        final url = record['url'];
+        final id = record['source_id'];
+        if (url != null && id != null) _sourceIdsByUrl[url] = id;
+        final qualities = <String, String>{};
+        for (final label in const ['240p','360p','480p','720p','1080p']) {
+          final value = record['quality:$label'];
+          if (value != null) qualities[label] = value;
+        }
+        if (url != null && qualities.isNotEmpty) _qualityUrlsBySourceUrl[url] = qualities;
+      }
+      final urls = records.map((item) => item['url']).whereType<String>().toList();
+      final additions = urls.where((url) => !_sources.contains(url)).toList();
+      if (_sources.isEmpty && additions.isNotEmpty) {
+        _sources = additions;
+        _sourceIndex = 0;
+        _isPreviewPlayback = true;
+        _attemptedSources.add(_sources.first);
+        await _controller.setupDataSource(_buildDataSource(_sources.first));
+        _resetPlaybackWatchdog();
+      }
+    } catch (_) {
+      // Preview is optional; never bypass approval or use stale source URLs.
+    } finally {
+      _isLoadingRemoteSourceRecords = false;
+      if (mounted) setState(() => _isLoadingRemoteSources = false);
+    }
+  }
+
+  Future<void> _checkForActualLiveStatus() async {
+    if (!mounted || _isLiveNow || _isSwitching) return;
+    try {
+      final details = await StreamSourceService.fetchMatchDetails(widget.match.id);
+      if (!mounted || (details['status'] ?? '').toString().toLowerCase() != 'live') {
+        if (mounted && _sources.isEmpty) unawaited(_loadRemotePreviewSources());
+        return;
+      }
+      final liveRecords = await StreamSourceService.fetchHealthySourceRecords(widget.match.id);
+      if (!mounted || liveRecords.isEmpty) return;
+      final liveUrl = liveRecords.first['url'];
+      if (liveUrl == null) return;
+      _isSwitching = true;
+      _isLiveNow = true;
+      _matchStatusTimer?.cancel();
+      for (final record in liveRecords) {
+        final url = record['url'];
+        final id = record['source_id'];
+        if (url != null && id != null) _sourceIdsByUrl[url] = id;
+        final qualities = <String, String>{};
+        for (final label in const ['240p','360p','480p','720p','1080p']) {
+          final value = record['quality:$label'];
+          if (value != null) qualities[label] = value;
+        }
+        if (url != null && qualities.isNotEmpty) _qualityUrlsBySourceUrl[url] = qualities;
+      }
+      _sources = liveRecords.map((item) => item['url']).whereType<String>().toList();
+      _sourceIndex = 0;
+      _attemptedSources
+        ..clear()
+        ..add(liveUrl);
+      _sourceSetupGeneration++;
+      try {
+        await _controller.setupDataSource(_buildDataSource(liveUrl));
+        _isPreviewPlayback = false;
+        _resetPlaybackWatchdog();
+        if (mounted) setState(() => _allSourcesFailed = false);
+      } catch (_) {
+        _isSwitching = false;
+        await _switchToNextSource();
+        return;
+      }
+      _isSwitching = false;
+    } catch (_) {
+      // A transient status API error must not interrupt the current preview.
+    }
   }
 
   Future<void> _loadRemoteSources() async {
@@ -410,7 +504,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         ...(widget.match.sourceHeaders[url] ?? const <String, String>{}),
         ...(_runtimeHeadersByUrl[url] ?? const <String, String>{}),
       },
-      liveStream: widget.match.isLive,
+      liveStream: _isLiveNow,
       useAsmsTracks: true,
       useAsmsAudioTracks: true,
       resolutions: qualityUrls == null || qualityUrls.isEmpty ? null : qualityUrls,
