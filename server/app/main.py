@@ -390,6 +390,13 @@ def queue_backup_failure_alert(backup_id: str, error_type: str, stage: str) -> s
             },
             "recommendations": ["Inspect backup status and verify a fresh recovery snapshot."],
         }
+        with connect() as db:
+            db.execute(
+                """INSERT OR IGNORE INTO database_backup_alerts
+                   (alert_id,backup_id,stage,error_type,status,created_at,updated_at)
+                   VALUES(?,?,?,?,'open',?,?)""",
+                (alert_id, safe_id, safe_stage, safe_error, stamp, stamp),
+            )
         with stream_db_connect() as db:
             ensure_feedback_schema(db)
             cursor = db.execute(
@@ -688,6 +695,20 @@ def initialize_database() -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_events_created
           ON events(created_at DESC);
+        CREATE TABLE IF NOT EXISTS database_backup_alerts (
+          alert_id TEXT PRIMARY KEY,
+          backup_id TEXT NOT NULL DEFAULT '',
+          stage TEXT NOT NULL,
+          error_type TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'open'
+            CHECK(status IN ('open','acknowledged','resolved')),
+          created_at TEXT NOT NULL,
+          acknowledged_at TEXT,
+          resolved_at TEXT,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_database_backup_alerts_status
+          ON database_backup_alerts(status,updated_at DESC);
 
         """)
         # Replace the legacy due-queue index once with a partial index that
@@ -3113,6 +3134,77 @@ def admin_database_backup_health():
         "last_backup_failure": last_failure,
         "recent_backup_events": events,
     }
+
+
+@app.get("/v1/admin/database/backup-alerts", dependencies=[Depends(require_admin)])
+def admin_database_backup_alerts(status: str = "all", limit: int = 50):
+    if status not in {"open", "acknowledged", "resolved", "all"}:
+        raise HTTPException(status_code=400, detail="Unsupported backup alert status")
+    bounded_limit = max(1, min(int(limit), 200))
+    with connect() as db:
+        if status == "all":
+            rows = db.execute(
+                """SELECT alert_id,backup_id,stage,error_type,status,created_at,
+                          acknowledged_at,resolved_at,updated_at
+                   FROM database_backup_alerts ORDER BY
+                   CASE status WHEN 'open' THEN 0 WHEN 'acknowledged' THEN 1 ELSE 2 END,
+                   updated_at DESC LIMIT ?""", (bounded_limit,)
+            ).fetchall()
+        else:
+            rows = db.execute(
+                """SELECT alert_id,backup_id,stage,error_type,status,created_at,
+                          acknowledged_at,resolved_at,updated_at
+                   FROM database_backup_alerts WHERE status=?
+                   ORDER BY updated_at DESC LIMIT ?""", (status, bounded_limit)
+            ).fetchall()
+    return {"alerts": [dict(row) for row in rows], "count": len(rows), "status": status}
+
+
+@app.post("/v1/admin/database/backup-alerts/{alert_id}/acknowledge",
+          dependencies=[Depends(require_admin)])
+def admin_acknowledge_database_backup_alert(alert_id: str):
+    if not re.fullmatch(r"[a-f0-9]{64}", alert_id or ""):
+        raise HTTPException(status_code=400, detail="Invalid backup alert ID")
+    stamp = utc_now()
+    with connect() as db:
+        cursor = db.execute(
+            """UPDATE database_backup_alerts
+               SET status='acknowledged',acknowledged_at=COALESCE(acknowledged_at,?),
+                   updated_at=?
+               WHERE alert_id=? AND status='open'""",
+            (stamp, stamp, alert_id),
+        )
+        row = db.execute(
+            "SELECT status FROM database_backup_alerts WHERE alert_id=?", (alert_id,)
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Backup alert not found")
+    if cursor.rowcount:
+        record_event("INFO", "database_backup_alert_acknowledged", f"alert_id={alert_id}")
+    return {"alert_id": alert_id, "status": row["status"], "changed": bool(cursor.rowcount)}
+
+
+@app.post("/v1/admin/database/backup-alerts/{alert_id}/resolve",
+          dependencies=[Depends(require_admin)])
+def admin_resolve_database_backup_alert(alert_id: str):
+    if not re.fullmatch(r"[a-f0-9]{64}", alert_id or ""):
+        raise HTTPException(status_code=400, detail="Invalid backup alert ID")
+    stamp = utc_now()
+    with connect() as db:
+        cursor = db.execute(
+            """UPDATE database_backup_alerts
+               SET status='resolved',resolved_at=?,updated_at=?
+               WHERE alert_id=? AND status IN ('open','acknowledged')""",
+            (stamp, stamp, alert_id),
+        )
+        row = db.execute(
+            "SELECT status FROM database_backup_alerts WHERE alert_id=?", (alert_id,)
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Backup alert not found")
+    if cursor.rowcount:
+        record_event("INFO", "database_backup_alert_resolved", f"alert_id={alert_id}")
+    return {"alert_id": alert_id, "status": row["status"], "changed": bool(cursor.rowcount)}
 
 
 @app.get("/v1/admin/database/backups", dependencies=[Depends(require_admin)])
