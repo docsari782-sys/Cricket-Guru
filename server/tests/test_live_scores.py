@@ -1,0 +1,85 @@
+"""Tests for trusted-provider live score ingestion."""
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app import main
+from app.live_scores import normalize_live_score_payload, store_live_scorecard
+
+
+class LiveScoreIngestionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self.temp.name, "cricfy.sqlite3")
+        self.env = patch.dict(os.environ, {"CRICFY_DB_PATH": self.db_path}, clear=True)
+        self.env.start()
+        main.DB_PATH = Path(self.db_path)
+        main.initialize_database()
+        with main.connect() as db:
+            db.execute(
+                "INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",
+                ("live-1", "Bangladesh vs India", "Cricket", "live", main.utc_now()),
+            )
+            db.execute(
+                "INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",
+                ("upcoming-1", "Team A vs Team B", "Cricket", "upcoming", main.utc_now()),
+            )
+
+    def tearDown(self):
+        self.env.stop()
+        self.temp.cleanup()
+
+    def payload(self):
+        return {
+            "match_id": "live-1",
+            "status": "live",
+            "source": "Trusted Score Provider",
+            "venue": "National Stadium",
+            "summary": "Bangladesh batting",
+            "teams": [
+                {"team_name": "Bangladesh", "score": "120/3", "overs": "14.2", "wickets": 3},
+                {"team_name": "India", "score": "180/7", "overs": "20.0", "wickets": 7},
+            ],
+            "statistics": [{"label": "Required run rate", "value": "7.2"}],
+        }
+
+    def test_normalizes_exact_live_match_payload(self):
+        result = normalize_live_score_payload(self.payload(), "live-1")
+        self.assertEqual(result["teams"][0]["score"], "120/3")
+        self.assertEqual(result["source"], "Trusted Score Provider")
+
+    def test_rejects_wrong_match_or_non_live_provider_status(self):
+        wrong = self.payload()
+        wrong["match_id"] = "another-match"
+        with self.assertRaises(ValueError):
+            normalize_live_score_payload(wrong, "live-1")
+        finished = self.payload()
+        finished["status"] = "finished"
+        with self.assertRaises(ValueError):
+            normalize_live_score_payload(finished, "live-1")
+
+    def test_rejects_invalid_scorecard_bounds_and_values(self):
+        too_many = self.payload()
+        too_many["teams"] = [{"team_name": str(i)} for i in range(3)]
+        with self.assertRaises(ValueError):
+            normalize_live_score_payload(too_many, "live-1")
+        bad_wickets = self.payload()
+        bad_wickets["teams"][0]["wickets"] = 11
+        with self.assertRaises(ValueError):
+            normalize_live_score_payload(bad_wickets, "live-1")
+
+    def test_persists_only_live_match_and_skips_unchanged_scorecard(self):
+        data = normalize_live_score_payload(self.payload(), "live-1")
+        self.assertTrue(store_live_scorecard("live-1", data, self.db_path))
+        self.assertFalse(store_live_scorecard("live-1", data, self.db_path))
+        self.assertFalse(store_live_scorecard("upcoming-1", data, self.db_path))
+        result = main.viewer_match_detail("live-1")["match"]
+        self.assertEqual(result["teams"][0]["score"], "120/3")
+        self.assertEqual(result["statistics"][0]["value"], "7.2")
+        self.assertNotIn("stream_url", result)
+
+
+if __name__ == "__main__":
+    unittest.main()
