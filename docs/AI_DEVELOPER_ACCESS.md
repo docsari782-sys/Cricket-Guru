@@ -18,14 +18,25 @@ Provide an Owner-controlled, temporary AI developer identity for CRICFY TV. Acce
 2. Separate identity: AI Developer credentials must never reuse the Owner token, Admin token, Telegram token, Firebase credentials, or deployment secrets.
 3. Short-lived sessions: each grant has an explicit expiry (maximum 60 minutes in the first release).
 4. Immediate revocation: revocation invalidates the active session server-side; every privileged tool call checks the live session record, not only a self-contained JWT expiry. Every call also checks Emergency Lock, so activating the lock blocks already-issued credentials immediately.
-5. Narrow scopes: first release supports read-only diagnostics and draft change proposals. It does not grant arbitrary shell, database, credential, deployment, or user-account access.
+5. Unified project access: one Owner grant enables all implemented and configured CRICFY TV project tools, including sanitized diagnostics, bounded change proposals, read-only review of the single allowlisted public repository, and repository findings. Internal tool-level checks remain defense in depth. It does not grant arbitrary shell, SQL, unrelated accounts, raw secrets, or autonomous destructive production actions.
 6. Owner confirmation: writes, releases, data restore/delete, role changes, billing, and security changes require a separate Owner confirmation. Destructive/high-impact operations remain unavailable to autonomous execution.
 7. Audit trail: record session grant, expiry, revocation, attempted action, result, and actor; never record bearer tokens, passwords, API keys, or raw stream credentials.
 8. Emergency lock: AI Developer requests are denied while the existing emergency lock is active.
 9. Fail closed: database, clock, or authorization errors deny access.
 10. No self-renewal: AI cannot activate, extend, or restore its own access.
 
-## Implemented backend in the first delivery step\n\n- Added `server/app/ai_developer_access.py` and registered its router in `server/app/main.py`.\n- Owner-only status, grant, and revoke endpoints are implemented.\n- Grants are limited to 1–60 minutes and allowlisted scopes: diagnostics and change proposals.\n- The random credential is returned once; only its SHA-256 digest is stored.\n- Every privileged scope check consults live session state, so revocation and expiry take effect without waiting for token expiry.\n- A new Owner grant replaces any previous active session. Emergency Lock blocks grants and AI use.\n- Audit events are retained for 90 days without recording credentials.\n- Automated tests cover default-off, Owner authentication, one-time token handling, scope enforcement, replacement, expiry, revocation, and Emergency Lock.\n\n## API contract
+## Implemented backend and access lifecycle
+
+- Added `server/app/ai_developer_access.py` and registered its router in `server/app/main.py`.
+- Owner-only status, Full Project Access grant, and revoke endpoints are implemented.
+- Omitting `scopes` from the grant request enables all currently implemented and configured project tools in one grant. Session duration is 1–60 minutes.
+- A high-entropy credential is returned once; only its SHA-256 digest is stored.
+- Every privileged request checks the live session, expiry, requested tool capability, and Emergency Lock. Revocation and Emergency Lock therefore invalidate already-issued credentials on the next request.
+- A new Owner grant replaces any previous active session.
+- Access events are audited without recording credentials; audit retention is bounded.
+- Automated tests cover default-off, Owner authentication, one-time token handling, scope enforcement, replacement, expiry, revocation, strict Bearer authentication, and Emergency Lock.
+
+## API contract
 
 - `GET /v1/ai/developer-access/status` — Owner-only; returns active state, scopes, expiry, and audit-safe metadata.
 - `POST /v1/ai/developer-access/grant` — Owner-only; send only `duration_minutes` to grant Full Project Access to all currently implemented tools in one action. The API creates a random high-entropy session credential, stores only its SHA-256 hash, returns the credential once, and enforces a maximum 60-minute TTL. Explicit `scopes` remains accepted for backwards compatibility only; new clients should omit it.
@@ -37,10 +48,10 @@ The grant credential must be delivered only to an explicitly configured AI runti
 ## Delivery phases
 
 1. Access lifecycle and backend tests: grant, status, expiry, revocation, emergency lock, scope enforcement, and token non-disclosure.
-2. Owner UI: explicit Activate/Deactivate controls, duration, scope summary, active-session warning, and audit history.
-3. Restricted developer tools: repository inspection, test execution, code-diff proposals, and diagnostics; all writes remain proposal/approval based.
-4. Optional integrations: connect a dedicated AI runtime only after the Owner configures provider credentials and explicitly enables it.
-5. Production verification: test expiry and revocation against a deployed backend and confirm all replicas observe revocation.
+2. Owner UI: status, audit, proposal/finding review, and emergency revoke are implemented; the grant action remains withheld until a deployed backend and secure runtime handoff exist.
+3. Restricted developer tools: diagnostics, bounded change proposals, read-only public repository inspection, and repository findings are implemented. They do not edit code or execute deployments.
+4. Runtime integration: OAuth 2.1 + PKCE and secure client authorization/credential handoff remain unimplemented.
+5. Production verification: deployment, external reachability, expiry/revocation tests across the deployed service, and security review remain pending.
 
 ## Important limitation
 
@@ -123,7 +134,7 @@ A bounded read-only GitHub integration is implemented for one explicitly configu
 - `read_repository_file` reads only regular UTF-8 text files up to 64 KiB.
 - Path traversal, absolute paths, binary files, oversized files, symlinks, and non-file objects are rejected.
 - The tools are read-only: no GitHub write API, commits, branches, pull requests, workflow execution, shell, or deployment actions are exposed.
-- `repository_review` is absent from the grantable scope list until the environment variable is configured. The Admin permission screen uses the server's live `available_scopes` list and does not show an unavailable permission.
+- `repository_review` is included in Full Project Access when the configured public repository is available; the default allowlist is the CRICFY TV public repository. If repository review is explicitly disabled or unavailable, that capability is omitted from the grantable set.
 - GitHub public API rate limits still apply. A 403/rate-limit response fails closed; it is not bypassed with an unconfigured token.
 
 ### Owner setup and activation
