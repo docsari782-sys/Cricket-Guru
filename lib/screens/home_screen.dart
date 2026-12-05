@@ -92,7 +92,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     final scheduledAt = DateTime.tryParse((record['scheduled_at'] ?? '').toString())?.toLocal();
     final finishedAt = DateTime.tryParse((record['finished_at'] ?? '').toString())?.toLocal();
-    final teams = title.split(RegExp(r'\\s+(?:vs?\\.?|v)\\s+', caseSensitive: false));
+    final teams = title.split(RegExp(r'\s+(?:vs?\.?|v)\s+', caseSensitive: false));
     final team1 = teams.isNotEmpty ? teams.first.trim() : title;
     final team2 = teams.length > 1 ? teams.sublist(1).join(' vs ').trim() : 'TBA';
     final time = status == 'live'
