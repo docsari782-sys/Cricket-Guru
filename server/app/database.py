@@ -28,13 +28,15 @@ class ClosingSQLiteConnection(sqlite3.Connection):
         return False
 
 
-def connect_sqlite(path: str | Path, timeout: float = 20) -> sqlite3.Connection:
+def connect_sqlite(
+    path: str | Path, timeout: float = 20, isolation_level: str | None = ""
+) -> sqlite3.Connection:
     """Open a short-lived connection; callers should use its closing context manager."""
     database_path = Path(path)
     database_path.parent.mkdir(parents=True, exist_ok=True)
     busy_timeout_ms = max(1000, min(int(timeout * 1000), DEFAULT_BUSY_TIMEOUT_MS))
     db = sqlite3.connect(
-        database_path, timeout=busy_timeout_ms / 1000, cached_statements=256,
+        database_path, timeout=busy_timeout_ms / 1000, cached_statements=256,\n        isolation_level=isolation_level,
         factory=ClosingSQLiteConnection,
     )
     try:
