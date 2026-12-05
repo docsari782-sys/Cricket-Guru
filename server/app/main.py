@@ -1837,6 +1837,43 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
 _telegram_notification_dispatch_lock = asyncio.Lock()
 
 
+def queue_worker_phase_recovery_alert(name: str, previous_error: str, phase_started_at: str) -> str | None:
+    """Queue a deduplicated recovery notice in the shared persistent Telegram outbox."""
+    from .streams import db_connect as stream_db_connect, ensure_feedback_schema
+
+    phase = str(name)[:100]
+    safe_error = str(previous_error)[:80]
+    alert_id = hashlib.sha256(
+        f"worker-phase-recovered:{phase}:{phase_started_at}".encode("utf-8")
+    ).hexdigest()
+    stamp = utc_now()
+    payload = {
+        "severity": "info",
+        "title": "Worker Phase Recovered",
+        "match_id": "BACKGROUND_WORKER",
+        "source_id": phase,
+        "details": {
+            "message": (
+                f"Worker phase {phase} has recovered and completed successfully. "
+                f"Previous error: {safe_error}. No manual retry is currently required."
+            )
+        },
+        "recommendations": [],
+    }
+    with stream_db_connect() as db:
+        ensure_feedback_schema(db)
+        cursor = db.execute(
+            """INSERT OR IGNORE INTO telegram_notification_outbox
+               (alert_id,payload_json,attempts,next_attempt_at,created_at)
+               VALUES(?,?,0,?,?)""",
+            (alert_id, json.dumps(payload, ensure_ascii=False), stamp, stamp),
+        )
+    if cursor.rowcount:
+        record_event("INFO", "worker_phase_recovery_alert_queued",
+                     f"phase={phase};alert_id={alert_id}")
+    return alert_id
+
+
 def queue_worker_phase_slow_alert(name: str, elapsed_seconds: int, phase_started_at: str) -> str | None:
     """Reuse the shared persistent Telegram outbox with a stable per-phase-run key."""
     from .streams import db_connect as stream_db_connect, ensure_feedback_schema
@@ -1976,6 +2013,14 @@ async def run_worker_phase(name: str, operation):
                         "worker_phase_recovered",
                         f"phase={name};previous_error={previous_error}",
                     )
+                    try:
+                        queue_worker_phase_recovery_alert(name, previous_error, phase_started_at)
+                    except Exception as exc:
+                        logger.warning("Worker recovery alert could not be queued: %s", type(exc).__name__)
+                        record_event(
+                            "WARNING", "worker_phase_recovery_alert_queue_failed",
+                            f"phase={str(name)[:100]};reason={type(exc).__name__}",
+                        )
                 return result
             WORKER_STATE["heartbeat_at"] = utc_now()
             elapsed_seconds = int(time.monotonic() - started)
