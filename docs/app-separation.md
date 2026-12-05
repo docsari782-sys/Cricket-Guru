@@ -23,7 +23,8 @@ Both APKs use the same API base URL and backend services. Match, channel, stream
 ## Build and configuration notes
 
 - Select the required workflow in Codemagic; the Admin workflow builds with `-t lib/main_admin.dart`.
-- Set `CRICFY_API_BASE_URL` in the Codemagic environment for both workflows. Without it, the build may succeed but server-backed screens cannot connect to the production API.
+- Set `CRICFY_API_BASE_URL` in the Codemagic environment for both workflows. The build now fails early if it is missing; configure the production HTTPS API base URL before starting a build.
 - The Admin app uses a distinct Android application ID so it can be installed alongside the Viewer app.
-- Firebase Android configuration for the Admin package must be registered separately before enabling Firebase services in that APK. Do not reuse a Viewer `google-services.json` if its package name does not match `com.cricfy.tv.admin`.
+- Firebase Android configuration for the Admin package must be registered separately before enabling Firebase services in that APK. Do not reuse the Viewer `google-services.json`. Supply the Admin package's JSON using `CRICFY_ADMIN_GOOGLE_SERVICES_JSON` or `CRICFY_ADMIN_GOOGLE_SERVICES_JSON_BASE64`; the Viewer workflow uses `CRICFY_GOOGLE_SERVICES_JSON` or `CRICFY_GOOGLE_SERVICES_JSON_BASE64`.
+- Android release keystore/signing credentials still need to be configured in Codemagic before distributing production APKs; never commit keystores or passwords to Git.
 - No production APK is claimed until Codemagic successfully builds each workflow and both APKs are installed and tested on Android.
