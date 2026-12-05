@@ -3045,6 +3045,7 @@ def admin_create_database_backup():
         result = create_database_backup()
     except (OSError, sqlite3.Error) as exc:
         logger.exception("Manual database backup failed")
+        queue_backup_failure_alert("manual", type(exc).__name__, "local_snapshot")
         raise HTTPException(status_code=500, detail="Database backup failed") from exc
     record_event("INFO", "database_backup_created", f"id={result['backup_id']};manual=true")
     return result
