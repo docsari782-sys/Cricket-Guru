@@ -1,5 +1,6 @@
 """Tests for verified SQLite backup and restore operations."""
 import os
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -62,6 +63,24 @@ class DatabaseBackupTests(unittest.TestCase):
         corrupt.write_bytes(b"not a sqlite database")
         with self.assertRaises(Exception):
             main.restore_database_backup(corrupt.name)
+
+    def test_restore_rejects_integrity_valid_database_without_core_schema(self):
+        incomplete = self.backup_path / "cricfy-incomplete.sqlite3"
+        with sqlite3.connect(incomplete) as db:
+            db.execute("CREATE TABLE unrelated(id INTEGER PRIMARY KEY)")
+        self.assertEqual(main._sqlite_integrity(incomplete), "ok")
+        with self.assertRaises(sqlite3.DatabaseError):
+            main.restore_database_backup(incomplete.name)
+
+    def test_restore_rejects_symbolic_link_backup(self):
+        valid = main.create_database_backup()
+        linked = self.backup_path / "cricfy-linked.sqlite3"
+        try:
+            linked.symlink_to(self.backup_path / valid["backup_id"])
+        except (NotImplementedError, OSError):
+            self.skipTest("Symbolic links are unavailable in this environment")
+        with self.assertRaises(ValueError):
+            main.restore_database_backup(linked.name)
 
     def test_backup_listing_is_newest_first_and_bounded(self):
         first = main.create_database_backup()
