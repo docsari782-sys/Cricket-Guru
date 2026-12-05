@@ -17,6 +17,7 @@ class TelegramDiscoveryCommandTests(unittest.TestCase):
         self.env = patch.dict(os.environ, {
             "CRICFY_DB_PATH": self.database,
             "CRICFY_OWNER_TOKEN": "owner-secret",
+            "CRICFY_DISCOVERY_TOKEN": "agent-secret",
         }, clear=True)
         self.env.start()
         main.DB_PATH = Path(self.database)
