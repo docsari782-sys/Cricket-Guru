@@ -1021,3 +1021,12 @@ Expensive manual stream rechecks and match-verification requests have bounded in
 Stream health batches now reuse one bounded HTTPX connection pool per batch rather than creating a new TCP/TLS client for every source. The pool still has explicit timeouts, redirect restrictions, public-URL validation and bounded concurrency. Owner authentication failure counters are checked and updated through worker threads so synchronous SQLite work does not block the asyncio event loop.
 
 For production capacity planning, run representative load tests against the deployed server and monitor CPU, memory, SQLite lock waits, response latency and external provider timeouts. This in-memory monitor is diagnostic only; it does not automatically scale workers or guarantee a particular requests-per-second capacity.
+
+
+## Match catalogue cache and pagination
+
+The public `GET /v1/matches` endpoint supports bounded `limit` (1–200), `offset` (0–5,000) and optional `status` (`upcoming`, `live`, `finished`) parameters. Responses preserve the existing `matches` array and add pagination metadata (`has_more`, limit and offset). The server fetches one extra row to calculate `has_more`, avoiding an expensive full-table `COUNT(*)` scan on each page. Stream URLs are never included.
+
+The match catalogue uses a process-local, two-second TTL cache with a maximum of 64 query variants. Owner match upserts invalidate it immediately; background status changes naturally expire within the short TTL. The HTTP response also carries an ETag and a short public cache policy; a matching `If-None-Match` receives `304 Not Modified`. Cache entries contain only public catalogue fields. This is a small read optimization, not a distributed cache: each server instance has its own cache and data changes from another instance may remain visible after at most the TTL.
+
+The Flutter service exposes the same page and status parameters. The Home Screen continues loading its initial catalogue as before; the API/service now support subsequent pages for incremental loading. For multi-instance production deployments, use a shared cache only after choosing and configuring a trusted cache backend, and keep authenticated/admin responses `no-store`.
