@@ -3420,6 +3420,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     style: const TextStyle(color: Colors.white70)),
                 Text('Pending candidates submitted: ${status['submitted'] ?? 0}',
                     style: const TextStyle(color: Colors.white70)),
+                Text('Daily search queries: ${status['daily_query_count'] ?? 0} / ${status['daily_query_limit'] ?? 120}',
+                    style: const TextStyle(color: Colors.white70)),
                 if ((status['last_error_code'] ?? '').toString().isNotEmpty)
                   Text('Last issue: ${status['last_error_code']}',
                       style: const TextStyle(color: Colors.orangeAccent)),
