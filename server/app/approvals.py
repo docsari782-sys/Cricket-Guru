@@ -110,6 +110,7 @@ def approve_action(action_id: str, body: ActionApproval, authorization: str | No
     import hashlib
     now = time.time()
     with _db() as db:
+        db.execute("BEGIN IMMEDIATE")
         _prune(db)
         row = db.execute(
             "SELECT * FROM ai_action_approvals WHERE action_id=?", (action_id,)
@@ -155,6 +156,7 @@ def approve_action(action_id: str, body: ActionApproval, authorization: str | No
 def cancel_action(action_id: str, body: ActionCancellation, authorization: str | None = Header(default=None)):
     require_owner_access(authorization)
     with _db() as db:
+        db.execute("BEGIN IMMEDIATE")
         row = db.execute(
             "SELECT status FROM ai_action_approvals WHERE action_id=?", (action_id,)
         ).fetchone()
