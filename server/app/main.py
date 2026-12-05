@@ -360,10 +360,10 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                 """, (parts[1],)).fetchall()
             counts = {item["health"]: item["sources"] for item in health}
             return (
-                f"Channel: {row['name']}\\n"
-                f"ID: {row['channel_id']}\\n"
-                f"Country: {row['country']} | Category: {row['category']}\\n"
-                f"Status: {'ENABLED' if row['enabled'] else 'DISABLED'}\\n"
+                f"Channel: {row['name']}\n"
+                f"ID: {row['channel_id']}\n"
+                f"Country: {row['country']} | Category: {row['category']}\n"
+                f"Status: {'ENABLED' if row['enabled'] else 'DISABLED'}\n"
                 f"Sources — Healthy: {counts.get('healthy', 0)}, "
                 f"Degraded: {counts.get('degraded', 0)}, "
                 f"Unhealthy: {counts.get('unhealthy', 0)}, "
@@ -393,16 +393,16 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         code = create_admin_confirmation(telegram_user_id, action, channel_id)
         record_admin_audit(telegram_user_id, action, "requested", f"channel_id={channel_id};confirmation issued")
         return (
-            f"CONFIRMATION REQUIRED\\n"
-            f"{'Enable' if enabled else 'Disable'} channel: {row['name']} ({channel_id})\\n"
+            f"CONFIRMATION REQUIRED\n"
+            f"{'Enable' if enabled else 'Disable'} channel: {row['name']} ({channel_id})\n"
             f"Send /confirm {code} within 90 seconds."
         )
     if command == "/channel_check":
         result = await check_channel_sources()
         return (
-            "Country Channel Health Check completed.\\n"
-            f"Channels scanned: {result.get('channels_checked', result.get('checked_channels', 0))}\\n"
-            f"Sources checked: {result.get('sources_checked', result.get('checked_sources', 0))}\\n"
+            "Country Channel Health Check completed.\n"
+            f"Channels scanned: {result.get('channels_checked', 0)}\n"
+            f"Sources checked: {result.get('checked', 0)}\n"
             f"Healthy: {result.get('healthy', 0)} | Unhealthy: {result.get('unhealthy', 0)}"
         )
     if command == "/alerts":
