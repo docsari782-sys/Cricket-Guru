@@ -42,7 +42,7 @@ Send admin requests with `Authorization: Bearer <CRICFY_ADMIN_TOKEN>`.
 
 ## Safety and current scope
 
-The worker runs independently of the mobile app and checks on a schedule. It only removes a finished match when all conditions hold: it is older than 24 hours, has an explicit verified flag, has a verification source, and that verification is no older than six hours. Unverified or ambiguous matches are retained and logged.
+The worker runs independently of the mobile app and checks on a schedule. It removes a match marked `finished` once its valid `finished_at` timestamp is at least 12 hours old. Live and upcoming matches are never removed by this policy; finished records without a valid timestamp are retained and logged for review. Match-linked stream sources, playback feedback, runtime events, health transitions, simulation records, proposals, alerts and Telegram outbox items are deleted with the match.
 
 The external match-result verifier adapter is now implemented. Configure `CRICFY_VERIFIER_URL` only after selecting a trusted provider. The provider must return JSON with the exact `match_id`, `status: "finished"`, `verified: true`, and a non-empty `source` (at least 2 characters). A mismatch, timeout, invalid response, or missing provider is treated as unverified; the match is retained. The adapter sends `match_id`, `title`, and `sport` as query parameters and never accepts a provider URL from an app request.
 
@@ -487,7 +487,7 @@ Stopping Automation Bot or enabling Maintenance Mode pauses automation, match-so
 
 ## Telegram daily Stream Recovery Performance Report
 
-The server worker queues one summary for the previous UTC calendar day after the configured report hour. Configure the optional environment variable `CRICFY_TELEGRAM_DAILY_REPORT_UTC_HOUR` to an integer from 0 to 23; the default is `9` (09:00 UTC). The report date is a UTC date and is unique in SQLite, so worker restarts or repeated cycles do not create duplicate reports.
+The server worker queues one summary after the configured report hour, covering only the trailing 12 hours. Configure the optional environment variable `CRICFY_TELEGRAM_DAILY_REPORT_UTC_HOUR` to an integer from 0 to 23; the default is `9` (09:00 UTC). The report date is a UTC date and is unique in SQLite, so worker restarts or repeated cycles do not create duplicate reports.
 
 The report summarizes Player buffering starts, backup-switch setup attempts/successes/failures, quality fallbacks, scheduled/exhausted retries, reported network recoveries, playback feedback (started/stalled/failed/recovered), server-probe recoveries, and reliability-alert counts. It may include up to five most-affected exact match/source pairs by buffering and switch-failure reports. It never includes stream URLs, request headers, user IDs, Telegram credentials or other secrets.
 
@@ -500,7 +500,21 @@ All Player metrics are best-effort and may undercount sessions that are offline 
 
 Authenticated Admin API:
 - `GET /v1/telegram/daily-reports?limit=20` returns the latest report delivery states and aggregate counts. A report with at least three failed delivery attempts is marked `needs_attention`; this is an Admin-visible delivery warning, not a second Telegram alert (the same Telegram destination may itself be unavailable).
-- `POST /v1/telegram/daily-reports/request` accepts JSON `{"report_date":"YYYY-MM-DD","resend":false}`. The date must be a completed UTC day within the last 90 days. Omitting the date requests the previous UTC day. A duplicate request is idempotent. Set `resend=true` only when an Admin explicitly wants an already queued/sent report reset and sent again.
+- `POST /v1/telegram/daily-reports/request` accepts JSON `{"report_date":"YYYY-MM-DD","resend":false}`. The date must be the current UTC date. Reports summarize only the trailing 12-hour window; older dates are rejected. A duplicate request is idempotent. Set `resend=true` only when an Admin explicitly wants an already queued/sent report reset and sent again.
 - The request attempts immediate delivery and returns the current delivery summary. If Telegram is unavailable, the report remains queued with retry/backoff and its last safe provider error is visible to authenticated Admins.
 - Telegram allowlisted Admin commands: `/daily_report [YYYY-MM-DD]` requests a report without forcing a duplicate resend; `/daily_report_status` shows the latest delivery state. These commands do not expose URLs, headers, credentials or provider tokens.
 - Delivery status is read from the persistent SQLite outbox. Three or more unsuccessful attempts set `needs_attention`; successful delivery clears the last error and marks the report sent. Admin API requests require the server Bearer token; Telegram commands require the configured user allowlist.
+
+
+## 12-hour live-sports data retention and cache policy
+
+CRICFY TV is a live-streaming app, not a historical match archive. The server worker runs retention cleanup on every worker cycle, including when the Automation Bot toggle is stopped or maintenance mode is enabled (the server process itself must remain running).
+
+- A match explicitly marked `finished` is deleted 12 hours after its valid `finished_at` timestamp. Live and upcoming matches are retained. A finished match with a missing or invalid finish timestamp is kept and logged rather than deleted using a guessed time.
+- Deleting a finished match also removes its stream-source rows, playback feedback, Player runtime timeline, stream-health transitions, simulation history, priority proposals, reliability alerts and related Telegram outbox entries.
+- Match-independent operational telemetry, channel-source transition history, and queued Telegram operational reports/outbox records are pruned after 12 hours.
+- The channel directory, channel metadata, logos, primary/backup URLs, channel-wide headers, current channel health state, Admin settings, and Bot configuration are persistent and are not removed by match cleanup.
+- Telegram recovery reports use a rolling 12-hour window only. The report request API accepts only the current UTC date; prior-day and older report requests are rejected because their underlying event history is intentionally not retained.
+- This is server/database retention. Android image/file cache and player-library internal cache require separate client-side limits and are not claimed to be cleared by this server worker.
+
+The cleanup is scoped by exact match ID and does not delete live/upcoming matches, channel definitions, or persistent configuration.
