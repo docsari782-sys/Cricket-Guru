@@ -1,0 +1,230 @@
+"""Optional broad web-search discovery for exact upcoming/live match candidates.
+
+Search results are only submitted to the Owner review queue. They are never
+registered as playable sources or made viewer-eligible automatically.
+"""
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
+import uuid
+
+import httpx
+
+from .streams import validate_public_url
+
+BRAVE_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
+MAX_MATCHES_PER_SCAN = 8
+MAX_RESULTS_PER_MATCH = 8
+SCAN_INTERVAL_SECONDS = 900
+REQUEST_TIMEOUT = httpx.Timeout(8.0, connect=4.0)
+MAX_RESPONSE_BYTES = 512 * 1024
+
+
+def _main():
+    from . import main
+    return main
+
+
+def _status(configured: bool, **values) -> dict:
+    main = _main()
+    result = {
+        "configured": configured,
+        "provider": "Brave Search API",
+        "scan_interval_seconds": SCAN_INTERVAL_SECONDS,
+        **values,
+    }
+    main.set_setting("web_search_discovery_status", json.dumps(result, separators=(",", ":")))
+    return result
+
+
+def web_search_discovery_status() -> dict:
+    main = _main()
+    configured = bool(os.getenv("CRICFY_BRAVE_SEARCH_API_KEY", "").strip())
+    try:
+        saved = json.loads(main.get_setting("web_search_discovery_status", "{}") or "{}")
+        if not isinstance(saved, dict):
+            saved = {}
+    except Exception:
+        saved = {}
+    return {
+        "configured": configured,
+        "provider": "Brave Search API",
+        "scan_interval_seconds": SCAN_INTERVAL_SECONDS,
+        "last_attempt_at": saved.get("last_attempt_at"),
+        "last_success_at": saved.get("last_success_at"),
+        "matches_checked": int(saved.get("matches_checked", 0) or 0),
+        "results_seen": int(saved.get("results_seen", 0) or 0),
+        "submitted": int(saved.get("submitted", 0) or 0),
+        "duplicates": int(saved.get("duplicates", 0) or 0),
+        "rejected": int(saved.get("rejected", 0) or 0),
+        "last_error_code": str(saved.get("last_error_code", ""))[:80],
+        "last_status": str(saved.get("last_status", "not_configured" if not configured else "never_run")),
+    }
+
+
+def _candidate_url(value: object) -> str | None:
+    if not isinstance(value, str) or len(value) > 2048:
+        return None
+    url = value.strip()
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+        return None
+    try:
+        validate_public_url(url)
+    except Exception:
+        return None
+    return url
+
+
+async def _search_match(client: httpx.AsyncClient, api_key: str, match: dict) -> list[dict]:
+    title = str(match.get("title") or "").strip()
+    sport = str(match.get("sport") or "").strip()
+    if not title:
+        return []
+    query = f'"{title}" {sport} official live broadcast'.strip()
+    response = await client.get(
+        BRAVE_SEARCH_URL,
+        params={
+            "q": query[:600],
+            "country": "ALL",
+            "search_lang": "en",
+            "count": MAX_RESULTS_PER_MATCH,
+            "safesearch": "strict",
+            "text_decorations": "false",
+        },
+        headers={
+            "Accept": "application/json",
+            "X-Subscription-Token": api_key,
+        },
+    )
+    if response.status_code == 429:
+        raise RuntimeError("provider_rate_limited")
+    if response.status_code in {401, 403}:
+        raise RuntimeError("provider_auth_failed")
+    if response.status_code < 200 or response.status_code >= 300:
+        raise RuntimeError(f"provider_http_{response.status_code}")
+    if len(response.content) > MAX_RESPONSE_BYTES:
+        raise RuntimeError("provider_response_too_large")
+    payload = response.json()
+    results = payload.get("web", {}).get("results", []) if isinstance(payload, dict) else []
+    return results if isinstance(results, list) else []
+
+
+async def discover_web_candidates() -> dict:
+    """Search the web every 15 minutes and add safe candidates to Pending review."""
+    main = _main()
+    api_key = os.getenv("CRICFY_BRAVE_SEARCH_API_KEY", "").strip()
+    if not api_key:
+        return _status(False, last_status="not_configured", last_error_code="api_key_missing")
+
+    now = datetime.now(timezone.utc)
+    last_raw = main.get_setting("last_web_search_discovery_scan_at", "")
+    if last_raw:
+        try:
+            last = datetime.fromisoformat(last_raw.replace("Z", "+00:00"))
+            if last.tzinfo is None:
+                last = last.replace(tzinfo=timezone.utc)
+            remaining = SCAN_INTERVAL_SECONDS - int((now - last).total_seconds())
+            if remaining > 0:
+                return {"skipped": True, "reason": "scan_interval", "retry_after_seconds": remaining}
+        except Exception:
+            pass
+
+    started_at = now.isoformat()
+    main.set_setting("last_web_search_discovery_scan_at", started_at)
+    main.set_setting("web_search_discovery_status", json.dumps({
+        "configured": True,
+        "provider": "Brave Search API",
+        "last_attempt_at": started_at,
+        "last_status": "running",
+    }, separators=(",", ":")))
+
+    from .discovery import ensure_schema, db_connect
+    ensure_schema()
+    upcoming_cutoff = (now + timedelta(hours=24)).isoformat()
+    with db_connect() as db:
+        matches = db.execute(
+            "SELECT id,title,sport,status,scheduled_at FROM matches "
+            "WHERE status='live' OR (status='upcoming' AND scheduled_at IS NOT NULL AND scheduled_at<=?) "
+            "ORDER BY CASE WHEN status='live' THEN 0 ELSE 1 END,scheduled_at ASC LIMIT ?",
+            (upcoming_cutoff, MAX_MATCHES_PER_SCAN),
+        ).fetchall()
+
+    totals = {"matches_checked": 0, "results_seen": 0, "submitted": 0, "duplicates": 0, "rejected": 0}
+    error_code = ""
+    try:
+        limits = httpx.Limits(max_connections=2, max_keepalive_connections=1)
+        async with httpx.AsyncClient(
+            timeout=REQUEST_TIMEOUT,
+            limits=limits,
+            follow_redirects=False,
+            trust_env=False,
+        ) as client:
+            for row in matches:
+                match = dict(row)
+                totals["matches_checked"] += 1
+                try:
+                    results = await _search_match(client, api_key, match)
+                except RuntimeError as exc:
+                    error_code = str(exc)[:80]
+                    if error_code in {"provider_rate_limited", "provider_auth_failed"}:
+                        break
+                    totals["rejected"] += 1
+                    continue
+                except Exception:
+                    totals["rejected"] += 1
+                    error_code = "provider_request_failed"
+                    continue
+
+                totals["results_seen"] += len(results)
+                for item in results[:MAX_RESULTS_PER_MATCH]:
+                    if not isinstance(item, dict):
+                        totals["rejected"] += 1
+                        continue
+                    url = _candidate_url(item.get("url"))
+                    label = str(item.get("title") or "").strip()[:160]
+                    if not url or not label:
+                        totals["rejected"] += 1
+                        continue
+                    host = (urlsplit(url).hostname or "").lower()
+                    discovery_id = uuid.uuid4().hex
+                    evidence = json.dumps({
+                        "provider": "Brave Search API",
+                        "channel": host[:200],
+                        "event": str(match.get("title") or "")[:200],
+                        "observed_at": started_at,
+                        "content_type": "web_search_result",
+                    }, ensure_ascii=False, separators=(",", ":"))
+                    with db_connect() as db:
+                        existing = db.execute(
+                            "SELECT discovery_id FROM discovered_stream_sources WHERE match_id=? AND url=?",
+                            (match["id"], url),
+                        ).fetchone()
+                        if existing:
+                            totals["duplicates"] += 1
+                            continue
+                        db.execute(
+                            "INSERT INTO discovered_stream_sources("
+                            "discovery_id,match_id,label,url,source_country,quality,discovery_method,"
+                            "evidence_json,status,submitted_at) VALUES(?,?,?,?,?,?,?,?, 'pending',?)",
+                            (
+                                discovery_id, match["id"], label, url, "", "",
+                                "brave_web_search", evidence, started_at,
+                            ),
+                        )
+                    totals["submitted"] += 1
+    except Exception:
+        error_code = error_code or "provider_request_failed"
+
+    status = "partial" if error_code and totals["submitted"] else "error" if error_code else "success"
+    return _status(
+        True,
+        last_attempt_at=started_at,
+        last_success_at=now.isoformat() if status in {"success", "partial"} else None,
+        last_status=status,
+        last_error_code=error_code,
+        **totals,
+    )
