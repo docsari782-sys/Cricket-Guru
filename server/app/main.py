@@ -189,6 +189,13 @@ class AnnouncementInput(BaseModel):
     link_url: str = Field(default="", max_length=2048)
 
 
+class AppConfigInput(BaseModel):
+    app_name: str = Field(default="CRICFY TV", min_length=1, max_length=40)
+    home_message: str = Field(default="", max_length=160)
+    maintenance_enabled: bool = False
+    maintenance_message: str = Field(default="", max_length=160)
+
+
 class VerificationInput(BaseModel):
     verified: bool
     source: str = Field(min_length=2, max_length=160)
@@ -1574,6 +1581,49 @@ def update_announcement(payload: AnnouncementInput):
                  "enabled={};link={}".format(payload.enabled, bool(link)))
     return {"ok": True, "text": payload.text.strip(),
             "enabled": payload.enabled, "link_url": link}
+
+
+@app.get("/v1/app-config")
+def public_app_config():
+    """Public, read-only dynamic app configuration; never returns secrets."""
+    keys = ("app_name", "home_message", "maintenance_enabled", "maintenance_message")
+    with connect() as db:
+        rows = db.execute(
+            "SELECT key,value FROM settings WHERE key IN (?,?,?,?)", keys
+        ).fetchall()
+    settings = {row["key"]: row["value"] for row in rows}
+    return {
+        "app_name": settings.get("app_name", "CRICFY TV"),
+        "home_message": settings.get("home_message", ""),
+        "maintenance_enabled": settings.get("maintenance_enabled", "0") == "1",
+        "maintenance_message": settings.get("maintenance_message", ""),
+    }
+
+
+@app.put("/v1/app-config", dependencies=[Depends(require_admin)])
+def update_app_config(payload: AppConfigInput):
+    app_name = payload.app_name.strip()
+    home_message = payload.home_message.strip()
+    maintenance_message = payload.maintenance_message.strip()
+    if not app_name:
+        raise HTTPException(status_code=422, detail="App name cannot be blank")
+    if payload.maintenance_enabled and not maintenance_message:
+        raise HTTPException(status_code=422, detail="Maintenance message is required when maintenance notice is enabled")
+    values = [
+        ("app_name", app_name),
+        ("home_message", home_message),
+        ("maintenance_enabled", "1" if payload.maintenance_enabled else "0"),
+        ("maintenance_message", maintenance_message),
+    ]
+    with connect() as db:
+        db.executemany(
+            "INSERT INTO settings(key,value) VALUES(?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            values,
+        )
+    record_event("INFO", "app_config_updated",
+                 f"maintenance_enabled={payload.maintenance_enabled};home_message={bool(home_message)}")
+    return {"ok": True, **public_app_config()}
 
 
 @app.get("/v1/matches")
