@@ -53,6 +53,29 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
             main.viewer_matches(status="pending")
         self.assertEqual(raised.exception.status_code, 422)
 
+    def test_announcement_defaults_to_disabled(self):
+        result = main.public_announcement()
+        self.assertEqual(result, {"text": "", "enabled": False, "link_url": ""})
+
+    def test_owner_announcement_update_is_persisted(self):
+        payload = main.AnnouncementInput(
+            text="Match starts soon", enabled=True, link_url="https://example.com/info"
+        )
+        result = main.update_announcement(payload)
+        self.assertTrue(result["ok"])
+        self.assertEqual(main.public_announcement(), {
+            "text": "Match starts soon", "enabled": True,
+            "link_url": "https://example.com/info",
+        })
+
+    def test_announcement_rejects_non_http_link(self):
+        payload = main.AnnouncementInput(
+            text="Important update", enabled=True, link_url="javascript:alert(1)"
+        )
+        with self.assertRaises(HTTPException) as raised:
+            main.update_announcement(payload)
+        self.assertEqual(raised.exception.status_code, 422)
+
     def test_limit_is_bounded(self):
         self.assertEqual(len(main.viewer_matches(limit=0)["matches"]), 1)
         self.assertEqual(len(main.viewer_matches(limit=999)["matches"]), 3)
