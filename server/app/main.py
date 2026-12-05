@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import logging
 import os
 import sqlite3
@@ -397,6 +398,71 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             f"{'Enable' if enabled else 'Disable'} channel: {row['name']} ({channel_id})\n"
             f"Send /confirm {code} within 90 seconds."
         )
+
+    if command == "/channel_add":
+        if len(parts) < 2:
+            return "Usage: /channel_add ID|NAME|COUNTRY|CATEGORY|PRIMARY_URL|BACKUP_URL1,BACKUP_URL2"
+        fields = raw_text.strip().split(None, 1)[1].split("|")
+        if len(fields) != 6:
+            return "Provide six fields: ID|NAME|COUNTRY|CATEGORY|PRIMARY_URL|BACKUP_URLS"
+        channel_id, name, country, category, stream_url, backup_text = [item.strip() for item in fields]
+        backup_urls = [item.strip() for item in backup_text.split(",") if item.strip()]
+        if len(backup_urls) > 9:
+            return "At most nine backup URLs are allowed."
+        try:
+            from .channels import ChannelInput, validate_public_url
+            ChannelInput(channel_id=channel_id, name=name, country=country, category=category,
+                         stream_url=stream_url, backup_urls=backup_urls)
+            validate_public_url(stream_url)
+            for backup_url in backup_urls:
+                validate_public_url(backup_url)
+        except Exception as exc:
+            detail = getattr(exc, "detail", None) or "Invalid channel fields or URL."
+            return f"Channel validation failed: {str(detail)[:300]}"
+        with channels_db_connect() as db:
+            existing = db.execute("SELECT 1 FROM channels WHERE channel_id=?", (channel_id,)).fetchone()
+        if existing:
+            return "Channel ID already exists. Use /channel_edit to update it."
+        payload = json.dumps({"channel_id":channel_id,"name":name,"country":country,
+                              "category":category,"stream_url":stream_url,"backup_urls":backup_urls},
+                             separators=(",", ":"))
+        code = create_admin_confirmation(telegram_user_id, "channel_add", payload)
+        record_admin_audit(telegram_user_id, "channel_add", "requested",
+                           f"channel_id={channel_id};backup_count={len(backup_urls)}")
+        return f"CONFIRMATION REQUIRED\\nAdd channel {name} ({channel_id}) with {len(backup_urls)} backup source(s).\\nSend /confirm {code} within 90 seconds."
+    if command == "/channel_edit":
+        if len(parts) < 2:
+            return "Usage: /channel_edit ID|FIELD|VALUE"
+        fields = raw_text.strip().split(None, 1)[1].split("|", 2)
+        if len(fields) != 3:
+            return "Use /channel_edit ID|FIELD|VALUE."
+        channel_id, field, raw_value = [item.strip() for item in fields]
+        allowed_fields = {"name","country","category","logo_url","stream_url","backup_urls","stream_type"}
+        if not channel_id or len(channel_id) > 120 or field not in allowed_fields:
+            return "Invalid channel ID or unsupported editable field."
+        value = [item.strip() for item in raw_value.split(",") if item.strip()] if field == "backup_urls" else raw_value
+        if field == "backup_urls" and len(value) > 9:
+            return "At most nine backup URLs are allowed."
+        try:
+            from .channels import ChannelPatch, validate_public_url
+            ChannelPatch(**{field:value})
+            if field in {"stream_url","logo_url"} and value:
+                validate_public_url(value)
+            if field == "backup_urls":
+                for backup_url in value:
+                    validate_public_url(backup_url)
+        except Exception as exc:
+            detail = getattr(exc, "detail", None) or "Invalid field value."
+            return f"Channel validation failed: {str(detail)[:300]}"
+        with channels_db_connect() as db:
+            exists = db.execute("SELECT 1 FROM channels WHERE channel_id=?", (channel_id,)).fetchone()
+        if not exists:
+            return "Channel not found."
+        payload = json.dumps({"channel_id":channel_id,"field":field,"value":value},separators=(",", ":"))
+        code = create_admin_confirmation(telegram_user_id, "channel_edit", payload)
+        record_admin_audit(telegram_user_id, "channel_edit", "requested", f"channel_id={channel_id};field={field}")
+        safe_value = f"{len(value)} backup URL(s)" if field == "backup_urls" else "new value"
+        return f"CONFIRMATION REQUIRED\\nEdit channel {channel_id}: {field} ({safe_value}).\\nSend /confirm {code} within 90 seconds."
     if command == "/channel_check":
         result = await check_channel_sources()
         return (
@@ -492,6 +558,49 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                     result = f"Channel {pending['payload']} {'enabled' if enabled else 'disabled'}."
                 else:
                     result = f"Channel {pending['payload']} no longer exists; no change applied."
+        elif action in {"channel_add", "channel_edit"}:
+            from .channels import ChannelInput, ChannelPatch, db_connect as channel_db_connect, ensure_schema as ensure_channel_schema, now as channel_now, validate_public_url
+            ensure_channel_schema()
+            try:
+                change = json.loads(pending["payload"])
+                stamp = channel_now()
+                if action == "channel_add":
+                    model = ChannelInput(**change)
+                    validate_public_url(model.stream_url)
+                    for backup_url in model.backup_urls:
+                        validate_public_url(backup_url)
+                    with channel_db_connect() as db:
+                        db.execute("""
+                            INSERT INTO channels(channel_id,name,country,category,logo_url,stream_url,backup_urls,http_headers,source_headers,stream_type,enabled,created_at,updated_at)
+                            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+                        """, (model.channel_id,model.name,model.country,model.category,model.logo_url,model.stream_url,json.dumps(model.backup_urls),"{}","{}",model.stream_type,int(model.enabled),stamp,stamp))
+                    result = f"Channel {model.channel_id} added with {len(model.backup_urls)} backup source(s)."
+                else:
+                    channel_id, field, value = change["channel_id"], change["field"], change["value"]
+                    allowed = {"name","country","category","logo_url","stream_url","backup_urls","stream_type"}
+                    if field not in allowed:
+                        raise ValueError("Unsupported channel field")
+                    model = ChannelPatch(**{field:value})
+                    values = model.model_dump(exclude_unset=True)
+                    if field in {"stream_url","logo_url"} and value:
+                        validate_public_url(value)
+                    if field == "backup_urls":
+                        if len(value) > 9:
+                            raise ValueError("At most nine backup URLs are allowed")
+                        for backup_url in value:
+                            validate_public_url(backup_url)
+                        values["backup_urls"] = json.dumps(value)
+                    if field in {"stream_url","backup_urls"}:
+                        values["source_headers"] = "{}"
+                    values["updated_at"] = stamp
+                    with channel_db_connect() as db:
+                        cursor = db.execute(f"UPDATE channels SET {','.join(f'{key}=?' for key in values)} WHERE channel_id=?",(*values.values(),channel_id))
+                        if cursor.rowcount == 0:
+                            raise ValueError("Channel no longer exists")
+                    result = f"Channel {channel_id} updated: {field}."
+            except Exception as exc:
+                record_admin_audit(telegram_user_id, action, "rejected", type(exc).__name__)
+                return "Channel change rejected; no update was applied. Check channel data and try again."
         elif action == "ack_alert":
             from .streams import db_connect, ensure_feedback_schema
             with db_connect() as db:
