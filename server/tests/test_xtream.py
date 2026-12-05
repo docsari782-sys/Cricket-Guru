@@ -107,6 +107,34 @@ class XtreamAccountTests(unittest.TestCase):
         self.assertNotIn("/live/u/p/123.ts", rewritten)
         self.assertIn('"/live/u/p/123.ts"', captured[0])
 
+    def test_hls_playlist_and_key_tokens_outlive_short_segment_tokens(self):
+        import json
+        import time
+        account = {"username": "u", "password": "p"}
+        playlist = '\n'.join([
+            '#EXTM3U',
+            '#EXT-X-KEY:METHOD=AES-128,URI="/live/u/p/key.key"',
+            '/live/u/p/variant.m3u8',
+            '#EXTINF:6,Test',
+            '/live/u/p/segment.ts',
+        ])
+        captured = []
+        now = int(time.time())
+        with patch.object(xtream, "_load_account", return_value=account), patch.object(
+            xtream, "encrypt_provider_token",
+            side_effect=lambda value: captured.append(json.loads(value)) or "opaque-token"
+        ):
+            rewritten = xtream._rewrite_hls_playlist(
+                playlist, "https://provider.example/live/u/p/master.m3u8",
+                "https://provider.example", now + xtream.PROXY_TOKEN_TTL_SECONDS
+            )
+        expiries = {item["resource_path"].rsplit("/", 1)[-1]: item["expires_at"] for item in captured}
+        self.assertGreaterEqual(expiries["variant.m3u8"], now + 6 * 24 * 60 * 60)
+        self.assertGreaterEqual(expiries["key.key"], now + 6 * 24 * 60 * 60)
+        self.assertLessEqual(expiries["segment.ts"], now + xtream.PROXY_TOKEN_TTL_SECONDS)
+        self.assertIn('URI="/v1/xtream/proxy/opaque-token"', rewritten)
+        self.assertEqual(len(captured), 3)
+
     def test_hls_playlist_rejects_external_segment_urls(self):
         account = {"username": "u", "password": "p"}
         playlist = "#EXTM3U\nhttps://attacker.example/steal.ts\n"
