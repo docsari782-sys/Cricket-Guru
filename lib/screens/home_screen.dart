@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/match_model.dart';
 import '../widgets/side_drawer.dart';
 import 'player_screen.dart';
+import 'match_details_screen.dart';
 import 'multi_screen.dart';
 import 'channel_manager_screen.dart';
 import 'notification_center_screen.dart';
@@ -453,7 +454,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ));
         Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => PlayerScreen(match: match)),
+          MaterialPageRoute(builder: (_) => MatchDetailsScreen(match: match)),
         );
       },
       child: Container(
