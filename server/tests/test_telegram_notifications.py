@@ -67,6 +67,27 @@ class TelegramNotificationTests(unittest.TestCase):
         self.assertIn("&lt;script&gt;", message)
         self.assertIn("match&lt;&amp;&gt;", message)
 
+    def test_allowed_user_ids_are_parsed_as_numeric_ids_only(self):
+        os.environ["CRICFY_TELEGRAM_ALLOWED_USER_IDS"] = "12345, 67890, not-a-number, -44"
+        self.assertEqual(telegram._allowed_user_ids(), {"12345", "67890"})
+
+    def test_commands_are_disabled_without_explicit_user_allowlist(self):
+        os.environ["CRICFY_TELEGRAM_BOT_TOKEN"] = "token"
+        os.environ["CRICFY_TELEGRAM_CHAT_ID"] = "chat"
+        status = telegram.telegram_status()
+        self.assertFalse(status["commands_enabled"])
+        self.assertEqual(status["allowed_users_count"], 0)
+
+    def test_polling_is_noop_without_allowlisted_admins(self):
+        os.environ["CRICFY_TELEGRAM_BOT_TOKEN"] = "token"
+        os.environ["CRICFY_TELEGRAM_CHAT_ID"] = "chat"
+        async def handler(command):
+            raise AssertionError("handler must not run without allowlist")
+        import asyncio
+        result = asyncio.run(telegram.poll_telegram_commands(handler))
+        self.assertFalse(result["polled"])
+        self.assertFalse(result["commands_enabled"])
+
     def test_status_endpoint_requires_admin_authentication(self):
         with self.assertRaises(HTTPException) as raised:
             telegram.get_telegram_status(authorization=None)
