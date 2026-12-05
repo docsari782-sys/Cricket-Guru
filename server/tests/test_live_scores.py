@@ -166,6 +166,71 @@ class LiveScoreIngestionTests(unittest.TestCase):
         self.assertEqual(response.json()["sync_status"]["health"], "healthy")
         self.assertNotIn("access_token", response.json())
 
+    def test_owner_provider_connection_test_validates_response_without_persisting_score(self):
+        class FakeResponse:
+            status_code = 200
+            content = b'{"ok":true}'
+            def json(self):
+                return {
+                    "match_id": "live-1",
+                    "status": "live",
+                    "source": "Trusted Provider",
+                    "teams": [{"team_name": "Bangladesh", "score": "100/2", "overs": "12.0", "wickets": 2}],
+                    "statistics": [],
+                }
+
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def get(self, *args, **kwargs):
+                return FakeResponse()
+
+        client = TestClient(main.app)
+        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "owner-secret"}):
+            with patch("app.main.httpx.AsyncClient", return_value=FakeClient()):
+                response = client.post(
+                    "/v1/admin/live-score-provider/test",
+                    headers={"Authorization": "Bearer owner-secret"},
+                    json={"endpoint_url": "https://scores.example/api/live", "access_token": "temporary-token"},
+                )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["success"])
+        self.assertEqual(response.json()["provider_source"], "Trusted Provider")
+        self.assertNotIn("temporary-token", response.text)
+        with main.connect() as db:
+            self.assertIsNone(db.execute(
+                "SELECT match_id FROM match_details WHERE match_id='live-1'"
+            ).fetchone())
+
+    def test_provider_connection_test_requires_owner_and_live_match(self):
+        client = TestClient(main.app)
+        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "owner-secret"}):
+            denied = client.post(
+                "/v1/admin/live-score-provider/test",
+                json={"endpoint_url": "https://scores.example/api/live"},
+            )
+            self.assertEqual(denied.status_code, 401)
+            with main.connect() as db:
+                db.execute("UPDATE matches SET status='finished' WHERE id='live-1'")
+            no_live = client.post(
+                "/v1/admin/live-score-provider/test",
+                headers={"Authorization": "Bearer owner-secret"},
+                json={"endpoint_url": "https://scores.example/api/live"},
+            )
+        self.assertEqual(no_live.status_code, 409)
+
+    def test_provider_connection_test_rejects_non_https_endpoint(self):
+        client = TestClient(main.app)
+        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "owner-secret"}):
+            response = client.post(
+                "/v1/admin/live-score-provider/test",
+                headers={"Authorization": "Bearer owner-secret"},
+                json={"endpoint_url": "http://scores.example/api/live"},
+            )
+        self.assertEqual(response.status_code, 422)
+
     def test_persists_only_live_match_and_skips_unchanged_scorecard(self):
         data = normalize_live_score_payload(self.payload(), "live-1")
         self.assertTrue(store_live_scorecard("live-1", data, self.db_path))
