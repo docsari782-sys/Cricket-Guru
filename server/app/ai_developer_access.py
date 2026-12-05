@@ -85,8 +85,10 @@ def _active_row(db: sqlite3.Connection, now: float | None = None):
 
 class GrantRequest(BaseModel):
     duration_minutes: int = Field(default=30, ge=1, le=60)
-    scopes: list[Literal["diagnostics_read", "change_proposals", "repository_review"]] = Field(
-        default_factory=lambda: ["diagnostics_read"], min_length=1, max_length=3
+    # Omit scopes for the single Owner-facing Full Project Access grant.
+    # Explicit scopes remain accepted only for backwards-compatible API clients.
+    scopes: list[Literal["diagnostics_read", "change_proposals", "repository_review"]] | None = Field(
+        default=None, min_length=1, max_length=3
     )
 
 
@@ -264,6 +266,8 @@ def developer_access_status(authorization: str | None = Header(default=None)):
         "recent_audit": [dict(item) for item in audit],
         "maximum_duration_minutes": 60,
         "available_scopes": sorted(_grantable_scopes()),
+        "access_mode": "full_project_access",
+        "full_access": bool(row and set(json.loads(row["scopes_json"])) >= _grantable_scopes()),
         "credential_disclosed": False,
     }
 
@@ -273,7 +277,9 @@ def grant_developer_access(body: GrantRequest, authorization: str | None = Heade
     require_owner_access(authorization)
     if emergency_lock_status():
         raise HTTPException(status_code=423, detail="Emergency Lock blocks AI Developer access")
-    scopes = sorted(set(body.scopes))
+    # One grant activates every currently implemented CRICFY project capability.
+    # Do not require the Owner to toggle individual tools/scopes.
+    scopes = sorted(_grantable_scopes() if body.scopes is None else set(body.scopes))
     if not scopes or not set(scopes).issubset(_grantable_scopes()):
         raise HTTPException(status_code=422, detail="Requested AI Developer scope is not allowed")
     now = time.time()
@@ -306,6 +312,8 @@ def grant_developer_access(body: GrantRequest, authorization: str | None = Heade
         "session_id": session_id,
         "credential": credential,
         "scopes": scopes,
+        "access_mode": "full_project_access" if set(scopes) >= _grantable_scopes() else "legacy_limited",
+        "full_access": set(scopes) >= _grantable_scopes(),
         "expires_at": expires_at,
         "expires_in_seconds": body.duration_minutes * 60,
         "credential_disclosed_once": True,
