@@ -87,6 +87,26 @@ class StreamSourceService {
     }
   }
 
+  static Future<Map<String, dynamic>> fetchAppHealthSummary({
+    required String adminToken,
+    int hours = 24,
+  }) async {
+    if (hours < 1 || hours > 720) {
+      throw ArgumentError.value(hours, 'hours', 'Must be between 1 and 720.');
+    }
+    final result = await _priorityProposalRequest(
+      _endpoint('/v1/app-health/summary?hours=$hours'),
+      adminToken,
+    );
+    if (result['total_events'] is! int ||
+        result['by_type'] is! List ||
+        result['by_version'] is! List ||
+        result['recent_errors'] is! List) {
+      throw const FormatException('Invalid app health response.');
+    }
+    return result;
+  }
+
   static Future<Map<String, dynamic>> fetchViewerAnalytics({
     required String adminToken,
     int hours = 24,
