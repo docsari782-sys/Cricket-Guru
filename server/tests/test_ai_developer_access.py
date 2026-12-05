@@ -109,5 +109,50 @@ class AIDeveloperAccessTests(unittest.TestCase):
             access.GrantRequest(duration_minutes=0)
 
 
+    def test_owner_can_update_active_session_permissions_immediately(self):
+        grant = access.grant_developer_access(
+            access.GrantRequest(scopes=["diagnostics_read", "change_proposals"]),
+            "Bearer owner-test-secret",
+        )
+        updated = access.update_developer_permissions(
+            access.PermissionUpdateRequest(scopes=["diagnostics_read"]),
+            "Bearer owner-test-secret",
+        )
+        self.assertEqual(updated["scopes"], ["diagnostics_read"])
+        self.assertFalse(updated["credential_disclosed"])
+        self.assertTrue(access.require_ai_developer_scope(
+            "Bearer " + grant["credential"], "diagnostics_read"
+        ))
+        with self.assertRaises(HTTPException) as denied:
+            access.require_ai_developer_scope(
+                "Bearer " + grant["credential"], "change_proposals"
+            )
+        self.assertEqual(denied.exception.status_code, 403)
+        status = access.developer_access_status("Bearer owner-test-secret")
+        self.assertIn("permissions_updated", [item["event"] for item in status["recent_audit"]])
+
+    def test_permission_update_is_owner_only_and_requires_active_session(self):
+        with self.assertRaises(HTTPException) as missing:
+            access.update_developer_permissions(
+                access.PermissionUpdateRequest(scopes=["diagnostics_read"]),
+                "Bearer owner-test-secret",
+            )
+        self.assertEqual(missing.exception.status_code, 409)
+        grant = access.grant_developer_access(
+            access.GrantRequest(scopes=["diagnostics_read"]),
+            "Bearer owner-test-secret",
+        )
+        with self.assertRaises(HTTPException) as denied:
+            access.update_developer_permissions(
+                access.PermissionUpdateRequest(scopes=["change_proposals"]),
+                "Bearer " + grant["credential"],
+            )
+        self.assertEqual(denied.exception.status_code, 401)
+
+    def test_permission_update_rejects_empty_scope_list(self):
+        with self.assertRaises(ValueError):
+            access.PermissionUpdateRequest(scopes=[])
+
+
 if __name__ == "__main__":
     unittest.main()
