@@ -1,4 +1,4 @@
-import 'dart:async';
+import '../services/stream_source_service.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/match_model.dart';
@@ -19,36 +19,15 @@ class _HomeScreenState extends State<HomeScreen> {
   static const Color background = Color(0xFF080B11);
   static const Color panel = Color(0xFF151B26);
 
-  int _liveSeconds = 5100;
-  late Timer _timer;
+  bool _isLoadingMatches = true;
+  String? _matchLoadError;
   String _matchFilter = 'All';
   String _category = 'All Sports';
   String _searchText = '';
   bool _favoritesOnly = false;
   static const String _favoritesStorageKey = 'cricfy_tv_favorite_match_ids_v1';
 
-  final List<MatchModel> matches = [
-    MatchModel(
-      title: 'CRICKET || T20 WORLD CUP',
-      team1: 'BANGLADESH',
-      team2: 'ENGLAND',
-      isLive: true,
-      time: '04:25:51',
-      sport: 'Cricket',
-      scheduledAt: DateTime.now(),
-      streamUrl: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
-    ),
-    MatchModel(
-      title: 'FOOTBALL || COPA DEL REY',
-      team1: 'ANTEQUERA',
-      team2: 'LEVANTE',
-      isLive: false,
-      time: 'Starts in 2h',
-      sport: 'Football',
-      scheduledAt: DateTime.now().add(const Duration(hours: 2)),
-      streamUrl: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
-    ),
-  ];
+  final List<MatchModel> matches = [];
 
   final Set<String> _favoriteMatches = {};
 
@@ -74,22 +53,68 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _loadFavorites();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _liveSeconds++);
-    });
+    _loadMatches();
   }
 
   @override
   void dispose() {
-    _timer.cancel();
     super.dispose();
   }
 
-  String get _formattedTime {
-    final h = _liveSeconds ~/ 3600;
-    final m = (_liveSeconds % 3600) ~/ 60;
-    final s = _liveSeconds % 60;
-    return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+  Future<void> _loadMatches() async {
+    if (mounted) setState(() { _isLoadingMatches = true; _matchLoadError = null; });
+    try {
+      final records = await StreamSourceService.fetchMatches();
+      final loaded = records.map(_matchFromServer).toList(growable: false);
+      if (!mounted) return;
+      setState(() {
+        matches
+          ..clear()
+          ..addAll(loaded);
+        _isLoadingMatches = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingMatches = false;
+        _matchLoadError = error.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  MatchModel _matchFromServer(Map<String, dynamic> record) {
+    final id = (record['id'] ?? '').toString().trim();
+    final title = (record['title'] ?? '').toString().trim();
+    final sport = (record['sport'] ?? '').toString().trim();
+    final status = (record['status'] ?? '').toString().toLowerCase();
+    if (id.isEmpty || title.isEmpty || !{'upcoming', 'live', 'finished'}.contains(status)) {
+      throw const FormatException('Server returned an invalid match record.');
+    }
+    final scheduledAt = DateTime.tryParse((record['scheduled_at'] ?? '').toString())?.toLocal();
+    final finishedAt = DateTime.tryParse((record['finished_at'] ?? '').toString())?.toLocal();
+    final teams = title.split(RegExp(r'\\s+(?:vs?\\.?|v)\\s+', caseSensitive: false));
+    final team1 = teams.isNotEmpty ? teams.first.trim() : title;
+    final team2 = teams.length > 1 ? teams.sublist(1).join(' vs ').trim() : 'TBA';
+    final time = status == 'live'
+        ? 'LIVE NOW'
+        : status == 'finished'
+            ? 'FINISHED'
+            : scheduledAt == null
+                ? 'SCHEDULE TBA'
+                : '${scheduledAt.day.toString().padLeft(2, '0')}/${scheduledAt.month.toString().padLeft(2, '0')}  ${scheduledAt.hour.toString().padLeft(2, '0')}:${scheduledAt.minute.toString().padLeft(2, '0')}';
+    return MatchModel(
+      id: id,
+      title: title,
+      team1: team1.isEmpty ? title : team1,
+      team2: team2.isEmpty ? 'TBA' : team2,
+      isLive: status == 'live',
+      isFinished: status == 'finished',
+      time: time,
+      streamUrl: '',
+      sport: sport,
+      scheduledAt: scheduledAt,
+      finishedAt: finishedAt,
+    );
   }
 
   bool _isCricket(MatchModel match) =>
@@ -276,7 +301,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 Expanded(
                   child: Column(
                     children: [
-                      Text(match.isFinished ? 'FINISHED' : (live ? _formattedTime : match.time),
+                      Text(match.isFinished ? 'FINISHED' : (live ? 'LIVE NOW' : match.time),
                         style: TextStyle(color: match.isFinished ? Colors.white54 : (live ? Colors.redAccent : orange),
                           fontSize: 15, fontWeight: FontWeight.bold)),
                       Text(match.isFinished ? 'FULL TIME' : (live ? 'LIVE NOW' : 'UPCOMING'),
@@ -372,12 +397,15 @@ class _HomeScreenState extends State<HomeScreen> {
           IconButton(
             tooltip: 'Refresh',
             icon: const Icon(Icons.refresh, color: Colors.white),
-            onPressed: () => setState(() {
-              _matchFilter = 'All';
-              _category = 'All Sports';
-              _searchText = '';
-              _favoritesOnly = false;
-            }),
+            onPressed: () {
+              setState(() {
+                _matchFilter = 'All';
+                _category = 'All Sports';
+                _searchText = '';
+                _favoritesOnly = false;
+              });
+              _loadMatches();
+            },
           ),
           IconButton(
             tooltip: 'Search',
@@ -431,7 +459,30 @@ class _HomeScreenState extends State<HomeScreen> {
             child: _category == 'Channel'
                 ? const Center(child: Text('Open Channel to manage your channels.',
                     style: TextStyle(color: Colors.white70)))
-                : ListView(
+                : _isLoadingMatches
+                    ? const Center(child: CircularProgressIndicator(color: orange))
+                    : _matchLoadError != null
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.cloud_off, color: Colors.white54, size: 42),
+                                  const SizedBox(height: 12),
+                                  Text(_matchLoadError!, textAlign: TextAlign.center,
+                                    style: const TextStyle(color: Colors.white70)),
+                                  const SizedBox(height: 12),
+                                  ElevatedButton.icon(
+                                    onPressed: _loadMatches,
+                                    icon: const Icon(Icons.refresh),
+                                    label: const Text('Try Again'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        : ListView(
                     padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                     children: [
                       if (liveMatches.isNotEmpty) ...[
