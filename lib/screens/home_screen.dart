@@ -7,6 +7,7 @@ import '../widgets/side_drawer.dart';
 import 'player_screen.dart';
 import 'multi_screen.dart';
 import 'channel_manager_screen.dart';
+import 'notification_center_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -409,8 +410,10 @@ class _HomeScreenState extends State<HomeScreen> {
           IconButton(
             tooltip: 'Notifications',
             icon: const Icon(Icons.notifications_none, color: Colors.white),
-            onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('No new notifications.'))),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const NotificationCenterScreen()),
+            ),
           ),
           IconButton(
             tooltip: 'Favorites',
