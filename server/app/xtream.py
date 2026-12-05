@@ -289,7 +289,7 @@ def _rewrite_hls_playlist(content: str, playlist_url: str, server_url: str, expi
 async def proxy_xtream_live_entry(stream_id: str, extension: str):
     """Stable channel URL; issues a fresh opaque token for each playback session."""
     token = create_proxy_token(stream_id, extension)
-    return await proxy_xtream_stream(token)
+    return await proxy_xtream_stream(token, None, None)
 
 
 class XtreamImportInput(BaseModel):
