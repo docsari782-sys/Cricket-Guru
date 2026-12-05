@@ -152,7 +152,7 @@ def _record_sync_status(
             "rejected": max(0, int(rejected)),
             "recent_failures": history[-10:],
         }
-        if accepted > 0:
+        if accepted > 0 and rejected == 0:
             status["last_success_at"] = now
         db.execute(
             "INSERT INTO settings(key,value) VALUES(?,?) "
