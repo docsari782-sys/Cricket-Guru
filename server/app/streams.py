@@ -1775,7 +1775,6 @@ def simulate_match_stream_failure(
         """)
     return result
 
-@router.post("/v1/matches/{match_id}/streams/check-now")
 def group_probe_rows_by_match_url(rows):
     """Group exact duplicate URLs per match without merging source identities."""
     grouped = {}
@@ -1785,6 +1784,7 @@ def group_probe_rows_by_match_url(rows):
     return list(grouped.values())
 
 
+@router.post("/v1/matches/{match_id}/streams/check-now")
 async def check_match_streams_now(match_id: str, authorization: str | None = Header(default=None)):
     """Run a bounded, authenticated health recheck for one exact match."""
     admin(authorization)
@@ -1854,7 +1854,7 @@ async def check_match_streams_now(match_id: str, authorization: str | None = Hea
         if isinstance(result, BaseException):
             sources.append({"error": type(result).__name__})
         else:
-            sources.append(result)
+            sources.extend(result)
     counts = {state: sum(1 for item in sources if item.get("health") == state)
               for state in ("healthy", "degraded", "unhealthy")}
     return {"match_id": match_id, "checked": len(sources), **counts, "sources": sources}
