@@ -185,6 +185,14 @@ The Main Admin Panel's Live Match Stream Sources section now lists up to 12 enab
 Server probe state and player feedback remain separate signals. The feedback score is diagnostic only; anonymous viewer reports do not automatically disable a source, change approval, or override the authoritative server probe. The dashboard refreshes through the existing authenticated health-summary request. This view is limited to the first 12 rows returned by the API and is not a complete historical event log; use the bounded failure-analytics report for longer-window aggregates.
 
 
+## Main Admin Panel: isolated stream failure simulation
+
+The per-match stream source dialog includes **Run Failure Simulation (4 Scenarios)**. It calls the authenticated `POST /v1/matches/{match_id}/streams/simulate-failure` endpoint for four deterministic scenarios: `network_timeout`, `http_5xx`, `buffering_timeout`, and `decoder_error`.
+
+This is a dry-run decision test only. It does not open any provider URL, send synthetic playback feedback, change source health/failure counters, change approval/enabled state or priorities, or alter the viewer's source list. It considers only sources for the exact requested match that are approved, enabled, healthy, and freshly probed (within 180 seconds). It records a bounded audit result (newest 500 runs) in `stream_simulation_runs`. A selected backup is a simulated decision, not proof that the backup decodes or is reachable from a viewer's device.
+
+The buffering scenario reports the expected order: try only a lower quality URL already configured by the administrator, then move to the next eligible source. The simulation does not invent rendition URLs. If no eligible backup exists, the result is `no_eligible_backup` and the test fails closed. This tool validates decision logic, not real player event timing, HLS/DASH decoding, device behavior, or network recovery. Those require controlled staging streams and real device tests.
+
 ## Exact-match source recovery prediction and viewer failover order
 
 The viewer endpoint `GET /v1/matches/{match_id}/streams` now evaluates the last 24 hours of playback feedback for each enabled, approved, currently healthy and freshly probed source belonging to that exact match ID. The heuristic uses recovered versus failed/stalled events with smoothing, current probe health, and consecutive server-probe failures. It returns a recovery prediction score only after at least five exact-match feedback events; confidence is low (<5), developing (5–19), or strong (20+).
