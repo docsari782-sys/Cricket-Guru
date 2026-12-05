@@ -14,6 +14,7 @@ import logging
 import re
 import os
 import sqlite3
+import shutil
 import time
 import tempfile
 from contextlib import asynccontextmanager, closing
@@ -3315,6 +3316,75 @@ def admin_restore_offsite_database_backup(payload: dict):
     record_event("WARNING", "offsite_database_backup_restored",
                  f"backup={result['restored_backup_id']};safety={result['pre_restore_backup_id']}")
     return result
+
+
+@app.post("/v1/admin/database/restore-preflight",
+          dependencies=[Depends(require_admin)])
+def admin_database_restore_preflight(payload: dict):
+    backup_id = payload.get("backup_id", "") if isinstance(payload, dict) else ""
+    if (not backup_id or Path(str(backup_id)).name != str(backup_id)
+            or not str(backup_id).startswith("cricfy-")
+            or not str(backup_id).endswith(".sqlite3")):
+        raise HTTPException(status_code=422, detail="Invalid backup identifier")
+    source_path = backup_directory() / str(backup_id)
+    if not source_path.is_file():
+        raise HTTPException(status_code=404, detail="Backup not found")
+    checks: list[dict] = []
+
+    def add(name: str, passed: bool, detail: str) -> None:
+        checks.append({"name": name, "passed": bool(passed), "detail": detail})
+
+    try:
+        source_integrity = _sqlite_integrity(source_path)
+        add("selected_backup_integrity", source_integrity == "ok",
+            "Selected snapshot passed SQLite integrity check." if source_integrity == "ok"
+            else "Selected snapshot failed SQLite integrity check.")
+        with closing(sqlite3.connect(f"file:{source_path}?mode=ro", uri=True, timeout=15)) as probe:
+            tables = {row[0] for row in probe.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()}
+        required = {"matches", "settings"}
+        missing = sorted(required - tables)
+        add("minimum_schema", not missing,
+            "Required core tables are present." if not missing
+            else "Missing required core tables: " + ", ".join(missing))
+    except (OSError, sqlite3.Error) as exc:
+        add("selected_backup_integrity", False,
+            "Snapshot inspection failed: " + type(exc).__name__)
+        add("minimum_schema", False, "Snapshot schema could not be inspected.")
+
+    try:
+        live_integrity = _sqlite_integrity(DB_PATH)
+        add("live_database_integrity", live_integrity == "ok",
+            "Current database passed integrity check." if live_integrity == "ok"
+            else "Current database integrity check failed.")
+    except (OSError, sqlite3.Error):
+        add("live_database_integrity", False, "Current database could not be checked.")
+
+    try:
+        directory = backup_directory()
+        directory.mkdir(parents=True, exist_ok=True)
+        usage = shutil.disk_usage(directory)
+        required_free = max(source_path.stat().st_size * 2, 16 * 1024 * 1024)
+        add("backup_storage_capacity", usage.free >= required_free,
+            f"Free bytes: {usage.free}; estimated minimum: {required_free}.")
+        with tempfile.NamedTemporaryFile(prefix=".restore-preflight-", dir=directory):
+            pass
+        add("backup_storage_writable", True, "Backup directory is writable.")
+    except OSError as exc:
+        add("backup_storage_writable", False,
+            "Backup storage check failed: " + type(exc).__name__)
+
+    passed = all(item["passed"] for item in checks)
+    record_event("INFO" if passed else "WARNING", "database_restore_preflight",
+                 f"backup={backup_id};passed={passed};checks={len(checks)}")
+    return {
+        "backup_id": backup_id,
+        "passed": passed,
+        "checks": checks,
+        "live_database_changed": False,
+        "checked_at": utc_now(),
+    }
 
 
 @app.post("/v1/admin/database/restore", dependencies=[Depends(require_admin)])
