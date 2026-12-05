@@ -12,7 +12,7 @@ import logging
 import os
 import sqlite3
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
@@ -81,7 +81,7 @@ def backup_directory() -> Path:
 
 
 def _sqlite_integrity(path: Path) -> str:
-    with sqlite3.connect(path, timeout=30) as db:
+    with closing(sqlite3.connect(path, timeout=30)) as db:
         rows = db.execute("PRAGMA integrity_check").fetchall()
     return "ok" if rows and all(row[0] == "ok" for row in rows) else "; ".join(str(row[0]) for row in rows[:5])
 
@@ -96,7 +96,7 @@ def create_database_backup(retain: int = 14) -> dict:
     destination = directory / f"cricfy-{stamp}.sqlite3"
     temporary = destination.with_suffix(".sqlite3.tmp")
     try:
-        with connect() as source, sqlite3.connect(temporary, timeout=30) as target:
+        with closing(connect()) as source, closing(sqlite3.connect(temporary, timeout=30)) as target:
             source.backup(target)
         integrity = _sqlite_integrity(temporary)
         if integrity != "ok":
@@ -141,7 +141,7 @@ def restore_database_backup(backup_id: str) -> dict:
     if _sqlite_integrity(source_path) != "ok":
         raise sqlite3.DatabaseError("Selected backup failed integrity check")
     safety = create_database_backup()
-    with sqlite3.connect(source_path, timeout=30) as source, connect() as target:
+    with closing(sqlite3.connect(source_path, timeout=30)) as source, closing(connect()) as target:
         source.backup(target)
     if _sqlite_integrity(DB_PATH) != "ok":
         raise sqlite3.DatabaseError("Restored database failed integrity check")
