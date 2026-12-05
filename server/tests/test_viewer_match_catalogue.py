@@ -54,7 +54,7 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 422)
 
     def test_limit_is_bounded(self):
-        self.assertEqual(len(main.viewer_matches(limit=0)["matches"]), 3)
+        self.assertEqual(len(main.viewer_matches(limit=0)["matches"]), 1)
         self.assertEqual(len(main.viewer_matches(limit=999)["matches"]), 3)
 
 
