@@ -118,7 +118,13 @@ async def discover_web_candidates() -> dict:
     main = _main()
     api_key = os.getenv("CRICFY_BRAVE_SEARCH_API_KEY", "").strip()
     if not api_key:
-        return _status(False, last_status="not_configured", last_error_code="api_key_missing")
+        return {
+            "configured": False,
+            "skipped": True,
+            "reason": "api_key_missing",
+            "submitted": 0,
+            "matches_checked": 0,
+        }
 
     now = datetime.now(timezone.utc)
     last_raw = main.get_setting("last_web_search_discovery_scan_at", "")
