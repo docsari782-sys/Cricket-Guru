@@ -530,3 +530,11 @@ python -m unittest discover -s tests -v
 ```
 
 The workflow has read-only repository permissions, does not require production Admin/Telegram secrets, and cancels older runs for the same Git ref when a newer run starts. A successful workflow verifies the Python server test suite only; it does not deploy the server, run Flutter Analyze, build an APK, or test real IPTV playback.
+
+## Android release APK code protection
+
+The Codemagic release build runs Flutter Dart obfuscation with `--obfuscate` and writes symbol files to `build/obfuscation-symbols` via `--split-debug-info`. The published artifact pattern remains APK-only; symbol files must be retained privately and never uploaded alongside public APKs. They are needed to de-obfuscate production crash stack traces for the exact build.
+
+Obfuscation raises the effort required to understand Dart code; it does not make an APK impossible to reverse engineer. Never embed production Admin tokens, Telegram bot tokens, ChatGPT API keys, signing passwords, or other server secrets in Flutter source, compile-time defines, assets, or the APK. Keep privileged operations on the authenticated server and rotate any credential that may have been exposed.
+
+The current Codemagic workflow has not yet been run after enabling obfuscation. R8/ProGuard shrinking is not enabled by this change because the existing BetterPlayer and WorkManager integration needs a separate compatibility build and runtime test before enabling more aggressive Android shrinking.
