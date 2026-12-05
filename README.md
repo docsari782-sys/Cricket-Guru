@@ -17,6 +17,7 @@ Built with Flutter.
 
 ## Telegram Owner discovery review commands
 
+- `/match_source_add MATCH_ID|SOURCE_ID|LABEL|URL|PRIORITY|preview` attaches an unapproved preview source; omit the final field for a normal live source. Confirm with `/confirm CODE`; the source remains unapproved until separately reviewed.
 - `/discovery_pending [LIMIT]` lists pending candidates for Owner review. It displays match, candidate ID, label, host, quality, and discovery method without echoing the full URL.
 - `/discovery_accept DISCOVERY_ID [NOTE]` and `/discovery_reject DISCOVERY_ID [NOTE]` create a user-bound, one-time confirmation request. The Owner must send `/confirm CODE` before the review is applied.
 - Accepting a discovery candidate does not register it as a playback source. Use `/discovery_register DISCOVERY_ID` as a separate confirmed action.
