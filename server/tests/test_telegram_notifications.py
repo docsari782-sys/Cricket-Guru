@@ -421,7 +421,7 @@ if __name__ == "__main__":
                 report_date=(datetime.now(timezone.utc).date()-timedelta(days=2)).isoformat()
                 with patch.object(streams,"dispatch_pending_telegram_daily_reports",return_value={"telegram_daily_reports_sent":0,"telegram_daily_report_failures":0}):
                     first=streams.request_daily_telegram_recovery_report(report_date)
-                    duplicate=streams.request_daily_telegram_recovery_report("2026-01-02")
+                    duplicate=streams.request_daily_telegram_recovery_report(report_date)
                     resend=streams.request_daily_telegram_recovery_report(report_date,resend=True)
                 self.assertTrue(first["queued"])
                 self.assertFalse(duplicate["queued"])
