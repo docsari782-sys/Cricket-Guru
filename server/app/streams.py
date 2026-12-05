@@ -17,7 +17,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from .media_probe import probe_http_media
-from .telegram import (build_recovery_notification_message, build_reliability_alert_message, send_telegram_message, telegram_status)
+from .telegram import (build_daily_recovery_report_message, build_recovery_notification_message, build_reliability_alert_message, send_telegram_message, telegram_status)
 from .source_intelligence import (
     annotate_failover_candidate,
     build_priority_proposal,
@@ -185,6 +185,21 @@ def ensure_feedback_schema(db):
     db.execute("""
         CREATE INDEX IF NOT EXISTS idx_telegram_recovery_pending
         ON telegram_recovery_outbox(sent_at,next_attempt_at)
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS telegram_daily_reports (
+          report_date TEXT PRIMARY KEY,
+          payload_json TEXT NOT NULL,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          next_attempt_at TEXT NOT NULL,
+          sent_at TEXT,
+          last_error TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        )
+    """)
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_telegram_daily_reports_pending
+        ON telegram_daily_reports(sent_at,next_attempt_at)
     """)
 
 
@@ -521,6 +536,135 @@ def check_stream_reliability_alerts() -> dict:
     telegram_result = dispatch_pending_telegram_notifications()
     return {"checked_sources": len(sources), "alerts_created_or_updated": created_or_updated,
             "alerts_resolved": resolved, **telegram_result, "checked_at": stamp}
+
+
+def queue_daily_telegram_recovery_report(report_date: str | None = None) -> dict:
+    """Queue one report for the previous UTC day after the configured UTC hour."""
+    current = datetime.now(timezone.utc)
+    try:
+        report_hour = int(os.getenv("CRICFY_TELEGRAM_DAILY_REPORT_UTC_HOUR", "9"))
+    except ValueError:
+        report_hour = 9
+    report_hour = min(max(report_hour, 0), 23)
+    if report_date is None:
+        if current.hour < report_hour:
+            return {"queued": False, "reason": "waiting_for_daily_report_hour"}
+        report_date = (current.date() - timedelta(days=1)).isoformat()
+    try:
+        day_start = datetime.fromisoformat(report_date).replace(tzinfo=timezone.utc)
+    except ValueError:
+        return {"queued": False, "reason": "invalid_report_date"}
+    day_end = day_start + timedelta(days=1)
+    start, end = day_start.isoformat(), day_end.isoformat()
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        runtime = db.execute("""
+            SELECT
+              SUM(CASE WHEN event='buffering_start' THEN 1 ELSE 0 END) AS buffering_starts,
+              SUM(CASE WHEN event='source_switch_start' THEN 1 ELSE 0 END) AS switch_started,
+              SUM(CASE WHEN event='source_switch_success' THEN 1 ELSE 0 END) AS switch_success,
+              SUM(CASE WHEN event='source_switch_failure' THEN 1 ELSE 0 END) AS switch_failed,
+              SUM(CASE WHEN event='quality_fallback' THEN 1 ELSE 0 END) AS quality_fallbacks,
+              SUM(CASE WHEN event='retry_scheduled' THEN 1 ELSE 0 END) AS retries_scheduled,
+              SUM(CASE WHEN event='retry_exhausted' THEN 1 ELSE 0 END) AS retry_exhausted,
+              SUM(CASE WHEN event='network_recovered' THEN 1 ELSE 0 END) AS network_recovered
+            FROM playback_runtime_events WHERE created_at>=? AND created_at<?
+        """, (start, end)).fetchone()
+        feedback = db.execute("""
+            SELECT
+              SUM(CASE WHEN event='started' THEN 1 ELSE 0 END) AS started,
+              SUM(CASE WHEN event='stalled' THEN 1 ELSE 0 END) AS stalled,
+              SUM(CASE WHEN event='failed' THEN 1 ELSE 0 END) AS failed,
+              SUM(CASE WHEN event='recovered' THEN 1 ELSE 0 END) AS recovered
+            FROM playback_feedback WHERE created_at>=? AND created_at<?
+        """, (start, end)).fetchone()
+        alerts = db.execute("""
+            SELECT
+              SUM(CASE WHEN status IN ('open','acknowledged') THEN 1 ELSE 0 END) AS open_count,
+              SUM(CASE WHEN status IN ('open','acknowledged') AND severity='critical' THEN 1 ELSE 0 END) AS critical_open,
+              SUM(CASE WHEN status='resolved' THEN 1 ELSE 0 END) AS resolved_count
+            FROM stream_reliability_alerts
+            WHERE created_at>=? AND created_at<?
+        """, (start, end)).fetchone()
+        probe_recoveries = db.execute("""
+            SELECT COUNT(*) AS n FROM stream_health_events
+            WHERE previous_health IN ('degraded','unhealthy')
+              AND current_health='healthy' AND checked_at>=? AND checked_at<?
+        """, (start, end)).fetchone()["n"]
+        top_sources = db.execute("""
+            SELECT r.match_id,r.source_id,COALESCE(s.label,r.source_id) AS label,
+              SUM(CASE WHEN r.event='buffering_start' THEN 1 ELSE 0 END) AS buffering,
+              SUM(CASE WHEN r.event='source_switch_failure' THEN 1 ELSE 0 END) AS switch_failed
+            FROM playback_runtime_events r
+            LEFT JOIN stream_sources s ON s.match_id=r.match_id AND s.source_id=r.source_id
+            WHERE r.created_at>=? AND r.created_at<?
+            GROUP BY r.match_id,r.source_id
+            HAVING buffering>0 OR switch_failed>0
+            ORDER BY switch_failed DESC,buffering DESC LIMIT 5
+        """, (start, end)).fetchall()
+        number = lambda row, key: int(row[key] or 0)
+        payload = {
+            "report_date": report_date,
+            "player": {key: number(runtime, key) for key in (
+                "buffering_starts","switch_started","switch_success","switch_failed",
+                "quality_fallbacks","retries_scheduled","retry_exhausted","network_recovered")},
+            "playback_feedback": {key: number(feedback, key) for key in
+                ("started","stalled","failed","recovered")},
+            "alerts": {"open": number(alerts, "open_count"),
+                       "critical_open": number(alerts, "critical_open"),
+                       "resolved": number(alerts, "resolved_count")},
+            "probe_recoveries": int(probe_recoveries or 0),
+            "top_sources": [dict(row) for row in top_sources],
+        }
+        cursor = db.execute("""
+            INSERT OR IGNORE INTO telegram_daily_reports
+              (report_date,payload_json,next_attempt_at,created_at)
+            VALUES(?,?,?,?)
+        """, (report_date, json.dumps(payload, separators=(",", ":")), now(), now()))
+        return {"queued": cursor.rowcount == 1, "report_date": report_date}
+
+
+def dispatch_pending_telegram_daily_reports(limit: int = 1) -> dict:
+    """Send queued daily reports with bounded exponential retry."""
+    status = telegram_status()
+    if not status["configured"] or not status["enabled"]:
+        return {"telegram_daily_reports_sent": 0, "telegram_daily_report_failures": 0,
+                "telegram_daily_reports_waiting": 0}
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        rows = db.execute("""
+            SELECT report_date,payload_json,attempts FROM telegram_daily_reports
+            WHERE sent_at IS NULL AND next_attempt_at<=?
+            ORDER BY report_date LIMIT ?
+        """, (now(), min(max(limit, 1), 5))).fetchall()
+    sent = failed = 0
+    for row in rows:
+        try:
+            payload = json.loads(row["payload_json"])
+            result = send_telegram_message(build_daily_recovery_report_message(payload))
+        except (ValueError, TypeError):
+            result = {"sent": False, "reason": "invalid_daily_report_payload"}
+        if result.get("sent"):
+            with db_connect() as db:
+                db.execute("""
+                    UPDATE telegram_daily_reports SET sent_at=?,last_error=''
+                    WHERE report_date=? AND sent_at IS NULL
+                """, (now(), row["report_date"]))
+            sent += 1
+            continue
+        attempts = int(row["attempts"] or 0) + 1
+        delay = min(3600, 60 * (2 ** min(attempts - 1, 6)))
+        next_attempt = (datetime.now(timezone.utc) + timedelta(seconds=delay)).isoformat()
+        reason = str(result.get("reason", "telegram_send_failed"))[:120]
+        with db_connect() as db:
+            db.execute("""
+                UPDATE telegram_daily_reports
+                SET attempts=?,next_attempt_at=?,last_error=?
+                WHERE report_date=? AND sent_at IS NULL
+            """, (attempts, next_attempt, reason, row["report_date"]))
+        failed += 1
+    return {"telegram_daily_reports_sent": sent, "telegram_daily_report_failures": failed,
+            "telegram_daily_reports_waiting": len(rows) - sent}
 
 
 def dispatch_pending_telegram_notifications(limit: int = 5) -> dict:
