@@ -1,11 +1,13 @@
-"""Owner-triggered Firebase Cloud Messaging notifications."""
+"""Owner-managed broadcast inbox and optional Firebase Cloud Messaging delivery."""
 from __future__ import annotations
 
 import json
 import os
+import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .security import require_owner_access
@@ -16,6 +18,22 @@ router = APIRouter()
 class PushNotificationInput(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     body: str = Field(min_length=1, max_length=500)
+
+
+def _connect() -> sqlite3.Connection:
+    path = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path, timeout=20)
+    db.row_factory = sqlite3.Row
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS viewer_notifications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            body TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
+    return db
 
 
 def firebase_configured() -> bool:
@@ -62,14 +80,28 @@ def send_topic_notification(title: str, body: str) -> str:
     return messaging.send(message, app=app)
 
 
+@router.get("/v1/notifications")
+def list_notifications(limit: int = Query(default=50, ge=1, le=100)):
+    """Public broadcast inbox; contains no owner-only or per-user data."""
+    with _connect() as db:
+        rows = db.execute(
+            "SELECT id,title,body,created_at FROM viewer_notifications "
+            "ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall()
+    return {"notifications": [dict(row) for row in rows]}
+
+
 @router.get("/v1/notifications/status")
 def notification_status(authorization: str | None = Header(default=None)):
     require_owner_access(authorization)
+    with _connect() as db:
+        total = db.execute("SELECT COUNT(*) AS n FROM viewer_notifications").fetchone()["n"]
     return {
         "provider": "firebase_cloud_messaging",
         "configured": firebase_configured(),
         "topic": "cricfy_tv_all",
         "credentials_stored_on_server": True,
+        "inbox_count": int(total),
     }
 
 
@@ -79,17 +111,33 @@ def send_notification(
     authorization: str | None = Header(default=None),
 ):
     require_owner_access(authorization)
-    if not firebase_configured():
-        raise HTTPException(
-            status_code=503,
-            detail="Firebase Admin credentials are not configured on the server",
+    title, body = payload.title.strip(), payload.body.strip()
+    if not title or not body:
+        raise HTTPException(status_code=422, detail="Title and message cannot be blank")
+    created_at = datetime.now(timezone.utc).isoformat()
+    with _connect() as db:
+        cursor = db.execute(
+            "INSERT INTO viewer_notifications(title,body,created_at) VALUES(?,?,?)",
+            (title, body, created_at),
         )
-    try:
-        message_id = send_topic_notification(payload.title.strip(), payload.body.strip())
-    except Exception as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Firebase notification delivery failed: {type(exc).__name__}",
-        ) from exc
-    return {"ok": True, "provider": "firebase_cloud_messaging", "message_id": message_id,
-            "topic": "cricfy_tv_all"}
+        notification_id = int(cursor.lastrowid)
+
+    delivery = "inbox_only"
+    message_id = None
+    delivery_error = None
+    if firebase_configured():
+        try:
+            message_id = send_topic_notification(title, body)
+            delivery = "sent_to_fcm"
+        except Exception as exc:
+            delivery = "fcm_failed"
+            delivery_error = type(exc).__name__
+    return {
+        "ok": True,
+        "notification_id": notification_id,
+        "stored": True,
+        "push_delivery": delivery,
+        "message_id": message_id,
+        "delivery_error": delivery_error,
+        "topic": "cricfy_tv_all",
+    }
