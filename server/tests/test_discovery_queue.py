@@ -121,5 +121,70 @@ class DiscoveryQueueTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 409)
 
 
+    def test_accepted_candidate_registers_pending_unapproved_source(self):
+        submitted = discovery.submit_discovered_source(
+            discovery.DiscoveredSourceInput(
+                match_id="live-1", label="Reviewed candidate",
+                url="https://1.1.1.1/reviewed.m3u8",
+            ),
+            authorization="Bearer agent-secret",
+        )
+        discovery.review_discovered_source(
+            submitted["discovery_id"],
+            discovery.DiscoveryReviewInput(decision="accept"),
+            authorization="Bearer owner-secret",
+        )
+        result = discovery.register_accepted_discovery_source(
+            submitted["discovery_id"], authorization="Bearer owner-secret",
+        )
+        self.assertFalse(result["approved"])
+        self.assertFalse(result["viewer_eligible"])
+        self.assertEqual(result["health"], "pending")
+        with main.connect() as db:
+            row = db.execute(
+                "SELECT approved,enabled,health,url FROM stream_sources WHERE match_id='live-1' AND source_id=?",
+                (result["source_id"],),
+            ).fetchone()
+        self.assertEqual(row["approved"], 0)
+        self.assertEqual(row["enabled"], 1)
+        self.assertEqual(row["health"], "pending")
+        self.assertEqual(row["url"], "https://1.1.1.1/reviewed.m3u8")
+
+    def test_registration_is_idempotent(self):
+        submitted = discovery.submit_discovered_source(
+            discovery.DiscoveredSourceInput(
+                match_id="live-1", label="Candidate",
+                url="https://1.1.1.1/idempotent.m3u8",
+            ), authorization="Bearer agent-secret",
+        )
+        discovery.review_discovered_source(
+            submitted["discovery_id"],
+            discovery.DiscoveryReviewInput(decision="accept"),
+            authorization="Bearer owner-secret",
+        )
+        first = discovery.register_accepted_discovery_source(
+            submitted["discovery_id"], authorization="Bearer owner-secret",
+        )
+        second = discovery.register_accepted_discovery_source(
+            submitted["discovery_id"], authorization="Bearer owner-secret",
+        )
+        self.assertEqual(first["source_id"], second["source_id"])
+        self.assertTrue(second["already_registered"])
+
+    def test_pending_candidate_cannot_be_registered(self):
+        submitted = discovery.submit_discovered_source(
+            discovery.DiscoveredSourceInput(
+                match_id="live-1", label="Candidate",
+                url="https://1.1.1.1/pending.m3u8",
+            ), authorization="Bearer agent-secret",
+        )
+        with self.assertRaises(HTTPException) as raised:
+            discovery.register_accepted_discovery_source(
+                submitted["discovery_id"], authorization="Bearer owner-secret",
+            )
+        self.assertEqual(raised.exception.status_code, 409)
+
+
+
 if __name__ == "__main__":
     unittest.main()
