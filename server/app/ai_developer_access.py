@@ -434,6 +434,26 @@ def _mcp_tool_catalog(scopes: list[str]) -> list[dict]:
                     "additionalProperties": False,
                 },
             },
+            {
+                "name": "submit_repository_finding",
+                "description": "Submit a security or quality finding about a file in the configured public repository for Owner review. Findings are untrusted advisory reports; they never modify code or execute actions.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "minLength": 1, "maxLength": 300},
+                        "title": {"type": "string", "minLength": 5, "maxLength": 140},
+                        "severity": {"type": "string", "enum": ["info", "low", "medium", "high", "critical"]},
+                        "category": {"type": "string", "enum": ["security", "bug", "reliability", "performance", "maintainability", "other"]},
+                        "description": {"type": "string", "minLength": 20, "maxLength": 2500},
+                        "recommendation": {"type": "string", "minLength": 10, "maxLength": 1500},
+                        "line_start": {"type": "integer", "minimum": 1, "maximum": 1000000},
+                        "line_end": {"type": "integer", "minimum": 1, "maximum": 1000000},
+                        "file_sha": {"type": "string", "maxLength": 40}
+                    },
+                    "required": ["path", "title", "severity", "category", "description", "recommendation"],
+                    "additionalProperties": False
+                }
+            },
         ])
     if "diagnostics_read" in scopes:
         tools.append({
@@ -458,6 +478,154 @@ def _mcp_tool_catalog(scopes: list[str]) -> list[dict]:
             },
         })
     return tools
+
+
+def _create_repository_finding(arguments: dict, session_id: str) -> dict:
+    import uuid
+    path = _validate_repository_path(str(arguments.get("path", "")))
+    title = str(arguments.get("title", "")).strip()
+    severity = arguments.get("severity")
+    category = arguments.get("category")
+    description = str(arguments.get("description", "")).strip()
+    recommendation = str(arguments.get("recommendation", "")).strip()
+    line_start = arguments.get("line_start")
+    line_end = arguments.get("line_end")
+    file_sha = str(arguments.get("file_sha", "")).strip()
+    if not 5 <= len(title) <= 140:
+        raise ValueError("Finding title must be 5-140 characters")
+    if severity not in {"info", "low", "medium", "high", "critical"}:
+        raise ValueError("Unsupported finding severity")
+    if category not in {"security", "bug", "reliability", "performance", "maintainability", "other"}:
+        raise ValueError("Unsupported finding category")
+    if not 20 <= len(description) <= 2500 or not 10 <= len(recommendation) <= 1500:
+        raise ValueError("Finding description or recommendation length is invalid")
+    if line_start is not None and (not isinstance(line_start, int) or isinstance(line_start, bool) or not 1 <= line_start <= 1000000):
+        raise ValueError("Invalid starting line")
+    if line_end is not None and (not isinstance(line_end, int) or isinstance(line_end, bool) or not 1 <= line_end <= 1000000):
+        raise ValueError("Invalid ending line")
+    if line_start is not None and line_end is not None and line_end < line_start:
+        raise ValueError("Ending line cannot precede starting line")
+    if file_sha and (len(file_sha) != 40 or any(ch not in "0123456789abcdefABCDEF" for ch in file_sha)):
+        raise ValueError("Invalid file SHA")
+    finding_id = str(uuid.uuid4())
+    now = time.time()
+    with _db() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS ai_repository_review_findings (
+              finding_id TEXT PRIMARY KEY,
+              session_id TEXT NOT NULL,
+              repository TEXT NOT NULL,
+              path TEXT NOT NULL,
+              file_sha TEXT NOT NULL DEFAULT '',
+              title TEXT NOT NULL,
+              severity TEXT NOT NULL,
+              category TEXT NOT NULL,
+              description TEXT NOT NULL,
+              recommendation TEXT NOT NULL,
+              line_start INTEGER,
+              line_end INTEGER,
+              status TEXT NOT NULL,
+              created_at REAL NOT NULL,
+              reviewed_at REAL
+            )
+        """)
+        pending = db.execute(
+            "SELECT COUNT(*) FROM ai_repository_review_findings WHERE status='pending_owner_review'"
+        ).fetchone()[0]
+        if pending >= 100:
+            raise ValueError("The Repository Review findings queue is full")
+        db.execute(
+            """INSERT INTO ai_repository_review_findings
+            (finding_id,session_id,repository,path,file_sha,title,severity,category,
+             description,recommendation,line_start,line_end,status,created_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (finding_id, session_id, _configured_public_repository() or "", path,
+             file_sha, title, severity, category, description, recommendation,
+             line_start, line_end, "pending_owner_review", now),
+        )
+        _audit(db, session_id, "repository_finding_created", "finding_id=" + finding_id)
+    return {
+        "finding_id": finding_id,
+        "status": "pending_owner_review",
+        "executed": False,
+        "message": "Finding submitted for Owner review. No repository changes were made.",
+    }
+
+
+def _ensure_repository_findings_table(db):
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS ai_repository_review_findings (
+          finding_id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          repository TEXT NOT NULL,
+          path TEXT NOT NULL,
+          file_sha TEXT NOT NULL DEFAULT '',
+          title TEXT NOT NULL,
+          severity TEXT NOT NULL,
+          category TEXT NOT NULL,
+          description TEXT NOT NULL,
+          recommendation TEXT NOT NULL,
+          line_start INTEGER,
+          line_end INTEGER,
+          status TEXT NOT NULL,
+          created_at REAL NOT NULL,
+          reviewed_at REAL
+        )
+    """)
+
+
+class RepositoryFindingReviewRequest(BaseModel):
+    decision: Literal["acknowledged", "resolved", "dismissed"]
+    reason: str = Field(min_length=3, max_length=500)
+
+
+@router.get("/v1/ai/developer-access/findings")
+def list_repository_review_findings(authorization: str | None = Header(default=None)):
+    require_owner_access(authorization)
+    with _db() as db:
+        _ensure_repository_findings_table(db)
+        rows = db.execute(
+            """SELECT finding_id,repository,path,file_sha,title,severity,category,
+            description,recommendation,line_start,line_end,status,created_at,reviewed_at
+            FROM ai_repository_review_findings ORDER BY created_at DESC LIMIT 100"""
+        ).fetchall()
+    return {"findings": [dict(row) for row in rows]}
+
+
+@router.post("/v1/ai/developer-access/findings/{finding_id}/review")
+def review_repository_finding(
+    finding_id: str,
+    body: RepositoryFindingReviewRequest,
+    authorization: str | None = Header(default=None),
+):
+    require_owner_access(authorization)
+    if len(finding_id) > 64:
+        raise HTTPException(status_code=404, detail="Finding not found")
+    now = time.time()
+    with _db() as db:
+        _ensure_repository_findings_table(db)
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(
+            "SELECT session_id,status FROM ai_repository_review_findings WHERE finding_id=?",
+            (finding_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Finding not found")
+        if row["status"] != "pending_owner_review":
+            raise HTTPException(status_code=409, detail="Finding has already been reviewed")
+        db.execute(
+            "UPDATE ai_repository_review_findings SET status=?,reviewed_at=? WHERE finding_id=? AND status='pending_owner_review'",
+            (body.decision, now, finding_id),
+        )
+        _audit(db, row["session_id"], "repository_finding_" + body.decision,
+               "finding_id=" + finding_id + "; reason=" + body.reason)
+    return {
+        "ok": True,
+        "finding_id": finding_id,
+        "status": body.decision,
+        "executed": False,
+        "message": "Owner review recorded. No repository or application changes were made.",
+    }
 
 
 def _mcp_jsonrpc(request_id, result=None, error=None):
@@ -689,6 +857,9 @@ async def ai_developer_mcp_runtime(request: Request):
             elif name == "read_repository_file":
                 require_ai_developer_scope(authorization, "repository_review")
                 output = await _read_public_repository_file(arguments.get("path", ""))
+            elif name == "submit_repository_finding":
+                live = require_ai_developer_scope(authorization, "repository_review")
+                output = _create_repository_finding(arguments, live["session_id"])
             elif name == "get_app_diagnostics":
                 require_ai_developer_scope(authorization, "diagnostics_read")
                 output = _mcp_diagnostics()
