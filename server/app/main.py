@@ -2246,7 +2246,7 @@ def viewer_matches(limit: int = 100, status: str | None = None, offset: int = 0)
                             scheduled_at ASC, updated_at DESC
                    LIMIT ? OFFSET ?""", (status, limit + 1, offset)
             ).fetchall()
-    has_more = len(rows) > limit
+    has_more = len(rows) > limit and offset < 5000
     page_rows = rows[:limit]
     payload = {
         "matches": [dict(row) for row in page_rows],
