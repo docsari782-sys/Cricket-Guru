@@ -1289,5 +1289,12 @@ class StreamSourceService {
     body: {'backup_id': backupId},
   );
 
+  static Future<Map<String, dynamic>> fetchProductionReadiness({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/production-readiness',
+    adminToken: adminToken,
+  );
+
 
 }
