@@ -230,6 +230,8 @@ def initialize_database() -> None:
         stream_columns = {row["name"] for row in db.execute("PRAGMA table_info(stream_sources)").fetchall()}
         if "quality_urls" not in stream_columns:
             db.execute("ALTER TABLE stream_sources ADD COLUMN quality_urls TEXT NOT NULL DEFAULT '{}'")
+        if "source_type" not in stream_columns:
+            db.execute("ALTER TABLE stream_sources ADD COLUMN source_type TEXT NOT NULL DEFAULT 'live'")
         db.executescript("""
         CREATE TABLE IF NOT EXISTS pre_match_readiness_alerts (
           match_id TEXT NOT NULL,
