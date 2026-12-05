@@ -150,6 +150,8 @@ async def _provider_request(action: str | None = None, category_id: str | None =
         if not category_id.isdigit() or len(category_id) > 20:
             raise HTTPException(422, "Invalid provider category ID.")
         params["category_id"] = category_id
+    # Re-resolve and reject private/reserved addresses immediately before outbound access.
+    validate_public_url(account["server_url"])
     endpoint = account["server_url"] + "/player_api.php"
     try:
         async with httpx.AsyncClient(
