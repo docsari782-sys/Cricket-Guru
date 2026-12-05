@@ -69,6 +69,21 @@ def ensure_feedback_schema(db):
         ON playback_feedback(match_id, source_id, created_at)
     """)
     db.execute("""
+        CREATE TABLE IF NOT EXISTS playback_runtime_events (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          match_id TEXT NOT NULL,
+          source_id TEXT NOT NULL,
+          event TEXT NOT NULL,
+          detail_code TEXT NOT NULL DEFAULT '',
+          duration_ms INTEGER,
+          created_at TEXT NOT NULL
+        )
+    """)
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_playback_runtime_match
+        ON playback_runtime_events(match_id, id DESC)
+    """)
+    db.execute("""
         CREATE TABLE IF NOT EXISTS stream_simulation_runs (
           simulation_id TEXT PRIMARY KEY,
           match_id TEXT NOT NULL,
@@ -144,6 +159,11 @@ class StreamFailureSimulationInput(BaseModel):
 class PlaybackFeedbackInput(BaseModel):
     event: str = Field(pattern=r"^(started|stalled|failed|recovered)$")
     error_code: str = Field(default="", max_length=80)
+    duration_ms: int | None = Field(default=None, ge=0, le=600000)
+
+class PlaybackRuntimeEventInput(BaseModel):
+    event: str = Field(pattern=r"^(buffering_start|buffering_end|source_switch_start|source_switch_success|source_switch_failure|quality_fallback|retry_scheduled|retry_exhausted|network_recovered)$")
+    detail_code: str = Field(default="", max_length=80)
     duration_ms: int | None = Field(default=None, ge=0, le=600000)
 
 
@@ -412,6 +432,66 @@ def playback_feedback(match_id: str, source_id: str, payload: PlaybackFeedbackIn
             WHERE id NOT IN (SELECT id FROM playback_feedback ORDER BY id DESC LIMIT 5000)
         """)
     return {"ok": True, "accepted": True}
+
+
+@router.post("/v1/matches/{match_id}/streams/{source_id}/runtime-event")
+def playback_runtime_event(match_id: str, source_id: str, payload: PlaybackRuntimeEventInput):
+    """Store bounded Player lifecycle diagnostics; never affects source health or ranking."""
+    stamp = now()
+    with db_connect() as db:
+        exists = db.execute(
+            "SELECT 1 FROM stream_sources WHERE match_id=? AND source_id=?",
+            (match_id, source_id),
+        ).fetchone()
+        if not exists:
+            raise HTTPException(404, detail="Stream source not found")
+        ensure_feedback_schema(db)
+        previous = db.execute("""
+            SELECT created_at FROM playback_runtime_events
+            WHERE match_id=? AND source_id=? AND event=?
+            ORDER BY id DESC LIMIT 1
+        """, (match_id, source_id, payload.event)).fetchone()
+        if previous:
+            try:
+                elapsed = (datetime.fromisoformat(stamp) -
+                           datetime.fromisoformat(previous["created_at"])).total_seconds()
+            except ValueError:
+                elapsed = 999
+            if elapsed < 2:
+                return {"ok": True, "accepted": False, "reason": "cooldown"}
+        db.execute("""
+            INSERT INTO playback_runtime_events
+              (match_id,source_id,event,detail_code,duration_ms,created_at)
+            VALUES(?,?,?,?,?,?)
+        """, (match_id, source_id, payload.event, payload.detail_code,
+              payload.duration_ms, stamp))
+        db.execute("""
+            DELETE FROM playback_runtime_events
+            WHERE id NOT IN (SELECT id FROM playback_runtime_events ORDER BY id DESC LIMIT 5000)
+        """)
+    return {"ok": True, "accepted": True}
+
+
+@router.get("/v1/matches/{match_id}/streams/runtime-timeline")
+def playback_runtime_timeline(
+    match_id: str,
+    limit: int = 100,
+    authorization: str | None = Header(default=None),
+):
+    admin(authorization)
+    if limit < 1 or limit > 500:
+        raise HTTPException(422, detail="limit must be between 1 and 500")
+    with db_connect() as db:
+        exists = db.execute("SELECT 1 FROM matches WHERE id=?", (match_id,)).fetchone()
+        if not exists:
+            raise HTTPException(404, detail="Match not found")
+        ensure_feedback_schema(db)
+        rows = db.execute("""
+            SELECT source_id,event,detail_code,duration_ms,created_at
+            FROM playback_runtime_events
+            WHERE match_id=? ORDER BY id DESC LIMIT ?
+        """, (match_id, limit)).fetchall()
+    return {"match_id": match_id, "events": [dict(row) for row in reversed(rows)]}
 
 
 @router.get("/v1/matches/{match_id}/streams/admin")
