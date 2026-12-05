@@ -82,7 +82,7 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
         _request('/v1/ai/developer-access/status'),
         _request('/v1/ai/developer-access/proposals'),
         _request('/v1/ai/developer-access/findings'),
-        _request('/v1/ai/developer-access/oauth-readiness'),
+        _request('/v1/ai/developer-access/oauth-readiness').catchError((Object _) => <String, dynamic>{}),
       ]);
       if (!mounted) return;
       setState(() {
@@ -133,7 +133,7 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
       _request('/v1/ai/developer-access/status'),
       _request('/v1/ai/developer-access/proposals'),
       _request('/v1/ai/developer-access/findings'),
-      _request('/v1/ai/developer-access/oauth-readiness'),
+      _request('/v1/ai/developer-access/oauth-readiness').catchError((Object _) => <String, dynamic>{}),
     ]);
     if (!mounted) return;
     setState(() {
