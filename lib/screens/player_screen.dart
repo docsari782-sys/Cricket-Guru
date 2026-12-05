@@ -27,6 +27,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   bool _isLoadingRemoteSources = false;
   bool _isRefreshingChannelHealth = false;
   bool _isAppInForeground = true;
+  bool _hasPlaybackStarted = false;
+  bool _userPausedPlayback = false;
+  DateTime? _stoppedPlaybackSince;
   Timer? _bufferingTimer;
   Timer? _playbackWatchdog;
   Timer? _channelHealthRefreshTimer;
@@ -704,12 +707,34 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         // position rather than treating an HTTP response as proof of playback.
         final dynamic videoController = _controller.videoPlayerController;
         final dynamic value = videoController?.value;
-        if (value == null || value.isPlaying != true) return;
-        if (value.isBuffering == true) return;
+        if (value == null) return;
+        if (value.isBuffering == true) {
+          _stoppedPlaybackSince = null;
+          return;
+        }
+
+        final now = DateTime.now();
+        if (value.isPlaying != true) {
+          // Some network interruptions stop the decoder without emitting a
+          // buffering or exception event. Only monitor after playback began,
+          // and never override an intentional user pause.
+          if (!_hasPlaybackStarted || _userPausedPlayback || _isSwitching) {
+            _stoppedPlaybackSince = null;
+            return;
+          }
+          _stoppedPlaybackSince ??= now;
+          if (now.difference(_stoppedPlaybackSince!) >=
+              const Duration(seconds: 12)) {
+            _stoppedPlaybackSince = now;
+            _recoverFromStall('playback_stopped');
+          }
+          return;
+        }
+
+        _stoppedPlaybackSince = null;
         final dynamic rawPosition = value.position;
         if (rawPosition is! Duration) return;
 
-        final now = DateTime.now();
         if (_lastPlaybackPosition == null ||
             rawPosition > _lastPlaybackPosition!) {
           _lastPlaybackPosition = rawPosition;
@@ -824,6 +849,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         _reportRuntimeEvent('buffering_end');
       }
       if (type == BetterPlayerEventType.play) {
+        _hasPlaybackStarted = true;
+        _userPausedPlayback = false;
+        _stoppedPlaybackSince = null;
         if (_pendingRecoveryReport) _reportRuntimeEvent('network_recovered');
         _reportRuntimeEvent('buffering_end');
         _cancelNetworkRecovery();
@@ -838,6 +866,12 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       }
       _bufferingTimer?.cancel();
       _resetPlaybackWatchdog();
+    } else if (type == BetterPlayerEventType.pause) {
+      // A deliberate user pause must never be mistaken for a network stall.
+      if (!_isSwitching) {
+        _userPausedPlayback = true;
+        _stoppedPlaybackSince = null;
+      }
     } else if (type == BetterPlayerEventType.exception) {
       _reportCurrentSource('failed', errorCode: _classifyPlayerError(event));
       _bufferingTimer?.cancel();
