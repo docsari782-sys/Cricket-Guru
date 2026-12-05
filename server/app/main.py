@@ -3520,7 +3520,7 @@ def viewer_analytics_summary(hours: int = 24):
         "by_event": [dict(row) for row in by_event],
         "top_matches": [dict(row) for row in top_matches],
         "hourly": [dict(row) for row in hourly],
-        "privacy": "Aggregated event counts plus one-way hashes of random playback session tokens; no account, hardware identifier, IP, or stream URL is stored.",
+        "privacy": "Aggregated event counts plus one-way hashes of random playback session tokens; no account, device, IP address or stream URL is stored.",
     }
 
 
