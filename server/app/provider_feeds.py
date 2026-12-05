@@ -18,6 +18,10 @@ from .streams import validate_public_url
 MAX_FEED_BYTES = 2 * 1024 * 1024
 MAX_FEEDS_PER_CYCLE = 10
 MAX_ENTRIES_PER_FEED = 200
+DEFAULT_SCAN_INTERVAL_MINUTES = 5
+MIN_SCAN_INTERVAL_MINUTES = 1
+MAX_SCAN_INTERVAL_MINUTES = 1440
+MAX_RETRY_ATTEMPTS = 3
 FETCH_TIMEOUT = httpx.Timeout(8.0, connect=4.0)
 M3U_ATTR = re.compile(r'([A-Za-z0-9_-]+)="([^"]*)"')
 
@@ -47,11 +51,18 @@ def ensure_feed_schema() -> None:
             provider TEXT NOT NULL,
             country TEXT NOT NULL DEFAULT '',
             enabled INTEGER NOT NULL DEFAULT 1,
+            scan_interval_minutes INTEGER NOT NULL DEFAULT 5,
+            retry_attempts INTEGER NOT NULL DEFAULT 1,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
           )
         """)
         db.execute("CREATE INDEX IF NOT EXISTS idx_discovery_feeds_enabled ON discovery_feeds(enabled,updated_at DESC)")
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(discovery_feeds)").fetchall()}
+        if "scan_interval_minutes" not in columns:
+            db.execute("ALTER TABLE discovery_feeds ADD COLUMN scan_interval_minutes INTEGER NOT NULL DEFAULT 5")
+        if "retry_attempts" not in columns:
+            db.execute("ALTER TABLE discovery_feeds ADD COLUMN retry_attempts INTEGER NOT NULL DEFAULT 1")
         db.execute("""
           CREATE TABLE IF NOT EXISTS discovery_feed_runs (
             run_id TEXT PRIMARY KEY,
@@ -89,6 +100,8 @@ class DiscoveryFeedInput(BaseModel):
     provider: str = Field(min_length=1, max_length=100)
     country: str = Field(default="", max_length=100)
     enabled: bool = True
+    scan_interval_minutes: int = Field(default=5, ge=1, le=1440)
+    retry_attempts: int = Field(default=1, ge=0, le=3)
 
 
 class DiscoveryFeedPatch(BaseModel):
@@ -97,6 +110,8 @@ class DiscoveryFeedPatch(BaseModel):
     provider: str | None = Field(default=None, min_length=1, max_length=100)
     country: str | None = Field(default=None, max_length=100)
     enabled: bool | None = None
+    scan_interval_minutes: int | None = Field(default=None, ge=1, le=1440)
+    retry_attempts: int | None = Field(default=None, ge=0, le=3)
 
 
 def _feed_dict(row) -> dict:
@@ -104,6 +119,7 @@ def _feed_dict(row) -> dict:
         "feed_id": row["feed_id"], "url": row["url"],
         "feed_type": row["feed_type"], "provider": row["provider"],
         "country": row["country"], "enabled": bool(row["enabled"]),
+        "scan_interval_minutes": row["scan_interval_minutes"], "retry_attempts": row["retry_attempts"],
         "created_at": row["created_at"], "updated_at": row["updated_at"],
     }
 
@@ -130,10 +146,11 @@ def create_discovery_feed(payload: DiscoveryFeedInput, authorization: str | None
             raise HTTPException(409, f"Maximum {MAX_FEEDS_PER_CYCLE} discovery feeds allowed")
         try:
             db.execute("""
-              INSERT INTO discovery_feeds(feed_id,url,feed_type,provider,country,enabled,created_at,updated_at)
-              VALUES(?,?,?,?,?,?,?,?)
+              INSERT INTO discovery_feeds(feed_id,url,feed_type,provider,country,enabled,scan_interval_minutes,retry_attempts,created_at,updated_at)
+              VALUES(?,?,?,?,?,?,?,?,?,?)
             """, (feed_id, url, payload.feed_type, payload.provider.strip(),
-                  payload.country.strip(), int(payload.enabled), stamp, stamp))
+                  payload.country.strip(), int(payload.enabled), payload.scan_interval_minutes,
+                  payload.retry_attempts, stamp, stamp))
         except Exception as exc:
             if "UNIQUE" in str(exc).upper():
                 raise HTTPException(409, "This feed URL is already registered")
@@ -272,6 +289,7 @@ def _configured_feeds() -> list[dict]:
     feeds = [{
         "feed_id": row["feed_id"], "url": row["url"], "type": row["feed_type"],
         "provider": row["provider"], "country": row["country"],
+        "scan_interval_minutes": row["scan_interval_minutes"], "retry_attempts": row["retry_attempts"],
     } for row in rows]
     # Environment configuration remains supported for deployments migrating
     # from the initial adapter, but database-managed Owner feeds take priority.
@@ -298,6 +316,71 @@ def _configured_feeds() -> list[dict]:
                 "country": str(item.get("country", ""))[:100],
             })
     return feeds
+
+
+def _feeds_due_for_scan(feeds: list[dict], *, now: datetime | None = None) -> list[dict]:
+    """Select feeds whose configured interval has elapsed since their last completed run."""
+    if not feeds:
+        return []
+    ensure_feed_schema()
+    now = now or datetime.now(timezone.utc)
+    due = []
+    with _db_connect() as db:
+        for feed in feeds:
+            feed_id = feed.get("feed_id")
+            if not feed_id:
+                due.append(feed)
+                continue
+            row = db.execute(
+                "SELECT completed_at FROM discovery_feed_runs WHERE feed_id=? ORDER BY completed_at DESC LIMIT 1",
+                (feed_id,),
+            ).fetchone()
+            if row is None:
+                due.append(feed)
+                continue
+            try:
+                last = datetime.fromisoformat(row["completed_at"])
+                if last.tzinfo is None:
+                    last = last.replace(tzinfo=timezone.utc)
+            except (TypeError, ValueError):
+                due.append(feed)
+                continue
+            interval = max(MIN_SCAN_INTERVAL_MINUTES, min(
+                MAX_SCAN_INTERVAL_MINUTES, int(feed.get("scan_interval_minutes", DEFAULT_SCAN_INTERVAL_MINUTES))))
+            if now - last >= timedelta(minutes=interval):
+                due.append(feed)
+    return due
+
+
+async def _fetch_feed_entries(client: httpx.AsyncClient, feed: dict) -> tuple[list[dict], str]:
+    attempts = max(0, min(MAX_RETRY_ATTEMPTS, int(feed.get("retry_attempts", 1))))
+    last_error: Exception | None = None
+    for attempt in range(attempts + 1):
+        try:
+            async with client.stream("GET", feed["url"]) as response:
+                response.raise_for_status()
+                chunks = []
+                total = 0
+                async for chunk in response.aiter_bytes():
+                    total += len(chunk)
+                    if total > MAX_FEED_BYTES:
+                        raise ValueError("feed_exceeds_2MiB")
+                    chunks.append(chunk)
+                body = b"".join(chunks).decode("utf-8-sig")
+            feed_type = feed["type"]
+            if feed_type == "auto":
+                feed_type = "m3u" if body.lstrip().startswith("#EXTM3U") else "json"
+            entries = (_parse_m3u(body, feed["provider"], feed["country"])
+                       if feed_type == "m3u"
+                       else _parse_json(body, feed["provider"], feed["country"]))
+            return entries, feed_type
+        except Exception as exc:
+            last_error = exc
+            if attempt < attempts:
+                import asyncio
+                await asyncio.sleep(min(2 ** attempt, 8))
+    assert last_error is not None
+    raise last_error
 
 
 def _parse_m3u(text: str, provider: str, country: str) -> list[dict]:
@@ -354,7 +437,7 @@ def _parse_json(text: str, provider: str, country: str) -> list[dict]:
 
 async def discover_from_configured_feeds(selected_feed: dict | None = None) -> dict:
     """Fetch configured public M3U/JSON feeds and persist bounded scan diagnostics."""
-    feeds = [selected_feed] if selected_feed is not None else _configured_feeds()
+    feeds = [selected_feed] if selected_feed is not None else _feeds_due_for_scan(_configured_feeds())
     if not feeds:
         return {"configured": False, "feeds_checked": 0, "submitted": 0, "rejected": 0}
 
@@ -379,22 +462,7 @@ async def discover_from_configured_feeds(selected_feed: dict | None = None) -> d
             error_code = ""
             status = "success"
             try:
-                async with client.stream("GET", feed["url"]) as response:
-                    response.raise_for_status()
-                    chunks = []
-                    total = 0
-                    async for chunk in response.aiter_bytes():
-                        total += len(chunk)
-                        if total > MAX_FEED_BYTES:
-                            raise ValueError("feed_exceeds_2MiB")
-                        chunks.append(chunk)
-                    body = b"".join(chunks).decode("utf-8-sig")
-                feed_type = feed["type"]
-                if feed_type == "auto":
-                    feed_type = "m3u" if body.lstrip().startswith("#EXTM3U") else "json"
-                entries = (_parse_m3u(body, feed["provider"], feed["country"])
-                           if feed_type == "m3u"
-                           else _parse_json(body, feed["provider"], feed["country"]))
+                entries, feed_type = await _fetch_feed_entries(client, feed)
                 entries_seen = len(entries)
                 for entry in entries:
                     try:
