@@ -2263,7 +2263,7 @@ def viewer_matches(limit: int = 100, status: str | None = None, offset: int = 0)
 
 
 @app.get("/v1/matches/updates")
-def viewer_match_updates(since: str, limit: int = 200):
+def viewer_match_updates(since: str, limit: int = 200, offset: int = 0):
     """Return bounded public match changes since an ISO-8601 timestamp."""
     try:
         parsed_since = datetime.fromisoformat(since.replace("Z", "+00:00"))
@@ -2273,18 +2273,20 @@ def viewer_match_updates(since: str, limit: int = 200):
     except (TypeError, ValueError):
         raise HTTPException(status_code=422, detail="since must be a timezone-aware ISO-8601 timestamp")
     limit = min(max(limit, 1), 200)
+    offset = min(max(offset, 0), 5000)
     with connect() as db:
         rows = db.execute(
             """SELECT id,title,sport,status,scheduled_at,finished_at,updated_at
                FROM matches WHERE updated_at > ?
-               ORDER BY updated_at ASC,id ASC LIMIT ?""",
-            (since_value, limit + 1),
+               ORDER BY updated_at ASC,id ASC LIMIT ? OFFSET ?""",
+            (since_value, limit + 1, offset),
         ).fetchall()
-    has_more = len(rows) > limit
+    has_more = len(rows) > limit and offset < 5000
     return {
         "matches": [dict(row) for row in rows[:limit]],
         "has_more": has_more,
         "limit": limit,
+        "offset": offset,
         "since": since_value,
     }
 
