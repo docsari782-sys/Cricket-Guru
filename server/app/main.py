@@ -259,8 +259,7 @@ async def automation_cycle() -> None:
                 for table in (
                     "playback_feedback", "playback_runtime_events",
                     "stream_simulation_runs", "stream_health_events",
-                    "stream_priority_proposals", "stream_reliability_alerts",
-                    "telegram_recovery_outbox",
+                    "stream_priority_proposals", "telegram_recovery_outbox",
                 ):
                     db.execute(f"DELETE FROM {table} WHERE match_id=?", (match_id,))
                 db.execute(
@@ -268,6 +267,7 @@ async def automation_cycle() -> None:
                     "(SELECT alert_id FROM stream_reliability_alerts WHERE match_id=?)",
                     (match_id,),
                 )
+                db.execute("DELETE FROM stream_reliability_alerts WHERE match_id=?", (match_id,))
                 db.execute("DELETE FROM matches WHERE id=?", (match_id,))
             db.execute(
                 "INSERT INTO events(level,event,details,created_at) VALUES(?,?,?,?)",
@@ -1003,10 +1003,12 @@ async def worker_loop() -> None:
     try:
         while True:
             try:
+                # Retention cleanup must continue even if automation is stopped
+                # or maintenance mode is enabled.
+                await automation_cycle()
                 if get_setting("bot_enabled", "1") == "1" and get_setting("maintenance_mode", "0") != "1":
                     started = time.monotonic()
                     WORKER_STATE["cycle_started_at"] = utc_now()
-                    await automation_cycle()
                     await check_live_sources()
                     await check_stream_reliability_alerts()
                     await check_channel_sources()
