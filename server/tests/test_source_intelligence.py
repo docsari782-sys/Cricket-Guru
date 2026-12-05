@@ -9,6 +9,7 @@ from app.source_intelligence import (
     predict_source_recovery,
     playback_duration_metrics,
     source_intelligence,
+    simulate_failover_decision,
 )
 
 
@@ -270,6 +271,47 @@ class SourceIntelligenceTests(unittest.TestCase):
             degraded["recovery_prediction_score"],
         )
         self.assertTrue(healthy["recovery_prediction_is_heuristic"])
+
+
+    def test_failure_simulation_selects_only_next_eligible_exact_match_candidate(self):
+        sources = [
+            {"source_id": "primary", "label": "Primary", "priority": 10},
+            {"source_id": "backup-a", "label": "Backup A", "priority": 20},
+            {"source_id": "backup-b", "label": "Backup B", "priority": 30},
+        ]
+        result = simulate_failover_decision("network_timeout", sources)
+        self.assertEqual(result["simulated_failed_source_id"], "primary")
+        self.assertEqual(result["selected_backup_source_id"], "backup-a")
+        self.assertEqual(result["decision"], "switch_to_backup")
+        self.assertTrue(result["dry_run"])
+        self.assertFalse(result["mutations"])
+        self.assertEqual(result["eligible_backup_count"], 2)
+
+    def test_buffering_simulation_recommends_configured_quality_before_backup(self):
+        result = simulate_failover_decision(
+            "buffering_timeout",
+            [{"source_id": "primary", "priority": 1},
+             {"source_id": "backup", "priority": 2}],
+        )
+        self.assertEqual(result["trigger"], "buffering_timeout")
+        self.assertEqual(
+            result["steps"][1],
+            "try_only_admin_configured_lower_quality_if_available",
+        )
+        self.assertEqual(result["selected_backup_source_id"], "backup")
+
+    def test_failure_simulation_with_no_backup_fails_closed_without_mutation(self):
+        result = simulate_failover_decision(
+            "http_5xx", [{"source_id": "only", "priority": 1}]
+        )
+        self.assertEqual(result["decision"], "no_eligible_backup")
+        self.assertIsNone(result["selected_backup_source_id"])
+        self.assertFalse(result["mutations"])
+        self.assertEqual(result["steps"][-1], "no_approved_healthy_fresh_backup")
+
+    def test_failure_simulation_rejects_unknown_scenario(self):
+        with self.assertRaises(ValueError):
+            simulate_failover_decision("different_match", [])
 
 
 if __name__ == "__main__":
