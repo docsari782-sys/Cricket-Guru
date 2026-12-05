@@ -740,6 +740,53 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   setDialogState(() => resultText = 'Match ID and admin token are required.');
                   return;
                 }
+                setDialogState(() {
+                  busy = true;
+                  resultText = 'Running isolated dry-run failure scenarios...';
+                });
+                try {
+                  const scenarios = [
+                    'network_timeout',
+                    'http_5xx',
+                    'buffering_timeout',
+                    'decoder_error',
+                  ];
+                  final reports = <Map<String, dynamic>>[];
+                  for (final scenario in scenarios) {
+                    final report = await StreamSourceService.simulateMatchStreamFailure(
+                      matchId: matchId.text.trim(),
+                      adminToken: token.text.trim(),
+                      scenario: scenario,
+                    );
+                    reports.add(report);
+                  }
+                  final lines = reports.map((report) {
+                    final selected = report['selected_backup_label'] ??
+                        report['selected_backup_source_id'] ?? 'No eligible backup';
+                    return '${report['scenario']} → ${report['decision']}'
+                        '\n  Failed source: ${report['simulated_failed_source_id'] ?? 'none'}'
+                        '\n  Backup: $selected'
+                        '\n  Eligible backups: ${report['eligible_backup_count']}';
+                  }).join('\n\n');
+                  setDialogState(() => resultText =
+                      'DRY RUN ONLY • No stream was opened or modified.\n'
+                      'Match: ${matchId.text.trim()}\n\n$lines\n\n'
+                      'All simulations are exact-match scoped; source health, priority, approval and playback feedback were not changed.');
+                  _streamAdminToken = token.text.trim();
+                } catch (error) {
+                  setDialogState(() => resultText = error.toString());
+                } finally {
+                  setDialogState(() => busy = false);
+                }
+              },
+              child: const Text('Run Failure Simulation (4 Scenarios)'),
+            ),
+            TextButton(
+              onPressed: busy ? null : () async {
+                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Match ID and admin token are required.');
+                  return;
+                }
                 setDialogState(() { busy = true; resultText = 'Comparing source quality for this exact match...'; });
                 try {
                   final report = await StreamSourceService.fetchMatchQualityComparison(
