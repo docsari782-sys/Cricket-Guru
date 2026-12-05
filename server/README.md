@@ -385,3 +385,21 @@ Authenticated endpoints:
 - `POST /v1/streams/reliability-alerts/{alert_id}/acknowledge` — acknowledge an open alert.
 
 Alerts are deduplicated by exact match, source and alert type. They are persisted in SQLite. Worker automation requires the server process to be deployed and running; stopping the server stops scheduled alert evaluation. Telegram notifications are not connected by this feature.
+
+
+## Telegram Bot Integration — Server-side Alerts
+
+Telegram notifications are sent directly from the server; the Flutter app never receives or stores the Telegram Bot Token or chat ID. Configure these private environment variables on the deployed server:
+
+- `CRICFY_TELEGRAM_BOT_TOKEN`: token created for the CRICFY TV Telegram bot.
+- `CRICFY_TELEGRAM_CHAT_ID`: destination group, channel, or private chat ID where the bot is allowed to post.
+- `CRICFY_TELEGRAM_ENABLED=1`: enables delivery; set to `0` to pause sending without removing the credentials.
+
+The Main Admin Panel **Telegram Bot Setup & Test** view checks whether credentials are present and can send a test message. It never displays the token or chat ID. The authenticated endpoints are:
+
+- `GET /v1/telegram/status` — configuration flags only, no secret values.
+- `POST /v1/telegram/test` — send an explicit test message.
+
+When a new Critical or Warning Source Reliability Alert is first raised (or re-opened after resolution), the server queues one Telegram message with the exact match ID, source ID, alert details and up to three eligible same-match backup recommendations. Repeated worker cycles update the existing alert but do not send duplicate messages. The SQLite outbox persists pending notifications and retries delivery with bounded exponential backoff (60 seconds up to one hour). If Telegram is not configured or delivery is disabled, the queue is left untouched until it is enabled.
+
+Telegram delivery requires the deployed server to have outbound HTTPS access to the Telegram Bot API and the bot must be added to the destination chat with permission to post. Do not commit credentials to GitHub, put them in APK build arguments, or share them in chat. Telegram notifications are outbound-only in this phase: incoming bot commands, remote IPTV panel control and Telegram-based Admin actions are not implemented here. A failed Telegram send never changes stream health, source approval, enablement or priority.
