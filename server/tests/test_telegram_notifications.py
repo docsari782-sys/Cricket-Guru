@@ -1,4 +1,5 @@
 """Unit tests for Telegram notification configuration and delivery."""
+import asyncio
 import os
 import tempfile
 import unittest
@@ -6,7 +7,7 @@ from unittest.mock import Mock, patch
 
 from fastapi import HTTPException
 
-from app import telegram
+from app import channels, main, telegram
 
 
 class TelegramNotificationTests(unittest.TestCase):
@@ -113,6 +114,40 @@ class TelegramNotificationTests(unittest.TestCase):
                 self.assertEqual(len(rows), 1)
                 self.assertEqual(rows[0]["action"], "bot_stop")
                 self.assertEqual(rows[0]["result"], "completed")
+
+    def test_telegram_channel_disable_requires_confirmation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = os.path.join(directory, "cricfy.sqlite3")
+            with patch.dict(os.environ, {"CRICFY_DB_PATH": database}, clear=True):
+                with patch.object(channels, "DB_PATH", database), patch.object(main, "DB_PATH", database):
+                    channels.ensure_schema()
+                    with channels.db_connect() as db:
+                        db.execute("""
+                            INSERT INTO channels(
+                                channel_id,name,country,category,stream_url,enabled,created_at,updated_at
+                            ) VALUES(?,?,?,?,?,?,?,?)
+                        """, ("test_channel", "Test Channel", "Bangladesh", "Sports",
+                              "https://example.com/live.m3u8", 1, "2026-01-01T00:00:00+00:00",
+                              "2026-01-01T00:00:00+00:00"))
+                    request = asyncio.run(
+                        main.handle_telegram_admin_command("/channel_disable test_channel", "12345")
+                    )
+                    self.assertIn("CONFIRMATION REQUIRED", request)
+                    code = request.split("/confirm ", 1)[1].split()[0]
+                    with channels.db_connect() as db:
+                        self.assertEqual(db.execute(
+                            "SELECT enabled FROM channels WHERE channel_id=?",
+                            ("test_channel",),
+                        ).fetchone()["enabled"], 1)
+                    result = asyncio.run(
+                        main.handle_telegram_admin_command(f"/confirm {code}", "12345")
+                    )
+                    self.assertIn("disabled", result.lower())
+                    with channels.db_connect() as db:
+                        self.assertEqual(db.execute(
+                            "SELECT enabled FROM channels WHERE channel_id=?",
+                            ("test_channel",),
+                        ).fetchone()["enabled"], 0)
 
     def test_status_endpoint_requires_admin_authentication(self):
         with self.assertRaises(HTTPException) as raised:
