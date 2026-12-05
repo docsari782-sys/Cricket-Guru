@@ -91,3 +91,10 @@ CRICFY TV must operate in Zero-Cost Mode unless the Owner explicitly changes thi
 - This mode does not promise free always-on model inference. Until a verified free runtime is available, use ChatGPT Free manually and apply code changes through the authorized GitHub workflow.
 
 To preserve the no-cost decision, do not set `CRICFY_AI_PAID_API_ENABLED=true` without the Owner's separate, explicit approval.
+
+
+## Admin Panel: Zero-Cost AI Control
+
+The Admin App's main Admin Panel now links to the Owner-only Zero-Cost AI Control screen. It reads the AI gateway status, temporary AI Developer session status, recent access audit events, and the last 50 change proposals. The screen can revoke an active AI Developer session after an explicit confirmation. Proposal entries are read-only in this screen: they are not executed or approved here, and no app changes are made by merely viewing them.
+
+The screen requires a deployed backend, a configured `CRICFY_API_BASE_URL`, and the authenticated Admin/Owner token already held by the Admin app. If these are missing, it reports that server status is unavailable; it does not fabricate an OFF/healthy status. No paid API, hosting, or external service is enabled by this UI.
