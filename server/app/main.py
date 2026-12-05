@@ -146,6 +146,17 @@ def initialize_database() -> None:
           ON viewer_analytics(created_at);
         CREATE INDEX IF NOT EXISTS idx_viewer_analytics_match
           ON viewer_analytics(match_id,created_at);
+        CREATE TABLE IF NOT EXISTS app_health_events (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          event_type TEXT NOT NULL CHECK(event_type IN ('app_start','flutter_fatal','platform_fatal')),
+          error_code TEXT NOT NULL DEFAULT '',
+          app_version TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_app_health_events_created
+          ON app_health_events(created_at);
+        CREATE INDEX IF NOT EXISTS idx_app_health_events_type
+          ON app_health_events(event_type,created_at);
         CREATE TABLE IF NOT EXISTS events (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           level TEXT NOT NULL,
@@ -197,6 +208,12 @@ class AnnouncementInput(BaseModel):
     text: str = Field(min_length=1, max_length=240)
     enabled: bool = True
     link_url: str = Field(default="", max_length=2048)
+
+
+class AppHealthEventInput(BaseModel):
+    event_type: Literal["app_start", "flutter_fatal", "platform_fatal"]
+    error_code: str = Field(default="", max_length=80, pattern=r"^[a-zA-Z0-9_.-]*$")
+    app_version: str = Field(default="", max_length=40, pattern=r"^[a-zA-Z0-9+._-]*$")
 
 
 class ViewerAnalyticsEventInput(BaseModel):
@@ -1756,6 +1773,52 @@ def record_viewer_analytics(payload: ViewerAnalyticsEventInput):
             (payload.event_name, payload.match_id, utc_now()),
         )
     return {"ok": True}
+
+
+@app.post("/v1/app-health/events")
+def record_app_health_event(payload: AppHealthEventInput):
+    """Store coarse stability signals only; never accept stack traces or user data."""
+    if payload.event_type == "app_start" and payload.error_code:
+        raise HTTPException(status_code=422, detail="app_start cannot include an error code")
+    with connect() as db:
+        db.execute(
+            "INSERT INTO app_health_events(event_type,error_code,app_version,created_at) "
+            "VALUES(?,?,?,?)",
+            (payload.event_type, payload.error_code, payload.app_version, utc_now()),
+        )
+    return {"ok": True}
+
+
+@app.get("/v1/app-health/summary", dependencies=[Depends(require_admin)])
+def app_health_summary(hours: int = 24):
+    if hours < 1 or hours > 720:
+        raise HTTPException(status_code=422, detail="hours must be between 1 and 720")
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    with connect() as db:
+        total = db.execute(
+            "SELECT COUNT(*) AS count FROM app_health_events WHERE created_at>=?", (cutoff,)
+        ).fetchone()["count"]
+        by_type = db.execute(
+            "SELECT event_type,COUNT(*) AS count FROM app_health_events "
+            "WHERE created_at>=? GROUP BY event_type ORDER BY count DESC", (cutoff,)
+        ).fetchall()
+        by_version = db.execute(
+            "SELECT app_version,COUNT(*) AS count FROM app_health_events "
+            "WHERE created_at>=? GROUP BY app_version ORDER BY count DESC LIMIT 10", (cutoff,)
+        ).fetchall()
+        recent_errors = db.execute(
+            "SELECT event_type,error_code,app_version,created_at FROM app_health_events "
+            "WHERE created_at>=? AND event_type!='app_start' "
+            "ORDER BY created_at DESC LIMIT 20", (cutoff,)
+        ).fetchall()
+    return {
+        "hours": hours,
+        "total_events": total,
+        "by_type": [dict(row) for row in by_type],
+        "by_version": [dict(row) for row in by_version],
+        "recent_errors": [dict(row) for row in recent_errors],
+        "privacy": "Only event category, allowlisted error code, app version and server timestamp are stored; no stack trace, account, device ID, IP, stream URL or credentials.",
+    }
 
 
 @app.get("/v1/analytics/summary", dependencies=[Depends(require_admin)])
