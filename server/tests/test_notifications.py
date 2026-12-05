@@ -167,6 +167,34 @@ class NotificationTests(unittest.TestCase):
         )\n        self.assertEqual(result["push_delivery"], "sent_to_fcm")
         self.assertEqual(len(notifications.list_notifications()["notifications"]), 1)
 
+    def test_status_alert_uses_match_status_topic(self):
+        os.environ["CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON"] = '{"project_id":"test"}'
+        with patch.object(notifications, "send_topic_notification", return_value="projects/test/messages/3") as sender:
+            result = notifications.publish_match_status_change(
+                "match-topic", "Team A vs Team B", "upcoming", "live", "2026-12-05T12:00:00+00:00"
+            )
+        sender.assert_called_once_with(
+            "MATCH LIVE: Team A vs Team B",
+            "The match has started. Open CRICFY TV to follow the live match.",
+            "cricfy_tv_match_status",
+        )
+        self.assertEqual(result["push_delivery"], "sent_to_fcm")
+
+    def test_schedule_and_kickoff_alerts_use_their_own_topics(self):
+        os.environ["CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON"] = '{"project_id":"test"}'
+        with patch.object(notifications, "send_topic_notification", return_value="message") as sender:
+            schedule = notifications.publish_match_schedule_change(
+                "m-schedule-topic", "Match", "2026-12-06T10:00:00+00:00", "2026-12-06T11:00:00+00:00"
+            )
+            kickoff = notifications.publish_kickoff_reminder(
+                "m-kickoff-topic", "Match", "2026-12-05T10:30:00+00:00", 30,
+                now=notifications.datetime.fromisoformat("2026-12-05T10:00:30+00:00"),
+            )
+        self.assertTrue(schedule["published"])
+        self.assertTrue(kickoff["published"])
+        self.assertEqual(sender.call_args_list[0].args[2], "cricfy_tv_schedule_changes")
+        self.assertEqual(sender.call_args_list[1].args[2], "cricfy_tv_kickoff_reminders")
+
     def test_public_feed_clamps_limit(self):
         for title in ("One", "Two"):
             notifications.send_notification(
