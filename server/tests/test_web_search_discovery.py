@@ -19,7 +19,7 @@ class FakeResponse:
         return {
             "web": {
                 "results": [
-                    {"title": "Official match broadcast information", "url": "https://example.com/match"},
+                    {"title": "Official match broadcast information", "url": "https://example.com/match.m3u8"},
                     {"title": "Insecure result", "url": "http://example.com/live"},
                 ]
             }
