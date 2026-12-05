@@ -19,6 +19,7 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
   );
   Map<String, dynamic>? _aiStatus;
   Map<String, dynamic>? _developerStatus;
+  Map<String, dynamic>? _oauthReadiness;
   List<dynamic> _proposals = const [];
   List<dynamic> _findings = const [];
   bool _busy = false;
@@ -81,6 +82,7 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
         _request('/v1/ai/developer-access/status'),
         _request('/v1/ai/developer-access/proposals'),
         _request('/v1/ai/developer-access/findings'),
+        _request('/v1/ai/developer-access/oauth-readiness'),
       ]);
       if (!mounted) return;
       setState(() {
@@ -88,6 +90,8 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
         _developerStatus = results[1];
         _proposals = results[2]['proposals'] is List ? results[2]['proposals'] as List : const [];
         _findings = results[3]['findings'] is List ? results[3]['findings'] as List : const [];
+      _oauthReadiness = results[4];
+        _oauthReadiness = results[4];
       });
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
@@ -130,6 +134,7 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
       _request('/v1/ai/developer-access/status'),
       _request('/v1/ai/developer-access/proposals'),
       _request('/v1/ai/developer-access/findings'),
+      _request('/v1/ai/developer-access/oauth-readiness'),
     ]);
     if (!mounted) return;
     setState(() {
@@ -205,6 +210,47 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
                   icon: const Icon(Icons.lock, color: Colors.redAccent),
                   label: const Text('Revoke AI Developer Access', style: TextStyle(color: Colors.redAccent)),
                 )),
+              ],
+            ]),
+          ),
+          const SizedBox(height: 12),
+          _panel(
+            'OAuth / MCP Connection Readiness',
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _statusLine(
+                'OAuth status',
+                _oauthReadiness?['oauth_ready'] == true ? 'READY' : 'NOT READY',
+                _oauthReadiness?['oauth_ready'] == true ? Colors.greenAccent : Colors.orangeAccent,
+              ),
+              _statusLine(
+                'OAuth implementation',
+                _oauthReadiness?['oauth_implemented'] == true ? 'IMPLEMENTED' : 'NOT IMPLEMENTED',
+                Colors.orangeAccent,
+              ),
+              _statusLine(
+                'HTTPS base URL',
+                _oauthReadiness?['public_base_url'] is Map &&
+                        (_oauthReadiness!['public_base_url'] as Map)['valid_https'] == true
+                    ? 'CONFIGURED'
+                    : 'NOT CONFIGURED / INVALID',
+                Colors.orangeAccent,
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'এই অংশটি শুধু সংযোগের প্রস্তুতি দেখায়। OAuth প্রস্তুত না হওয়া পর্যন্ত কোনো Connect URL বা সক্রিয় সংযোগ দেখানো হবে না।',
+                style: TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+              if (_oauthReadiness?['blockers'] is List) ...[
+                const SizedBox(height: 8),
+                const Text('বাকি শর্তসমূহ', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 11)),
+                ...((_oauthReadiness!['blockers'] as List).take(8).map((item) => Padding(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Icon(Icons.info_outline, size: 14, color: Colors.orangeAccent),
+                    const SizedBox(width: 6),
+                    Expanded(child: Text(item.toString(), style: const TextStyle(color: Colors.white70, fontSize: 11))),
+                  ]),
+                ))),
               ],
             ]),
           ),
