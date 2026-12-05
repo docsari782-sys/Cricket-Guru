@@ -403,3 +403,22 @@ The Main Admin Panel **Telegram Bot Setup & Test** view checks whether credentia
 When a new Critical or Warning Source Reliability Alert is first raised (or re-opened after resolution), the server queues one Telegram message with the exact match ID, source ID, alert details and up to three eligible same-match backup recommendations. Repeated worker cycles update the existing alert but do not send duplicate messages. The SQLite outbox persists pending notifications and retries delivery with bounded exponential backoff (60 seconds up to one hour), dispatching at most five queued messages per worker cycle. If Telegram is not configured or delivery is disabled, the queue is left untouched until it is enabled. The authenticated Bot Status response also exposes safe Telegram configured/enabled flags without returning credentials.
 
 Telegram delivery requires the deployed server to have outbound HTTPS access to the Telegram Bot API and the bot must be added to the destination chat with permission to post. Do not commit credentials to GitHub, put them in APK build arguments, or share them in chat. Telegram notifications are outbound-only in this phase: incoming bot commands, remote IPTV panel control and Telegram-based Admin actions are not implemented here. A failed Telegram send never changes stream health, source approval, enablement or priority.
+
+
+## Telegram Incoming Admin Commands
+
+The bot also supports limited, read-only operational commands through Telegram long polling. Commands are processed by the server worker; no public webhook is required. Set this additional private environment variable:
+
+- `CRICFY_TELEGRAM_ALLOWED_USER_IDS`: comma-separated numeric Telegram user IDs authorized to issue commands, for example `123456789,987654321`. Use individual numeric user IDs, not usernames. An empty or invalid allowlist disables incoming commands.
+
+A command is accepted only when both the sender's numeric user ID is allowlisted and the message comes from the exact configured `CRICFY_TELEGRAM_CHAT_ID`. The bot ignores other users and chats. The Admin Panel Telegram status view reports whether commands are enabled and how many IDs are allowlisted; it never returns the IDs.
+
+Available commands:
+
+- `/start` or `/help`: list supported commands.
+- `/status`: worker, automation, maintenance and Telegram readiness.
+- `/matches`: live/upcoming counts and a short match list; no stream URLs are returned.
+- `/alerts`: open reliability alerts, prioritizing Critical alerts.
+- `/check`: manually run live-source probes and refresh reliability alerts.
+
+Commands have per-user cooldowns (3 seconds generally; 120 seconds for `/check`). They do not change bot start/stop state, source URLs, source approval, channel settings, priorities, or credentials. Unknown commands return help guidance. Telegram update IDs and recent command cooldowns are stored in SQLite so already handled updates are not repeatedly executed after a worker restart. Incoming command processing runs once per automation worker cycle and therefore depends on the server worker being running and the bot being enabled.
