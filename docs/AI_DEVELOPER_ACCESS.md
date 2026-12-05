@@ -98,3 +98,8 @@ To preserve the no-cost decision, do not set `CRICFY_AI_PAID_API_ENABLED=true` w
 The Admin App's main Admin Panel now links to the Owner-only Zero-Cost AI Control screen. It reads the AI gateway status, temporary AI Developer session status, recent access audit events, and the last 50 change proposals. The screen can revoke an active AI Developer session after an explicit confirmation. Proposal entries are read-only in this screen: they are not executed or approved here, and no app changes are made by merely viewing them.
 
 The screen requires a deployed backend, a configured `CRICFY_API_BASE_URL`, and the authenticated Admin/Owner token already held by the Admin app. If these are missing, it reports that server status is unavailable; it does not fabricate an OFF/healthy status. No paid API, hosting, or external service is enabled by this UI.
+
+
+## Owner review workflow for runtime change proposals
+
+The Admin App's Zero-Cost AI Control screen can now review runtime change proposals. The Owner may approve a proposal for implementation planning or reject it. Review is Owner-token-only, pending proposals can be reviewed only once, and every decision is recorded in the AI access audit trail. Approval changes the proposal status to `owner_approved_for_implementation`; it does not execute code, deploy a release, modify app data, or grant the AI additional permissions. Actual implementation and any production-impacting action remain separate Owner-controlled steps.
