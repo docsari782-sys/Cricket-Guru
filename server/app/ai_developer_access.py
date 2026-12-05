@@ -833,23 +833,50 @@ def list_ai_runtime_proposals(authorization: str | None = Header(default=None)):
 
 
 def _oauth_base_url_status() -> dict:
+    """Check URL syntax only; this does not prove DNS, TLS, or reachability."""
     configured = os.getenv("CRICFY_PUBLIC_BASE_URL", "").strip()
     if not configured:
         return {"configured": False, "valid_https": False}
+    valid = False
     try:
+        # Reject whitespace/control characters and URL delimiters that can make
+        # a copied issuer ambiguous even when urlsplit accepts the string.
+        if any(ch.isspace() or ord(ch) < 32 for ch in configured) or "\\\\" in configured:
+            raise ValueError("non-canonical URL")
         parsed = urlsplit(configured)
+        host = parsed.hostname
         valid = (
-            parsed.scheme == "https"
-            and bool(parsed.hostname)
+            parsed.scheme.lower() == "https"
+            and bool(host)
+            and parsed.netloc != ""
             and parsed.username is None
             and parsed.password is None
-            and not parsed.query
-            and not parsed.fragment
-            and not parsed.path.rstrip("/").endswith(".")
+            and "?" not in configured
+            and "#" not in configured
+            and not host.endswith(".")
         )
-        # Accessing .port validates malformed port values.
+        # Accessing .port validates malformed and out-of-range port values.
         _ = parsed.port
-    except ValueError:
+        if valid:
+            # Require a syntactically valid DNS hostname or IP literal.
+            import ipaddress
+            try:
+                ipaddress.ip_address(host)
+            except ValueError:
+                ascii_host = host.encode("idna").decode("ascii")
+                labels = ascii_host.split(".")
+                valid = bool(labels) and all(
+                    label and len(label) <= 63
+                    and label[0].isalnum() and label[-1].isalnum()
+                    and all(ch.isalnum() or ch == "-" for ch in label)
+                    for label in labels
+                ) and len(ascii_host) <= 253
+        # A base path is allowed, but dot segments are not canonical.
+        if valid:
+            from urllib.parse import unquote
+            decoded_segments = unquote(parsed.path).split("/")
+            valid = all(segment not in {".", ".."} for segment in decoded_segments)
+    except (UnicodeError, ValueError):
         valid = False
     return {"configured": True, "valid_https": bool(valid)}
 
