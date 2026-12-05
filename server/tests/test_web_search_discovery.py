@@ -102,6 +102,9 @@ class WebSearchDiscoveryTests(unittest.TestCase):
     def test_non_https_results_are_rejected_before_url_validation(self):
         self.assertIsNone(web_search_discovery._candidate_url("http://example.com/live.m3u8"))
         self.assertIsNone(web_search_discovery._candidate_url("https://example.com/watch-page"))
+        self.assertIsNone(web_search_discovery._candidate_url(
+            "https://example.com/live.m3u8?api_key=secret"
+        ))
         self.assertIsNone(web_search_discovery._candidate_url("javascript:alert(1)"))
 
 
