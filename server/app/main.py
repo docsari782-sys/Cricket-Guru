@@ -6,6 +6,7 @@ unless an administrator/source has recorded a recent, explicit verification.
 from __future__ import annotations
 
 import asyncio
+import httpx
 import hashlib
 import hmac
 import json
@@ -396,6 +397,10 @@ class LiveScoreProviderConfigInput(SafeInputModel):
     endpoint_url: str = Field(min_length=1, max_length=2048)
     access_token: str = Field(default="", max_length=512)
     enabled: bool = False
+
+class LiveScoreProviderTestInput(SafeInputModel):
+    endpoint_url: str = Field(min_length=1, max_length=2048)
+    access_token: str = Field(default="", max_length=512)
 
 
 class TeamScoreInput(SafeInputModel):
@@ -2341,6 +2346,79 @@ def update_live_score_provider_config(payload: LiveScoreProviderConfigInput):
     record_event("INFO", "live_score_provider_config_updated",
                  f"enabled={payload.enabled};token_updated={bool(payload.access_token.strip())}")
     return get_live_score_provider_config()
+
+
+@app.post("/v1/admin/live-score-provider/test", dependencies=[Depends(require_admin)])
+async def test_live_score_provider_connection(payload: LiveScoreProviderTestInput):
+    """Probe one current live match without saving settings or writing score data."""
+    endpoint = _validate_score_provider_url(payload.endpoint_url)
+    token = payload.access_token.strip()
+    if not token:
+        try:
+            saved = load_provider_config(str(DB_PATH))
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc))
+        if saved["url"] == endpoint:
+            token = saved["token"]
+
+    with connect() as db:
+        match = db.execute(
+            "SELECT id,title,sport FROM matches WHERE status='live' "
+            "ORDER BY updated_at DESC LIMIT 1"
+        ).fetchone()
+    if match is None:
+        raise HTTPException(
+            status_code=409,
+            detail="No current live match is available for a full provider contract test.",
+        )
+
+    headers = {"Accept": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    started = time.monotonic()
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(8.0), follow_redirects=False, trust_env=False
+        ) as client:
+            response = await client.get(
+                endpoint,
+                params={"match_id": match["id"], "title": match["title"], "sport": match["sport"]},
+                headers=headers,
+            )
+            elapsed_ms = int((time.monotonic() - started) * 1000)
+            if response.status_code in {401, 403}:
+                return {"success": False, "code": "provider_auth_failed",
+                        "message": "Provider rejected the access token.", "http_status": response.status_code,
+                        "latency_ms": elapsed_ms}
+            if response.status_code < 200 or response.status_code >= 300:
+                return {"success": False, "code": "provider_http_error",
+                        "message": "Provider returned an unsuccessful HTTP status.",
+                        "http_status": response.status_code, "latency_ms": elapsed_ms}
+            if len(response.content) > 256_000:
+                return {"success": False, "code": "provider_response_too_large",
+                        "message": "Provider response exceeded the 256 KB safety limit.",
+                        "latency_ms": elapsed_ms}
+            try:
+                normalized = normalize_live_score_payload(response.json(), match["id"])
+            except (ValueError, TypeError):
+                return {"success": False, "code": "provider_contract_invalid",
+                        "message": "Provider responded, but the live-score response did not match the required contract.",
+                        "latency_ms": elapsed_ms}
+            return {
+                "success": True,
+                "code": "provider_connection_ok",
+                "message": "HTTPS connection, authentication and live-score response contract verified.",
+                "http_status": response.status_code,
+                "latency_ms": elapsed_ms,
+                "tested_match": match["title"],
+                "provider_source": normalized["source"],
+            }
+    except httpx.TimeoutException:
+        return {"success": False, "code": "provider_timeout",
+                "message": "Provider did not respond within 8 seconds."}
+    except httpx.HTTPError:
+        return {"success": False, "code": "provider_network_error",
+                "message": "Could not establish a secure connection to the provider."}
 
 
 @app.get("/v1/matches")
