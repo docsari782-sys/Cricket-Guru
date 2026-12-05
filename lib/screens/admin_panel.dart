@@ -523,6 +523,81 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     );
   }
 
+  Future<void> _showPushNotificationComposer() async {
+    if (_streamAdminToken.isEmpty) {
+      _showSnackBar('Connect to the server before sending notifications.', Colors.orange);
+      return;
+    }
+    final title = TextEditingController();
+    final body = TextEditingController();
+    bool busy = false;
+    String? resultText;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xFF1c222d),
+          title: const Text('Send Push Notification',
+              style: TextStyle(color: Colors.amber)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _streamField(title, 'Notification title (max 120)'),
+                const SizedBox(height: 10),
+                _streamField(body, 'Message (max 500)', maxLines: 4),
+                const SizedBox(height: 10),
+                const Text(
+                  'Delivery uses Firebase Cloud Messaging topic: cricfy_tv_all. '
+                  'Firebase Admin credentials must be configured on the server, '
+                  'and app installations must subscribe to this topic.',
+                  style: TextStyle(color: Colors.white54, fontSize: 11),
+                ),
+                if (resultText != null) ...[
+                  const SizedBox(height: 10),
+                  Text(resultText!, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Close'),
+            ),
+            ElevatedButton(
+              onPressed: busy ? null : () async {
+                if (title.text.trim().isEmpty || body.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Enter both title and message.');
+                  return;
+                }
+                setDialogState(() { busy = true; resultText = 'Sending through Firebase...'; });
+                try {
+                  final result = await StreamSourceService.sendPushNotification(
+                    adminToken: _streamAdminToken,
+                    title: title.text,
+                    body: body.text,
+                  );
+                  setDialogState(() => resultText =
+                      result['ok'] == true
+                          ? 'Firebase accepted the message. ID: ${result['message_id'] ?? '—'}'
+                          : 'Firebase did not confirm delivery.');
+                } catch (error) {
+                  setDialogState(() => resultText = 'Send failed: $error');
+                } finally {
+                  setDialogState(() => busy = false);
+                }
+              },
+              child: Text(busy ? 'Sending...' : 'Send'),
+            ),
+          ],
+        ),
+      ),
+    );
+    title.dispose();
+    body.dispose();
+  }
+
   String _formatEventTime(Object? value) {
     if (value == null) return '—';
     final parsed = DateTime.tryParse(value.toString());
@@ -2486,7 +2561,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
-                      onPressed: () => _showSnackBar("Push Notification Sent to All Users!", Colors.purpleAccent),
+                      onPressed: _showPushNotificationComposer,
                       icon: const Icon(Icons.notifications_active, color: Colors.white),
                       label: const Text('Send Push Notification'),
                       style: ElevatedButton.styleFrom(
