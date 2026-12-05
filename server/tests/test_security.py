@@ -67,6 +67,19 @@ class OwnerSecurityTests(unittest.TestCase):
         )
         self.assertFalse(status["blocked"])
 
+    def test_failure_counter_resets_when_shorter_lockout_expires(self):
+        now = 40000.0
+        with patch.object(security, "OWNER_FAILURE_WINDOW_SECONDS", 3600), patch.object(
+            security, "OWNER_LOCKOUT_SECONDS", 60
+        ):
+            for _ in range(security.OWNER_FAILURE_LIMIT):
+                security.record_owner_auth_failure("203.0.113.88", now=now)
+            next_attempt = security.record_owner_auth_failure(
+                "203.0.113.88", now=now + 61
+            )
+        self.assertFalse(next_attempt["blocked"])
+        self.assertEqual(next_attempt["attempts"], 1)
+
     def test_rate_limit_stores_hashed_client_key_not_raw_ip(self):
         security.record_owner_auth_failure("192.0.2.99", now=30000.0)
         with sqlite3.connect(self.db_path) as db:
