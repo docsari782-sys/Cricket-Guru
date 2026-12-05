@@ -87,6 +87,35 @@ class StreamSourceService {
     }
   }
 
+  static Future<void> reportAppHealthEvent({
+    required String eventType,
+    String errorCode = '',
+    String appVersion = '1.0.0+1',
+  }) async {
+    const allowed = {'app_start', 'flutter_fatal', 'platform_fatal'};
+    if (!allowed.contains(eventType)) return;
+    try {
+      final uri = _endpoint('/v1/app-health/events');
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+      try {
+        final request = await client.postUrl(uri).timeout(const Duration(seconds: 4));
+        request.headers.contentType = ContentType.json;
+        request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+        request.write(jsonEncode({
+          'event_type': eventType,
+          'error_code': errorCode,
+          'app_version': appVersion,
+        }));
+        final response = await request.close().timeout(const Duration(seconds: 5));
+        await response.drain<void>();
+      } finally {
+        client.close(force: true);
+      }
+    } catch (_) {
+      // Diagnostics must never interrupt app startup or playback.
+    }
+  }
+
   static Future<Map<String, dynamic>> fetchAppHealthSummary({
     required String adminToken,
     int hours = 24,
