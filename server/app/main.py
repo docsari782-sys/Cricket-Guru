@@ -36,6 +36,7 @@ from .telegram import (
     consume_admin_confirmation,
     record_admin_audit,
     recent_admin_audit,
+    send_telegram_message,
 )
 
 APP_STARTED = time.time()
@@ -118,6 +119,21 @@ def initialize_database() -> None:
         if "quality_urls" not in stream_columns:
             db.execute("ALTER TABLE stream_sources ADD COLUMN quality_urls TEXT NOT NULL DEFAULT '{}'")
         db.executescript("""
+        CREATE TABLE IF NOT EXISTS pre_match_readiness_alerts (
+          match_id TEXT NOT NULL,
+          scheduled_at TEXT NOT NULL,
+          ready_sources INTEGER NOT NULL DEFAULT 0,
+          missing_sources INTEGER NOT NULL DEFAULT 5,
+          alert_queued INTEGER NOT NULL DEFAULT 0,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          next_attempt_at TEXT NOT NULL,
+          sent_at TEXT,
+          last_error TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL,
+          PRIMARY KEY(match_id,scheduled_at)
+        );
+        CREATE INDEX IF NOT EXISTS idx_pre_match_alerts_pending
+          ON pre_match_readiness_alerts(sent_at,next_attempt_at);
         CREATE TABLE IF NOT EXISTS events (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           level TEXT NOT NULL,
@@ -220,6 +236,106 @@ async def verify_pending_matches() -> None:
             if reason != "verifier_not_configured":
                 record_event("WARNING", "match_verification_not_confirmed",
                              f'{row["id"]};reason={reason}')
+
+
+def monitor_pre_match_readiness(now: datetime | None = None) -> dict:
+    """Snapshot exact-match source readiness shortly before scheduled kickoff."""
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    window_end = now + timedelta(minutes=2)
+    window_start = now - timedelta(seconds=60)
+    with connect() as db:
+        matches = db.execute(
+            "SELECT id,title,scheduled_at FROM matches WHERE status='upcoming' AND scheduled_at IS NOT NULL"
+        ).fetchall()
+        examined = queued = 0
+        for match in matches:
+            try:
+                kickoff = datetime.fromisoformat(str(match["scheduled_at"]).replace("Z", "+00:00"))
+                if kickoff.tzinfo is None:
+                    kickoff = kickoff.replace(tzinfo=timezone.utc)
+                kickoff = kickoff.astimezone(timezone.utc)
+            except (TypeError, ValueError):
+                continue
+            if kickoff < window_start or kickoff > window_end:
+                continue
+            examined += 1
+            stamp = now.isoformat()
+            fresh_after = (now - timedelta(seconds=180)).isoformat()
+            ready = db.execute("""
+                SELECT COUNT(*) AS n FROM stream_sources
+                WHERE match_id=? AND approved=1 AND enabled=1 AND health='healthy'
+                  AND checked_at IS NOT NULL AND checked_at>=?
+            """, (match["id"], fresh_after)).fetchone()["n"]
+            missing = max(0, 5 - int(ready or 0))
+            db.execute("""
+                INSERT INTO pre_match_readiness_alerts
+                  (match_id,scheduled_at,ready_sources,missing_sources,alert_queued,
+                   attempts,next_attempt_at,created_at)
+                VALUES(?,?,?,?,0,0,?,?)
+                ON CONFLICT(match_id,scheduled_at) DO UPDATE SET
+                  ready_sources=excluded.ready_sources,missing_sources=excluded.missing_sources
+            """, (match["id"], kickoff.isoformat(), int(ready or 0), missing, stamp, stamp))
+            if missing:
+                cursor = db.execute("""
+                    UPDATE pre_match_readiness_alerts SET alert_queued=1
+                    WHERE match_id=? AND scheduled_at=? AND alert_queued=0
+                """, (match["id"], kickoff.isoformat()))
+                if cursor.rowcount:
+                    queued += 1
+                    db.execute(
+                        "INSERT INTO events(level,event,details,created_at) VALUES(?,?,?,?)",
+                        ("WARNING", "pre_match_source_readiness_below_target",
+                         f"match_id={match['id']};ready={int(ready or 0)}/5;missing={missing}", stamp),
+                    )
+        return {"matches_examined": examined, "alerts_queued": queued}
+
+
+def dispatch_pre_match_readiness_alerts(limit: int = 5) -> dict:
+    """Deliver readiness warnings with bounded retries; never include stream URLs."""
+    status = telegram_status()
+    if not status.get("configured") or not status.get("enabled"):
+        return {"sent": 0, "failed": 0, "waiting": 0, "delivery": "not_configured_or_disabled"}
+    stamp = utc_now()
+    with connect() as db:
+        rows = db.execute("""
+            SELECT match_id,scheduled_at,ready_sources,missing_sources,attempts
+            FROM pre_match_readiness_alerts
+            WHERE alert_queued=1 AND sent_at IS NULL AND next_attempt_at<=?
+            ORDER BY scheduled_at LIMIT ?
+        """, (stamp, min(max(limit, 1), 20))).fetchall()
+    sent = failed = 0
+    for row in rows:
+        message = (
+            "CRICFY TV — Pre-match source readiness warning\\n"
+            f"Match ID: {row['match_id']}\\n"
+            f"Kickoff (UTC): {row['scheduled_at']}\\n"
+            f"Ready approved sources: {row['ready_sources']}/5\\n"
+            f"Missing: {row['missing_sources']}\\n"
+            "Pending/unapproved candidates are excluded. Owner review and approval are required."
+        )
+        result = send_telegram_message(message)
+        if result.get("sent"):
+            with connect() as db:
+                db.execute("""
+                    UPDATE pre_match_readiness_alerts SET sent_at=?,last_error=''
+                    WHERE match_id=? AND scheduled_at=? AND sent_at IS NULL
+                """, (utc_now(), row["match_id"], row["scheduled_at"]))
+            sent += 1
+        else:
+            attempts = int(row["attempts"] or 0) + 1
+            delay = min(3600, 60 * (2 ** min(attempts - 1, 6)))
+            next_at = (datetime.now(timezone.utc) + timedelta(seconds=delay)).isoformat()
+            with connect() as db:
+                db.execute("""
+                    UPDATE pre_match_readiness_alerts
+                    SET attempts=?,next_attempt_at=?,last_error=?
+                    WHERE match_id=? AND scheduled_at=? AND sent_at IS NULL
+                """, (attempts, next_at, str(result.get("reason", "telegram_send_failed"))[:120],
+                      row["match_id"], row["scheduled_at"]))
+            failed += 1
+    return {"sent": sent, "failed": failed, "waiting": max(0, len(rows) - sent)}
 
 
 async def automation_cycle() -> None:
@@ -1249,6 +1365,12 @@ async def worker_loop() -> None:
                     except Exception:
                         logger.exception("Configured sports feed discovery failed")
                     await check_live_sources()
+                    readiness = monitor_pre_match_readiness()
+                    if readiness.get('matches_examined'):
+                        record_event(
+                            'INFO', 'pre_match_readiness_cycle',
+                            f"matches={readiness['matches_examined']};alerts={readiness['alerts_queued']}",
+                        )
                     await check_stream_reliability_alerts()
                     await check_channel_sources()
                     WORKER_STATE["cycle_count"] += 1
@@ -1261,6 +1383,10 @@ async def worker_loop() -> None:
                     WORKER_STATE["cycle_started_at"] = None
                 # Daily reporting is independent of the Automation Bot toggle, but still
                 # requires this server worker process to be running.
+                readiness_delivery = dispatch_pre_match_readiness_alerts()
+                if readiness_delivery.get('sent') or readiness_delivery.get('failed'):
+                    record_event('INFO', 'pre_match_readiness_telegram_delivery',
+                                 f"sent={readiness_delivery.get('sent', 0)};failed={readiness_delivery.get('failed', 0)}")
                 daily_report_queue = queue_daily_telegram_recovery_report()
                 daily_report_delivery = dispatch_pending_telegram_daily_reports()
                 if daily_report_queue.get("queued") or daily_report_delivery.get("telegram_daily_reports_sent"):
