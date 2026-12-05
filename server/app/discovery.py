@@ -116,8 +116,8 @@ def submit_discovered_source(
         match = db.execute(
             "SELECT id,status FROM matches WHERE id=?", (payload.match_id,)
         ).fetchone()
-        if match is None or match["status"] != "live":
-            raise HTTPException(409, "Candidate must belong to an existing live match")
+        if match is None or match["status"] not in {"upcoming", "live"}:
+            raise HTTPException(409, "Candidate must belong to an existing upcoming or live match")
         existing = db.execute(
             "SELECT discovery_id,status FROM discovered_stream_sources WHERE match_id=? AND url=?",
             (payload.match_id, payload.url),
@@ -253,8 +253,8 @@ def register_accepted_discovery_source(
                 "health": "pending", "viewer_eligible": False,
             }
         match = db.execute("SELECT status FROM matches WHERE id=?", (row["match_id"],)).fetchone()
-        if match is None or match["status"] != "live":
-            raise HTTPException(409, "The exact match is no longer live; source was not registered")
+        if match is None or match["status"] not in {"upcoming", "live"}:
+            raise HTTPException(409, "The exact match is no longer upcoming or live; source was not registered")
         source_id = "disc_" + row["discovery_id"][:32]
         stamp = now()
         db.execute("""
