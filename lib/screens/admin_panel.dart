@@ -634,6 +634,148 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     link.dispose();
   }
 
+  Future<void> _showMatchStatusAutomation() async {
+    if (_streamAdminToken.isEmpty) {
+      _showSnackBar('Connect to the server before configuring match status automation.', Colors.orange);
+      return;
+    }
+    bool busy = true;
+    bool enabled = false;
+    Map<String, dynamic> lastSync = {};
+    String? errorText;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          Future<void> load() async {
+            try {
+              final result = await StreamSourceService.fetchMatchStatusAutomation(
+                adminToken: _streamAdminToken,
+              );
+              if (!dialogContext.mounted) return;
+              setDialogState(() {
+                enabled = result['enabled'] == true;
+                lastSync = result['last_sync'] is Map
+                    ? Map<String, dynamic>.from(result['last_sync'] as Map)
+                    : <String, dynamic>{};
+                busy = false;
+                errorText = null;
+              });
+            } catch (error) {
+              if (!dialogContext.mounted) return;
+              setDialogState(() { busy = false; errorText = error.toString(); });
+            }
+          }
+          if (busy && lastSync.isEmpty && errorText == null) load();
+          final statusColor = lastSync['error'] == null
+              ? Colors.greenAccent : Colors.orangeAccent;
+          return AlertDialog(
+            backgroundColor: const Color(0xFF1c222d),
+            title: const Text('Automatic Match Status',
+                style: TextStyle(color: Colors.lightBlueAccent)),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  if (errorText != null)
+                    Text(errorText!, style: const TextStyle(color: Colors.redAccent)),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Uses the existing encrypted Trusted Live Score Provider. No separate provider endpoint or token is created.',
+                      style: TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildServerRow('Provider configuration',
+                      lastSync['enabled'] == false && enabled
+                          ? 'Check provider configuration' : 'Shared Live Score Provider',
+                      Colors.white70),
+                  _buildServerRow('Last attempt',
+                      (lastSync['last_attempt_at'] ?? 'Not yet run').toString(),
+                      Colors.white70),
+                  _buildServerRow('Matches checked / changed',
+                      '${lastSync['checked'] ?? 0} / ${lastSync['changed'] ?? 0}',
+                      Colors.white70),
+                  _buildServerRow('Rejected',
+                      (lastSync['rejected'] ?? 0).toString(),
+                      (lastSync['rejected'] ?? 0) == 0
+                          ? Colors.greenAccent : Colors.orangeAccent),
+                  if (lastSync['error'] != null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text('Latest issue: ${lastSync['error']}',
+                          style: const TextStyle(color: Colors.orangeAccent, fontSize: 11)),
+                    ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Enable automatic match status',
+                        style: TextStyle(color: Colors.white)),
+                    subtitle: const Text(
+                      'Only exact-match trusted provider signals can change Upcoming → Live or Live → Finished.',
+                      style: TextStyle(color: Colors.white54, fontSize: 11)),
+                    value: enabled,
+                    activeColor: Colors.lightBlueAccent,
+                    onChanged: busy ? null : (value) =>
+                        setDialogState(() => enabled = value),
+                  ),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Finished status requires a provider-supplied timezone-aware finished_at. This switch does not approve or publish stream sources.',
+                      style: TextStyle(color: Colors.white54, fontSize: 11),
+                    ),
+                  ),
+                ]),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: busy ? null : () {
+                  setDialogState(() { busy = true; errorText = null; });
+                  load();
+                },
+                child: const Text('Refresh'),
+              ),
+              TextButton(
+                onPressed: busy ? null : () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: busy ? null : () async {
+                  setDialogState(() { busy = true; errorText = null; });
+                  try {
+                    final result = await StreamSourceService.updateMatchStatusAutomation(
+                      adminToken: _streamAdminToken,
+                      enabled: enabled,
+                    );
+                    if (!dialogContext.mounted) return;
+                    Navigator.pop(dialogContext);
+                    if (mounted) {
+                      _showSnackBar(
+                        result['enabled'] == true
+                            ? 'Automatic Match Status enabled.'
+                            : 'Automatic Match Status disabled.',
+                        Colors.green,
+                      );
+                    }
+                  } catch (error) {
+                    if (!dialogContext.mounted) return;
+                    setDialogState(() { busy = false; errorText = error.toString(); });
+                  }
+                },
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.lightBlueAccent),
+                child: Text(busy ? 'Working...' : 'Save',
+                    style: const TextStyle(color: Colors.black)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _showLiveScoreProviderEditor() async {
     if (_streamAdminToken.isEmpty) {
       _showSnackBar('Connect to the server before configuring the score provider.', Colors.orange);
@@ -3776,6 +3918,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       icon: const Icon(Icons.scoreboard, color: Colors.lightGreenAccent),
                       label: const Text('Live Score Provider Configuration',
                         style: TextStyle(color: Colors.lightGreenAccent)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _showMatchStatusAutomation,
+                      icon: const Icon(Icons.sync_alt, color: Colors.lightBlueAccent),
+                      label: const Text('Automatic Match Status Control',
+                          style: TextStyle(color: Colors.lightBlueAccent)),
                     ),
                   ),
                   const SizedBox(height: 8),
