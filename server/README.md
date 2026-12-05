@@ -813,3 +813,26 @@ The feed list API exposes only bounded diagnostic fields and never includes addi
 The Owner-only endpoint `GET /v1/matches/{match_id}/source-readiness?target=5` reports readiness for one exact match. The default target is five (bounded to 1–10). A source counts only when it is approved, enabled, marked healthy, and has a server health probe no older than 180 seconds. The response reports the ready count, missing count, source IDs, and pending/accepted discovery candidates separately. Pending candidates never count toward playback readiness and never become viewer-eligible through this report.
 
 The Flutter Discovered Sports Sources review screen includes an exact Match ID readiness check. This is a readiness report, not an internet crawler or an automatic source approval mechanism. Discovery candidates still enter the existing Owner review process; registration remains unapproved until the separate health and Owner approval steps are completed. A five-source target is a goal, not a guarantee: if fewer than five eligible sources exist, the API reports the deficit rather than promoting unsafe or unreviewed URLs.
+
+
+### Automated pre-match five-source readiness monitor
+
+When the Automation Bot is enabled and Maintenance Mode is off, the always-on
+server worker checks upcoming matches whose scheduled kickoff is within two
+minutes (with a short grace window for delayed worker cycles). It counts only
+sources attached to that exact match that are approved, enabled, healthy, and
+have a health probe no older than 180 seconds. The target is five.
+
+If fewer than five qualify, the worker records a readiness event and queues one
+deduplicated Telegram warning per match kickoff. Telegram delivery uses bounded
+exponential retry; the message contains the exact Match ID, UTC kickoff, ready
+count, and deficit, but never stream URLs. The warning does not approve, register,
+or switch any source.
+
+This monitor is a last-minute readiness warning, not a guarantee that five
+sources will be available. Existing configured discovery feeds only accept
+candidates for matches already marked live, so this pre-match monitor does not
+pretend it can discover or approve new sources before kickoff. Feed discovery,
+candidate review, registration, health verification, and explicit Owner approval
+remain separate steps. Production alerts require an always-on deployed server
+and configured Telegram credentials.
