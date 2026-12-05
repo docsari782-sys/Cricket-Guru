@@ -50,7 +50,7 @@ class DatabaseIndexTests(unittest.TestCase):
         plan = self._plan(
             "SELECT match_id FROM pre_match_readiness_alerts "
             "WHERE alert_queued=1 AND sent_at IS NULL AND next_attempt_at<=? "
-            "ORDER BY next_attempt_at,scheduled_at LIMIT 5",
+            "ORDER BY scheduled_at LIMIT 5",
             ("2099-01-01T00:00:00+00:00",),
         )
         self.assertIn("idx_pre_match_alerts_due", plan)
