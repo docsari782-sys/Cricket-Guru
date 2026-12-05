@@ -906,6 +906,18 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           const SizedBox(height: 8),
           _buildServerRow('Worker Process', status == null ? '—' : (running ? 'Running' : 'Stopped'),
               running ? Colors.greenAccent : Colors.redAccent),
+          _buildServerRow('Worker Health',
+              (status?['worker_health'] is Map ? status!['worker_health']['health'] : 'unknown').toString(),
+              status?['worker_health'] is Map && status!['worker_health']['health'] == 'healthy'
+                  ? Colors.greenAccent : Colors.orangeAccent),
+          _buildServerRow('Heartbeat Age',
+              status?['worker_health'] is Map
+                  ? '${status!['worker_health']['heartbeat_age_seconds'] ?? '—'}s'
+                  : '—', Colors.white70),
+          _buildServerRow('Automatic Worker Restarts',
+              status?['worker_health'] is Map
+                  ? (status!['worker_health']['restart_count'] ?? 0).toString()
+                  : '0', Colors.white70),
           _buildServerRow('Completed Cycles', cycleCount.toString(), Colors.white70),
           _buildServerRow('Cycle Interval', '${interval}s', Colors.white70),
           _buildServerRow('Current / Last Cycle Started',
