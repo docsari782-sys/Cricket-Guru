@@ -383,6 +383,40 @@ def revoke_developer_access(
     return {"ok": True, "enabled": False, "revoked": True, "session_id": row["session_id"]}
 
 
+def authenticate_ai_developer_session(authorization: str | None) -> dict:
+    """Authenticate a live AI session without probing individual tool scopes."""
+    if emergency_lock_status():
+        raise HTTPException(status_code=423, detail="Emergency Lock blocks AI Developer access")
+    if not isinstance(authorization, str) or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="AI Developer bearer credential required")
+    supplied = authorization[7:].strip()
+    if not supplied or len(supplied) > 256:
+        raise HTTPException(status_code=401, detail="AI Developer session required")
+    digest = hashlib.sha256(supplied.encode("utf-8")).hexdigest()
+    import json
+    with _db() as db:
+        row = db.execute(
+            "SELECT session_id,scopes_json,expires_at,status FROM ai_developer_sessions WHERE token_hash=?",
+            (digest,),
+        ).fetchone()
+        if not row or row["status"] != "active":
+            raise HTTPException(status_code=401, detail="AI Developer session is not active")
+        if float(row["expires_at"]) <= time.time():
+            db.execute(
+                "UPDATE ai_developer_sessions SET status='expired' WHERE session_id=? AND status='active'",
+                (row["session_id"],),
+            )
+            _audit(db, row["session_id"], "expired")
+            raise HTTPException(status_code=401, detail="AI Developer session has expired")
+        scopes = json.loads(row["scopes_json"])
+        db.execute(
+            "UPDATE ai_developer_sessions SET last_used_at=? WHERE session_id=?",
+            (time.time(), row["session_id"]),
+        )
+        _audit(db, row["session_id"], "session_authenticated")
+    return {"session_id": row["session_id"], "scopes": scopes}
+
+
 def require_ai_developer_scope(
     authorization: str | None,
     required_scope: str,
@@ -808,22 +842,9 @@ async def ai_developer_mcp_runtime(request: Request):
     if not isinstance(request, Request):
         raise HTTPException(status_code=400, detail="Invalid MCP request")
     authorization = request.headers.get("authorization")
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="AI Developer bearer credential required")
-    # MCP initialize and every subsequent tool request require a live AI session.
-    session = None
-    auth_errors = []
-    for candidate_scope in ("diagnostics_read", "change_proposals", "repository_review"):
-        try:
-            session = require_ai_developer_scope(authorization, candidate_scope)
-            break
-        except HTTPException as scope_error:
-            if scope_error.status_code == 403:
-                auth_errors.append(scope_error)
-                continue
-            raise
-    if session is None:
-        raise auth_errors[-1] if auth_errors else HTTPException(status_code=401, detail="AI Developer session required")
+    # Authenticate the session once. Tool-specific permissions are checked only
+    # when a tool is called, avoiding false scope_denied audit events.
+    session = authenticate_ai_developer_session(authorization)
 
     try:
         raw_body = await request.body()
