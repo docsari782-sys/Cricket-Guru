@@ -24,6 +24,7 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
             db.executescript("""
                 CREATE TABLE matches (
                     id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL DEFAULT '',
                     status TEXT NOT NULL
                 );
                 CREATE TABLE stream_sources (
@@ -44,9 +45,10 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
                 );
             """)
             db.executemany(
-                "INSERT INTO matches(id,status) VALUES(?,?)",
-                [("match-A", "live"), ("match-B", "live")],
+                "INSERT INTO matches(id,title,status) VALUES(?,?,?)",
+                [("match-A", "Match A", "live"), ("match-B", "Match B", "live")],
             )
+            streams.ensure_feedback_schema(db)
             checked = datetime.now(timezone.utc).isoformat()
             sources = [
                 ("match-A", "primary", "Primary", "https://primary.example/live.m3u8", 1, 1, 1, "healthy", checked, "{}", 0, None, checked),
@@ -96,16 +98,24 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
     def test_exact_match_feedback_changes_only_that_match_failover_order(self):
         # Primary is the source that failed. The good backup receives five
         # positive events; the weak backup receives five failure events.
-        for event in ("started", "started", "started", "started", "recovered"):
-            streams.playback_feedback(
-                "match-A", "backup-good",
-                streams.PlaybackFeedbackInput(event=event),
-            )
-        for event in ("failed", "failed", "failed", "stalled", "stalled"):
-            streams.playback_feedback(
-                "match-A", "backup-weak",
-                streams.PlaybackFeedbackInput(event=event),
-            )
+        # Insert distinct timestamps directly: the public feedback endpoint
+        # intentionally rate-limits repeated events from one source.
+        now = datetime.now(timezone.utc)
+        with streams.db_connect() as db:
+            good_events = ("started", "started", "started", "started", "recovered")
+            weak_events = ("failed", "failed", "failed", "stalled", "stalled")
+            for index, event in enumerate(good_events):
+                stamp = (now - __import__("datetime").timedelta(seconds=10 + index * 6)).isoformat()
+                db.execute(
+                    "INSERT INTO playback_feedback(match_id,source_id,event,created_at) VALUES(?,?,?,?)",
+                    ("match-A", "backup-good", event, stamp),
+                )
+            for index, event in enumerate(weak_events):
+                stamp = (now - __import__("datetime").timedelta(seconds=10 + index * 6)).isoformat()
+                db.execute(
+                    "INSERT INTO playback_feedback(match_id,source_id,event,created_at) VALUES(?,?,?,?)",
+                    ("match-A", "backup-weak", event, stamp),
+                )
 
         response_a = streams.viewer_streams("match-A")
         ids_a = [item["source_id"] for item in response_a["sources"]]
