@@ -28,6 +28,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isLoadingMoreMatches = false;
   bool _hasMoreMatches = true;
   int _matchOffset = 0;
+  int _catalogueRequestGeneration = 0;
   static const int _matchPageSize = 40;
   String? _matchLoadError;
   String? _loadMoreError;
@@ -108,8 +109,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadMatches() async {
     if (_isLoadingMatches) return;
+    final generation = ++_catalogueRequestGeneration;
     setState(() {
       _isLoadingMatches = true;
+      _isLoadingMoreMatches = false;
       _matchLoadError = null;
       _loadMoreError = null;
       _matchOffset = 0;
@@ -120,7 +123,7 @@ class _HomeScreenState extends State<HomeScreen> {
         limit: _matchPageSize, offset: 0);
       final records = page['matches'] as List<Map<String, dynamic>>;
       final loaded = records.map(_matchFromServer).toList(growable: false);
-      if (!mounted) return;
+      if (!mounted || generation != _catalogueRequestGeneration) return;
       setState(() {
         matches
           ..clear()
@@ -131,7 +134,7 @@ class _HomeScreenState extends State<HomeScreen> {
       });
       _checkForShortPage();
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || generation != _catalogueRequestGeneration) return;
       setState(() {
         _isLoadingMatches = false;
         _matchLoadError = error.toString().replaceFirst('Exception: ', '');
@@ -141,6 +144,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadMoreMatches() async {
     if (_isLoadingMatches || _isLoadingMoreMatches || !_hasMoreMatches) return;
+    final generation = _catalogueRequestGeneration;
     setState(() {
       _isLoadingMoreMatches = true;
       _loadMoreError = null;
@@ -150,7 +154,7 @@ class _HomeScreenState extends State<HomeScreen> {
         limit: _matchPageSize, offset: _matchOffset);
       final records = page['matches'] as List<Map<String, dynamic>>;
       final loaded = records.map(_matchFromServer).toList(growable: false);
-      if (!mounted) return;
+      if (!mounted || generation != _catalogueRequestGeneration) return;
       final existingIds = matches.map((match) => match.id).toSet();
       final unique = loaded.where((match) => existingIds.add(match.id)).toList();
       setState(() {
@@ -161,7 +165,7 @@ class _HomeScreenState extends State<HomeScreen> {
       });
       _checkForShortPage();
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || generation != _catalogueRequestGeneration) return;
       setState(() {
         _isLoadingMoreMatches = false;
         _loadMoreError = error.toString().replaceFirst('Exception: ', '');
