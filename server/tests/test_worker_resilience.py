@@ -1,5 +1,6 @@
 """Tests for resilient background worker phase execution."""
 import copy
+import sqlite3
 import unittest
 from unittest.mock import patch
 
@@ -53,12 +54,56 @@ class WorkerPhaseResilienceTests(unittest.IsolatedAsyncioTestCase):
         async def succeed():
             return {"ok": True}
 
-        result = await main.run_worker_phase_resilient(
-            "retry_phase", succeed(), {}
-        )
+        with patch.object(main, "record_event") as record_event:
+            result = await main.run_worker_phase_resilient(
+                "retry_phase", succeed(), {}
+            )
 
         self.assertEqual(result, {"ok": True})
         self.assertNotIn("retry_phase", main.WORKER_STATE["phase_errors"])
+        record_event.assert_called_once_with(
+            "INFO",
+            "worker_phase_recovered",
+            "phase=retry_phase;previous_error=RuntimeError",
+        )
+
+    def test_unresolved_phase_errors_restore_from_persistent_event_log(self):
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        db.execute(
+            "CREATE TABLE events (id INTEGER PRIMARY KEY, event TEXT, details TEXT)"
+        )
+        db.executemany(
+            "INSERT INTO events(event,details) VALUES(?,?)",
+            [
+                ("worker_phase_failed", "phase=channel_health;error=TimeoutError"),
+                ("worker_phase_recovered", "phase=channel_health;previous_error=TimeoutError"),
+                ("worker_phase_failed", "phase=telegram_poll;error=ConnectionError"),
+                ("worker_phase_failed", "phase=telegram_poll;error=OSError"),
+            ],
+        )
+
+        with patch.object(main, "connect", return_value=db):
+            restored = main.restore_worker_phase_errors()
+
+        self.assertEqual(restored, {"telegram_poll": "OSError"})
+        self.assertEqual(main.WORKER_STATE["last_error"], "phase_error")
+        db.close()
+
+    def test_empty_persistent_history_clears_stale_process_errors(self):
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        db.execute(
+            "CREATE TABLE events (id INTEGER PRIMARY KEY, event TEXT, details TEXT)"
+        )
+        main.WORKER_STATE["phase_errors"] = {"old_phase": "RuntimeError"}
+
+        with patch.object(main, "connect", return_value=db):
+            restored = main.restore_worker_phase_errors()
+
+        self.assertEqual(restored, {})
+        self.assertEqual(main.WORKER_STATE["phase_errors"], {})
+        db.close()
 
     def test_phase_error_keeps_worker_health_degraded(self):
         main.WORKER_STATE["running"] = True
