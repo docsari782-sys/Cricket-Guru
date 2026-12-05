@@ -46,6 +46,7 @@ workflows:
           permissions = [
               '    <uses-permission android:name="android.permission.INTERNET" />',
               '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
+              '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
           ]
           missing = [p for p in permissions if p.split('"')[1] not in content]
           if missing:
@@ -55,6 +56,36 @@ workflows:
               content = content[:match.end()] + "\n" + "\n".join(missing) + content[match.end():]
               manifest.write_text(content)
           PY
+      - name: Configure Firebase Android app when Codemagic config is supplied
+        script: |
+          set -e
+          if [ -n "${CRICFY_GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
+            mkdir -p android/app
+            printf '%s' "$CRICFY_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
+            python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          settings = next((p for p in (Path("android/settings.gradle.kts"), Path("android/settings.gradle")) if p.exists()), None)
+          app_gradle = next((p for p in (Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")) if p.exists()), None)
+          if settings is None or app_gradle is None:
+              raise SystemExit("Generated Android Gradle files were not found")
+          for path, plugin_line in (
+              (settings, '    id("com.google.gms.google-services") version "4.4.2" apply false'),
+              (app_gradle, '    id("com.google.gms.google-services")'),
+          ):
+              source = path.read_text()
+              if "com.google.gms.google-services" not in source:
+                  match = re.search(r"plugins\\s*\\{", source)
+                  if not match:
+                      raise SystemExit("No plugins block found in " + str(path))
+                  source = source[:match.end()] + "\\n" + plugin_line + source[match.end():]
+                  path.write_text(source)
+          print("Firebase Google Services Gradle plugin configured.")
+          PY
+          else
+            echo "Firebase Android config not supplied; app will run without FCM registration."
+          fi
       - name: Install Flutter dependencies
         script: flutter pub get
       - name: Set better_player_enhanced compile SDK to 36
