@@ -6,7 +6,6 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import '../models/match_model.dart';
 import '../services/stream_source_service.dart';
 import '../services/channel_service.dart';
-import 'admin_login_screen.dart';
 
 class PlayerScreen extends StatefulWidget {
   final MatchModel match;
@@ -1225,29 +1224,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                         ),
                     ],
                   ),
-          ),
-          const SizedBox(height: 20),
-          Container(
-            margin: const EdgeInsets.symmetric(horizontal: 15),
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const AdminLoginScreen(),
-                ),
-              ),
-              icon: const Icon(Icons.admin_panel_settings, color: Colors.black),
-              label: const Text(
-                'Open Admin Dashboard',
-                style:
-                    TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.amber,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-              ),
-            ),
           ),
         ],
       ),
