@@ -1,0 +1,263 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+
+/// Owner view for the no-cost AI configuration and temporary developer access.
+class AiZeroCostControlScreen extends StatefulWidget {
+  final String ownerToken;
+  const AiZeroCostControlScreen({super.key, required this.ownerToken});
+
+  @override
+  State<AiZeroCostControlScreen> createState() => _AiZeroCostControlScreenState();
+}
+
+class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
+  static const String _baseUrl = String.fromEnvironment(
+    'CRICFY_API_BASE_URL',
+    defaultValue: '',
+  );
+  Map<String, dynamic>? _aiStatus;
+  Map<String, dynamic>? _developerStatus;
+  bool _busy = false;
+  String? _error;
+
+  Uri _uri(String path) {
+    if (_baseUrl.isEmpty) {
+      throw Exception('CRICFY_API_BASE_URL is not configured in this app build.');
+    }
+    final base = Uri.tryParse(_baseUrl);
+    if (base == null || !base.hasAuthority ||
+        (base.scheme != 'https' && base.scheme != 'http')) {
+      throw Exception('Invalid server API URL.');
+    }
+    return base.replace(
+      path: '${base.path.replaceFirst(RegExp(r'/+$'), '')}$path',
+    );
+  }
+
+  Future<Map<String, dynamic>> _request(String path, {String method = 'GET', Map<String, dynamic>? body}) async {
+    if (widget.ownerToken.trim().isEmpty) throw Exception('Owner/Admin token is required.');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    try {
+      final uri = _uri(path);
+      final request = method == 'POST'
+          ? await client.postUrl(uri).timeout(const Duration(seconds: 8))
+          : await client.getUrl(uri).timeout(const Duration(seconds: 8));
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${widget.ownerToken.trim()}');
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      if (body != null) {
+        request.headers.contentType = ContentType.json;
+        request.write(jsonEncode(body));
+      }
+      final response = await request.close().timeout(const Duration(seconds: 15));
+      final raw = await response.transform(utf8.decoder).join();
+      final decoded = raw.isEmpty ? <String, dynamic>{} : jsonDecode(raw);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final detail = decoded is Map ? decoded['detail'] : null;
+        throw Exception(detail ?? 'Server request failed (${response.statusCode}).');
+      }
+      if (decoded is! Map<String, dynamic>) throw const FormatException('Invalid server response.');
+      return decoded;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    if (_busy) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      final results = await Future.wait([
+        _request('/v1/ai/status'),
+        _request('/v1/ai/developer-access/status'),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _aiStatus = results[0];
+        _developerStatus = results[1];
+      });
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _revoke() async {
+    if (_busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Revoke AI Developer access?'),
+        content: const Text('The active temporary AI Developer session will be revoked immediately.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('Revoke')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      await _request('/v1/ai/developer-access/revoke',
+          method: 'POST', body: {'reason': 'Owner revoked from Admin Panel'});
+      await _refreshAfterAction();
+      if (mounted) _message('AI Developer access revoked.');
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _refreshAfterAction() async {
+    final results = await Future.wait([
+      _request('/v1/ai/status'),
+      _request('/v1/ai/developer-access/status'),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _aiStatus = results[0];
+      _developerStatus = results[1];
+    });
+  }
+
+  void _message(String value) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
+  }
+
+  String _date(Object? value) {
+    if (value == null) return '—';
+    final seconds = value is num ? value.toDouble() : double.tryParse(value.toString());
+    if (seconds == null) return value.toString();
+    return DateTime.fromMillisecondsSinceEpoch((seconds * 1000).round()).toLocal().toString().split('.').first;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final paidEnabled = _aiStatus?['paid_api_enabled'] == true;
+    final accessEnabled = _developerStatus?['enabled'] == true;
+    final session = _developerStatus?['session'];
+    return Scaffold(
+      backgroundColor: const Color(0xFF0a0d14),
+      appBar: AppBar(
+        title: const Text('CRICFY AI • Zero-Cost Control'),
+        backgroundColor: const Color(0xFF1c222d),
+        actions: [IconButton(onPressed: _busy ? null : _refresh, icon: const Icon(Icons.refresh))],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          _panel(
+            'Paid AI API',
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _statusLine('Operating mode', (_aiStatus?['billing_mode'] ?? 'Not connected').toString(),
+                  paidEnabled ? Colors.orangeAccent : Colors.greenAccent),
+              _statusLine('Paid API calls', paidEnabled ? 'ENABLED' : 'OFF', paidEnabled ? Colors.orangeAccent : Colors.greenAccent),
+              const SizedBox(height: 8),
+              const Text(
+                'Zero-Cost Mode-এ Paid API কল বন্ধ থাকে। শুধু API key থাকা মানেই বিল হবে না; server-এ Owner-এর আলাদা opt-in প্রয়োজন।',
+                style: TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 12),
+          _panel(
+            'Temporary AI Developer Access',
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _statusLine('Access', accessEnabled ? 'ACTIVE' : 'OFF',
+                  accessEnabled ? Colors.orangeAccent : Colors.greenAccent),
+              if (session is Map) ...[
+                _statusLine('Scopes', ((session['scopes'] as List?) ?? const []).join(', '), Colors.white70),
+                _statusLine('Expires', _date(session['expires_at']), Colors.white70),
+              ],
+              const SizedBox(height: 8),
+              const Text(
+                'এই Zero-Cost ধাপে নতুন AI session চালু করা হচ্ছে না। কোনো Runtime/connector যুক্ত না থাকায় Access OFF রাখুন। বিদ্যমান session থাকলে এখান থেকে revoke করা যাবে।',
+                style: TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+              if (accessEnabled) ...[
+                const SizedBox(height: 10),
+                SizedBox(width: double.infinity, child: OutlinedButton.icon(
+                  onPressed: _busy ? null : _revoke,
+                  icon: const Icon(Icons.lock, color: Colors.redAccent),
+                  label: const Text('Revoke AI Developer Access', style: TextStyle(color: Colors.redAccent)),
+                )),
+              ],
+            ]),
+          ),
+          const SizedBox(height: 12),
+          _panel(
+            'Safety Rules',
+            const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _bullet('No paid API calls by default'),
+              _bullet('No automatic recharge or paid service activation'),
+              _bullet('Temporary access remains Owner-controlled'),
+              _bullet('Changes remain proposals until Owner approval'),
+              _bullet('Emergency Lock blocks AI Developer access'),
+            ]),
+          ),
+          if (_error != null) Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(_error!, style: const TextStyle(color: Colors.redAccent)),
+          ),
+          if (_busy) const Padding(
+            padding: EdgeInsets.all(16),
+            child: Center(child: CircularProgressIndicator(color: Colors.amber)),
+          ),
+          if (_aiStatus == null && _developerStatus == null && !_busy)
+            const Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: Text('Server status is unavailable. Check API URL, deployment, and Owner token.',
+                  style: TextStyle(color: Colors.white54)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _panel(String title, Widget child) => Container(
+    margin: const EdgeInsets.only(bottom: 2),
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: const Color(0xFF1c222d),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: Colors.white12),
+    ),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(title, style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 12),
+      child,
+    ]),
+  );
+
+  Widget _statusLine(String label, String value, Color color) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(children: [
+      Expanded(child: Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12))),
+      Flexible(child: Text(value, textAlign: TextAlign.end,
+          style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 12))),
+    ]),
+  );
+}
+
+class _bullet extends StatelessWidget {
+  final String text;
+  const _bullet(this.text);
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Icon(Icons.check_circle_outline, color: Colors.greenAccent, size: 16),
+      const SizedBox(width: 8),
+      Expanded(child: Text(text, style: const TextStyle(color: Colors.white70, fontSize: 12))),
+    ]),
+  );
+}
