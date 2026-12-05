@@ -156,3 +156,74 @@ class SourceHealthProbeLockTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await asyncio.gather(first, second), ["worker", "manual"])
         self.assertEqual(peak_active, 1)
         self.assertEqual(set(completed), {"worker", "manual"})
+
+
+class DistributedSourceHealthProbeLockTests(unittest.IsolatedAsyncioTestCase):
+    async def test_configured_redis_lock_wraps_health_check(self):
+        from unittest.mock import AsyncMock, patch
+
+        class FakeLock:
+            def __init__(self):
+                self.acquired = False
+                self.released = False
+
+            async def acquire(self):
+                self.acquired = True
+                return True
+
+            async def extend(self, additional_time, replace_ttl=False):
+                return self.acquired
+
+            async def release(self):
+                self.released = True
+                self.acquired = False
+
+        class FakeRedis:
+            def __init__(self):
+                self.lock_instance = FakeLock()
+                self.closed = False
+
+            def lock(self, name, timeout, blocking_timeout):
+                self.lock_args = (name, timeout, blocking_timeout)
+                return self.lock_instance
+
+            async def aclose(self):
+                self.closed = True
+
+        fake_redis = FakeRedis()
+        calls = []
+
+        async def operation():
+            calls.append("ran")
+            return "ok"
+
+        with patch.dict(os.environ, {"CRICFY_REDIS_URL": "redis://localhost:6379/0"}):
+            with patch("redis.asyncio.Redis.from_url", return_value=fake_redis) as factory:
+                result = await streams.run_exclusive_source_health_check(operation)
+
+        self.assertEqual(result, "ok")
+        self.assertEqual(calls, ["ran"])
+        self.assertTrue(fake_redis.lock_instance.acquired is False)
+        self.assertTrue(fake_redis.lock_instance.released)
+        self.assertTrue(fake_redis.closed)
+        self.assertEqual(
+            fake_redis.lock_args,
+            ("cricfy:locks:stream-health-probe", 90, 120),
+        )
+        factory.assert_called_once()
+
+    async def test_redis_error_fails_closed_without_local_fallback(self):
+        from unittest.mock import patch
+
+        calls = []
+
+        async def operation():
+            calls.append("ran")
+            return "unsafe-local-fallback"
+
+        with patch.dict(os.environ, {"CRICFY_REDIS_URL": "redis://unavailable:6379/0"}):
+            with patch("redis.asyncio.Redis.from_url", side_effect=OSError("unavailable")):
+                with self.assertRaises(OSError):
+                    await streams.run_exclusive_source_health_check(operation)
+
+        self.assertEqual(calls, [])
