@@ -212,6 +212,107 @@ class ApprovalTests(unittest.TestCase):
                 "Bearer owner-approval-secret")
         self.assertEqual(rejected.exception.status_code, 409)
 
+
+    def _create_match_for_ai_action(self):
+        with approvals._db() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS matches(
+                id TEXT PRIMARY KEY,title TEXT,status TEXT,scheduled_at TEXT,finished_at TEXT,
+                status_verified INTEGER DEFAULT 0,verification_source TEXT DEFAULT '',
+                verified_at TEXT,updated_at TEXT)""")
+            db.execute(
+                "INSERT OR REPLACE INTO matches(id,title,status,scheduled_at,finished_at,status_verified,verification_source,verified_at,updated_at) "
+                "VALUES('match-A','Team A vs Team B','upcoming','2026-12-05T10:00:00+06:00',NULL,0,'',NULL,'2026-12-01T00:00:00+00:00')"
+            )
+
+    def test_match_status_change_requires_owner_confirmation_and_compare_and_set(self):
+        self._create_match_for_ai_action()
+        proposal = approvals.propose_action(
+            approvals.ActionProposal(action="match_status_set", match_id="match-A",
+                                     target_value="live", reason="Owner confirms match is live"),
+            "Bearer owner-approval-secret")
+        with approvals._db() as db:
+            self.assertEqual(db.execute("SELECT status FROM matches WHERE id='match-A'").fetchone()[0], "upcoming")
+        result = approvals.approve_action(
+            proposal["action_id"], approvals.ActionApproval(confirmation=proposal["confirmation"]),
+            "Bearer owner-approval-secret")
+        self.assertEqual(result["status"], "executed")
+        with approvals._db() as db:
+            self.assertEqual(db.execute("SELECT status FROM matches WHERE id='match-A'").fetchone()[0], "live")
+
+    def test_match_status_rejects_stale_state_and_schedule_requires_timezone(self):
+        self._create_match_for_ai_action()
+        proposal = approvals.propose_action(
+            approvals.ActionProposal(action="match_status_set", match_id="match-A",
+                                     target_value="live", reason="Owner confirms match is live"),
+            "Bearer owner-approval-secret")
+        with approvals._db() as db:
+            db.execute("UPDATE matches SET status='finished' WHERE id='match-A'")
+        with self.assertRaises(HTTPException) as stale:
+            approvals.approve_action(
+                proposal["action_id"], approvals.ActionApproval(confirmation=proposal["confirmation"]),
+                "Bearer owner-approval-secret")
+        self.assertEqual(stale.exception.status_code, 409)
+        with self.assertRaises(HTTPException) as naive:
+            approvals.propose_action(
+                approvals.ActionProposal(action="match_schedule_set", match_id="match-A",
+                                         target_value="2026-12-05T12:00:00",
+                                         reason="Set exact match kickoff time"),
+                "Bearer owner-approval-secret")
+        self.assertEqual(naive.exception.status_code, 422)
+
+    def test_match_schedule_change_uses_exact_match_and_owner_confirmation(self):
+        self._create_match_for_ai_action()
+        proposal = approvals.propose_action(
+            approvals.ActionProposal(action="match_schedule_set", match_id="match-A",
+                                     target_value="2026-12-05T12:30:00+06:00",
+                                     reason="Owner supplied the revised kickoff time"),
+            "Bearer owner-approval-secret")
+        result = approvals.approve_action(
+            proposal["action_id"], approvals.ActionApproval(confirmation=proposal["confirmation"]),
+            "Bearer owner-approval-secret")
+        self.assertEqual(result["status"], "executed")
+        with approvals._db() as db:
+            self.assertEqual(db.execute("SELECT scheduled_at FROM matches WHERE id='match-A'").fetchone()[0],
+                             "2026-12-05T12:30:00+06:00")
+
+    def test_discovery_accept_and_register_keep_source_unapproved(self):
+        self._create_match_for_ai_action()
+        from app import discovery
+        discovery.ensure_schema()
+        discovery_id = "a" * 32
+        with approvals._db() as db:
+            db.execute(
+                "INSERT INTO discovered_stream_sources(discovery_id,match_id,label,url,status,submitted_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (discovery_id, "match-A", "Reviewed candidate", "https://example.org/live.m3u8",
+                 "pending", "2026-12-05T00:00:00+00:00"))
+            db.execute("""CREATE TABLE IF NOT EXISTS stream_sources(
+                match_id TEXT,source_id TEXT,label TEXT,url TEXT,priority INTEGER,approved INTEGER,
+                enabled INTEGER,health TEXT,consecutive_failures INTEGER,updated_at TEXT,quality_urls TEXT,
+                PRIMARY KEY(match_id,source_id))""")
+        review = approvals.propose_action(
+            approvals.ActionProposal(action="discovery_accept", discovery_id=discovery_id,
+                                     reason="Owner reviewed candidate for this match"),
+            "Bearer owner-approval-secret")
+        approvals.approve_action(
+            review["action_id"], approvals.ActionApproval(confirmation=review["confirmation"]),
+            "Bearer owner-approval-secret")
+        register = approvals.propose_action(
+            approvals.ActionProposal(action="discovery_register", discovery_id=discovery_id,
+                                     reason="Owner requests registration for later source review"),
+            "Bearer owner-approval-secret")
+        approvals.approve_action(
+            register["action_id"], approvals.ActionApproval(confirmation=register["confirmation"]),
+            "Bearer owner-approval-secret")
+        with approvals._db() as db:
+            source = db.execute("SELECT approved,health FROM stream_sources WHERE match_id='match-A'").fetchone()
+            candidate = db.execute(
+                "SELECT status,registered_source_id FROM discovered_stream_sources WHERE discovery_id=?",
+                (discovery_id,)).fetchone()
+        self.assertEqual(tuple(source), (0, "pending"))
+        self.assertEqual(candidate["status"], "accepted")
+        self.assertTrue(candidate["registered_source_id"])
+
     def test_cancelled_proposal_cannot_be_approved(self):
         result = approvals.propose_action(
             approvals.ActionProposal(action="maintenance_off", reason="Resume service"),
