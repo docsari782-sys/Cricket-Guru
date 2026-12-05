@@ -113,7 +113,7 @@ The Owner can replace the scopes of an active temporary AI Developer session thr
 
 A bounded read-only GitHub integration is implemented for one explicitly configured public repository.
 
-- Configure `CRICFY_AI_GITHUB_PUBLIC_REPOSITORY=owner/repository` in the backend environment. This is a repository identifier, not a credential.
+- The default allowlist is `docsari782-sys/cricfy_tv`, the confirmed public CRICFY TV repository. To change it, set `CRICFY_AI_GITHUB_PUBLIC_REPOSITORY=owner/repository`; set it to an empty value to disable Repository Review. This is a repository identifier, not a credential.
 - No GitHub token, PAT, GitHub App installation, paid API, or write permission is used. The integration uses GitHub's unauthenticated public REST endpoints.
 - The backend verifies that the configured repository matches the API response, is public, and is not archived or disabled before reading.
 - Only the single configured repository is reachable. The runtime does not accept an owner/repository value from the AI tool arguments.
@@ -126,6 +126,6 @@ A bounded read-only GitHub integration is implemented for one explicitly configu
 
 ### Owner setup and activation
 
-The Owner must first deploy the backend and set the exact public repository identifier in the server environment. Until then, Repository Review remains unavailable and cannot be granted. Once configured, the Owner can grant or add the `repository_review` scope for a temporary AI session. Removing the scope or revoking the session blocks subsequent tool calls immediately.
+The Owner must first deploy the backend. The default CRICFY TV public repository is already allowlisted; the Owner may override or disable it through the server environment. Once the backend is deployed, the Owner can grant or add the `repository_review` scope for a temporary AI session. Removing the scope or revoking the session blocks subsequent tool calls immediately.
 
 The initial integration intentionally supports public repositories only. Private repository access would require a separate Owner-configured GitHub App or fine-grained token with read-only Contents/Metadata permissions, secure secret storage, installation/repository allowlisting, token rotation, and additional security review. It is not enabled in this Zero-Cost phase.
