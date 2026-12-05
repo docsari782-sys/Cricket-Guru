@@ -1664,7 +1664,12 @@ async def security_headers_and_owner_rate_limit(request: Request, call_next):
                         headers={"Retry-After": str(failure["retry_after"])},
                     )
             elif response.status_code in (200, 201, 202, 204, 423):
-                clear_owner_auth_failures(client_ip)
+                # A public 200 response must never reset a failed Owner-login counter.
+                try:
+                    verify_owner(request.headers.get("authorization"))
+                    clear_owner_auth_failures(client_ip)
+                except HTTPException:
+                    pass
     else:
         response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
