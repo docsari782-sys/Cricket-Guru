@@ -189,6 +189,9 @@ def delete_discovery_feed(feed_id: str, authorization: str | None = Header(defau
 
 
 
+_manual_scans_in_progress: set[str] = set()
+
+
 def _record_feed_run(feed: dict, *, status: str, entries_seen: int = 0,
                      submitted: int = 0, duplicates: int = 0,
                      rejected: int = 0, error_code: str = "",
@@ -207,6 +210,29 @@ def _record_feed_run(feed: dict, *, status: str, entries_seen: int = 0,
         ))
         cutoff = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
         db.execute("DELETE FROM discovery_feed_runs WHERE completed_at < ?", (cutoff,))
+
+
+@router.post("/v1/discovery/feeds/admin/{feed_id}/scan")
+async def scan_discovery_feed_now(feed_id: str, authorization: str | None = Header(default=None)):
+    require_owner_access(authorization)
+    ensure_feed_schema()
+    with _db_connect() as db:
+        row = db.execute("SELECT * FROM discovery_feeds WHERE feed_id=?", (feed_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Discovery feed not found")
+    if not row["enabled"]:
+        raise HTTPException(409, "Paused feeds cannot be scanned")
+    if feed_id in _manual_scans_in_progress:
+        raise HTTPException(409, "This feed is already being scanned")
+    _manual_scans_in_progress.add(feed_id)
+    try:
+        result = await discover_from_configured_feeds(selected_feed={
+            "feed_id": row["feed_id"], "url": row["url"], "type": row["feed_type"],
+            "provider": row["provider"], "country": row["country"],
+        })
+        return {"ok": True, **result}
+    finally:
+        _manual_scans_in_progress.discard(feed_id)
 
 
 @router.get("/v1/discovery/feeds/admin/history")
@@ -326,9 +352,9 @@ def _parse_json(text: str, provider: str, country: str) -> list[dict]:
     return found
 
 
-async def discover_from_configured_feeds() -> dict:
+async def discover_from_configured_feeds(selected_feed: dict | None = None) -> dict:
     """Fetch configured public M3U/JSON feeds and persist bounded scan diagnostics."""
-    feeds = _configured_feeds()
+    feeds = [selected_feed] if selected_feed is not None else _configured_feeds()
     if not feeds:
         return {"configured": False, "feeds_checked": 0, "submitted": 0, "rejected": 0}
 
