@@ -1476,16 +1476,27 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                 if field not in allowed:
                     raise ValueError("unsupported field")
                 value=change["value"]
+                previous_status = None
+                match_title = change["id"]
+                transition_at = utc_now()
                 with connect() as db:
-                    row=db.execute("SELECT status FROM matches WHERE id=?",(change["id"],)).fetchone()
+                    row=db.execute("SELECT status,title FROM matches WHERE id=?",(change["id"],)).fetchone()
                     if not row:
                         raise ValueError("match missing")
+                    previous_status = row["status"]
+                    match_title = row["title"]
                     if field=="status":
-                        finished_at=utc_now() if value=="finished" else None
+                        finished_at=transition_at if value=="finished" else None
                         db.execute("UPDATE matches SET status=?,finished_at=?,status_verified=0,verification_source='',verified_at=NULL,updated_at=? WHERE id=?",
-                                   (value,finished_at,utc_now(),change["id"]))
+                                   (value,finished_at,transition_at,change["id"]))
                     else:
-                        db.execute(f"UPDATE matches SET {field}=?,updated_at=? WHERE id=?",(value,utc_now(),change["id"]))
+                        db.execute(f"UPDATE matches SET {field}=?,updated_at=? WHERE id=?",(value,transition_at,change["id"]))
+                if field == "status" and previous_status != value:
+                    try:
+                        from .notifications import publish_match_status_change
+                        publish_match_status_change(change["id"], match_title, previous_status, value, transition_at)
+                    except Exception:
+                        record_event("WARNING", "match_status_notification_failed", change["id"])
                 result=f"Match {change['id']} updated: {field}."
             except Exception:
                 record_admin_audit(telegram_user_id,action,"rejected","match edit rejected")
@@ -2556,7 +2567,11 @@ def upsert_match(payload: MatchInput):
     finished_at = payload.finished_at
     if payload.status == "finished" and not finished_at:
         finished_at = utc_now()
+    transition_at = utc_now()
+    previous_status = None
     with connect() as db:
+        previous = db.execute("SELECT status FROM matches WHERE id=?", (payload.id,)).fetchone()
+        previous_status = previous["status"] if previous else None
         db.execute("""
           INSERT INTO matches(id,title,sport,status,scheduled_at,finished_at,stream_url,updated_at)
           VALUES(?,?,?,?,?,?,?,?)
@@ -2565,7 +2580,15 @@ def upsert_match(payload: MatchInput):
             scheduled_at=excluded.scheduled_at, finished_at=excluded.finished_at,
             stream_url=excluded.stream_url, updated_at=excluded.updated_at
         """, (payload.id, payload.title, payload.sport, payload.status,
-              payload.scheduled_at, finished_at, payload.stream_url, utc_now()))
+              payload.scheduled_at, finished_at, payload.stream_url, transition_at))
+    if previous_status and previous_status != payload.status:
+        try:
+            from .notifications import publish_match_status_change
+            publish_match_status_change(
+                payload.id, payload.title, previous_status, payload.status, transition_at
+            )
+        except Exception:
+            record_event("WARNING", "match_status_notification_failed", payload.id)
     _clear_match_catalogue_cache()
     record_event("INFO", "match_upserted", f"{payload.id}:{payload.status}")
     return {"ok": True, "id": payload.id}
