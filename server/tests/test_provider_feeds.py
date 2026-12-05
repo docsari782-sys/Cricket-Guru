@@ -93,5 +93,45 @@ https://1.1.1.1/other.m3u8
             provider_feeds.list_discovery_feeds(authorization="Bearer wrong")
 
 
+    def test_scan_history_is_owner_only_and_keeps_bounded_diagnostics(self):
+        import tempfile
+        from pathlib import Path
+        from app import main
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = str(Path(directory) / "feed-history.sqlite3")
+            with patch.dict(os.environ, {"CRICFY_DB_PATH": db_path, "CRICFY_OWNER_TOKEN": "owner-secret"}):
+                with patch.object(main, "DB_PATH", Path(db_path)):
+                    created = provider_feeds.create_discovery_feed(
+                        provider_feeds.DiscoveryFeedInput(
+                            url="https://1.1.1.1/history.m3u", feed_type="m3u",
+                            provider="History Feed", country="BD",
+                        ), authorization="Bearer owner-secret",
+                    )
+                    feed = {"feed_id": created["feed"]["feed_id"], "provider": "History Feed", "country": "BD"}
+                    provider_feeds._record_feed_run(
+                        feed, status="partial", entries_seen=4, submitted=2,
+                        duplicates=1, rejected=1, error_code="ValueError",
+                        started_at="2026-12-05T00:00:00+00:00",
+                    )
+                    history = provider_feeds.list_discovery_feed_history(
+                        feed_id=feed["feed_id"], limit=10,
+                        authorization="Bearer owner-secret",
+                    )
+                    self.assertEqual(len(history["runs"]), 1)
+                    self.assertEqual(history["runs"][0]["status"], "partial")
+                    self.assertEqual(history["runs"][0]["entries_seen"], 4)
+                    self.assertEqual(history["runs"][0]["submitted"], 2)
+                    self.assertEqual(history["runs"][0]["duplicates"], 1)
+                    self.assertEqual(history["runs"][0]["rejected"], 1)
+                    self.assertNotIn("url", history["runs"][0])
+                    self.assertEqual(history["retention_hours"], 12)
+
+    def test_scan_history_requires_owner_authentication(self):
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException):
+            provider_feeds.list_discovery_feed_history(authorization="Bearer wrong")
+
+
+
 if __name__ == "__main__":
     unittest.main()
