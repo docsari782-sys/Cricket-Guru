@@ -214,6 +214,7 @@ async def analyze_match_streams(
         safe_candidates.append({
             "source_id": str(item.get("source_id", ""))[:120],
             "label": str(item.get("label", ""))[:120],
+            "priority": int(item.get("priority") or 0),
             "approved": bool(item.get("approved")),
             "enabled": bool(item.get("enabled")),
             "health": str(item.get("health", "unknown"))[:30],
