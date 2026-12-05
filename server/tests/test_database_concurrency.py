@@ -106,5 +106,19 @@ class DatabaseConcurrencyTests(unittest.TestCase):
         self.assertIsNone(main.WORKER_STATE["current_phase"])
 
 
+    def test_shared_helper_preserves_autocommit_mode(self):
+        from app.database import connect_sqlite
+        with connect_sqlite(self.db_path, timeout=10, isolation_level=None) as db:
+            db.execute(
+                "INSERT INTO events(level,event,details,created_at) VALUES(?,?,?,?)",
+                ("INFO", "autocommit_test", "", main.utc_now()),
+            )
+            self.assertFalse(db.in_transaction)
+        with main.connect() as verify:
+            count = verify.execute("SELECT COUNT(*) FROM events WHERE event=?",
+                                   ("autocommit_test",)).fetchone()[0]
+        self.assertEqual(count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
