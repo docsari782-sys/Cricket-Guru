@@ -1,5 +1,6 @@
 """Unit tests for Telegram notification configuration and delivery."""
 import os
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -87,6 +88,31 @@ class TelegramNotificationTests(unittest.TestCase):
         result = asyncio.run(telegram.poll_telegram_commands(handler))
         self.assertFalse(result["polled"])
         self.assertFalse(result["commands_enabled"])
+
+    def test_admin_confirmation_is_bound_to_user_and_one_time(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.dict(os.environ, {"CRICFY_DB_PATH": os.path.join(directory, "telegram.sqlite3")}):
+                code = telegram.create_admin_confirmation("12345", "bot_stop")
+                self.assertIsNone(telegram.consume_admin_confirmation("99999", code))
+                confirmed = telegram.consume_admin_confirmation("12345", code)
+                self.assertEqual(confirmed, {"action": "bot_stop", "payload": ""})
+                self.assertIsNone(telegram.consume_admin_confirmation("12345", code))
+
+    def test_admin_confirmation_expires(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.dict(os.environ, {"CRICFY_DB_PATH": os.path.join(directory, "telegram.sqlite3")}):
+                code = telegram.create_admin_confirmation("12345", "maintenance_on")
+                with patch("app.telegram.time.time", return_value=10**12):
+                    self.assertIsNone(telegram.consume_admin_confirmation("12345", code))
+
+    def test_admin_audit_is_persisted_without_secrets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.dict(os.environ, {"CRICFY_DB_PATH": os.path.join(directory, "telegram.sqlite3")}):
+                telegram.record_admin_audit("12345", "bot_stop", "completed", "automation stopped")
+                rows = telegram.recent_admin_audit(5)
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0]["action"], "bot_stop")
+                self.assertEqual(rows[0]["result"], "completed")
 
     def test_status_endpoint_requires_admin_authentication(self):
         with self.assertRaises(HTTPException) as raised:
