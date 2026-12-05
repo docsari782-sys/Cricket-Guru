@@ -257,7 +257,7 @@ def _rewrite_hls_playlist(content: str, playlist_url: str, server_url: str, expi
     account = _load_account()
     if account is None:
         raise HTTPException(404, "Stream is unavailable.")
-    prefix = f"/live/{account['username']}/{account['password']}/"
+    prefix = f"/live/{quote(account['username'], safe='')}/{quote(account['password'], safe='')}/"
     def proxy_uri(uri: str) -> str:
         absolute = urljoin(playlist_url, uri)
         parsed = urlsplit(absolute)
@@ -352,8 +352,33 @@ async def import_xtream_channels(payload: XtreamImportInput, authorization: str 
     return {"ok": True, "imported": len(accepted), "channel_ids": ["xtream-" + item for item in payload.stream_ids]}
 
 
+def _proxy_request_headers(range_header: str | None, if_range: str | None) -> dict[str, str]:
+    import re
+    headers = {}
+    if range_header:
+        if len(range_header) > 128 or not range_header.startswith('bytes=') or any(char in range_header for char in '\\r\\n'):
+            raise HTTPException(416, 'Invalid byte range.')
+        if ',' in range_header or not re.fullmatch(r'bytes=(?:[0-9]+-[0-9]*|-[0-9]+)', range_header):
+            raise HTTPException(416, 'Only a single valid byte range is supported.')
+        headers['Range'] = range_header
+    if if_range:
+        if len(if_range) > 256 or any(char in if_range for char in '\\r\\n'):
+            raise HTTPException(400, 'Invalid If-Range header.')
+        headers['If-Range'] = if_range
+    return headers
+
+
+def _proxy_response_headers(source: httpx.Headers) -> dict[str, str]:
+    allowed = ('content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified')
+    result = {'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'}
+    for name in allowed:
+        value = source.get(name)
+        if value and len(value) <= 512 and '\\r' not in value and '\\n' not in value:
+            result[name.title()] = value
+    return result
+
 @router.get("/v1/xtream/proxy/{token}")
-async def proxy_xtream_stream(token: str):
+async def proxy_xtream_stream(\n    token: str,\n    range_header: str | None = Header(default=None, alias='Range'),\n    if_range: str | None = Header(default=None, alias='If-Range'),\n):
     claims = read_proxy_token(token)
     account = _load_account()
     if account is None:
@@ -367,7 +392,7 @@ async def proxy_xtream_stream(token: str):
     upstream_url = server_url + resource_path
     client = httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=5.0, read=None), follow_redirects=False, trust_env=False, headers={"User-Agent": "CRICFY-TV-Stream-Proxy/1.0"})
     try:
-        upstream = await client.send(client.build_request("GET", upstream_url), stream=True)
+        request_headers = _proxy_request_headers(range_header, if_range)\n        upstream = await client.send(client.build_request("GET", upstream_url, headers=request_headers), stream=True)
         if upstream.is_redirect:
             await upstream.aclose()
             raise HTTPException(502, "Provider stream redirect was blocked.")
