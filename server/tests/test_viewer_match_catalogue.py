@@ -106,6 +106,39 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
             main.update_app_config(payload)
         self.assertEqual(raised.exception.status_code, 422)
 
+    def test_viewer_analytics_records_aggregate_events_without_identity(self):
+        self.assertEqual(main.record_viewer_analytics(
+            main.ViewerAnalyticsEventInput(event_name="app_open")
+        ), {"ok": True})
+        main.record_viewer_analytics(
+            main.ViewerAnalyticsEventInput(event_name="match_open", match_id="live-1")
+        )
+        main.record_viewer_analytics(
+            main.ViewerAnalyticsEventInput(event_name="player_open", match_id="live-1")
+        )
+        report = main.viewer_analytics_summary(hours=24)
+        self.assertEqual(report["total_events"], 3)
+        counts = {item["event_name"]: item["count"] for item in report["by_event"]}
+        self.assertEqual(counts, {"app_open": 1, "match_open": 1, "player_open": 1})
+        self.assertEqual(report["top_matches"][0]["match_id"], "live-1")
+        self.assertIn("no account, device, IP", report["privacy"])
+
+    def test_viewer_analytics_rejects_invalid_event_match_combinations(self):
+        with self.assertRaises(HTTPException):
+            main.record_viewer_analytics(
+                main.ViewerAnalyticsEventInput(event_name="app_open", match_id="live-1")
+            )
+        with self.assertRaises(HTTPException):
+            main.record_viewer_analytics(
+                main.ViewerAnalyticsEventInput(event_name="match_open", match_id="missing")
+            )
+
+    def test_viewer_analytics_summary_bounds_hours(self):
+        with self.assertRaises(HTTPException):
+            main.viewer_analytics_summary(hours=0)
+        with self.assertRaises(HTTPException):
+            main.viewer_analytics_summary(hours=721)
+
     def test_limit_is_bounded(self):
         self.assertEqual(len(main.viewer_matches(limit=0)["matches"]), 1)
         self.assertEqual(len(main.viewer_matches(limit=999)["matches"]), 3)
