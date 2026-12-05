@@ -6,7 +6,7 @@ import sqlite3
 import tempfile
 import time
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi import HTTPException
 
@@ -86,6 +86,59 @@ class TelegramNotificationTests(unittest.TestCase):
         status = telegram.telegram_status()
         self.assertFalse(status["commands_enabled"])
         self.assertEqual(status["allowed_users_count"], 0)
+
+    def test_owner_command_is_received_and_replied_to_through_telegram_api(self):
+        with tempfile.TemporaryDirectory() as directory:
+            os.environ.update({
+                "CRICFY_DB_PATH": os.path.join(directory, "telegram-poll.sqlite3"),
+                "CRICFY_TELEGRAM_BOT_TOKEN": "test-token",
+                "CRICFY_TELEGRAM_CHAT_ID": "-10012345",
+                "CRICFY_TELEGRAM_OWNER_USER_ID": "123456",
+                "CRICFY_TELEGRAM_ENABLED": "1",
+            })
+            received = Mock(status_code=200)
+            received.json.return_value = {
+                "ok": True,
+                "result": [{
+                    "update_id": 9001,
+                    "message": {
+                        "chat": {"id": -10012345},
+                        "from": {"id": 123456},
+                        "text": "/status",
+                    },
+                }],
+            }
+            replied = Mock(status_code=200)
+            replied.json.return_value = {"ok": True, "result": {"message_id": 91}}
+            client = Mock()
+            client.__aenter__ = AsyncMock(return_value=client)
+            client.__aexit__ = AsyncMock(return_value=False)
+            client.get = AsyncMock(return_value=received)
+            client.post = AsyncMock(return_value=replied)
+
+            async def handle(command_text, user_id):
+                self.assertEqual(command_text, "/status")
+                self.assertEqual(user_id, "123456")
+                return "CRICFY TV is running"
+
+            with patch("app.telegram.httpx.AsyncClient", return_value=client):
+                result = asyncio.run(telegram.poll_telegram_commands(handle))
+
+            self.assertTrue(result["polled"])
+            self.assertTrue(result["commands_enabled"])
+            self.assertEqual(result["commands_processed"], 1)
+            client.get.assert_awaited_once()
+            client.post.assert_awaited_once()
+            reply_args, reply_kwargs = client.post.call_args
+            self.assertIn("bottest-token/sendMessage", reply_args[0])
+            self.assertEqual(reply_kwargs["json"]["chat_id"], "-10012345")
+            self.assertEqual(reply_kwargs["json"]["text"], "CRICFY TV is running")
+            with patch.dict(os.environ, {"CRICFY_DB_PATH": os.path.join(directory, "telegram-poll.sqlite3")}):
+                with telegram._telegram_db() as db:
+                    update = db.execute(
+                        "SELECT update_id FROM telegram_processed_updates WHERE update_id=9001"
+                    ).fetchone()
+            self.assertIsNotNone(update)
 
     def test_polling_is_noop_without_allowlisted_admins(self):
         os.environ["CRICFY_TELEGRAM_BOT_TOKEN"] = "token"
