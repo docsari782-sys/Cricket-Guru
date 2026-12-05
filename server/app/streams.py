@@ -1306,13 +1306,13 @@ def match_stream_recommendations(
 @router.get("/v1/matches/{match_id}/streams/quality-comparison")
 def match_stream_quality_comparison(
     match_id: str,
-    hours: int = 24,
+    hours: int = 12,
     authorization: str | None = Header(default=None),
 ):
     """Compare sources only within the requested exact match; evidence is advisory."""
     admin(authorization)
-    if hours < 1 or hours > 168:
-        raise HTTPException(422, detail="hours must be between 1 and 168")
+    if hours < 1 or hours > 12:
+        raise HTTPException(422, detail="hours must be between 1 and 12")
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
     freshness_cutoff = (datetime.now(timezone.utc) - timedelta(seconds=180)).isoformat()
     with db_connect() as db:
@@ -1389,13 +1389,13 @@ def match_stream_quality_comparison(
 @router.get("/v1/matches/{match_id}/streams/recovery-report")
 def match_recovery_quality_report(
     match_id: str,
-    hours: int = 24,
+    hours: int = 12,
     authorization: str | None = Header(default=None),
 ):
     """Build a match-only recovery report from source quality and Player events."""
     admin(authorization)
-    if hours < 1 or hours > 168:
-        raise HTTPException(422, detail="hours must be between 1 and 168")
+    if hours < 1 or hours > 12:
+        raise HTTPException(422, detail="hours must be between 1 and 12")
     # Reuse the established exact-match quality comparison as the source baseline.
     quality = match_stream_quality_comparison(
         match_id=match_id, hours=hours, authorization=authorization,
@@ -1805,13 +1805,13 @@ def stream_health_summary(authorization: str | None = Header(default=None)):
 
 @router.get("/v1/streams/recovery-performance")
 def stream_recovery_performance(
-    hours: int = 24,
+    hours: int = 12,
     authorization: str | None = Header(default=None),
 ):
     """Aggregate Player recovery telemetry without changing source state."""
     admin(authorization)
-    if hours < 1 or hours > 168:
-        raise HTTPException(422, detail="hours must be between 1 and 168")
+    if hours < 1 or hours > 12:
+        raise HTTPException(422, detail="hours must be between 1 and 12")
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
     with db_connect() as db:
         ensure_feedback_schema(db)
@@ -1893,13 +1893,13 @@ def stream_recovery_performance(
 
 @router.get("/v1/streams/failure-analytics")
 def stream_failure_analytics(
-    hours: int = 24,
+    hours: int = 12,
     authorization: str | None = Header(default=None),
 ):
     """Authenticated, bounded playback-failure analytics for live stream sources."""
     admin(authorization)
-    if hours < 1 or hours > 168:
-        raise HTTPException(422, detail="hours must be between 1 and 168")
+    if hours < 1 or hours > 12:
+        raise HTTPException(422, detail="hours must be between 1 and 12")
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
     with db_connect() as db:
         ensure_feedback_schema(db)
