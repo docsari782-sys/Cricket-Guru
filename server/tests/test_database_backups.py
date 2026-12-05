@@ -41,6 +41,29 @@ class DatabaseBackupTests(unittest.TestCase):
         self.assertGreater(result["size_bytes"], 0)
         self.assertEqual(main._sqlite_integrity(backup), "ok")
 
+    def test_local_backup_verification_is_non_destructive(self):
+        backup = main.create_database_backup()
+        with main.connect() as db:
+            db.execute("INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",
+                       ("live-only", "Keep live row", "Cricket", "upcoming", main.utc_now()))
+        before = main._sqlite_integrity(main.DB_PATH)
+        snapshot = main.inspect_database_backup_snapshot(backup["backup_id"])
+        self.assertEqual(snapshot["integrity"], "ok")
+        self.assertTrue(snapshot["schema_valid"])
+        self.assertEqual(main._sqlite_integrity(main.DB_PATH), before)
+        with main.connect() as db:
+            self.assertIsNotNone(db.execute(
+                "SELECT id FROM matches WHERE id='live-only'").fetchone())
+
+    def test_local_backup_verification_rejects_missing_core_schema(self):
+        incomplete = self.backup_path / "cricfy-incomplete-verify.sqlite3"
+        with sqlite3.connect(incomplete) as db:
+            db.execute("CREATE TABLE unrelated(id INTEGER PRIMARY KEY)")
+        snapshot = main.inspect_database_backup_snapshot(incomplete.name)
+        self.assertEqual(snapshot["integrity"], "ok")
+        self.assertFalse(snapshot["schema_valid"])
+        self.assertIn("matches", snapshot["missing_tables"])
+
     def test_restore_recovers_database_and_creates_pre_restore_snapshot(self):
         backup = main.create_database_backup()
         with main.connect() as db:
