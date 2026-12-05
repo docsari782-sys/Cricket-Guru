@@ -523,6 +523,114 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     );
   }
 
+  Future<void> _showAnnouncementEditor() async {
+    if (_streamAdminToken.isEmpty) {
+      _showSnackBar('Connect to the server before editing announcements.', Colors.orange);
+      return;
+    }
+    final message = TextEditingController();
+    final link = TextEditingController();
+    bool enabled = true;
+    bool busy = true;
+    String? errorText;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          Future<void> load() async {
+            try {
+              final data = await StreamSourceService.fetchAnnouncement();
+              message.text = data['text'] as String;
+              link.text = data['link_url'] as String;
+              setDialogState(() {
+                enabled = data['enabled'] == true;
+                busy = false;
+                errorText = null;
+              });
+            } catch (error) {
+              setDialogState(() {
+                busy = false;
+                errorText = error.toString();
+              });
+            }
+          }
+          if (busy && message.text.isEmpty && errorText == null) {
+            // Load once when the dialog first builds.
+            load();
+          }
+          return AlertDialog(
+            backgroundColor: const Color(0xFF1c222d),
+            title: const Text('Home Screen Announcement',
+                style: TextStyle(color: Colors.white)),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _streamField(message, 'Announcement text (max 240)', maxLines: 2),
+                    _streamField(link, 'Optional HTTP/HTTPS link'),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Show announcement',
+                          style: TextStyle(color: Colors.white)),
+                      value: enabled,
+                      activeColor: Colors.amber,
+                      onChanged: busy ? null : (value) => setDialogState(() => enabled = value),
+                    ),
+                    if (errorText != null)
+                      Text(errorText!, style: const TextStyle(color: Colors.redAccent)),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: busy ? null : () => setDialogState(() {
+                  busy = true;
+                  errorText = null;
+                }),
+                child: const Text('Reload'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Close'),
+              ),
+              ElevatedButton(
+                onPressed: busy ? null : () async {
+                  setDialogState(() {
+                    busy = true;
+                    errorText = null;
+                  });
+                  try {
+                    await StreamSourceService.updateAnnouncement(
+                      adminToken: _streamAdminToken,
+                      text: message.text,
+                      enabled: enabled,
+                      linkUrl: link.text,
+                    );
+                    if (dialogContext.mounted) Navigator.pop(dialogContext);
+                    if (mounted) _showSnackBar('Announcement updated on server.', Colors.green);
+                  } catch (error) {
+                    setDialogState(() {
+                      busy = false;
+                      errorText = error.toString();
+                    });
+                  }
+                },
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
+                child: Text(busy ? 'Loading...' : 'Save',
+                    style: const TextStyle(color: Colors.black)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    message.dispose();
+    link.dispose();
+  }
+
   Future<void> _showPushNotificationComposer() async {
     if (_streamAdminToken.isEmpty) {
       _showSnackBar('Connect to the server before sending notifications.', Colors.orange);
@@ -2560,6 +2668,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     ],
                   ),
                   const Divider(color: Colors.white10, height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _showAnnouncementEditor,
+                      icon: const Icon(Icons.campaign, color: Colors.amber),
+                      label: const Text('Manage Home Announcement',
+                          style: TextStyle(color: Colors.amber)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
