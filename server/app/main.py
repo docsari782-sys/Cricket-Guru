@@ -20,7 +20,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from .verifier import verify_with_provider
-from .streams import router as streams_router, check_live_sources
+from .streams import router as streams_router, check_live_sources, check_stream_reliability_alerts
 from .channels import router as channels_router, check_channel_sources
 
 APP_STARTED = time.time()
@@ -265,6 +265,7 @@ async def worker_loop() -> None:
                     WORKER_STATE["cycle_started_at"] = utc_now()
                     await automation_cycle()
                     await check_live_sources()
+                    await check_stream_reliability_alerts()
                     await check_channel_sources()
                     WORKER_STATE["cycle_count"] += 1
                     WORKER_STATE["last_cycle_at"] = utc_now()
