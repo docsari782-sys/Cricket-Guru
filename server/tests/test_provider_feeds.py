@@ -272,5 +272,90 @@ https://1.1.1.1/other.m3u8
 
 
 
+
+    def test_feed_auto_pauses_after_three_consecutive_failures(self):
+        import tempfile
+        from pathlib import Path
+        from app import main
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = Path(directory) / "auto-pause.sqlite3"
+            with patch.dict(os.environ, {"CRICFY_DB_PATH": str(db_path), "CRICFY_OWNER_TOKEN": "owner-secret"}):
+                with patch.object(main, "DB_PATH", db_path):
+                    created = provider_feeds.create_discovery_feed(
+                        provider_feeds.DiscoveryFeedInput(
+                            url="https://1.1.1.1/failing.m3u", provider="Failing Feed"),
+                        authorization="Bearer owner-secret")
+                    feed = {"feed_id": created["feed"]["feed_id"], "provider": "Failing Feed"}
+                    for _ in range(3):
+                        provider_feeds._record_feed_run(
+                            feed, status="error", error_code="ConnectError",
+                            started_at=provider_feeds.datetime.now(provider_feeds.timezone.utc).isoformat())
+                    listed = provider_feeds.list_discovery_feeds(authorization="Bearer owner-secret")["feeds"][0]
+                    self.assertFalse(listed["enabled"])
+                    self.assertEqual(listed["consecutive_failures"], 3)
+                    self.assertEqual(listed["last_status"], "error")
+                    self.assertIsNotNone(listed["auto_paused_at"])
+                    self.assertEqual(provider_feeds._configured_feeds(), [])
+
+    def test_success_resets_failures_and_blocked_does_not_increment(self):
+        import tempfile
+        from pathlib import Path
+        from app import main
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = Path(directory) / "health-reset.sqlite3"
+            with patch.dict(os.environ, {"CRICFY_DB_PATH": str(db_path), "CRICFY_OWNER_TOKEN": "owner-secret"}):
+                with patch.object(main, "DB_PATH", db_path):
+                    created = provider_feeds.create_discovery_feed(
+                        provider_feeds.DiscoveryFeedInput(
+                            url="https://1.1.1.1/healthy.m3u", provider="Healthy Feed"),
+                        authorization="Bearer owner-secret")
+                    feed = {"feed_id": created["feed"]["feed_id"], "provider": "Healthy Feed"}
+                    provider_feeds._record_feed_run(
+                        feed, status="error", error_code="Timeout",
+                        started_at=provider_feeds.datetime.now(provider_feeds.timezone.utc).isoformat())
+                    provider_feeds._record_feed_run(
+                        feed, status="blocked", error_code="discovery_agent_token_missing",
+                        started_at=provider_feeds.datetime.now(provider_feeds.timezone.utc).isoformat())
+                    current = provider_feeds.list_discovery_feeds(authorization="Bearer owner-secret")["feeds"][0]
+                    self.assertEqual(current["consecutive_failures"], 1)
+                    self.assertEqual(current["last_status"], "blocked")
+                    provider_feeds._record_feed_run(
+                        feed, status="success",
+                        started_at=provider_feeds.datetime.now(provider_feeds.timezone.utc).isoformat())
+                    current = provider_feeds.list_discovery_feeds(authorization="Bearer owner-secret")["feeds"][0]
+                    self.assertEqual(current["consecutive_failures"], 0)
+                    self.assertEqual(current["last_status"], "success")
+
+    def test_owner_reenable_clears_auto_pause_state(self):
+        import tempfile
+        from pathlib import Path
+        from app import main
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = Path(directory) / "reenable.sqlite3"
+            with patch.dict(os.environ, {"CRICFY_DB_PATH": str(db_path), "CRICFY_OWNER_TOKEN": "owner-secret"}):
+                with patch.object(main, "DB_PATH", db_path):
+                    created = provider_feeds.create_discovery_feed(
+                        provider_feeds.DiscoveryFeedInput(
+                            url="https://1.1.1.1/re-enable.m3u", provider="Re-enable Feed"),
+                        authorization="Bearer owner-secret")
+                    feed_id = created["feed"]["feed_id"]
+                    feed = {"feed_id": feed_id, "provider": "Re-enable Feed"}
+                    for _ in range(3):
+                        provider_feeds._record_feed_run(
+                            feed, status="error", error_code="Timeout",
+                            started_at=provider_feeds.datetime.now(provider_feeds.timezone.utc).isoformat())
+                    result = provider_feeds.update_discovery_feed(
+                        feed_id, provider_feeds.DiscoveryFeedPatch(enabled=True),
+                        authorization="Bearer owner-secret")["feed"]
+                    self.assertTrue(result["enabled"])
+                    self.assertEqual(result["consecutive_failures"], 0)
+                    self.assertIsNone(result["auto_paused_at"])
+
+    def test_auto_pause_configuration_is_bounded(self):
+        from pydantic import ValidationError
+        with self.assertRaises(ValidationError):
+            provider_feeds.DiscoveryFeedInput(
+                url="https://1.1.1.1/feed.m3u", provider="Bad", failure_threshold=0)
+
 if __name__ == "__main__":
     unittest.main()
