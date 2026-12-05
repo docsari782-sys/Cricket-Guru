@@ -14,7 +14,7 @@ import sqlite3
 import time
 import uuid
 from pathlib import Path, PurePosixPath
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from typing import Literal
 
 import httpx
@@ -830,6 +830,53 @@ def list_ai_runtime_proposals(authorization: str | None = Header(default=None)):
             "FROM ai_runtime_change_proposals ORDER BY created_at DESC LIMIT 50"
         ).fetchall()
     return {"proposals": [dict(row) for row in rows]}
+
+
+def _oauth_base_url_status() -> dict:
+    configured = os.getenv("CRICFY_PUBLIC_BASE_URL", "").strip()
+    if not configured:
+        return {"configured": False, "valid_https": False}
+    try:
+        parsed = urlsplit(configured)
+        valid = (
+            parsed.scheme == "https"
+            and bool(parsed.hostname)
+            and parsed.username is None
+            and parsed.password is None
+            and not parsed.query
+            and not parsed.fragment
+            and not parsed.path.rstrip("/").endswith(".")
+        )
+        # Accessing .port validates malformed port values.
+        _ = parsed.port
+    except ValueError:
+        valid = False
+    return {"configured": True, "valid_https": bool(valid)}
+
+
+@router.get("/v1/ai/developer-access/oauth-readiness")
+def ai_developer_oauth_readiness(authorization: str | None = Header(default=None)):
+    """Owner-only factual readiness report; this does not enable OAuth."""
+    require_owner_access(authorization)
+    base = _oauth_base_url_status()
+    blockers = [
+        "OAuth 2.1 authorization, token, and metadata endpoints are not implemented",
+        "OAuth client registration and exact redirect URI policy are not configured",
+        "OAuth authorization-code and PKCE S256 exchange tests are not implemented",
+        "Production HTTPS deployment and external reachability have not been verified",
+    ]
+    if not base["configured"]:
+        blockers.append("CRICFY_PUBLIC_BASE_URL is not configured")
+    elif not base["valid_https"]:
+        blockers.append("CRICFY_PUBLIC_BASE_URL must be a valid HTTPS URL without credentials, query, or fragment")
+    return {
+        "oauth_implemented": False,
+        "oauth_enabled": False,
+        "oauth_ready": False,
+        "public_base_url": base,
+        "blockers": blockers,
+        "message": "Readiness only. No OAuth endpoint is enabled and no connection URL is being advertised.",
+    }
 
 
 @router.post("/v1/ai/developer-access/mcp")
