@@ -659,6 +659,7 @@ def stream_health_summary(authorization: str | None = Header(default=None)):
     """Authenticated cross-match overview for the admin dashboard."""
     admin(authorization)
     with db_connect() as db:
+        ensure_feedback_schema(db)
         rows = db.execute("""
             SELECT s.match_id,s.source_id,s.label,s.url,s.priority,s.enabled,s.health,
                    s.consecutive_failures,s.checked_at,s.last_error
