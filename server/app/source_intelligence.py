@@ -286,3 +286,72 @@ def predict_source_recovery(started: int, stalled: int, failed: int,
         "recovery_prediction_decision": decision,
         "recovery_prediction_is_heuristic": True,
     }
+
+
+SIMULATION_SCENARIOS = {
+    "network_timeout": {
+        "error_code": "network_timeout",
+        "failure_signal": "request_or_manifest_timeout",
+        "recovery_action": "try_next_approved_healthy_source",
+    },
+    "http_5xx": {
+        "error_code": "server_http_error",
+        "failure_signal": "upstream_server_error",
+        "recovery_action": "try_next_approved_healthy_source",
+    },
+    "buffering_timeout": {
+        "error_code": "buffering_timeout",
+        "failure_signal": "playback_stall_timeout",
+        "recovery_action": "try_lower_configured_quality_then_next_source",
+    },
+    "decoder_error": {
+        "error_code": "decoder_error",
+        "failure_signal": "media_decoder_failure",
+        "recovery_action": "try_next_approved_healthy_source",
+    },
+}
+
+
+def simulate_failover_decision(scenario: str, sources: list[dict]) -> dict:
+    """Dry-run recovery decision; never changes source state or contacts stream URLs."""
+    if scenario not in SIMULATION_SCENARIOS:
+        raise ValueError("Unsupported simulation scenario")
+    ordered = sorted(
+        [dict(item) for item in sources],
+        key=lambda item: (int(item.get("priority") or 0), str(item.get("source_id") or "")),
+    )
+    if not ordered:
+        return {
+            "scenario": scenario,
+            "trigger": SIMULATION_SCENARIOS[scenario]["error_code"],
+            "decision": "no_eligible_backup",
+            "selected_backup_source_id": None,
+            "eligible_backup_count": 0,
+            "steps": ["simulated_failure_detected", "no_approved_healthy_fresh_backup"],
+            "dry_run": True,
+            "mutations": False,
+        }
+    failed_source = ordered[0]
+    backups = ordered[1:]
+    selected = backups[0] if backups else None
+    steps = ["simulated_failure_detected"]
+    if scenario == "buffering_timeout":
+        steps.append("try_only_admin_configured_lower_quality_if_available")
+    if selected:
+        steps.extend(["skip_simulated_failed_source", "select_next_approved_healthy_fresh_backup"])
+    else:
+        steps.append("no_approved_healthy_fresh_backup")
+    return {
+        "scenario": scenario,
+        "trigger": SIMULATION_SCENARIOS[scenario]["error_code"],
+        "failure_signal": SIMULATION_SCENARIOS[scenario]["failure_signal"],
+        "recovery_action": SIMULATION_SCENARIOS[scenario]["recovery_action"],
+        "simulated_failed_source_id": failed_source.get("source_id"),
+        "decision": "switch_to_backup" if selected else "no_eligible_backup",
+        "selected_backup_source_id": selected.get("source_id") if selected else None,
+        "selected_backup_label": selected.get("label") if selected else None,
+        "eligible_backup_count": len(backups),
+        "steps": steps,
+        "dry_run": True,
+        "mutations": False,
+    }
