@@ -19,3 +19,12 @@ test
 *.sqlite3
 *.db
 backups
+
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+**/google-services.json
+obfuscation-symbols
