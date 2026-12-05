@@ -399,6 +399,79 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             f"Send /confirm {code} within 90 seconds."
         )
 
+
+    if command == "/match_add":
+        if len(parts) < 2:
+            return "Usage: /match_add ID|TITLE|SPORT|STATUS|SCHEDULED_AT (STATUS upcoming/live/finished)"
+        fields = raw_text.strip().split(None, 1)[1].split("|", 4)
+        if len(fields) != 5:
+            return "Provide ID|TITLE|SPORT|STATUS|SCHEDULED_AT."
+        match_id, title, sport, status, scheduled_at = [v.strip() for v in fields]
+        try:
+            model = MatchInput(id=match_id,title=title,sport=sport,status=status,
+                               scheduled_at=scheduled_at or None)
+        except Exception:
+            return "Invalid match data. Status must be upcoming, live or finished."
+        with connect() as db:
+            exists=db.execute("SELECT 1 FROM matches WHERE id=?",(match_id,)).fetchone()
+        if exists:
+            return "Match ID already exists. Use /match_edit."
+        payload=json.dumps({"id":model.id,"title":model.title,"sport":model.sport,
+                            "status":model.status,"scheduled_at":model.scheduled_at},separators=(",",":"))
+        code=create_admin_confirmation(telegram_user_id,"match_add",payload)
+        record_admin_audit(telegram_user_id,"match_add","requested",f"match_id={match_id};status={status}")
+        return f"CONFIRMATION REQUIRED\\nAdd match {title} ({match_id}) as {status}.\\nSend /confirm {code} within 90 seconds."
+    if command == "/match_edit":
+        if len(parts)<2:
+            return "Usage: /match_edit ID|FIELD|VALUE (title,sport,status,scheduled_at)"
+        fields=raw_text.strip().split(None,1)[1].split("|",2)
+        if len(fields)!=3:
+            return "Use /match_edit ID|FIELD|VALUE."
+        match_id,field,value=[v.strip() for v in fields]
+        if field not in {"title","sport","status","scheduled_at"}:
+            return "Unsupported match field."
+        if field=="status" and value not in {"upcoming","live","finished"}:
+            return "Status must be upcoming, live or finished."
+        if field=="title" and (not value or len(value)>240):
+            return "Match title must contain 1–240 characters."
+        if field=="sport" and len(value)>80:
+            return "Sport name is too long."
+        with connect() as db:
+            row=db.execute("SELECT id FROM matches WHERE id=?",(match_id,)).fetchone()
+        if not row:
+            return "Match not found."
+        payload=json.dumps({"id":match_id,"field":field,"value":value},separators=(",",":"))
+        code=create_admin_confirmation(telegram_user_id,"match_edit",payload)
+        record_admin_audit(telegram_user_id,"match_edit","requested",f"match_id={match_id};field={field}")
+        return f"CONFIRMATION REQUIRED\\nEdit match {match_id}: {field}.\\nSend /confirm {code} within 90 seconds."
+    if command == "/match_source_add":
+        if len(parts)<2:
+            return "Usage: /match_source_add MATCH_ID|SOURCE_ID|LABEL|URL|PRIORITY"
+        fields=raw_text.strip().split(None,1)[1].split("|",4)
+        if len(fields)!=5:
+            return "Provide MATCH_ID|SOURCE_ID|LABEL|URL|PRIORITY."
+        match_id,source_id,label,url,priority_text=[v.strip() for v in fields]
+        try:
+            from .streams import validate_public_url
+            priority=int(priority_text)
+            if not 1<=priority<=10000 or not source_id or len(source_id)>120 or not label or len(label)>160:
+                raise ValueError("invalid source fields")
+            validate_public_url(url)
+        except Exception:
+            return "Invalid source details or unsafe URL. Use a public HTTP(S) URL and priority 1–10000."
+        with connect() as db:
+            match=db.execute("SELECT id FROM matches WHERE id=?",(match_id,)).fetchone()
+            existing=db.execute("SELECT 1 FROM stream_sources WHERE match_id=? AND source_id=?",(match_id,source_id)).fetchone() if match else None
+        if not match:
+            return "Exact match ID not found. No source was attached."
+        if existing:
+            return "Source ID already exists for this match."
+        payload=json.dumps({"match_id":match_id,"source_id":source_id,"label":label,"url":url,"priority":priority},separators=(",",":"))
+        if len(payload)>5800:
+            return "Source details too large for confirmation."
+        code=create_admin_confirmation(telegram_user_id,"match_source_add",payload)
+        record_admin_audit(telegram_user_id,"match_source_add","requested",f"match_id={match_id};source_id={source_id};unapproved")
+        return f"CONFIRMATION REQUIRED\\nAttach source {source_id} to exact match {match_id}. It will remain UNAPPROVED until separately reviewed.\\nSend /confirm {code} within 90 seconds."
     if command == "/channel_add":
         from .channels import db_connect as channels_db_connect, ensure_schema as ensure_channel_schema
         ensure_channel_schema()
@@ -566,6 +639,55 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                     result = f"Channel {pending['payload']} {'enabled' if enabled else 'disabled'}."
                 else:
                     result = f"Channel {pending['payload']} no longer exists; no change applied."
+        elif action == "match_add":
+            try:
+                model=MatchInput(**json.loads(pending["payload"]))
+                finished_at=utc_now() if model.status=="finished" else None
+                with connect() as db:
+                    db.execute("INSERT INTO matches(id,title,sport,status,scheduled_at,finished_at,stream_url,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+                               (model.id,model.title,model.sport,model.status,model.scheduled_at,finished_at,"",utc_now()))
+                result=f"Match {model.id} added as {model.status}."
+            except Exception:
+                record_admin_audit(telegram_user_id,action,"rejected","match validation or insert failed")
+                return "Match creation rejected; no record was added."
+        elif action == "match_edit":
+            try:
+                change=json.loads(pending["payload"])
+                field=change["field"]
+                allowed={"title","sport","status","scheduled_at"}
+                if field not in allowed:
+                    raise ValueError("unsupported field")
+                value=change["value"]
+                with connect() as db:
+                    row=db.execute("SELECT status FROM matches WHERE id=?",(change["id"],)).fetchone()
+                    if not row:
+                        raise ValueError("match missing")
+                    if field=="status":
+                        finished_at=utc_now() if value=="finished" else None
+                        db.execute("UPDATE matches SET status=?,finished_at=?,status_verified=0,verification_source='',verified_at=NULL,updated_at=? WHERE id=?",
+                                   (value,finished_at,utc_now(),change["id"]))
+                    else:
+                        db.execute(f"UPDATE matches SET {field}=?,updated_at=? WHERE id=?",(value,utc_now(),change["id"]))
+                result=f"Match {change['id']} updated: {field}."
+            except Exception:
+                record_admin_audit(telegram_user_id,action,"rejected","match edit rejected")
+                return "Match edit rejected; no change was applied."
+        elif action == "match_source_add":
+            try:
+                from .streams import validate_public_url
+                change=json.loads(pending["payload"])
+                validate_public_url(change["url"])
+                with connect() as db:
+                    match=db.execute("SELECT id FROM matches WHERE id=?",(change["match_id"],)).fetchone()
+                    if not match:
+                        raise ValueError("exact match missing")
+                    db.execute("""INSERT INTO stream_sources(match_id,source_id,label,url,priority,approved,enabled,health,updated_at)
+                                  VALUES(?,?,?,?,?,0,1,'pending',?)""",
+                               (change["match_id"],change["source_id"],change["label"],change["url"],change["priority"],utc_now()))
+                result=f"Source {change['source_id']} attached to match {change['match_id']} as UNAPPROVED. Admin review is required."
+            except Exception:
+                record_admin_audit(telegram_user_id,action,"rejected","source validation or exact-match insert failed")
+                return "Source attachment rejected; no source was added."
         elif action in {"channel_add", "channel_edit"}:
             from .channels import ChannelInput, ChannelPatch, db_connect as channel_db_connect, ensure_schema as ensure_channel_schema, now as channel_now, validate_public_url
             ensure_channel_schema()
