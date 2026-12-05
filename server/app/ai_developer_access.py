@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .database import connect_sqlite
@@ -362,7 +362,7 @@ def list_ai_runtime_proposals(authorization: str | None = Header(default=None)):
 
 
 @router.post("/v1/ai/developer-access/mcp")
-async def ai_developer_mcp_runtime(request):
+async def ai_developer_mcp_runtime(request: Request):
     """MCP Streamable HTTP endpoint for ChatGPT's remote MCP connector."""
     import json
     from fastapi import Request
