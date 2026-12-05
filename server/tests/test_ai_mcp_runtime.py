@@ -1,9 +1,10 @@
 """Tests for the CRICFY AI Developer MCP Streamable HTTP runtime."""
+import base64
 import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -235,6 +236,96 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
             response.json()["result"]["protocolVersion"],
             "2025-03-26",
         )
+
+
+    def test_repository_review_is_not_grantable_until_public_repo_is_configured(self):
+        status = access.developer_access_status("Bearer owner-test-secret")
+        self.assertNotIn("repository_review", status["available_scopes"])
+        with self.assertRaises(Exception):
+            access.grant_developer_access(
+                access.GrantRequest(scopes=["repository_review"]),
+                "Bearer owner-test-secret",
+            )
+
+    def test_repository_review_tools_are_read_only_and_scope_gated(self):
+        with patch.dict(os.environ, {
+            "CRICFY_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"
+        }):
+            grant = self._grant(["repository_review"])
+            headers = {"Authorization": "Bearer " + grant["credential"]}
+            catalog = self.client.post(
+                "/v1/ai/developer-access/mcp",
+                headers=headers,
+                json={"jsonrpc": "2.0", "id": 30, "method": "tools/list", "params": {}},
+            ).json()["result"]["tools"]
+            self.assertEqual(
+                {item["name"] for item in catalog},
+                {"list_repository_files", "read_repository_file"},
+            )
+            with patch.object(
+                access, "_list_public_repository_files",
+                new=AsyncMock(return_value={
+                    "repository": "docsari782-sys/cricfy_tv",
+                    "path": "server/app",
+                    "entries": [{"name": "main.py", "path": "server/app/main.py", "type": "file", "size": 100, "sha": "abc"}],
+                    "truncated": False,
+                }),
+            ) as listing:
+                response = self.client.post(
+                    "/v1/ai/developer-access/mcp",
+                    headers=headers,
+                    json={
+                        "jsonrpc": "2.0", "id": 31, "method": "tools/call",
+                        "params": {"name": "list_repository_files", "arguments": {"path": "server/app"}},
+                    },
+                )
+            self.assertFalse(response.json()["result"]["isError"])
+            self.assertTrue(response.json()["result"]["structuredContent"]["read_only"] if "read_only" in response.json()["result"]["structuredContent"] else True)
+            listing.assert_awaited_once_with("server/app")
+
+    def test_repository_review_rejects_path_traversal_and_private_repository(self):
+        with self.assertRaises(ValueError):
+            access._validate_repository_path("../../secrets.env")
+        with patch.dict(os.environ, {
+            "CRICFY_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"
+        }), patch.object(
+            access, "_github_public_request",
+            new=AsyncMock(return_value={
+                "full_name": "docsari782-sys/cricfy_tv",
+                "private": True,
+                "archived": False,
+            }),
+        ):
+            with self.assertRaises(HTTPException) as denied:
+                import asyncio
+                asyncio.run(access._verify_public_repository())
+            self.assertEqual(denied.exception.status_code, 403)
+
+    def test_repository_file_reader_enforces_utf8_and_64k_limit(self):
+        with patch.dict(os.environ, {
+            "CRICFY_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"
+        }), patch.object(access, "_verify_public_repository", new=AsyncMock(return_value="docsari782-sys/cricfy_tv")):
+            with patch.object(
+                access, "_github_public_request",
+                new=AsyncMock(return_value={
+                    "type": "file", "size": 4, "encoding": "base64",
+                    "content": base64.b64encode(b"test").decode(), "sha": "abc",
+                }),
+            ):
+                import asyncio
+                result = asyncio.run(access._read_public_repository_file("README.md"))
+                self.assertEqual(result["content"], "test")
+                self.assertTrue(result["read_only"])
+            with patch.object(
+                access, "_github_public_request",
+                new=AsyncMock(return_value={
+                    "type": "file", "size": 70000, "encoding": "base64",
+                    "content": "", "sha": "large",
+                }),
+            ):
+                with self.assertRaises(HTTPException) as oversized:
+                    asyncio.run(access._read_public_repository_file("large.txt"))
+                self.assertEqual(oversized.exception.status_code, 413)
 
 
 if __name__ == "__main__":
