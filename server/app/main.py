@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import os
 import sqlite3
 import time
@@ -202,6 +203,75 @@ def offsite_backup_readiness() -> tuple[bool, str]:
     except Exception as exc:
         logger.warning("Off-site backup readiness check failed: %s", type(exc).__name__)
         return False, "Latest encrypted off-site backup could not be verified; check bucket access and upload status."
+
+
+def list_encrypted_offsite_backups(limit: int = 50) -> dict:
+    settings, detail = offsite_backup_configuration()
+    if settings is None:
+        raise RuntimeError(detail)
+    response = _offsite_s3_client(settings).list_objects_v2(
+        Bucket=settings["bucket"],
+        Prefix="cricfy-encrypted-backups/",
+        MaxKeys=max(1, min(int(limit), 100)),
+    )
+    items = []
+    for item in response.get("Contents", []):
+        key = str(item.get("Key", ""))
+        match = re.fullmatch(r"cricfy-encrypted-backups/(cricfy-[A-Za-z0-9T._-]+\\.sqlite3)\\.fernet", key)
+        if not match:
+            continue
+        items.append({
+            "backup_id": match.group(1),
+            "encrypted_size_bytes": int(item.get("Size", 0)),
+            "modified_at": item["LastModified"].astimezone(timezone.utc).isoformat()
+                if item.get("LastModified") else None,
+        })
+    items.sort(key=lambda item: item.get("modified_at") or "", reverse=True)
+    return {"backups": items[:max(1, min(int(limit), 100))], "count": len(items)}
+
+
+def restore_encrypted_offsite_backup(backup_id: str) -> dict:
+    if not backup_id or not re.fullmatch(r"cricfy-[A-Za-z0-9T._-]+\\.sqlite3", backup_id):
+        raise ValueError("Invalid off-site backup identifier")
+    settings, detail = offsite_backup_configuration()
+    if settings is None:
+        raise RuntimeError(detail)
+    object_key = "cricfy-encrypted-backups/" + backup_id + ".fernet"
+    client = _offsite_s3_client(settings)
+    metadata = client.head_object(Bucket=settings["bucket"], Key=object_key)
+    encrypted_size = int(metadata.get("ContentLength", 0))
+    if encrypted_size <= 0 or encrypted_size > 512 * 1024 * 1024:
+        raise ValueError("Off-site backup size is outside the permitted limit")
+    response = client.get_object(Bucket=settings["bucket"], Key=object_key)
+    encrypted = response["Body"].read(512 * 1024 * 1024 + 1)
+    if len(encrypted) != encrypted_size or len(encrypted) > 512 * 1024 * 1024:
+        raise sqlite3.DatabaseError("Off-site backup download size verification failed")
+    try:
+        plaintext = Fernet(settings["encryption_key"].encode("ascii")).decrypt(encrypted)
+    except Exception as exc:
+        raise sqlite3.DatabaseError("Off-site backup authentication or decryption failed") from exc
+    directory = backup_directory()
+    directory.mkdir(parents=True, exist_ok=True)
+    staged = directory / (backup_id + ".download.tmp")
+    imported = directory / backup_id
+    if imported.exists():
+        imported = directory / (Path(backup_id).stem + "-remote-" +
+                                datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + ".sqlite3")
+    try:
+        with open(staged, "xb") as handle:
+            handle.write(plaintext)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(staged, 0o600)
+        if _sqlite_integrity(staged) != "ok":
+            raise sqlite3.DatabaseError("Decrypted off-site backup failed SQLite integrity check")
+        os.replace(staged, imported)
+        result = restore_database_backup(imported.name)
+        result["source"] = "encrypted_offsite"
+        result["downloaded_backup_id"] = imported.name
+        return result
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def create_database_backup(retain: int = 14) -> dict:
@@ -2791,6 +2861,36 @@ def admin_create_database_backup():
         logger.exception("Manual database backup failed")
         raise HTTPException(status_code=500, detail="Database backup failed") from exc
     record_event("INFO", "database_backup_created", f"id={result['backup_id']};manual=true")
+    return result
+
+
+@app.get("/v1/admin/database/offsite-backups", dependencies=[Depends(require_admin)])
+def admin_list_offsite_database_backups(limit: int = 50):
+    try:
+        return list_encrypted_offsite_backups(limit)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Off-site backup listing failed")
+        raise HTTPException(status_code=502, detail="Off-site backup listing failed") from exc
+
+
+@app.post("/v1/admin/database/restore-offsite", dependencies=[Depends(require_admin)])
+def admin_restore_offsite_database_backup(payload: dict):
+    backup_id = payload.get("backup_id", "") if isinstance(payload, dict) else ""
+    try:
+        result = restore_encrypted_offsite_backup(str(backup_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid off-site backup identifier or size") from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Off-site backup not found") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Off-site database restore failed")
+        raise HTTPException(status_code=500, detail="Off-site database restore failed") from exc
+    record_event("WARNING", "offsite_database_backup_restored",
+                 f"backup={result['restored_backup_id']};safety={result['pre_restore_backup_id']}")
     return result
 
 
