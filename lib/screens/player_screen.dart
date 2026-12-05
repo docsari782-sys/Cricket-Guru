@@ -553,7 +553,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     }
     if (candidates.isEmpty) return false;
 
-    _pendingSeekPosition ??= widget.match.isLive ? null : _capturePlaybackPosition();
+    _pendingSeekPosition ??= _isLiveNow ? null : _capturePlaybackPosition();
     for (final targetLabel in candidates) {
       final targetUrl = qualityUrls[targetLabel]!;
       attempts.add(targetLabel);
@@ -573,7 +573,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         _reportRuntimeEvent('quality_fallback', detailCode: targetLabel);
         _resetPlaybackWatchdog();
         if (mounted) setState(() => _allSourcesFailed = false);
-        if (_pendingSeekPosition != null && !widget.match.isLive) {
+        if (_pendingSeekPosition != null && !_isLiveNow) {
           unawaited(_restorePlaybackPosition());
         }
         return true;
