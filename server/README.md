@@ -589,6 +589,19 @@ The AI advisory gateway remains tool-free and cannot execute privileged actions.
 
 Every endpoint requires the Owner Bearer token and is blocked by Emergency Lock. The server validates the action against a fixed allowlist; arbitrary SQL, shell commands, URLs, credentials, stream changes, channel changes, deployments and data deletion are not accepted. Approval events are audited. Proposal metadata is retained for at most 12 hours. This is a server API foundation; no Flutter approval UI or live deployment is included yet.
 
+### Owner-approved stream priority changes
+
+The AI Dashboard can create a pending `stream_priority_set` proposal for a
+candidate from the exact analyzed match. The Owner explicitly chooses
+`Propose priority 1`, reviews the one-time confirmation code, and submits it
+to the approval endpoint. The server revalidates at proposal and execution:
+the source must still belong to the same match, be approved, enabled, healthy,
+and have a health check no older than 180 seconds. Only then is its priority
+updated. A stale, disabled, unapproved, unhealthy, missing, or cross-match
+source is rejected. This changes ordering only; it does not replace stream
+URLs, approve a source, or cause the Player to switch immediately. Bot and
+maintenance actions remain separately allowlisted.
+
 ## AI stream failure analysis (read-only)
 
 The Owner-only `POST /v1/ai/stream-analysis` endpoint accepts one exact
