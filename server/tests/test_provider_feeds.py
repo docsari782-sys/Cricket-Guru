@@ -215,6 +215,62 @@ https://1.1.1.1/other.m3u8
                     self.assertEqual(history["runs"][0]["status"], "blocked")
 
 
+    def test_feed_scan_interval_and_retry_settings_are_persisted(self):
+        import tempfile
+        from pathlib import Path
+        from app import main
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = str(Path(directory) / "feed-schedule.sqlite3")
+            with patch.dict(os.environ, {"CRICFY_DB_PATH": db_path, "CRICFY_OWNER_TOKEN": "owner-secret"}):
+                with patch.object(main, "DB_PATH", Path(db_path)):
+                    created = provider_feeds.create_discovery_feed(
+                        provider_feeds.DiscoveryFeedInput(
+                            url="https://1.1.1.1/schedule.m3u", feed_type="m3u",
+                            provider="Schedule Feed", scan_interval_minutes=30, retry_attempts=2,
+                        ), authorization="Bearer owner-secret")
+                    feed = created["feed"]
+                    self.assertEqual(feed["scan_interval_minutes"], 30)
+                    self.assertEqual(feed["retry_attempts"], 2)
+                    updated = provider_feeds.update_discovery_feed(
+                        feed["feed_id"],
+                        provider_feeds.DiscoveryFeedPatch(scan_interval_minutes=60, retry_attempts=0),
+                        authorization="Bearer owner-secret")
+                    self.assertEqual(updated["feed"]["scan_interval_minutes"], 60)
+                    self.assertEqual(updated["feed"]["retry_attempts"], 0)
+
+    def test_feed_scheduler_respects_interval_and_due_time(self):
+        import tempfile
+        from datetime import datetime, timedelta, timezone
+        from pathlib import Path
+        from app import main
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = str(Path(directory) / "feed-due.sqlite3")
+            with patch.dict(os.environ, {"CRICFY_DB_PATH": db_path, "CRICFY_OWNER_TOKEN": "owner-secret"}):
+                with patch.object(main, "DB_PATH", Path(db_path)):
+                    created = provider_feeds.create_discovery_feed(
+                        provider_feeds.DiscoveryFeedInput(
+                            url="https://1.1.1.1/due.m3u", feed_type="m3u",
+                            provider="Due Feed", scan_interval_minutes=30,
+                        ), authorization="Bearer owner-secret")
+                    feed = {**created["feed"], "type": "m3u"}
+                    self.assertEqual(provider_feeds._feeds_due_for_scan([feed]), [feed])
+                    now = datetime.now(timezone.utc)
+                    provider_feeds._record_feed_run(
+                        feed, status="success", started_at=(now - timedelta(minutes=2)).isoformat())
+                    self.assertEqual(provider_feeds._feeds_due_for_scan([feed], now=now), [])
+                    self.assertEqual(provider_feeds._feeds_due_for_scan(
+                        [feed], now=now + timedelta(minutes=31)), [feed])
+
+    def test_feed_schedule_validation_is_bounded(self):
+        from pydantic import ValidationError
+        with self.assertRaises(ValidationError):
+            provider_feeds.DiscoveryFeedInput(
+                url="https://1.1.1.1/bad.m3u", provider="Bad", scan_interval_minutes=0)
+        with self.assertRaises(ValidationError):
+            provider_feeds.DiscoveryFeedInput(
+                url="https://1.1.1.1/bad.m3u", provider="Bad", retry_attempts=9)
+
+
 
 if __name__ == "__main__":
     unittest.main()
