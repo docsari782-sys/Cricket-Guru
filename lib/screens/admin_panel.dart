@@ -3370,6 +3370,85 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     );
   }
 
+  Future<void> _showWebSearchDiscoveryStatus() async {
+    if (_streamAdminToken.isEmpty) {
+      _showSnackBar('Owner login required to inspect web discovery.', Colors.orange);
+      return;
+    }
+    try {
+      final status = await StreamSourceService.fetchWebSearchDiscoveryStatus(
+        adminToken: _streamAdminToken,
+      );
+      if (!mounted) return;
+      final configured = status['configured'] == true;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: const Color(0xFF1c222d),
+          title: const Text('Internet-wide Match Discovery',
+              style: TextStyle(color: Colors.amber)),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  Icon(configured ? Icons.check_circle : Icons.warning_amber,
+                      color: configured ? Colors.greenAccent : Colors.orangeAccent),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(
+                    configured ? 'Search provider configured' : 'Search provider not configured',
+                    style: TextStyle(
+                      color: configured ? Colors.greenAccent : Colors.orangeAccent,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  )),
+                ]),
+                const SizedBox(height: 10),
+                Text('Provider: ${status['provider'] ?? 'Brave Search API'}',
+                    style: const TextStyle(color: Colors.white70)),
+                Text('Last status: ${status['last_status'] ?? 'not configured'}',
+                    style: const TextStyle(color: Colors.white70)),
+                Text('Last attempt: ${status['last_attempt_at'] ?? '—'}',
+                    style: const TextStyle(color: Colors.white70)),
+                Text('Last success: ${status['last_success_at'] ?? '—'}',
+                    style: const TextStyle(color: Colors.white70)),
+                Text('Matches checked: ${status['matches_checked'] ?? 0}',
+                    style: const TextStyle(color: Colors.white70)),
+                Text('Results seen: ${status['results_seen'] ?? 0}',
+                    style: const TextStyle(color: Colors.white70)),
+                Text('Pending candidates submitted: ${status['submitted'] ?? 0}',
+                    style: const TextStyle(color: Colors.white70)),
+                if ((status['last_error_code'] ?? '').toString().isNotEmpty)
+                  Text('Last issue: ${status['last_error_code']}',
+                      style: const TextStyle(color: Colors.orangeAccent)),
+                if (!configured) ...[
+                  const SizedBox(height: 10),
+                  const Text(
+                    'সার্ভার host-এর private environment/secret manager-এ CRICFY_BRAVE_SEARCH_API_KEY সেট করতে হবে। API key কখনো APK বা GitHub source-এ রাখবেন না।',
+                    style: TextStyle(color: Colors.white54, fontSize: 12),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                const Text(
+                  'Search results শুধু Pending review queue-তে যাবে। Owner review ছাড়া কোনো candidate player-এ প্রকাশ বা চালু হবে না।',
+                  style: TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Close')),
+          ],
+        ),
+      );
+    } catch (error) {
+      _showSnackBar('Web discovery status failed: $error', Colors.redAccent);
+    }
+  }
+
   Future<void> _showSecurityDashboard() async {
     if (_streamAdminToken.isEmpty) {
       _showSnackBar('Owner login required for Security Dashboard.', Colors.orange);
@@ -4177,6 +4256,20 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.amber,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _showWebSearchDiscoveryStatus,
+                      icon: const Icon(Icons.travel_explore, color: Colors.cyanAccent),
+                      label: const Text('Internet-wide Search Status',
+                          style: TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: Colors.cyanAccent),
                         padding: const EdgeInsets.symmetric(vertical: 13),
                       ),
                     ),
