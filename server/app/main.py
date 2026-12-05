@@ -1077,6 +1077,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                 f"- {item.get('action_id')} | {item.get('action')} | "
                 f"match={item.get('match_id') or '-'} | source={item.get('source_id') or '-'} | "
                 f"priority={item.get('target_priority') if item.get('target_priority') is not None else '-'} | "
+                f"target={item.get('target_value') or '-'} | discovery={item.get('discovery_id') or '-'} | "
                 f"expires in {expires}s"
             )
         lines.append("Use the matching approval command only after reviewing the action.")
