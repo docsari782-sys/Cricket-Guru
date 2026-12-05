@@ -4,6 +4,8 @@ workflows:
     max_build_duration: 60
     environment:
       flutter: stable
+      groups:
+        - cricfy_firebase
       vars:
         CRICFY_USER_APPLICATION_ID: com.example.cricfy_tv
       android_signing:
@@ -349,6 +351,8 @@ workflows:
     max_build_duration: 60
     environment:
       flutter: stable
+      groups:
+        - cricfy_firebase
       android_signing:
         - cricfy_tv_admin_release_keystore
     scripts:
