@@ -96,10 +96,14 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
 
   Future<void> _editPermissions() async {
     if (_busy || _developerStatus?['session'] is! Map) return;
-    const options = <String, String>{
+    final availableScopes = ((_developerStatus?['available_scopes'] as List?) ?? const [])
+        .map((value) => value.toString()).toSet();
+    final options = <String, String>{
       'diagnostics_read': 'Read sanitized diagnostics',
       'change_proposals': 'Submit change proposals',
-    };
+      if (availableScopes.contains('repository_review'))
+        'repository_review': 'Read-only public GitHub repository review',
+    }..removeWhere((key, value) => !availableScopes.contains(key));
     final session = _developerStatus!['session'] as Map;
     final current = ((session['scopes'] as List?) ?? const [])
         .map((value) => value.toString()).toSet();
