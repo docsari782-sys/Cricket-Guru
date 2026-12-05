@@ -207,15 +207,18 @@ def upload_encrypted_offsite_backup(path: Path) -> dict:
 
 def offsite_bucket_retention_report() -> dict:
     settings, detail = offsite_backup_configuration()
+    try:
+        required_days = max(1, min(int(os.getenv("CRICFY_OFFSITE_RETENTION_DAYS", "90")), 3650))
+    except (TypeError, ValueError):
+        required_days = 90
     if settings is None:
         return {
             "configured": False,
             "versioning_enabled": False,
             "lifecycle_retention_days": None,
-            "required_retention_days": max(1, min(int(os.getenv("CRICFY_OFFSITE_RETENTION_DAYS", "90")), 3650)),
+            "required_retention_days": required_days,
             "detail": detail,
         }
-    required_days = max(1, min(int(os.getenv("CRICFY_OFFSITE_RETENTION_DAYS", "90")), 3650))
     client = _offsite_s3_client(settings)
     report = {
         "configured": True,
@@ -235,7 +238,7 @@ def offsite_bucket_retention_report() -> dict:
                 continue
             rule_filter = rule.get("Filter", {})
             prefix = rule_filter.get("Prefix", rule.get("Prefix", ""))
-            if prefix not in ("", "cricfy-encrypted-backups/"):
+            if prefix != "cricfy-encrypted-backups/":
                 continue
             expiration = rule.get("Expiration", {})
             days = expiration.get("Days")
