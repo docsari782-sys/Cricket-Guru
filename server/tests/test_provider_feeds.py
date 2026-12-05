@@ -157,6 +157,64 @@ https://1.1.1.1/other.m3u8
                     self.assertEqual(history["runs"], [])
 
 
+    def test_manual_scan_requires_owner_authentication(self):
+        import asyncio
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException):
+            asyncio.run(provider_feeds.scan_discovery_feed_now(
+                "feed-id", authorization="Bearer wrong"))
+
+    def test_manual_scan_rejects_missing_and_paused_feeds(self):
+        import asyncio
+        import tempfile
+        from pathlib import Path
+        from fastapi import HTTPException
+        from app import main
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = str(Path(directory) / "manual-scan.sqlite3")
+            with patch.dict(os.environ, {"CRICFY_DB_PATH": db_path, "CRICFY_OWNER_TOKEN": "owner-secret"}):
+                with patch.object(main, "DB_PATH", Path(db_path)):
+                    with self.assertRaises(HTTPException) as missing:
+                        asyncio.run(provider_feeds.scan_discovery_feed_now(
+                            "missing", authorization="Bearer owner-secret"))
+                    self.assertEqual(missing.exception.status_code, 404)
+                    created = provider_feeds.create_discovery_feed(
+                        provider_feeds.DiscoveryFeedInput(
+                            url="https://1.1.1.1/paused.m3u", feed_type="m3u",
+                            provider="Paused Feed", enabled=False,
+                        ), authorization="Bearer owner-secret")
+                    with self.assertRaises(HTTPException) as paused:
+                        asyncio.run(provider_feeds.scan_discovery_feed_now(
+                            created["feed"]["feed_id"], authorization="Bearer owner-secret"))
+                    self.assertEqual(paused.exception.status_code, 409)
+
+    def test_manual_scan_records_blocked_history_when_agent_token_missing(self):
+        import asyncio
+        import tempfile
+        from pathlib import Path
+        from app import main
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = str(Path(directory) / "manual-blocked.sqlite3")
+            with patch.dict(os.environ, {
+                "CRICFY_DB_PATH": db_path, "CRICFY_OWNER_TOKEN": "owner-secret",
+                "CRICFY_DISCOVERY_TOKEN": "",
+            }):
+                with patch.object(main, "DB_PATH", Path(db_path)):
+                    created = provider_feeds.create_discovery_feed(
+                        provider_feeds.DiscoveryFeedInput(
+                            url="https://1.1.1.1/manual.m3u", feed_type="m3u",
+                            provider="Manual Feed",
+                        ), authorization="Bearer owner-secret")
+                    result = asyncio.run(provider_feeds.scan_discovery_feed_now(
+                        created["feed"]["feed_id"], authorization="Bearer owner-secret"))
+                    self.assertTrue(result["ok"])
+                    self.assertEqual(result["error"], "discovery_agent_token_missing")
+                    history = provider_feeds.list_discovery_feed_history(
+                        feed_id=created["feed"]["feed_id"],
+                        authorization="Bearer owner-secret")
+                    self.assertEqual(history["runs"][0]["status"], "blocked")
+
+
 
 if __name__ == "__main__":
     unittest.main()
