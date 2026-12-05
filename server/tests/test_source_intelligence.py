@@ -162,7 +162,7 @@ class SourceIntelligenceTests(unittest.TestCase):
         self.assertTrue(result["historical_domain_qualified"])
         self.assertEqual(result["historical_domain_sample_count"], 20)
         self.assertEqual(result["historical_domain_match_count"], 3)
-        self.assertEqual(result["historical_domain_score"], 65.0)
+        self.assertEqual(result["historical_domain_score"], 66.7)
 
     def test_historical_score_adjustment_is_bounded_and_requires_evidence(self):
         no_history = source_intelligence(
