@@ -55,7 +55,7 @@ def record_owner_auth_failure(client_ip: str, now: float | None = None) -> dict:
         _ensure_rate_limit_table(db)
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT window_started,attempts,blocked_until FROM owner_auth_failures WHERE client_key=?", (key,)).fetchone()
-        if not row or current-row[0] >= OWNER_FAILURE_WINDOW_SECONDS:
+        if (not row or current-row[0] >= OWNER_FAILURE_WINDOW_SECONDS or (row[2] and row[2] <= current)):
             started, attempts, blocked_until = current, 0, 0.0
         else:
             started, attempts, blocked_until = row
