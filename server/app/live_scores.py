@@ -240,7 +240,7 @@ def _record_sync_status(
     return status
 
 
-async def sync_live_scores() -> dict:
+async def _sync_live_scores() -> dict:
     """Poll at most 20 current live matches from the configured trusted provider."""
     path = os.getenv("CRICFY_DB_PATH", DB_PATH)
     try:
@@ -354,3 +354,12 @@ async def sync_live_scores() -> dict:
         "score_alerts": score_alerts,
         "health": health,
     }
+
+
+async def sync_live_scores() -> dict:
+    """Run optional trusted status polling and the existing live score poll."""
+    from .match_status import sync_match_statuses
+    status_result = await sync_match_statuses()
+    score_result = await _sync_live_scores()
+    score_result["status_sync"] = status_result
+    return score_result
