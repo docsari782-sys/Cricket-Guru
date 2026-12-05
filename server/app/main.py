@@ -3516,6 +3516,17 @@ def production_readiness_report() -> dict:
         "Owner credential is configured with at least 32 characters." if len(owner_secret) >= 32
         else "Set CRICFY_OWNER_TOKEN to a random secret of at least 32 characters.")
 
+    encryption_key = os.getenv("CRICFY_CONFIG_ENCRYPTION_KEY", "").strip()
+    encryption_key_ready = False
+    try:
+        Fernet(encryption_key.encode("ascii"))
+        encryption_key_ready = True
+    except (ValueError, UnicodeEncodeError):
+        pass
+    add("provider_encryption_key", encryption_key_ready,
+        "Server-side provider encryption key is a valid Fernet key." if encryption_key_ready
+        else "Set CRICFY_CONFIG_ENCRYPTION_KEY to a valid Fernet key; encrypted provider credentials cannot be used without it.")
+
     db_ok = DB_PATH.is_file()
     db_detail = "Database file exists."
     if db_ok:
