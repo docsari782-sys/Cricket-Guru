@@ -153,7 +153,7 @@ def restore_database_backup(backup_id: str) -> dict:
     return {"ok": True, "restored_backup_id": backup_id, "pre_restore_backup_id": safety["backup_id"]}
 
 
-def await run_worker_phase('database_backup', asyncio.to_thread(maybe_create_daily_database_backup)) -> dict | None:
+def maybe_create_daily_database_backup() -> dict | None:
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     if get_setting("last_automatic_backup_day", "") == day:
         return None
@@ -1318,7 +1318,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             ]
         )[:3800]
     if command == "/check":
-        await run_worker_phase('live_source_health', check_live_sources())
+        await check_live_sources()
         await check_channel_sources()
         result = check_stream_reliability_alerts()
         return (
@@ -1609,7 +1609,7 @@ async def worker_loop() -> None:
                         await run_worker_phase('finished_match_verification', verify_pending_matches())
                     except Exception:
                         logger.exception("Trusted finished-match verification cycle failed")
-                    await check_live_sources()
+                    await run_worker_phase('live_source_health', check_live_sources())
                     readiness = await run_worker_phase('pre_match_readiness', asyncio.to_thread(monitor_pre_match_readiness))
                     if readiness.get('matches_examined'):
                         record_event(
@@ -1617,7 +1617,7 @@ async def worker_loop() -> None:
                             f"matches={readiness['matches_examined']};alerts={readiness['alerts_queued']}",
                         )
                     await run_worker_phase('stream_reliability_alerts', check_stream_reliability_alerts())
-                    await check_channel_sources()
+                    await run_worker_phase('channel_health', check_channel_sources())
                     WORKER_STATE["cycle_count"] += 1
                     WORKER_STATE["last_cycle_at"] = utc_now()
                     WORKER_STATE["last_cycle_duration_ms"] = int((time.monotonic() - started) * 1000)
@@ -1627,7 +1627,7 @@ async def worker_loop() -> None:
                 else:
                     WORKER_STATE["cycle_started_at"] = None
                 try:
-                    maybe_create_daily_database_backup()
+                    await run_worker_phase('database_backup', asyncio.to_thread(maybe_create_daily_database_backup))
                 except Exception:
                     logger.exception("Automatic daily database backup failed")
                     record_event("ERROR", "database_backup_failed", "Automatic daily backup failed")
