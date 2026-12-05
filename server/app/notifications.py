@@ -182,13 +182,18 @@ def publish_match_schedule_change(
     match_id: str, match_title: str, previous_schedule: str, new_schedule: str,
 ) -> dict:
     """Notify viewers only when an existing match's actual kickoff time changes."""
-    if not previous_schedule or not new_schedule or previous_schedule == new_schedule:
-        return {"published": False, "reason": "schedule_not_changed_or_missing"}
+    if previous_schedule == new_schedule or not new_schedule:
+        return {"published": False, "reason": "schedule_not_changed_or_new_time_missing"}
+    previous_value = str(previous_schedule or "TBA")[:64]
+    new_value = str(new_schedule)[:64]
     event_key = hashlib.sha256(
-        f"schedule:{match_id[:120]}:{previous_schedule[:64]}:{new_schedule[:64]}".encode("utf-8")
+        f"schedule:{match_id[:120]}:{previous_value}:{new_value}".encode("utf-8")
     ).hexdigest()
     title = f"Schedule Changed: {str(match_title)[:90]}"
-    body = f"Updated kickoff time (UTC): {str(new_schedule)[:64]}. Open CRICFY TV for the latest schedule."
+    body = (
+        f"Previous kickoff (UTC): {previous_value}. New kickoff (UTC): {new_value}. "
+        "Open CRICFY TV for the latest schedule."
+    )
     return _publish_event(event_key, title, body)
 
 
