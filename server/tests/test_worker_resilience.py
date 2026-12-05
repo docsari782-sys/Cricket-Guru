@@ -56,6 +56,53 @@ class WorkerPhaseResilienceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(rows[0]["attempts"], 0)
                 self.assertIsNone(rows[0]["sent_at"])
 
+    def test_worker_phase_failure_alert_uses_shared_outbox_and_deduplicates(self):
+        from app import streams
+        with tempfile.TemporaryDirectory() as directory:
+            dbpath = os.path.join(directory, "worker-failure-alerts.sqlite3")
+            with patch.object(main, "DB_PATH", Path(dbpath)), patch.object(
+                streams, "DB_PATH", dbpath
+            ), patch.dict(os.environ, {"CRICFY_DB_PATH": dbpath}, clear=True), patch.object(
+                main, "record_event"
+            ):
+                main.initialize_database()
+                phase_started_at = "2026-12-05T10:05:00+00:00"
+                first = main.queue_worker_phase_failure_alert(
+                    "provider_sync", "TimeoutError", phase_started_at
+                )
+                duplicate = main.queue_worker_phase_failure_alert(
+                    "provider_sync", "TimeoutError", phase_started_at
+                )
+                self.assertEqual(first, duplicate)
+                with streams.db_connect() as db:
+                    rows = db.execute(
+                        "SELECT alert_id,payload_json,attempts,sent_at FROM telegram_notification_outbox"
+                    ).fetchall()
+                self.assertEqual(len(rows), 1)
+                payload = json.loads(rows[0]["payload_json"])
+                self.assertEqual(payload["title"], "Worker Phase Failed")
+                self.assertEqual(payload["severity"], "error")
+                self.assertEqual(payload["source_id"], "provider_sync")
+                self.assertIn("TimeoutError", payload["details"]["message"])
+                self.assertEqual(rows[0]["attempts"], 0)
+                self.assertIsNone(rows[0]["sent_at"])
+
+    async def test_failed_worker_phase_queues_failure_alert(self):
+        async def fail():
+            raise TimeoutError("sensitive exception details must not be sent")
+
+        with patch.object(main, "record_event"), patch.object(
+            main, "queue_worker_phase_failure_alert", return_value="failure-alert"
+        ) as queue_alert:
+            with self.assertRaises(TimeoutError):
+                await main.run_worker_phase("failed_test_phase", fail())
+
+        queue_alert.assert_called_once()
+        args = queue_alert.call_args.args
+        self.assertEqual(args[0], "failed_test_phase")
+        self.assertEqual(args[1], "TimeoutError")
+        self.assertTrue(args[2])
+
     def test_worker_phase_recovery_alert_uses_shared_outbox_and_deduplicates(self):
         from app import streams
         with tempfile.TemporaryDirectory() as directory:
