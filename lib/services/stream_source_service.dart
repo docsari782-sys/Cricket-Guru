@@ -899,4 +899,21 @@ class StreamSourceService {
     method: 'POST',
   );
 
+  static Future<List<Map<String, dynamic>>> fetchDiscoveryFeedHistory({
+    required String adminToken,
+    String? feedId,
+    int limit = 50,
+  }) async {
+    final query = <String, String>{'limit': limit.toString()};
+    if (feedId != null && feedId.isNotEmpty) query['feed_id'] = feedId;
+    final result = await _discoveryFeedRequest(
+      path: '/v1/discovery/feeds/admin/history?${Uri(queryParameters: query).query}',
+      adminToken: adminToken,
+    );
+    final raw = result['runs'];
+    if (raw is! List) throw const FormatException('Invalid feed history response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+
 }
