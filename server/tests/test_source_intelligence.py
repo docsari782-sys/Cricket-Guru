@@ -5,6 +5,7 @@ from app.source_intelligence import (
     build_priority_proposal,
     failover_recommendation_key,
     historical_domain_metrics,
+    match_quality_metrics,
     playback_duration_metrics,
     source_intelligence,
 )
@@ -180,6 +181,51 @@ class SourceIntelligenceTests(unittest.TestCase):
         self.assertEqual(no_history["historical_domain_adjustment"], 0)
         self.assertEqual(high["historical_domain_adjustment"], 8)
         self.assertEqual(low["historical_domain_adjustment"], -8)
+
+
+    def test_match_quality_comparison_scores_only_with_five_samples(self):
+        low = match_quality_metrics(
+            3, 1, 0, 0, "healthy", True, True,
+            "2026-12-05T00:01:00+00:00", "2026-12-05T00:00:00+00:00",
+        )
+        self.assertEqual(low["feedback_sample_count"], 4)
+        self.assertIsNone(low["quality_score"])
+        self.assertFalse(low["rankable"])
+        self.assertEqual(low["confidence"], "low")
+
+        qualified = match_quality_metrics(
+            4, 1, 0, 0, "healthy", True, True,
+            "2026-12-05T00:01:00+00:00", "2026-12-05T00:00:00+00:00",
+        )
+        self.assertEqual(qualified["quality_score"], 93)
+        self.assertTrue(qualified["rankable"])
+        self.assertEqual(qualified["confidence"], "developing")
+
+    def test_match_quality_never_ranks_stale_unapproved_or_unhealthy_sources(self):
+        common = ("2026-12-05T00:01:00+00:00", "2026-12-05T00:00:00+00:00")
+        cases = [
+            ("healthy", False, True, common[0]),
+            ("healthy", True, False, common[0]),
+            ("unhealthy", True, True, common[0]),
+            ("healthy", True, True, "2026-12-04T23:00:00+00:00"),
+        ]
+        for health, approved, enabled, checked_at in cases:
+            result = match_quality_metrics(
+                8, 1, 1, 1, health, approved, enabled,
+                checked_at, common[1],
+            )
+            self.assertFalse(result["viewer_eligible"])
+            self.assertFalse(result["rankable"])
+
+    def test_match_quality_reports_failure_rate_and_probe_health_separately(self):
+        result = match_quality_metrics(
+            10, 5, 5, 0, "degraded", True, True,
+            "2026-12-05T00:01:00+00:00", "2026-12-05T00:00:00+00:00",
+        )
+        self.assertEqual(result["failure_rate_percent"], 50.0)
+        self.assertEqual(result["probe_health_score"], 45)
+        self.assertEqual(result["playback_success_score"], 50.0)
+        self.assertIsNone(result["quality_score"])
 
 
 if __name__ == "__main__":
