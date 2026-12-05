@@ -61,7 +61,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _isLiveNow = widget.match.isLive;
-    _sources = widget.match.orderedStreamUrls.toList();
+    _sources = widget.match.isUpcoming ? <String>[] : widget.match.orderedStreamUrls.toList();
     _isLoadingRemoteSources = _sources.isEmpty;
     if (_sources.isNotEmpty) _attemptedSources.add(_sources.first);
     if (widget.match.qualityUrls.isNotEmpty) {
