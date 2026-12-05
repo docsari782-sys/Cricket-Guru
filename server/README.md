@@ -676,3 +676,54 @@ Admin Panel: AI Assistant & Approvals -> AI Stream Failure Analysis -> enter
 the exact Match ID -> Analyze Backup Sources. Requires the server deployment,
 Owner token, configured OpenAI API key, and app build with the API base URL.
 
+
+
+## Configured global public sports feed discovery
+
+The Automation Bot can periodically ingest Owner-configured public M3U/M3U8
+playlists and JSON sports-source feeds from different countries. This is a
+controlled feed integration, not an unrestricted internet crawler.
+
+Set the following private server environment variables:
+
+- `CRICFY_DISCOVERY_TOKEN`: strong random Bearer secret shared only with the
+  server-side discovery intake.
+- `CRICFY_DISCOVERY_FEEDS_JSON`: JSON array of at most 10 Owner-configured
+  feed definitions. Example (replace with feeds you are permitted to use):
+
+```json
+[
+  {"type":"m3u","url":"https://provider.example/sports.m3u","provider":"Provider A","country":"GB"},
+  {"type":"json","url":"https://api.example/v1/live-sports-sources","provider":"Provider B","country":"SG"}
+]
+```
+
+Feed formats:
+
+- M3U/M3U8 playlist entries must include an explicit `match_id` attribute in
+  the `#EXTINF` line, for example:
+  `#EXTINF:-1 tvg-name="Match HD" match_id="cric-bd-in-2026",Match HD`.
+  Playlist title matching alone is not sufficient to assign a source to a match.
+- JSON feeds may return an array, or an object containing a `sources` or
+  `items` array. Each accepted item must include exact `match_id` and
+  `url` (or `stream_url`), plus optional `label`, `country`, and `quality`.
+- Only feeds explicitly configured by the Owner are fetched. The adapter
+  disables redirects, ignores proxy environment variables, uses bounded
+  timeouts and a 2 MiB response limit, and validates public HTTP(S) URLs.
+- Each candidate must map to an existing match whose server status is exactly
+  `live`. Unknown, upcoming, finished, ambiguous, malformed, or unsafe
+  candidates are rejected. Duplicate Match ID + URL records are ignored.
+- All accepted discoveries enter the 12-hour Pending review queue. They are
+  never automatically registered, marked healthy, approved, or sent to viewers.
+  Owner review, separate stream registration, health verification, and explicit
+  playback approval remain mandatory.
+
+This adapter does not search every website or guarantee discovery of every
+working stream. It does not bypass login, payment, DRM, geo/access controls, or
+provider restrictions. Public reachability does not itself grant streaming
+rights. Provider API authentication secrets should be held in server secret
+configuration and must not be embedded in the APK or playlist URLs; this
+initial adapter is for public feeds and does not yet implement private API
+credential profiles. The worker only performs discovery when the Bot is enabled
+and Maintenance Mode is off. A deployed always-on server and real configured
+feed URLs are required before discovery runs in production.
