@@ -3767,7 +3767,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
-                      onPressed: _streamAdminToken.isEmpty ? null : _showWorkerAlertDeliveryDashboard,
+                      onPressed: _showWorkerAlertDeliveryDashboard,
                       icon: const Icon(Icons.outbox, color: Colors.cyanAccent),
                       label: const Text('Worker Alert Delivery History',
                           style: TextStyle(color: Colors.cyanAccent)),
