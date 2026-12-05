@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .database import connect_sqlite, enable_wal
 from .verifier import verify_with_provider
+from .live_scores import sync_live_scores
 from .ai_gateway import router as ai_router
 from .approvals import router as approvals_router
 from .security import (verify_owner, require_owner_access, emergency_lock_status, set_emergency_lock, owner_rate_limit_status, record_owner_auth_failure, clear_owner_auth_failures)
@@ -1637,6 +1638,21 @@ async def worker_loop() -> None:
                         await run_worker_phase('finished_match_verification', verify_pending_matches())
                     except Exception:
                         logger.exception("Trusted finished-match verification cycle failed")
+                    # Poll the server-configured trusted score provider. It is
+                    # disabled until HTTPS endpoint/credentials are configured.
+                    try:
+                        score_result = await run_worker_phase('live_score_sync', sync_live_scores())
+                        if score_result.get('updated') or score_result.get('rejected'):
+                            record_event(
+                                'INFO', 'live_score_sync_cycle',
+                                'checked={};updated={};rejected={}'.format(
+                                    score_result.get('matches_checked', 0),
+                                    score_result.get('updated', 0),
+                                    score_result.get('rejected', 0),
+                                ),
+                            )
+                    except Exception:
+                        logger.exception("Trusted live score synchronization failed")
                     await run_worker_phase('live_source_health', check_live_sources())
                     readiness = await run_worker_phase('pre_match_readiness', asyncio.to_thread(monitor_pre_match_readiness))
                     if readiness.get('matches_examined'):
