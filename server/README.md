@@ -209,11 +209,11 @@ A numeric quality score is withheld until at least five feedback events exist fo
 
 This is a diagnostic comparison, not a guarantee of stream quality. Feedback is anonymous and may be sparse or noisy; HTTP media probes do not prove full decoder compatibility. Sources from other matches are never mixed into this exact-match comparison, and hostname history is not used to infer stream identity.
 
-## 90-day historical domain reliability
+## 12-hour rolling domain reliability
 
 The server now stores a source-host snapshot with each newly accepted player feedback event. Only the hostname is stored (not URL path, query parameters, credentials, or tokens). Existing feedback rows are deliberately left unattributed because the source URL may have changed since those events occurred.
 
-The Main Admin Panel and exact-match recommendation/priority analysis can display a 90-day domain-level history. It aggregates only feedback recorded against the same hostname on other match IDs; the current match is excluded from its own historical baseline. The historical score is considered only after at least 20 feedback events across at least three distinct other matches. When qualified, it adjusts the current per-match advisory reliability score by at most +/-8 points. It cannot override current server probe health, approval, enabled state, the exact-match eligibility check, or Admin approval.
+The Main Admin Panel and exact-match recommendation/priority analysis can display a 12-hour rolling domain-level history. It aggregates only feedback recorded against the same hostname on other match IDs; the current match is excluded from its own historical baseline. The historical score is considered only after at least 20 feedback events across at least three distinct other matches. When qualified, it adjusts the current per-match advisory reliability score by at most +/-8 points. It cannot override current server probe health, approval, enabled state, the exact-match eligibility check, or Admin approval.
 
 This is a weak provider-host context, not proof that two URLs are the same channel, source, match, or stream. A shared CDN hostname can serve unrelated content, and anonymous feedback may be noisy or incomplete. The history is capped by the existing 5,000 feedback-record retention limit, and only events recorded after the source-host snapshot migration can contribute. No historical score is used as a substitute for current-match validation or a media probe.
 
