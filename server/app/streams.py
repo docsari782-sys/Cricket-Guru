@@ -787,6 +787,66 @@ def telegram_daily_report_request(
     return request_daily_telegram_recovery_report(payload.report_date, payload.resend)
 
 
+@router.get("/v1/telegram/notification-outbox")
+def telegram_notification_outbox_status(
+    limit: int = 50,
+    authorization: str | None = Header(default=None),
+):
+    """Owner-only status for queued worker slow-phase alerts; never exposes raw payloads."""
+    admin(authorization)
+    if limit < 1 or limit > 100:
+        raise HTTPException(422, "limit must be between 1 and 100")
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        rows = db.execute("""
+            SELECT alert_id,payload_json,attempts,next_attempt_at,sent_at,last_error,created_at
+            FROM telegram_notification_outbox
+            ORDER BY outbox_id DESC LIMIT 500
+        """).fetchall()
+    alerts = []
+    for row in rows:
+        try:
+            payload = json.loads(row["payload_json"] or "{}")
+        except (TypeError, ValueError):
+            continue
+        if payload.get("title") != "Worker Phase Slow Warning":
+            continue
+        attempts = int(row["attempts"] or 0)
+        sent = bool(row["sent_at"])
+        alerts.append({
+            "alert_id": row["alert_id"],
+            "phase": str(payload.get("source_id", ""))[:100],
+            "message": str((payload.get("details") or {}).get("message", ""))[:500],
+            "status": "sent" if sent else ("needs_attention" if attempts >= 3 else "pending"),
+            "attempts": attempts,
+            "next_attempt_at": row["next_attempt_at"],
+            "sent_at": row["sent_at"],
+            "last_error": str(row["last_error"] or "")[:120],
+            "created_at": row["created_at"],
+        })
+        if len(alerts) >= limit:
+            break
+    total = len(alerts)
+    sent_count = sum(1 for item in alerts if item["status"] == "sent")
+    attention = sum(1 for item in alerts if item["status"] == "needs_attention")
+    pending = total - sent_count - attention
+    telegram = telegram_status()
+    return {
+        "telegram_configured": bool(telegram.get("configured")),
+        "telegram_enabled": bool(telegram.get("enabled")),
+        "total_alerts": total,
+        "sent_alerts": sent_count,
+        "pending_alerts": pending,
+        "alerts_needing_attention": attention,
+        "delivery_health": "needs_attention" if attention else (
+            "not_configured" if not telegram.get("configured") else
+            ("disabled" if not telegram.get("enabled") else "ok")),
+        "alerts": alerts,
+        "retention_hours": 12,
+        "note": "Only Worker Slow Phase alerts are shown. Existing shared Telegram outbox retry and 12-hour retention are used.",
+    }
+
+
 def dispatch_pending_telegram_daily_reports(limit: int = 1) -> dict:
     """Send queued daily reports with bounded exponential retry."""
     status = telegram_status()
