@@ -17,7 +17,7 @@ Provide an Owner-controlled, temporary AI developer identity for CRICFY TV. Acce
 1. Default deny: no AI Developer session exists until the Owner activates one.
 2. Separate identity: AI Developer credentials must never reuse the Owner token, Admin token, Telegram token, Firebase credentials, or deployment secrets.
 3. Short-lived sessions: each grant has an explicit expiry (maximum 60 minutes in the first release).
-4. Immediate revocation: revocation invalidates the active session server-side; every privileged request checks the live session record, not only a self-contained JWT expiry.
+4. Immediate revocation: revocation invalidates the active session server-side; every privileged tool call checks the live session record, not only a self-contained JWT expiry. Every call also checks Emergency Lock, so activating the lock blocks already-issued credentials immediately.
 5. Narrow scopes: first release supports read-only diagnostics and draft change proposals. It does not grant arbitrary shell, database, credential, deployment, or user-account access.
 6. Owner confirmation: writes, releases, data restore/delete, role changes, billing, and security changes require a separate Owner confirmation. Destructive/high-impact operations remain unavailable to autonomous execution.
 7. Audit trail: record session grant, expiry, revocation, attempted action, result, and actor; never record bearer tokens, passwords, API keys, or raw stream credentials.
@@ -32,7 +32,7 @@ Provide an Owner-controlled, temporary AI developer identity for CRICFY TV. Acce
 - `POST /v1/ai/developer-access/revoke` — Owner-only; revokes the active session immediately.
 - AI Developer requests authenticate with a dedicated bearer credential and are checked against the live database session and requested scope on every request.
 
-The grant credential must be delivered only to an explicitly configured AI runtime. It must not be embedded in either APK, returned by ordinary status endpoints, or stored in source control.
+The grant credential must be delivered only to an explicitly configured AI runtime. It must not be embedded in either APK, returned by ordinary status endpoints, or stored in source control. AI tool endpoints require the exact HTTP `Authorization: Bearer <credential>` scheme; a raw token or another authentication scheme is rejected.
 
 ## Delivery phases
 
@@ -109,7 +109,7 @@ The Admin App's Zero-Cost AI Control screen can now review runtime change propos
 
 The Admin UI no longer presents separate permission checkboxes. The intended Owner experience is one Full Project Access grant for the connected CRICFY TV project, with a bounded expiry and one Emergency Revoke control. A grant request that omits `scopes` enables every capability currently implemented and configured by this backend (diagnostics, change proposals, and—when the configured public repository is available—read-only repository review and finding submission). `GET /status` reports `access_mode` and `full_access`. The older `/permissions` endpoint remains for backwards-compatible maintenance/testing, but it is not exposed as a per-scope user workflow. Internal per-tool authorization checks remain in place as defense in depth. Full Access does not mean access to unrelated accounts, raw credentials, arbitrary shell/SQL, or autonomous destructive production actions. High-impact changes still require a separate Owner confirmation.
 
-The current Admin screen intentionally does not issue a grant yet: no deployed backend URL or connected AI runtime exists, so issuing a one-time credential now would strand it. Once the runtime and backend are actually deployed and connected, the Owner can activate the unified grant from the supported control flow.
+The current Admin screen intentionally does not issue a grant yet: no deployed backend URL or connected AI runtime exists, so issuing a one-time credential now would strand it. Once the runtime and backend are actually deployed and connected, the Owner activation flow must be completed end-to-end before the grant button is exposed. This is a known release blocker, not a hidden or completed feature.
 
 ## Read-only Public GitHub Repository Review
 
@@ -128,7 +128,7 @@ A bounded read-only GitHub integration is implemented for one explicitly configu
 
 ### Owner setup and activation
 
-The Owner must first deploy the backend. The default CRICFY TV public repository is already allowlisted; the Owner may override or disable it through the server environment. Once the backend is deployed, the Owner can grant or add the `repository_review` scope for a temporary AI session. Removing the scope or revoking the session blocks subsequent tool calls immediately.
+The Owner must first deploy the backend. The default CRICFY TV public repository is already allowlisted; the Owner may override or disable it through the server environment. Once the backend is deployed, the single Full Project Access grant includes `repository_review` when this repository is configured. The Owner does not need to add this scope separately. Revoking the session or activating Emergency Lock blocks subsequent tool calls immediately.
 
 The initial integration intentionally supports public repositories only. Private repository access would require a separate Owner-configured GitHub App or fine-grained token with read-only Contents/Metadata permissions, secure secret storage, installation/repository allowlisting, token rotation, and additional security review. It is not enabled in this Zero-Cost phase.
 
@@ -149,3 +149,11 @@ Owner-only endpoints:
 - `POST /v1/ai/developer-access/findings/{finding_id}/review` records one of `acknowledged`, `resolved`, or `dismissed` with an Owner reason.
 
 The Admin Panel displays severity, file path, line range, category, description, recommendation, and review status. Owner actions require confirmation. Findings and review actions are audited. No finding action edits repository content, opens a pull request, executes code, or deploys software. Treat AI findings as leads that require human verification.
+
+
+## Additional access-control hardening
+
+- Every privileged MCP tool call now requires the exact `Bearer ` authorization scheme; a raw credential without the scheme and a `Basic` credential are rejected.
+- Emergency Lock is checked against live server state for every privileged tool call, including credentials issued before the lock was activated.
+- Automated tests cover both behaviors.
+- These controls do not imply that an OAuth connection, public deployment, or ChatGPT connector is active.
