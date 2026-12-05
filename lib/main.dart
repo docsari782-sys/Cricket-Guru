@@ -2,8 +2,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'screens/home_screen.dart';
 import 'services/push_notification_service.dart';
+import 'services/crash_reporting_service.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Keep remote channel logos and UI images bounded in memory. Flutter's
@@ -12,6 +13,7 @@ void main() {
   imageCache.maximumSize = 80;
   imageCache.maximumSizeBytes = 32 * 1024 * 1024;
 
+  await CrashReportingService.initialize();
   runApp(const CricfyApp());
   unawaited(PushNotificationService.initialize());
 }
