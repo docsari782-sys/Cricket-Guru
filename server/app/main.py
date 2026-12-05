@@ -400,6 +400,8 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         )
 
     if command == "/channel_add":
+        from .channels import db_connect as channels_db_connect, ensure_schema as ensure_channel_schema
+        ensure_channel_schema()
         if len(parts) < 2:
             return "Usage: /channel_add ID|NAME|COUNTRY|CATEGORY|PRIMARY_URL|BACKUP_URL1,BACKUP_URL2"
         fields = raw_text.strip().split(None, 1)[1].split("|")
@@ -431,6 +433,8 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                            f"channel_id={channel_id};backup_count={len(backup_urls)}")
         return f"CONFIRMATION REQUIRED\\nAdd channel {name} ({channel_id}) with {len(backup_urls)} backup source(s).\\nSend /confirm {code} within 90 seconds."
     if command == "/channel_edit":
+        from .channels import db_connect as channels_db_connect, ensure_schema as ensure_channel_schema
+        ensure_channel_schema()
         if len(parts) < 2:
             return "Usage: /channel_edit ID|FIELD|VALUE"
         fields = raw_text.strip().split(None, 1)[1].split("|", 2)
