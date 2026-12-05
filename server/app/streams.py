@@ -313,7 +313,8 @@ def viewer_streams(match_id: str):
             item["quality_urls"] = json.loads(item.pop("quality_urls") or "{}")
         except (TypeError, ValueError):
             item["quality_urls"] = {}
-        sources.append(item)
+        if prediction["recovery_prediction_decision"] != "exclude_until_probe_recovers":
+            sources.append(item)
     # Low-confidence predictions never reorder sources. Qualified predictions
     # are used only inside this exact match and only among currently healthy feeds.
     sources.sort(key=lambda item: (
