@@ -182,6 +182,12 @@ class MatchInput(BaseModel):
     stream_url: str = Field(default="", max_length=2048)
 
 
+class AnnouncementInput(BaseModel):
+    text: str = Field(min_length=1, max_length=240)
+    enabled: bool = True
+    link_url: str = Field(default="", max_length=2048)
+
+
 class VerificationInput(BaseModel):
     verified: bool
     source: str = Field(min_length=2, max_length=160)
@@ -1529,6 +1535,44 @@ def bot_control(payload: BotControlInput):
         set_setting("maintenance_mode", "0")
     record_event("INFO", "bot_control", payload.action)
     return {"ok": True, "action": payload.action}
+
+
+@app.get("/v1/announcement")
+def public_announcement():
+    with connect() as db:
+        rows = db.execute(
+            "SELECT key,value FROM settings WHERE key IN "
+            "('announcement_text','announcement_enabled','announcement_link')"
+        ).fetchall()
+    settings = {row["key"]: row["value"] for row in rows}
+    return {
+        "text": settings.get("announcement_text", ""),
+        "enabled": settings.get("announcement_enabled", "0") == "1",
+        "link_url": settings.get("announcement_link", ""),
+    }
+
+
+@app.put("/v1/announcement", dependencies=[Depends(require_admin)])
+def update_announcement(payload: AnnouncementInput):
+    link = payload.link_url.strip()
+    if link:
+        parsed = urlparse(link)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise HTTPException(status_code=422, detail="Announcement link must be HTTP or HTTPS")
+    with connect() as db:
+        db.executemany(
+            "INSERT INTO settings(key,value) VALUES(?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            [
+                ("announcement_text", payload.text.strip()),
+                ("announcement_enabled", "1" if payload.enabled else "0"),
+                ("announcement_link", link),
+            ],
+        )
+    record_event("INFO", "announcement_updated",
+                 "enabled={};link={}".format(payload.enabled, bool(link)))
+    return {"ok": True, "text": payload.text.strip(),
+            "enabled": payload.enabled, "link_url": link}
 
 
 @app.get("/v1/matches")
