@@ -1010,3 +1010,14 @@ All server SQLite accessors use the shared `app.database.connect_sqlite` policy.
 The primary database enables Write-Ahead Logging during initialization. WAL allows readers to continue while a writer holds a reserved write transaction; it does not permit multiple simultaneous writers, and a busy timeout only bounds waiting rather than removing write contention. Keep the database on a local persistent filesystem that supports SQLite locking; do not place a live WAL database on an unsupported network filesystem. Backups continue to use SQLite's online backup API.
 
 The worker records its current phase, last phase duration, recent phase timings and safe error types in Owner bot status. Its heartbeat is refreshed while a phase is waiting on async/network work. Synchronous maintenance operations such as backup, telemetry aggregation and report queue operations are moved to a worker thread so they do not monopolize the asyncio event loop. These operations remain sequential to avoid increasing SQLite write contention. Phase timings are diagnostics, not a performance guarantee; tune worker batch sizes and hosting resources using production measurements.
+
+
+## API latency diagnostics and concurrent operation protection
+
+The server adds an `X-Response-Time-Ms` response header to expose per-request server processing time. An Owner-only `GET /v1/admin/api-performance` endpoint reports bounded, process-local request counts, server-error counts, average/max duration and current in-flight work by normalized route. The Admin Panel exposes this report under **API Performance Monitor**. Metrics reset when the process restarts, are not shared across multiple server instances, and are not percentile or end-to-end client latency measurements.
+
+Expensive manual stream rechecks and match-verification requests have bounded in-flight concurrency. Defaults are two simultaneous stream rechecks and three simultaneous manual verifications; excess requests receive HTTP 429 with a short `Retry-After`. Tune with `CRICFY_API_STREAM_CHECK_CONCURRENCY` (1–8) and `CRICFY_API_VERIFY_CONCURRENCY` (1–12). These are per-process safeguards, not a substitute for edge rate limits or distributed coordination.
+
+Stream health batches now reuse one bounded HTTPX connection pool per batch rather than creating a new TCP/TLS client for every source. The pool still has explicit timeouts, redirect restrictions, public-URL validation and bounded concurrency. Owner authentication failure counters are checked and updated through worker threads so synchronous SQLite work does not block the asyncio event loop.
+
+For production capacity planning, run representative load tests against the deployed server and monitor CPU, memory, SQLite lock waits, response latency and external provider timeouts. This in-memory monitor is diagnostic only; it does not automatically scale workers or guarantee a particular requests-per-second capacity.
