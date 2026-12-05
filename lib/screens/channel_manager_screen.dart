@@ -6,14 +6,20 @@ import '../services/channel_service.dart';
 import 'player_screen.dart';
 
 class ChannelManagerScreen extends StatefulWidget {
-  const ChannelManagerScreen({super.key});
+  final bool adminMode;
+  final String adminToken;
+
+  const ChannelManagerScreen({
+    super.key,
+    this.adminMode = false,
+    this.adminToken = '',
+  });
 
   @override
   State<ChannelManagerScreen> createState() => _ChannelManagerScreenState();
 }
 
 class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
-  static const _storageKey = 'cricfy_tv_channels_v1';
   static const _favoritesKey = 'cricfy_tv_channel_favorites_v1';
   final List<Map<String, String>> _channels = [];
   final Set<String> _favorites = {};
@@ -25,7 +31,8 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
   String _search = '';
   String _country = 'All Countries';
   String _category = 'All Categories';
-  String _adminToken = '';
+  String get _adminToken => widget.adminToken;
+  String? _loadError;
 
   final _nameController = TextEditingController();
   final _countryController = TextEditingController(text: 'Bangladesh');
@@ -80,33 +87,38 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
 
   Future<void> _loadChannels() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_storageKey);
-    if (raw != null) {
-      try {
-        final decoded = jsonDecode(raw) as List<dynamic>;
-        _channels.addAll(decoded.map((e) => _normalize(Map<String, dynamic>.from(e as Map))));
-      } catch (_) {
-        // Keep the screen usable if an older local cache is malformed.
-      }
-    }
     _favorites.addAll(prefs.getStringList(_favoritesKey) ?? const []);
-    if (ChannelService.isConfigured) {
-      try {
-        final remote = await ChannelService.fetchChannels();
-        if (remote.isNotEmpty) {
-          _channels
-            ..clear()
-            ..addAll(remote.map(_normalize));
-          _remoteAvailable = true;
-          await _saveChannels();
-        } else {
-          _remoteAvailable = true;
-        }
-      } catch (_) {
-        _remoteAvailable = false;
-      }
+    if (!ChannelService.isConfigured) {
+      if (mounted) setState(() {
+        _loading = false;
+        _loadError = 'Server API is not configured. Channel directory is unavailable.';
+      });
+      return;
     }
-    if (mounted) setState(() => _loading = false);
+    try {
+      final List<Map<String, dynamic>> remote;
+      if (widget.adminMode) {
+        final data = await ChannelService.adminRequest(token: _adminToken, action: 'list');
+        remote = (data['channels'] as List? ?? const [])
+            .whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+      } else {
+        remote = await ChannelService.fetchChannels();
+      }
+      if (!mounted) return;
+      setState(() {
+        _channels..clear()..addAll(remote.map(_normalize));
+        _remoteAvailable = true;
+        _loadError = null;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = error.toString().replaceFirst('Exception: ', '');
+        _remoteAvailable = false;
+        _loading = false;
+      });
+    }
   }
 
   Future<void> _refreshRemote() async {
@@ -114,18 +126,25 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       _message('Server API URL is not configured.');
       return;
     }
-    setState(() => _loading = true);
+    setState(() { _loading = true; _loadError = null; });
     try {
-      final remote = await ChannelService.fetchChannels();
+      final List<Map<String, dynamic>> remote;
+      if (widget.adminMode) {
+        final data = await ChannelService.adminRequest(token: _adminToken, action: 'list');
+        remote = (data['channels'] as List? ?? const [])
+            .whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+      } else {
+        remote = await ChannelService.fetchChannels();
+      }
+      if (!mounted) return;
       setState(() {
-        _channels
-          ..clear()
-          ..addAll(remote.map(_normalize));
+        _channels..clear()..addAll(remote.map(_normalize));
         _remoteAvailable = true;
+        _loadError = null;
       });
-      await _saveChannels();
       _message('${remote.length} channels synced from server.');
     } catch (error) {
+      if (mounted) setState(() => _loadError = error.toString());
       _message('Server sync failed: $error');
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -133,7 +152,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
   }
 
   Future<void> _loadChannelHealth({bool showMessage = false}) async {
-    if (_adminToken.isEmpty || !ChannelService.isConfigured) return;
+    if (!widget.adminMode || _adminToken.isEmpty || !ChannelService.isConfigured) return;
     try {
       final report = await ChannelService.adminRequest(
         token: _adminToken,
@@ -257,7 +276,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
   }
 
   Future<void> _runChannelHealthCheck() async {
-    if (_adminToken.isEmpty || !ChannelService.isConfigured) {
+    if (!widget.adminMode || _adminToken.isEmpty || !ChannelService.isConfigured) {
       _message('Connect Channel Admin and configure the server API first.');
       return;
     }
@@ -276,11 +295,6 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     } finally {
       if (mounted) setState(() => _checkingHealth = false);
     }
-  }
-
-  Future<void> _saveChannels() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_storageKey, jsonEncode(_channels));
   }
 
   Future<void> _saveFavorites() async {
@@ -307,49 +321,11 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
   }
 
-  Future<void> _adminLogin() async {
-    final controller = TextEditingController(text: _adminToken);
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: const Color(0xFF1c222d),
-        title: const Text('Channel Admin Access', style: TextStyle(color: Colors.white)),
-        content: TextField(
-          controller: controller,
-          obscureText: true,
-          style: const TextStyle(color: Colors.white),
-          decoration: const InputDecoration(labelText: 'Server Admin Token'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
-          ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Continue')),
-        ],
-      ),
-    );
-    if (accepted == true) {
-      _adminToken = controller.text.trim();
-      if (_adminToken.isNotEmpty) {
-        try {
-          final data = await ChannelService.adminRequest(token: _adminToken, action: 'list');
-          final items = (data['channels'] as List? ?? const []);
-          setState(() {
-            _channels
-              ..clear()
-              ..addAll(items.whereType<Map>().map(_normalize));
-            _remoteAvailable = true;
-          });
-          await _saveChannels();
-          _message('Admin connected. ${_channels.length} channels loaded.');
-        } catch (error) {
-          _adminToken = '';
-          _message('Admin login failed: $error');
-        }
-      }
-    }
-    controller.dispose();
-  }
-
   Future<void> _showChannelForm({int? editIndex}) async {
+    if (!widget.adminMode || _adminToken.isEmpty || !ChannelService.isConfigured) {
+      _message('Owner login and server connection are required to manage channels.');
+      return;
+    }
     final old = editIndex == null ? null : _channels[editIndex];
     _idController.text = old?['id'] ?? 'local-${(old?['name'] ?? 'channel')!.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}';
     _nameController.text = old?['name'] ?? '';
@@ -387,9 +363,8 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               _field(_originController, 'Origin (optional)'),
               _field(_sourceHeadersController, 'Per-source headers JSON (optional)'),
               const Padding(padding: EdgeInsets.only(bottom: 10), child: Text('Use exact stream URL as each JSON key; value is a header object. Example: {"https://backup.example/live.m3u8":{"User-Agent":"ProviderPlayer/1.0","Referer":"https://provider.example/"}}', style: TextStyle(color: Colors.white54, fontSize: 11))),
-              if (_adminToken.isEmpty)
-                const Text('No admin token: changes will be saved on this device only.',
-                    style: TextStyle(color: Colors.amber, fontSize: 11)),
+              const Text('Changes are saved to the central server and shared with viewers.',
+                  style: TextStyle(color: Colors.white54, fontSize: 11)),
             ]),
           ),
         ),
@@ -434,42 +409,33 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       _message('Per-source headers JSON is invalid: $error');
       return;
     }
-    if (_adminToken.isNotEmpty && ChannelService.isConfigured) {
-      try {
-        await ChannelService.adminRequest(
-          token: _adminToken,
-          action: 'save',
-          channel: {
-            'channel_id': channel['id'],
-            'name': channel['name'],
-            'country': channel['country'],
-            'category': channel['category'],
-            'logo_url': channel['logo'],
-            'stream_url': channel['url'],
-            'backup_urls': (channel['backup_urls'] ?? '').split('\n').where((value) => value.isNotEmpty).toList(),
-            'http_headers': {
-              if ((channel['user_agent'] ?? '').isNotEmpty) 'User-Agent': channel['user_agent'],
-              if ((channel['referer'] ?? '').isNotEmpty) 'Referer': channel['referer'],
-              if ((channel['origin'] ?? '').isNotEmpty) 'Origin': channel['origin'],
-            },
-            'source_headers': sourceHeaders,
-            'stream_type': channel['stream_type'],
-            'enabled': true,
+    try {
+      await ChannelService.adminRequest(
+        token: _adminToken,
+        action: 'save',
+        channel: {
+          'channel_id': channel['id'], 'name': channel['name'],
+          'country': channel['country'], 'category': channel['category'],
+          'logo_url': channel['logo'], 'stream_url': channel['url'],
+          'backup_urls': (channel['backup_urls'] ?? '').split('\\n').where((value) => value.isNotEmpty).toList(),
+          'http_headers': {
+            if ((channel['user_agent'] ?? '').isNotEmpty) 'User-Agent': channel['user_agent'],
+            if ((channel['referer'] ?? '').isNotEmpty) 'Referer': channel['referer'],
+            if ((channel['origin'] ?? '').isNotEmpty) 'Origin': channel['origin'],
           },
-        );
-      } catch (error) {
-        _message('Server save failed: $error');
-        return;
-      }
+          'source_headers': sourceHeaders,
+          'stream_type': channel['stream_type'],
+          'enabled': true,
+        },
+      );
+      final data = await ChannelService.adminRequest(token: _adminToken, action: 'list');
+      final items = (data['channels'] as List? ?? const []);
+      if (!mounted) return;
+      setState(() => _channels..clear()..addAll(items.whereType<Map>().map(_normalize)));
+      _message('Channel saved to server.');
+    } catch (error) {
+      _message('Server save failed: $error');
     }
-    setState(() {
-      if (editIndex == null) {
-        _channels.add(channel);
-      } else {
-        _channels[editIndex] = channel;
-      }
-    });
-    await _saveChannels();
   }
 
   Widget _field(TextEditingController controller, String label) {
@@ -546,42 +512,46 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       _message('No valid M3U channels found.');
       return;
     }
-    if (_adminToken.isNotEmpty && ChannelService.isConfigured) {
-      try {
-        await ChannelService.adminRequest(
-          token: _adminToken,
-          action: 'import',
-          channels: imported.map((channel) => <String, dynamic>{
-            'channel_id': channel['id'], 'name': channel['name'],
-            'country': channel['country'], 'category': channel['category'],
-            'logo_url': channel['logo'], 'stream_url': channel['url'],
-            'stream_type': channel['stream_type'], 'enabled': true,
-          }).toList(),
-        );
-      } catch (error) {
-        _message('Server import failed: $error');
-        return;
-      }
+    if (!widget.adminMode || _adminToken.isEmpty || !ChannelService.isConfigured) {
+      _message('Owner login and server connection are required to import channels.');
+      return;
     }
-    setState(() => _channels.addAll(imported));
-    await _saveChannels();
-    _message('${imported.length} channels imported.');
+    try {
+      await ChannelService.adminRequest(
+        token: _adminToken,
+        action: 'import',
+        channels: imported.map((channel) => <String, dynamic>{
+          'channel_id': channel['id'], 'name': channel['name'],
+          'country': channel['country'], 'category': channel['category'],
+          'logo_url': channel['logo'], 'stream_url': channel['url'],
+          'stream_type': channel['stream_type'], 'enabled': true,
+        }).toList(),
+      );
+      final data = await ChannelService.adminRequest(token: _adminToken, action: 'list');
+      final items = (data['channels'] as List? ?? const []);
+      if (!mounted) return;
+      setState(() => _channels..clear()..addAll(items.whereType<Map>().map(_normalize)));
+      _message('${imported.length} channels imported to server.');
+    } catch (error) {
+      _message('Server import failed: $error');
+    }
   }
 
   Future<void> _deleteChannel(int index) async {
-    final channel = _channels[index];
-    if (_adminToken.isNotEmpty && ChannelService.isConfigured) {
-      try {
-        await ChannelService.adminRequest(
-          token: _adminToken, action: 'delete', channelId: channel['id'],
-        );
-      } catch (error) {
-        _message('Server delete failed: $error');
-        return;
-      }
+    if (!widget.adminMode || _adminToken.isEmpty || !ChannelService.isConfigured) {
+      _message('Owner login and server connection are required to delete channels.');
+      return;
     }
-    setState(() => _channels.removeAt(index));
-    await _saveChannels();
+    final channel = _channels[index];
+    try {
+      await ChannelService.adminRequest(token: _adminToken, action: 'delete', channelId: channel['id']);
+      final data = await ChannelService.adminRequest(token: _adminToken, action: 'list');
+      final items = (data['channels'] as List? ?? const []);
+      if (!mounted) return;
+      setState(() => _channels..clear()..addAll(items.whereType<Map>().map(_normalize)));
+    } catch (error) {
+      _message('Server delete failed: $error');
+    }
   }
 
   Future<void> _toggleFavorite(Map<String, String> channel) async {
@@ -644,18 +614,20 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       backgroundColor: const Color(0xFF0a0d14),
       appBar: AppBar(
         backgroundColor: const Color(0xFF1c222d),
-        title: const Text('Channel Directory', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        title: Text(widget.adminMode ? 'Manage Country Channels' : 'Channel Directory',
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
         actions: [
           IconButton(tooltip: 'Refresh', onPressed: _loading ? null : _refreshRemote, icon: const Icon(Icons.refresh)),
-          IconButton(tooltip: 'Admin Access', onPressed: _adminLogin, icon: const Icon(Icons.admin_panel_settings)),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: const Color(0xFFff6b00),
-        onPressed: () => _showChannelForm(),
-        icon: const Icon(Icons.add),
-        label: const Text('Add Channel'),
-      ),
+      floatingActionButton: widget.adminMode
+          ? FloatingActionButton.extended(
+              backgroundColor: const Color(0xFFff6b00),
+              onPressed: () => _showChannelForm(),
+              icon: const Icon(Icons.add),
+              label: const Text('Add Channel'),
+            )
+          : null,
       body: _loading ? const Center(child: CircularProgressIndicator()) : Column(
         children: [
           Container(
@@ -670,8 +642,13 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('${_channels.length} channels • ${countries.length - 1} countries',
                   style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-              Text(_remoteAvailable ? 'Server directory connected' : 'Local directory / server not connected',
+              Text(_remoteAvailable ? 'Live server directory' : 'Server directory unavailable',
                   style: const TextStyle(color: Colors.white54, fontSize: 11)),
+              if (_loadError != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(_loadError!, style: const TextStyle(color: Colors.orangeAccent, fontSize: 11)),
+                ),
               const SizedBox(height: 8),
               TextField(
                 controller: _searchController,
@@ -702,14 +679,16 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               ]),
               const SizedBox(height: 4),
               Wrap(spacing: 8, children: [
-                OutlinedButton.icon(onPressed: _importM3u, icon: const Icon(Icons.playlist_add), label: const Text('Import M3U')),
-                OutlinedButton.icon(
-                  onPressed: _checkingHealth ? null : _runChannelHealthCheck,
-                  icon: _checkingHealth
-                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.monitor_heart),
-                  label: Text(_checkingHealth ? 'Checking...' : 'Check Stream Health'),
-                ),
+                if (widget.adminMode) ...[
+                  OutlinedButton.icon(onPressed: _importM3u, icon: const Icon(Icons.playlist_add), label: const Text('Import M3U')),
+                  OutlinedButton.icon(
+                    onPressed: _checkingHealth ? null : _runChannelHealthCheck,
+                    icon: _checkingHealth
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.monitor_heart),
+                    label: Text(_checkingHealth ? 'Checking...' : 'Check Stream Health'),
+                  ),
+                ],
                 OutlinedButton.icon(
                   onPressed: () => setState(() => _favoritesOnly = !_favoritesOnly),
                   icon: Icon(_favoritesOnly ? Icons.favorite : Icons.favorite_border),
@@ -760,28 +739,30 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                               style: TextStyle(color: bad > 0 ? Colors.orangeAccent : Colors.white54, fontSize: 11));
                           }),
                           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                            IconButton(
-                              tooltip: 'Source Health Details',
-                              onPressed: () => _showChannelHealth(channel),
-                              icon: const Icon(Icons.info_outline, color: Colors.lightBlueAccent),
-                            ),
+                            if (widget.adminMode)
+                              IconButton(
+                                tooltip: 'Source Health Details',
+                                onPressed: () => _showChannelHealth(channel),
+                                icon: const Icon(Icons.info_outline, color: Colors.lightBlueAccent),
+                              ),
                             IconButton(
                               tooltip: 'Favorite',
                               onPressed: () => _toggleFavorite(channel),
                               icon: Icon(isFavorite ? Icons.favorite : Icons.favorite_border,
                                   color: isFavorite ? Colors.redAccent : Colors.white54),
                             ),
-                            PopupMenuButton<String>(
-                              onSelected: (value) {
-                                final originalIndex = _channels.indexOf(channel);
-                                if (value == 'edit') _showChannelForm(editIndex: originalIndex);
-                                if (value == 'delete') _deleteChannel(originalIndex);
-                              },
-                              itemBuilder: (_) => const [
-                                PopupMenuItem(value: 'edit', child: Text('Edit')),
-                                PopupMenuItem(value: 'delete', child: Text('Delete')),
-                              ],
-                            ),
+                            if (widget.adminMode)
+                              PopupMenuButton<String>(
+                                onSelected: (value) {
+                                  final originalIndex = _channels.indexOf(channel);
+                                  if (value == 'edit') _showChannelForm(editIndex: originalIndex);
+                                  if (value == 'delete') _deleteChannel(originalIndex);
+                                },
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(value: 'edit', child: Text('Edit')),
+                                  PopupMenuItem(value: 'delete', child: Text('Delete')),
+                                ],
+                              ),
                           ]),
                         ),
                       );
