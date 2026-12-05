@@ -393,6 +393,10 @@ class AppConfigInput(SafeInputModel):
     maintenance_message: str = Field(default="", max_length=160)
 
 
+class MatchStatusAutomationInput(SafeInputModel):
+    enabled: bool = False
+
+
 class LiveScoreProviderConfigInput(SafeInputModel):
     endpoint_url: str = Field(min_length=1, max_length=2048)
     access_token: str = Field(default="", max_length=512)
@@ -2542,6 +2546,42 @@ def _validate_score_provider_url(value: str) -> str:
     except ValueError:
         pass
     return value.strip().rstrip("/")
+
+
+@app.get("/v1/admin/match-status-automation", dependencies=[Depends(require_admin)])
+def get_match_status_automation():
+    with connect() as db:
+        rows = db.execute(
+            "SELECT key,value FROM settings WHERE key IN "
+            "('match_status_automation_enabled','match_status_sync_status')"
+        ).fetchall()
+    settings = {row["key"]: row["value"] for row in rows}
+    try:
+        sync_status = json.loads(settings.get("match_status_sync_status", "{}"))
+    except (TypeError, ValueError):
+        sync_status = {}
+    return {
+        "enabled": settings.get("match_status_automation_enabled", "0") == "1",
+        "provider_enabled": load_provider_config(str(DB_PATH))["enabled"],
+        "last_sync": sync_status,
+    }
+
+
+@app.put("/v1/admin/match-status-automation", dependencies=[Depends(require_admin)])
+def update_match_status_automation(payload: MatchStatusAutomationInput):
+    provider = load_provider_config(str(DB_PATH))
+    if payload.enabled and (not provider["enabled"] or not provider["url"]):
+        raise HTTPException(status_code=409,
+            detail="Enable and configure the trusted HTTPS provider in Live Score Provider Configuration first.")
+    with connect() as db:
+        db.execute(
+            "INSERT INTO settings(key,value) VALUES('match_status_automation_enabled',?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            ("1" if payload.enabled else "0",),
+        )
+    record_event("INFO", "match_status_automation_updated",
+                 f"enabled={payload.enabled}")
+    return get_match_status_automation()
 
 
 @app.get("/v1/admin/live-score-provider", dependencies=[Depends(require_admin)])
