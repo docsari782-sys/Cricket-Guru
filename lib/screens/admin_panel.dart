@@ -648,6 +648,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     bool encryptionReady = false;
     bool testingConnection = false;
     Map<String, dynamic> syncStatus = {};
+    Map<String, dynamic> qualityStatus = {};
     String? testMessage;
     bool? testSucceeded;
     String? errorText;
@@ -668,6 +669,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 encryptionReady = config['encryption_ready'] == true;
                 syncStatus = config['sync_status'] is Map
                     ? Map<String, dynamic>.from(config['sync_status'] as Map)
+                    : <String, dynamic>{};
+                qualityStatus = config['quality_status'] is Map
+                    ? Map<String, dynamic>.from(config['quality_status'] as Map)
                     : <String, dynamic>{};
                 busy = false;
               });
@@ -798,6 +802,49 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       child: Text('No recorded failures.',
                         style: TextStyle(color: Colors.white54, fontSize: 11)),
                     ),
+                  const Divider(color: Colors.white24),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Scorecard Accuracy Monitor',
+                      style: TextStyle(color: Colors.lightBlueAccent,
+                        fontWeight: FontWeight.bold)),
+                  ),
+                  _buildServerRow(
+                    'Total mismatch alerts',
+                    (qualityStatus['mismatch_count'] ?? 0).toString(),
+                    (qualityStatus['mismatch_count'] ?? 0) == 0
+                        ? Colors.greenAccent : Colors.orangeAccent,
+                  ),
+                  _buildServerRow(
+                    'Last checked',
+                    (qualityStatus['last_checked_at'] ?? 'No mismatch recorded').toString(),
+                    Colors.white70,
+                  ),
+                  if (qualityStatus['recent_mismatches'] is List &&
+                      (qualityStatus['recent_mismatches'] as List).isNotEmpty)
+                    ...((qualityStatus['recent_mismatches'] as List).reversed.take(5).map((item) {
+                      final mismatch = item is Map ? item : <String, dynamic>{};
+                      final flags = mismatch['flags'] is List
+                          ? (mismatch['flags'] as List).join(', ')
+                          : 'scorecard_mismatch';
+                      return Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 5),
+                          child: Text(
+                            '${mismatch['match_title'] ?? mismatch['match_id'] ?? 'Match'} — $flags',
+                            style: const TextStyle(color: Colors.orangeAccent, fontSize: 11),
+                          ),
+                        ),
+                      );
+                    }))
+                  else
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text('No scorecard mismatches recorded.',
+                        style: TextStyle(color: Colors.white54, fontSize: 11)),
+                    ),
+                  const SizedBox(height: 8),
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton.icon(
