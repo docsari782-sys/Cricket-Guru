@@ -15,6 +15,12 @@ RUN apt-get update \
     && pip install -r requirements.txt \
     && python -m pip install --upgrade 'setuptools>=78.1.1' \
     && python -m pip check \
+    && python - <<'PY' \
+from importlib.metadata import distributions \
+for distribution in distributions(): \
+    if (distribution.metadata.get("Name") or "").lower() == "setuptools": \
+        print(f"SETUPTOOLS_METADATA version={distribution.version} path={distribution._path}") \
+PY
     && groupadd --system cricfy \
     && useradd --system --gid cricfy --home-dir /app cricfy \
     && mkdir -p /data /backups \
