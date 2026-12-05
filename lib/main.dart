@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'screens/home_screen.dart';
+import 'services/push_notification_service.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -11,6 +12,7 @@ void main() {
   imageCache.maximumSizeBytes = 32 * 1024 * 1024;
 
   runApp(const CricfyApp());
+  unawaited(PushNotificationService.initialize());
 }
 
 class CricfyApp extends StatelessWidget {
@@ -21,6 +23,8 @@ class CricfyApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'CRICFY TV',
+      navigatorKey: cricfyNavigatorKey,
+      scaffoldMessengerKey: cricfyMessengerKey,
       theme: ThemeData(
         brightness: Brightness.dark,
         scaffoldBackgroundColor: const Color(0xFF10141d),
