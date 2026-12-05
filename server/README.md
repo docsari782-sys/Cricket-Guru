@@ -420,6 +420,9 @@ Available commands:
 - `/matches`: live/upcoming counts and a short match list; no stream URLs are returned.
 - `/alerts`: open reliability alerts, prioritizing Critical alerts.
 - `/channels`: channel directory totals and Healthy/Degraded/Unhealthy channel counts.
+- `/channel CHANNEL_ID`: view a channel's name, country, category, enabled state and source health counts. No stream URLs or headers are returned.
+- `/channel_enable CHANNEL_ID`, `/channel_disable CHANNEL_ID`: request enable/disable for one existing channel; both require `/confirm CODE`.
+- `/channel_check`: run country-channel source health probes and report checked/healthy/degraded/unhealthy source counts.
 - `/check`: manually run live-match and country-channel health probes and refresh reliability alerts.
 - `/bot_start`, `/bot_stop`: request Automation Bot enable/stop.
 - `/maintenance_on`, `/maintenance_off`: request maintenance mode changes.
@@ -429,4 +432,4 @@ Available commands:
 
 All state-changing commands require a one-time confirmation code bound to the requesting numeric Telegram user ID. Codes expire after 90 seconds and cannot be reused or confirmed by another allowlisted user. The audit log records requests, successful changes and rejected confirmations; it retains the newest 2,000 entries. Command cooldowns are 3 seconds generally and 120 seconds for `/check`.
 
-Stopping Automation Bot or enabling Maintenance Mode pauses automation, match-source probing and channel health cycles, but it does not stop the server process or Telegram polling. This keeps Telegram control available so an authorized Admin can send `/bot_start` or `/maintenance_off` to resume work. The worker process itself must still be running for Telegram commands to be polled. Telegram commands cannot change stream URLs, source approval, channel settings, source priorities or credentials.
+Stopping Automation Bot or enabling Maintenance Mode pauses automation, match-source probing and channel health cycles, but it does not stop the server process or Telegram polling. This keeps Telegram control available so an authorized Admin can send `/bot_start` or `/maintenance_off` to resume work. The worker process itself must still be running for Telegram commands to be polled. Telegram commands cannot change stream URLs, source approval, channel metadata, source priorities or credentials. Channel enable/disable is limited to the existing channel record and requires user-bound confirmation and audit logging.
