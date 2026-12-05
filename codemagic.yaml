@@ -389,7 +389,7 @@ workflows:
                   elif ch == "/" and nxt == "*":
                       block_comment = True
                       i += 1
-                  elif ch in ("\\"", "'"):
+                  elif ch in ('"', "'"):
                       quote = ch
                   elif ch == "{":
                       depth += 1
@@ -476,7 +476,7 @@ workflows:
           release_open = build_types_open + 1 + release_match.end() - 1
           release_close = matching_brace(source, release_open)
           release_body = source[release_open + 1:release_close]
-          release_body = re.sub(r"(?m)^\s*signingConfig\s*(?:=\s*)?(?:signingConfigs\.debug|signingConfigs\.release|signingConfigs\.getByName\s*\(\s*['\\"](?:debug|release)['\\"]\s*\))\s*;?\s*\n?", "", release_body)
+          release_body = re.sub(r"""(?m)^\s*signingConfig\s*(?:=\s*)?(?:signingConfigs\.debug|signingConfigs\.release|signingConfigs\.getByName\s*\(\s*["'](?:debug|release)["']\s*\))\s*;?\s*\n?""", "", release_body)
           signing_line = (
               '\n                signingConfig = signingConfigs.getByName("release")\n'
               if is_kts else
