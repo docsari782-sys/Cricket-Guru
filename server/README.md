@@ -1037,3 +1037,10 @@ The Flutter service exposes the same page and status parameters. The Home Screen
 The Home Screen now requests the public match catalogue in pages of 40. It fetches the next page when the user approaches the bottom of the list, renders catalogue rows with a lazy `ListView.builder`, and supports pull-to-refresh. The existing search, sport/status filters and favorites continue to filter the matches already loaded; scrolling continues fetching further pages. A failed next-page request shows an inline retry action without discarding already loaded matches.
 
 Refresh requests use a generation guard so a slow response from an older page cannot append stale records after a refresh. Match IDs are de-duplicated across page boundaries. The API offset is bounded at 5,000 and reports no further pages at that boundary. This is offset pagination, so concurrent inserts/status changes can shift page boundaries; the client de-duplicates but this is not a strict snapshot cursor.
+
+
+## Live match catalogue updates
+
+The public `GET /v1/matches/updates?since=<ISO-8601>&limit=200&offset=0` endpoint returns only match records whose `updated_at` is newer than the supplied timezone-aware cursor. Results contain public catalogue fields only; stream URLs and Owner data are excluded. Page size is clamped to 1–200 and offset to 0–5,000, with `has_more` for bounded pagination. The incremental endpoint bypasses the catalogue page cache so updates are not delayed by the normal two-second list cache.
+
+The Flutter Home Screen polls for changes every 30 seconds while the app is foregrounded and checks again when it resumes. It merges updates by match ID, inserts newly discovered matches, and updates changed status/title/schedule fields without clearing the already loaded pages. Poll failures are best-effort and leave the last good catalogue visible. The client overlaps its cursor window to tolerate poll-boundary timing and consumes update pages to avoid truncating bursts. This is periodic near-real-time refresh, not a WebSocket or guaranteed instant push; the interval is a client behavior and requires the API to be reachable.
