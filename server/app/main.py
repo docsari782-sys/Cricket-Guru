@@ -51,6 +51,7 @@ APP_STARTED = time.time()
 DB_PATH = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
 ADMIN_TOKEN = os.getenv("CRICFY_ADMIN_TOKEN", "")
 WORKER_INTERVAL = max(15, int(os.getenv("CRICFY_WORKER_INTERVAL_SECONDS", "60")))
+WORKER_PHASE_SLOW_SECONDS = max(30, min(int(os.getenv("CRICFY_WORKER_PHASE_SLOW_SECONDS", "600")), 3600))
 VERIFY_MAX_AGE_SECONDS = 6 * 60 * 60
 VERIFIER_CHECK_INTERVAL_SECONDS = max(60, int(os.getenv("CRICFY_VERIFIER_CHECK_INTERVAL_SECONDS", "300")))
 logger = logging.getLogger("cricfy.bot")
@@ -1806,12 +1807,29 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
     return "Unknown command. Send /help to see available commands."
 
 
+def mark_worker_phase_slow(name: str, elapsed_seconds: int) -> bool:
+    """Mark a long-running phase degraded without cancelling potentially non-cancellable work."""
+    if elapsed_seconds < WORKER_PHASE_SLOW_SECONDS:
+        return False
+    phase_errors = WORKER_STATE.setdefault("phase_errors", {})
+    if name not in phase_errors:
+        phase_errors[name] = "SlowPhaseWarning"
+    record_event(
+        "WARNING",
+        "worker_phase_slow",
+        f"phase={name};elapsed_seconds={max(0, int(elapsed_seconds))};"
+        f"threshold_seconds={WORKER_PHASE_SLOW_SECONDS}",
+    )
+    return True
+
+
 async def run_worker_phase(name: str, operation):
     """Run one bounded worker phase while keeping its heartbeat fresh."""
     started = time.monotonic()
     WORKER_STATE["current_phase"] = name
     WORKER_STATE["heartbeat_at"] = utc_now()
     task = asyncio.ensure_future(operation)
+    slow_warning_recorded = False
     try:
         while True:
             done, _ = await asyncio.wait({task}, timeout=15)
@@ -1826,6 +1844,10 @@ async def run_worker_phase(name: str, operation):
                     )
                 return result
             WORKER_STATE["heartbeat_at"] = utc_now()
+            elapsed_seconds = int(time.monotonic() - started)
+            if not slow_warning_recorded and elapsed_seconds >= WORKER_PHASE_SLOW_SECONDS:
+                mark_worker_phase_slow(name, elapsed_seconds)
+                slow_warning_recorded = True
     except Exception as exc:
         WORKER_STATE.setdefault("phase_errors", {})[name] = type(exc).__name__
         raise
