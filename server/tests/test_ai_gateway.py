@@ -57,9 +57,9 @@ class AIGatewayTests(unittest.TestCase):
 
     def test_rate_limit_is_enforced(self):
         os.environ["CRICFY_AI_REQUESTS_PER_MINUTE"] = "1"
-        ai_gateway._record("one", "success")
+        ai_gateway._reserve_request("one")
         with self.assertRaises(HTTPException) as limited:
-            ai_gateway._rate_limit()
+            ai_gateway._reserve_request("two")
         self.assertEqual(limited.exception.status_code, 429)
 
     def test_ask_calls_responses_api_without_tools_or_persistent_storage(self):
