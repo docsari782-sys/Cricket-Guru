@@ -238,10 +238,10 @@ workflows:
               source = path.read_text()
               plugin_id = plugin_line.split('"')[1]
               if plugin_id not in source:
-                  match = re.search(r"plugins\\s*\\{", source)
+                  match = re.search(r"plugins\s*\{", source)
                   if not match:
                       raise SystemExit("No plugins block found in " + str(path))
-                  source = source[:match.end()] + "\\n" + plugin_line + source[match.end():]
+                  source = source[:match.end()] + "\n" + plugin_line + source[match.end():]
                   path.write_text(source)
           print("Configured Firebase plugins for Admin package com.cricfy.tv.admin.")
           PY
