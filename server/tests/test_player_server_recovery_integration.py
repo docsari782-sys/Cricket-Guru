@@ -143,6 +143,49 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
             )
         self.assertEqual(raised.exception.status_code, 404)
 
+    def test_recovery_performance_aggregates_runtime_and_feedback(self):
+        streams.playback_runtime_event(
+            "match-A", "primary",
+            streams.PlaybackRuntimeEventInput(event="buffering_start"),
+        )
+        streams.playback_runtime_event(
+            "match-A", "primary",
+            streams.PlaybackRuntimeEventInput(event="source_switch_start"),
+        )
+        streams.playback_runtime_event(
+            "match-A", "primary",
+            streams.PlaybackRuntimeEventInput(
+                event="source_switch_success", duration_ms=1800,
+            ),
+        )
+        streams.playback_runtime_event(
+            "match-A", "backup-good",
+            streams.PlaybackRuntimeEventInput(event="quality_fallback", detail_code="480p"),
+        )
+        streams.playback_feedback(
+            "match-A", "primary",
+            streams.PlaybackFeedbackInput(event="stalled"),
+        )
+        report = streams.stream_recovery_performance(
+            hours=24, authorization="Bearer integration-test-token",
+        )
+        self.assertEqual(report["player"]["buffering_starts"], 1)
+        self.assertEqual(report["player"]["source_switch_started"], 1)
+        self.assertEqual(report["player"]["source_switch_success"], 1)
+        self.assertEqual(report["player"]["source_switch_success_rate_percent"], 100.0)
+        self.assertEqual(report["player"]["average_switch_duration_ms"], 1800)
+        self.assertEqual(report["player"]["quality_fallbacks"], 1)
+        self.assertEqual(report["playback_feedback"]["stalled"], 1)
+        self.assertEqual(len(report["sources"]), 2)
+
+    def test_recovery_performance_rejects_invalid_window(self):
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException) as raised:
+            streams.stream_recovery_performance(
+                hours=0, authorization="Bearer integration-test-token",
+            )
+        self.assertEqual(raised.exception.status_code, 422)
+
     def test_runtime_timeline_requires_admin_authentication(self):
         from fastapi import HTTPException
         with self.assertRaises(HTTPException) as raised:
