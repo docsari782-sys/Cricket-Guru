@@ -1,6 +1,7 @@
 """Owner-managed broadcast inbox and optional Firebase Cloud Messaging delivery."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sqlite3
@@ -30,6 +31,15 @@ def _connect() -> sqlite3.Connection:
             title TEXT NOT NULL,
             body TEXT NOT NULL,
             created_at TEXT NOT NULL
+        )
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS viewer_notification_events (
+            event_key TEXT PRIMARY KEY,
+            notification_id INTEGER,
+            created_at TEXT NOT NULL,
+            push_delivery TEXT NOT NULL DEFAULT 'pending',
+            FOREIGN KEY(notification_id) REFERENCES viewer_notifications(id) ON DELETE SET NULL
         )
     """)
     return db
@@ -77,6 +87,65 @@ def send_topic_notification(title: str, body: str) -> str:
         topic="cricfy_tv_all",
     )
     return messaging.send(message, app=app)
+
+
+def publish_score_update(match_id: str, match_title: str, teams: list[dict]) -> dict:
+    """Publish a deduplicated score-change alert to inbox and, when configured, FCM."""
+    safe_teams = [
+        {
+            "team_name": str(team.get("team_name", ""))[:80],
+            "score": str(team.get("score", ""))[:40],
+            "overs": str(team.get("overs", ""))[:20],
+        }
+        for team in teams[:2] if isinstance(team, dict)
+    ]
+    if not safe_teams:
+        return {"published": False, "reason": "no_score_data"}
+    score_fingerprint = json.dumps(safe_teams, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    event_key = hashlib.sha256(
+        f"{match_id[:120]}:{score_fingerprint}".encode("utf-8")
+    ).hexdigest()
+    title = f"Score Update: {str(match_title)[:90]}"
+    body = " • ".join(
+        f"{team['team_name']}: {team['score']}"
+        + (f" ({team['overs']} ov)" if team["overs"] else "")
+        for team in safe_teams
+    )[:500]
+    created_at = datetime.now(timezone.utc).isoformat()
+    with _connect() as db:
+        cursor = db.execute(
+            "INSERT OR IGNORE INTO viewer_notification_events(event_key,created_at) VALUES(?,?)",
+            (event_key, created_at),
+        )
+        if cursor.rowcount == 0:
+            return {"published": False, "reason": "duplicate"}
+        notification = db.execute(
+            "INSERT INTO viewer_notifications(title,body,created_at) VALUES(?,?,?)",
+            (title, body, created_at),
+        )
+        notification_id = int(notification.lastrowid)
+        db.execute(
+            "UPDATE viewer_notification_events SET notification_id=? WHERE event_key=?",
+            (notification_id, event_key),
+        )
+
+    delivery = "inbox_only"
+    if firebase_configured():
+        try:
+            send_topic_notification(title, body)
+            delivery = "sent_to_fcm"
+        except Exception:
+            delivery = "fcm_failed"
+    with _connect() as db:
+        db.execute(
+            "UPDATE viewer_notification_events SET push_delivery=? WHERE event_key=?",
+            (delivery, event_key),
+        )
+    return {
+        "published": True,
+        "notification_id": notification_id,
+        "push_delivery": delivery,
+    }
 
 
 @router.get("/v1/notifications")
