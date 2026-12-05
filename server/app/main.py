@@ -226,6 +226,15 @@ def initialize_database() -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_pre_match_alerts_pending
           ON pre_match_readiness_alerts(sent_at,next_attempt_at);
+        CREATE INDEX IF NOT EXISTS idx_pre_match_alerts_due
+          ON pre_match_readiness_alerts(next_attempt_at,scheduled_at)
+          WHERE alert_queued=1 AND sent_at IS NULL;
+        CREATE INDEX IF NOT EXISTS idx_matches_status_schedule
+          ON matches(status,scheduled_at);
+        CREATE INDEX IF NOT EXISTS idx_matches_status_updated
+          ON matches(status,updated_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_stream_sources_match_priority
+          ON stream_sources(match_id,priority,source_id);
         CREATE TABLE IF NOT EXISTS viewer_analytics (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           event_name TEXT NOT NULL CHECK(event_name IN ('app_open','match_open','player_open')),
@@ -254,6 +263,9 @@ def initialize_database() -> None:
           details TEXT NOT NULL DEFAULT '',
           created_at TEXT NOT NULL
         );
+        CREATE INDEX IF NOT EXISTS idx_events_created
+          ON events(created_at DESC);
+
         """)
 
 
@@ -265,7 +277,7 @@ def purge_expired_viewer_telemetry(now: datetime | None = None, retention_days: 
     with connect() as db:
         analytics = db.execute(
             "DELETE FROM viewer_analytics WHERE id IN "
-            "(SELECT id FROM viewer_analytics WHERE created_at < ? ORDER BY id LIMIT 10000)",
+            "(SELECT id FROM viewer_analytics WHERE created_at < ? ORDER BY created_at,id LIMIT 10000)",
             (cutoff,),
         ).rowcount
         health = db.execute(
