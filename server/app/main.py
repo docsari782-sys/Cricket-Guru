@@ -21,6 +21,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from .verifier import verify_with_provider
+from .security import verify_owner, require_owner_access, emergency_lock_status, set_emergency_lock
 from .streams import (router as streams_router, check_live_sources, check_stream_reliability_alerts, queue_daily_telegram_recovery_report, dispatch_pending_telegram_daily_reports)
 from .channels import router as channels_router, check_channel_sources
 from .telegram import (
@@ -147,11 +148,7 @@ def set_setting(key: str, value: str) -> None:
 
 
 def require_admin(authorization: str | None = Header(default=None)) -> None:
-    if not ADMIN_TOKEN:
-        raise HTTPException(status_code=503, detail="Server admin token is not configured")
-    supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
-    if not hmac.compare_digest(supplied, ADMIN_TOKEN):
-        raise HTTPException(status_code=401, detail="Unauthorized")
+    require_owner_access(authorization)
 
 
 class MatchInput(BaseModel):
@@ -1063,6 +1060,30 @@ app = FastAPI(title="CRICFY TV Automation API", version="0.2.0", lifespan=lifesp
 app.include_router(streams_router)
 app.include_router(channels_router)
 app.include_router(telegram_router)
+
+
+@app.get("/v1/security/status")
+def security_status(authorization: str | None = Header(default=None)):
+    # Owner can inspect and recover security state even during Emergency Lock.
+    verify_owner(authorization)
+    return {"owner_only": True, "emergency_lock": emergency_lock_status()}
+
+
+@app.post("/v1/security/emergency-lock")
+def activate_emergency_lock(authorization: str | None = Header(default=None)):
+    verify_owner(authorization)
+    set_emergency_lock(True)
+    record_event("CRITICAL", "emergency_lock_activated", "Owner activated global privileged-operation lock")
+    return {"ok": True, "emergency_lock": True}
+
+
+@app.post("/v1/security/emergency-unlock")
+def deactivate_emergency_lock(authorization: str | None = Header(default=None)):
+    # Unlock is deliberately owner-authenticated and remains available while locked.
+    verify_owner(authorization)
+    set_emergency_lock(False)
+    record_event("WARNING", "emergency_lock_deactivated", "Owner deactivated global privileged-operation lock")
+    return {"ok": True, "emergency_lock": False}
 
 
 @app.get("/health")
