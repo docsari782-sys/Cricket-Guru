@@ -792,7 +792,7 @@ def telegram_notification_outbox_status(
     limit: int = 50,
     authorization: str | None = Header(default=None),
 ):
-    """Owner-only status for queued worker slow/recovery alerts; never exposes raw payloads."""
+    """Owner-only status for queued worker failure/slow/recovery alerts; never exposes raw payloads."""
     admin(authorization)
     if limit < 1 or limit > 100:
         raise HTTPException(422, "limit must be between 1 and 100")
@@ -809,7 +809,7 @@ def telegram_notification_outbox_status(
             payload = json.loads(row["payload_json"] or "{}")
         except (TypeError, ValueError):
             continue
-        if payload.get("title") not in {"Worker Phase Slow Warning", "Worker Phase Recovered"}:
+        if payload.get("title") not in {"Worker Phase Failed", "Worker Phase Slow Warning", "Worker Phase Recovered"}:
             continue
         attempts = int(row["attempts"] or 0)
         sent = bool(row["sent_at"])
@@ -844,7 +844,7 @@ def telegram_notification_outbox_status(
             ("disabled" if not telegram.get("enabled") else "ok")),
         "alerts": alerts,
         "retention_hours": 12,
-        "note": "Worker slow-phase and recovery alerts use the existing shared Telegram outbox retry and 12-hour retention.",
+        "note": "Worker failure, slow-phase, and recovery alerts use the existing shared Telegram outbox retry and 12-hour retention.",
     }
 
 
