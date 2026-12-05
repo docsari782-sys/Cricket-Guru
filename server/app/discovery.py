@@ -22,14 +22,11 @@ from .streams import validate_public_url
 router = APIRouter()
 
 
-def _db_path() -> str:
-    return os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
-
-
 def db_connect():
-    db = sqlite3.connect(_db_path(), timeout=20)
-    db.row_factory = sqlite3.Row
-    return db
+    # Use the exact same configured database connection as the main service.
+    # Import lazily to avoid a module-import cycle (main registers this router).
+    from . import main
+    return main.connect()
 
 
 def now() -> str:
