@@ -64,6 +64,7 @@ WORKER_STATE = {
     "last_cycle_at": None,
     "last_cycle_duration_ms": None,
     "cycle_phase_duration_ms": 0,
+    "cycle_timing_active": False,
     "last_cycle_phase_duration_ms": None,
     "last_cycle_unaccounted_ms": None,
     "last_cycle_timing_anomaly": False,
@@ -1883,7 +1884,7 @@ async def run_worker_phase(name: str, operation):
         WORKER_STATE["last_phase_duration_ms"] = duration
         record_event("INFO", "worker_phase_duration",
                      f"phase={name};duration_ms={duration}")
-        if WORKER_STATE.get("cycle_started_at") is not None:
+        if WORKER_STATE.get("cycle_timing_active") is True:
             WORKER_STATE["cycle_phase_duration_ms"] = (
                 int(WORKER_STATE.get("cycle_phase_duration_ms", 0)) + duration
             )
@@ -2024,6 +2025,7 @@ async def worker_loop() -> None:
                     started = time.monotonic()
                     WORKER_STATE["cycle_started_at"] = utc_now()
                     WORKER_STATE["cycle_phase_duration_ms"] = 0
+                    WORKER_STATE["cycle_timing_active"] = True
                     # Fetch only Owner-configured public M3U/JSON sports feeds.
                     # Candidates enter the pending queue; none become player-eligible.
                     from .provider_feeds import discover_from_configured_feeds
@@ -2077,6 +2079,7 @@ async def worker_loop() -> None:
                     WORKER_STATE["last_cycle_phase_duration_ms"] = timing["phase_duration_ms"]
                     WORKER_STATE["last_cycle_unaccounted_ms"] = timing["unaccounted_ms"]
                     WORKER_STATE["last_cycle_timing_anomaly"] = timing["anomaly"]
+                    WORKER_STATE["cycle_timing_active"] = False
                     WORKER_STATE["last_error"] = "phase_error" if WORKER_STATE.get("phase_errors") else None
                     record_event("INFO", "worker_cycle_completed",
                                  f"cycle={WORKER_STATE['cycle_count']};duration_ms={timing['cycle_duration_ms']};"
