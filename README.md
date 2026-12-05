@@ -5,6 +5,15 @@ Live Sports Streaming Application
 Built with Flutter.
 
 
+## Worker slow-phase Telegram alert delivery
+
+- Slow Worker Phase warnings are inserted into the existing `telegram_notification_outbox`; no separate queue is created.
+- The stable alert ID deduplicates repeated queue attempts for the same phase execution. Existing bounded exponential retry (60 seconds up to one hour) is reused.
+- The Worker resumes shared outbox delivery on its normal cycle, including when sports automation is stopped or maintenance mode is enabled. A best-effort background delivery task also retries the specific alert while the process remains running.
+- Owner-only `GET /v1/telegram/notification-outbox?limit=50` exposes recent Worker Slow Phase alert status, attempts, next retry, sent time, and sanitized delivery error. It does not return raw payloads or credentials.
+- The main Flutter Admin Panel includes **Worker Alert Delivery History** beside Worker Activity. The view uses the existing 12-hour outbox retention policy; it does not create a separate history store.
+- This is repository-level functionality. Telegram delivery still requires valid server-side Bot Token, Owner Chat ID, and enabled configuration; actual delivery requires a deployed server and successful Telegram connectivity.
+
 ## Viewer notification preferences
 
 - The Flutter Notification Center exposes a Notification Settings screen.
