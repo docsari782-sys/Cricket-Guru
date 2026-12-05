@@ -618,6 +618,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     String detailCode = '',
     int? durationMs,
   }) {
+    // Channel sources use the separate channel registry/API; do not post
+    // channel IDs into the live-match stream diagnostics endpoint.
+    if (_isChannelMatch) return;
     final url = sourceUrl ??
         (_sourceIndex >= 0 && _sourceIndex < _sources.length
             ? _sources[_sourceIndex] : '');
