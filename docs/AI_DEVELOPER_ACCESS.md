@@ -108,3 +108,24 @@ The Admin App's Zero-Cost AI Control screen can now review runtime change propos
 ## Owner permission management
 
 The Owner can replace the scopes of an active temporary AI Developer session through `POST /v1/ai/developer-access/permissions`. This operation requires Owner authentication, an active session, and a non-empty allowlisted scope set. Scope changes are written to the audit log, and every subsequent AI request checks the updated scopes against the live database. Removing a scope therefore blocks its use immediately without rotating or revealing the credential. The current grantable scopes are only `diagnostics_read` and `change_proposals`; repository review remains unavailable until a secure repository integration exists. At least one scope must remain selected; use the separate revoke endpoint to turn access fully OFF.
+
+## Read-only Public GitHub Repository Review
+
+A bounded read-only GitHub integration is implemented for one explicitly configured public repository.
+
+- Configure `CRICFY_AI_GITHUB_PUBLIC_REPOSITORY=owner/repository` in the backend environment. This is a repository identifier, not a credential.
+- No GitHub token, PAT, GitHub App installation, paid API, or write permission is used. The integration uses GitHub's unauthenticated public REST endpoints.
+- The backend verifies that the configured repository matches the API response, is public, and is not archived or disabled before reading.
+- Only the single configured repository is reachable. The runtime does not accept an owner/repository value from the AI tool arguments.
+- `list_repository_files` returns at most 100 directory entries with metadata only.
+- `read_repository_file` reads only regular UTF-8 text files up to 64 KiB.
+- Path traversal, absolute paths, binary files, oversized files, symlinks, and non-file objects are rejected.
+- The tools are read-only: no GitHub write API, commits, branches, pull requests, workflow execution, shell, or deployment actions are exposed.
+- `repository_review` is absent from the grantable scope list until the environment variable is configured. The Admin permission screen uses the server's live `available_scopes` list and does not show an unavailable permission.
+- GitHub public API rate limits still apply. A 403/rate-limit response fails closed; it is not bypassed with an unconfigured token.
+
+### Owner setup and activation
+
+The Owner must first deploy the backend and set the exact public repository identifier in the server environment. Until then, Repository Review remains unavailable and cannot be granted. Once configured, the Owner can grant or add the `repository_review` scope for a temporary AI session. Removing the scope or revoking the session blocks subsequent tool calls immediately.
+
+The initial integration intentionally supports public repositories only. Private repository access would require a separate Owner-configured GitHub App or fine-grained token with read-only Contents/Metadata permissions, secure secret storage, installation/repository allowlisting, token rotation, and additional security review. It is not enabled in this Zero-Cost phase.
