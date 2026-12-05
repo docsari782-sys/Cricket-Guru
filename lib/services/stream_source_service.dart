@@ -611,6 +611,7 @@ class StreamSourceService {
     String? url,
     int priority = 100,
     bool approved = false,
+    String sourceType = 'live',
     Map<String, String> qualityUrls = const {},
   }) async {
     final suffix = sourceId == null
@@ -632,6 +633,7 @@ class StreamSourceService {
           'url': url,
           'priority': priority,
           'approved': approved,
+          'source_type': sourceType,
           'quality_urls': qualityUrls,
         }));
       }
