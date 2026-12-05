@@ -1586,6 +1586,365 @@ class StreamSourceService {
     return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
   }
 
+  static Future<List<Map<String, dynamic>>> fetchDatabaseBackupAlertHistory({
+    required String adminToken,
+    required String alertId,
+  }) async {
+    if (!RegExp(r'^[a-f0-9]{64}
+    if (!RegExp(r'^[a-f0-9]{64}
+    final result = await _discoveryFeedRequest(
+      path: '/v1/admin/database/backups?limit=$limit',
+      adminToken: adminToken,
+    );
+    final raw = result['backups'];
+    if (raw is! List) throw const FormatException('Invalid database backup response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> createDatabaseBackup({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/backups',
+    adminToken: adminToken,
+    method: 'POST',
+  );
+
+  static Future<Map<String, dynamic>> restoreDatabaseBackup({
+    required String adminToken,
+    required String backupId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/restore',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'backup_id': backupId},
+  );
+
+  static Future<List<Map<String, dynamic>>> fetchOffsiteDatabaseBackups({
+    required String adminToken,
+    int limit = 50,
+  }) async {
+    final result = await _discoveryFeedRequest(
+      path: '/v1/admin/database/offsite-backups?limit=$limit',
+      adminToken: adminToken,
+    );
+    final raw = result['backups'];
+    if (raw is! List) throw const FormatException('Invalid off-site backup response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> verifyOffsiteDatabaseBackup({
+    required String adminToken,
+    required String backupId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/verify-offsite',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'backup_id': backupId},
+  );
+
+  static Future<Map<String, dynamic>> fetchApiPerformance({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/api-performance',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> fetchMatchStatusAutomation({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/match-status-automation',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> updateMatchStatusAutomation({
+    required String adminToken,
+    required bool enabled,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/match-status-automation',
+    adminToken: adminToken,
+    method: 'PUT',
+    body: {'enabled': enabled},
+  );
+
+  static Future<Map<String, dynamic>> fetchLiveScoreProviderConfig({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/live-score-provider',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> testLiveScoreProviderConnection({
+    required String adminToken,
+    required String endpointUrl,
+    String accessToken = '',
+  }) {
+    final parsed = Uri.tryParse(endpointUrl.trim());
+    if (parsed == null || parsed.scheme != 'https' || !parsed.hasAuthority ||
+        parsed.userInfo.isNotEmpty || parsed.query.isNotEmpty || parsed.fragment.isNotEmpty) {
+      throw ArgumentError.value(endpointUrl, 'endpointUrl', 'Use a fixed HTTPS endpoint URL.');
+    }
+    if (accessToken.length > 512) {
+      throw ArgumentError.value(accessToken, 'accessToken', 'Token is too long.');
+    }
+    return _discoveryFeedRequest(
+      path: '/v1/admin/live-score-provider/test',
+      adminToken: adminToken,
+      method: 'POST',
+      body: {
+        'endpoint_url': endpointUrl.trim(),
+        'access_token': accessToken,
+      },
+    );
+  }
+
+  static Future<Map<String, dynamic>> updateLiveScoreProviderConfig({
+    required String adminToken,
+    required String endpointUrl,
+    required bool enabled,
+    String accessToken = '',
+  }) {
+    final parsed = Uri.tryParse(endpointUrl.trim());
+    if (parsed == null || parsed.scheme != 'https' || !parsed.hasAuthority ||
+        parsed.userInfo.isNotEmpty || parsed.query.isNotEmpty || parsed.fragment.isNotEmpty) {
+      throw ArgumentError.value(endpointUrl, 'endpointUrl', 'Use a fixed HTTPS endpoint URL.');
+    }
+    if (accessToken.length > 512) {
+      throw ArgumentError.value(accessToken, 'accessToken', 'Token is too long.');
+    }
+    return _discoveryFeedRequest(
+      path: '/v1/admin/live-score-provider',
+      adminToken: adminToken,
+      method: 'PUT',
+      body: {
+        'endpoint_url': endpointUrl.trim(),
+        'enabled': enabled,
+        'access_token': accessToken,
+      },
+    );
+  }
+
+  static Future<Map<String, dynamic>> fetchWebSearchDiscoveryStatus({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/web-search-discovery',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> fetchSecurityStatus({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/security/status',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> setEmergencyLock({
+    required String adminToken,
+    required bool locked,
+  }) => _discoveryFeedRequest(
+    path: locked ? '/v1/security/emergency-lock' : '/v1/security/emergency-unlock',
+    adminToken: adminToken,
+    method: 'POST',
+  );
+
+  static Future<Map<String, dynamic>> fetchProductionReadiness({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/production-readiness',
+    adminToken: adminToken,
+  );
+
+
+}
+).hasMatch(alertId) ||
+        !{'acknowledge', 'resolve'}.contains(action)) {
+      throw ArgumentError('Invalid backup alert action or ID.');
+    }
+    return _discoveryFeedRequest(
+      path: '/v1/admin/database/backup-alerts/$alertId/$action',
+      adminToken: adminToken,
+      method: 'POST',
+    );
+  }
+
+  static Future<List<Map<String, dynamic>>> fetchDatabaseBackups({
+    required String adminToken,
+    int limit = 20,
+  }) async {
+    final result = await _discoveryFeedRequest(
+      path: '/v1/admin/database/backups?limit=$limit',
+      adminToken: adminToken,
+    );
+    final raw = result['backups'];
+    if (raw is! List) throw const FormatException('Invalid database backup response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> createDatabaseBackup({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/backups',
+    adminToken: adminToken,
+    method: 'POST',
+  );
+
+  static Future<Map<String, dynamic>> restoreDatabaseBackup({
+    required String adminToken,
+    required String backupId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/restore',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'backup_id': backupId},
+  );
+
+  static Future<List<Map<String, dynamic>>> fetchOffsiteDatabaseBackups({
+    required String adminToken,
+    int limit = 50,
+  }) async {
+    final result = await _discoveryFeedRequest(
+      path: '/v1/admin/database/offsite-backups?limit=$limit',
+      adminToken: adminToken,
+    );
+    final raw = result['backups'];
+    if (raw is! List) throw const FormatException('Invalid off-site backup response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> verifyOffsiteDatabaseBackup({
+    required String adminToken,
+    required String backupId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/verify-offsite',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'backup_id': backupId},
+  );
+
+  static Future<Map<String, dynamic>> fetchApiPerformance({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/api-performance',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> fetchMatchStatusAutomation({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/match-status-automation',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> updateMatchStatusAutomation({
+    required String adminToken,
+    required bool enabled,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/match-status-automation',
+    adminToken: adminToken,
+    method: 'PUT',
+    body: {'enabled': enabled},
+  );
+
+  static Future<Map<String, dynamic>> fetchLiveScoreProviderConfig({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/live-score-provider',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> testLiveScoreProviderConnection({
+    required String adminToken,
+    required String endpointUrl,
+    String accessToken = '',
+  }) {
+    final parsed = Uri.tryParse(endpointUrl.trim());
+    if (parsed == null || parsed.scheme != 'https' || !parsed.hasAuthority ||
+        parsed.userInfo.isNotEmpty || parsed.query.isNotEmpty || parsed.fragment.isNotEmpty) {
+      throw ArgumentError.value(endpointUrl, 'endpointUrl', 'Use a fixed HTTPS endpoint URL.');
+    }
+    if (accessToken.length > 512) {
+      throw ArgumentError.value(accessToken, 'accessToken', 'Token is too long.');
+    }
+    return _discoveryFeedRequest(
+      path: '/v1/admin/live-score-provider/test',
+      adminToken: adminToken,
+      method: 'POST',
+      body: {
+        'endpoint_url': endpointUrl.trim(),
+        'access_token': accessToken,
+      },
+    );
+  }
+
+  static Future<Map<String, dynamic>> updateLiveScoreProviderConfig({
+    required String adminToken,
+    required String endpointUrl,
+    required bool enabled,
+    String accessToken = '',
+  }) {
+    final parsed = Uri.tryParse(endpointUrl.trim());
+    if (parsed == null || parsed.scheme != 'https' || !parsed.hasAuthority ||
+        parsed.userInfo.isNotEmpty || parsed.query.isNotEmpty || parsed.fragment.isNotEmpty) {
+      throw ArgumentError.value(endpointUrl, 'endpointUrl', 'Use a fixed HTTPS endpoint URL.');
+    }
+    if (accessToken.length > 512) {
+      throw ArgumentError.value(accessToken, 'accessToken', 'Token is too long.');
+    }
+    return _discoveryFeedRequest(
+      path: '/v1/admin/live-score-provider',
+      adminToken: adminToken,
+      method: 'PUT',
+      body: {
+        'endpoint_url': endpointUrl.trim(),
+        'enabled': enabled,
+        'access_token': accessToken,
+      },
+    );
+  }
+
+  static Future<Map<String, dynamic>> fetchWebSearchDiscoveryStatus({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/web-search-discovery',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> fetchSecurityStatus({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/security/status',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> setEmergencyLock({
+    required String adminToken,
+    required bool locked,
+  }) => _discoveryFeedRequest(
+    path: locked ? '/v1/security/emergency-lock' : '/v1/security/emergency-unlock',
+    adminToken: adminToken,
+    method: 'POST',
+  );
+
+  static Future<Map<String, dynamic>> fetchProductionReadiness({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/production-readiness',
+    adminToken: adminToken,
+  );
+
+
+}
+).hasMatch(alertId)) {
+      throw ArgumentError.value(alertId, 'alertId', 'Invalid backup alert ID');
+    }
+    final result = await _discoveryFeedRequest(
+      path: '/v1/admin/database/backup-alerts/$alertId/history',
+      adminToken: adminToken,
+    );
+    final raw = result['history'];
+    if (raw is! List) throw const FormatException('Invalid backup alert history response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
   static Future<Map<String, dynamic>> updateDatabaseBackupAlert({
     required String adminToken,
     required String alertId,
