@@ -734,6 +734,45 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   setDialogState(() => resultText = 'Match ID and admin token are required.');
                   return;
                 }
+                setDialogState(() { busy = true; resultText = 'Comparing source quality for this exact match...'; });
+                try {
+                  final report = await StreamSourceService.fetchMatchQualityComparison(
+                    matchId: matchId.text.trim(),
+                    adminToken: token.text.trim(),
+                    hours: 24,
+                  );
+                  final items = report['sources'] as List? ?? const [];
+                  final lines = items.take(20).map((item) {
+                    if (item is! Map) return '';
+                    final score = item['quality_score'] == null
+                        ? 'not enough feedback'
+                        : 'quality ${item['quality_score']}/100';
+                    final eligibility = item['viewer_eligible'] == true
+                        ? 'viewer-eligible'
+                        : 'not viewer-eligible';
+                    return '${item['label'] ?? item['source_id']} • $score • ${item['confidence']} confidence • ${item['health']} • $eligibility'
+                        '\n  Started ${item['feedback_started']} • Stalled ${item['feedback_stalled']} • Failed ${item['feedback_failed']} • Recovered ${item['feedback_recovered']}'
+                        '\n  Failure rate ${item['failure_rate_percent'] ?? '—'}% • Avg recovery ${item['average_recovery_duration_ms'] ?? '—'} ms • Avg failure ${item['average_failure_duration_ms'] ?? '—'} ms';
+                  }).join('\n\n');
+                  setDialogState(() => resultText = items.isEmpty
+                      ? 'No sources registered for this exact match.'
+                      : 'Match: ${report['match_id']} • Window: ${report['window_hours']}h • Ranked: ${report['ranked_source_count']}/${report['source_count']}'
+                        '\nExact-match comparison only. Quality score is advisory; stored priorities were not changed. Low-confidence sources are not ranked.\n\n$lines');
+                  _streamAdminToken = token.text.trim();
+                } catch (error) {
+                  setDialogState(() => resultText = error.toString());
+                } finally {
+                  setDialogState(() => busy = false);
+                }
+              },
+              child: const Text('Compare Match Source Quality'),
+            ),
+            TextButton(
+              onPressed: busy ? null : () async {
+                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Match ID and admin token are required.');
+                  return;
+                }
                 setDialogState(() { busy = true; resultText = 'Loading source list...'; });
                 try {
                   final data = await StreamSourceService.adminRequest(
