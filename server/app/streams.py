@@ -23,6 +23,7 @@ from .source_intelligence import (
     failover_recommendation_key,
     historical_domain_metrics,
     match_quality_metrics,
+    predict_source_recovery,
     playback_duration_metrics,
     source_intelligence,
 )
@@ -280,22 +281,52 @@ def viewer_streams(match_id: str):
             raise HTTPException(404, "Match not found")
         if match["status"] != "live":
             return {"match_id": match_id, "sources": []}
+        ensure_feedback_schema(db)
+        feedback_cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
         rows = db.execute("""
-            SELECT source_id,label,url,priority,health,checked_at,quality_urls
-            FROM stream_sources
-            WHERE match_id=? AND approved=1 AND enabled=1 AND health='healthy'
-              AND checked_at IS NOT NULL AND checked_at>=?
-            ORDER BY priority ASC,checked_at DESC LIMIT 10
-        """, (match_id, cutoff)).fetchall()
+            SELECT s.source_id,s.label,s.url,s.priority,s.health,s.checked_at,
+                   s.quality_urls,s.consecutive_failures,
+                   COALESCE(SUM(CASE WHEN f.event='started' THEN 1 ELSE 0 END),0) AS started,
+                   COALESCE(SUM(CASE WHEN f.event='stalled' THEN 1 ELSE 0 END),0) AS stalled,
+                   COALESCE(SUM(CASE WHEN f.event='failed' THEN 1 ELSE 0 END),0) AS failed,
+                   COALESCE(SUM(CASE WHEN f.event='recovered' THEN 1 ELSE 0 END),0) AS recovered
+            FROM stream_sources s
+            LEFT JOIN playback_feedback f
+              ON f.match_id=s.match_id AND f.source_id=s.source_id
+             AND f.created_at>=?
+            WHERE s.match_id=? AND s.approved=1 AND s.enabled=1 AND s.health='healthy'
+              AND s.checked_at IS NOT NULL AND s.checked_at>=?
+            GROUP BY s.source_id,s.label,s.url,s.priority,s.health,s.checked_at,
+                     s.quality_urls,s.consecutive_failures
+            ORDER BY s.priority ASC,s.checked_at DESC LIMIT 10
+        """, (feedback_cutoff, match_id, cutoff)).fetchall()
     sources = []
     for row in rows:
         item = dict(row)
+        prediction = predict_source_recovery(
+            item.pop("started", 0), item.pop("stalled", 0),
+            item.pop("failed", 0), item.pop("recovered", 0),
+            item["health"], item.get("consecutive_failures", 0),
+        )
+        item.update(prediction)
         try:
             item["quality_urls"] = json.loads(item.pop("quality_urls") or "{}")
         except (TypeError, ValueError):
             item["quality_urls"] = {}
         sources.append(item)
-    return {"match_id": match_id, "sources": sources}
+    # Low-confidence predictions never reorder sources. Qualified predictions
+    # are used only inside this exact match and only among currently healthy feeds.
+    sources.sort(key=lambda item: (
+        0 if item.get("recovery_prediction_score") is not None else 1,
+        -(item.get("recovery_prediction_score") or 0),
+        int(item.get("priority") or 0),
+    ))
+    return {
+        "match_id": match_id,
+        "sources": sources,
+        "ordering": "exact_match_recovery_prediction_then_admin_priority",
+        "prediction_is_advisory": True,
+    }
 
 
 @router.patch("/v1/matches/{match_id}/streams/{source_id}")
@@ -414,9 +445,30 @@ def match_stream_recommendations(
         """, (match_id,)).fetchall()
         history_index = historical_domain_index(db)
         candidates = [enrich_source(db, match_id, row, history_index) for row in rows]
+        feedback_cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+        for item in candidates:
+            metrics = db.execute("""
+                SELECT
+                  SUM(CASE WHEN event='started' THEN 1 ELSE 0 END) AS started,
+                  SUM(CASE WHEN event='stalled' THEN 1 ELSE 0 END) AS stalled,
+                  SUM(CASE WHEN event='failed' THEN 1 ELSE 0 END) AS failed,
+                  SUM(CASE WHEN event='recovered' THEN 1 ELSE 0 END) AS recovered
+                FROM playback_feedback
+                WHERE match_id=? AND source_id=? AND created_at>=?
+            """, (match_id, item["source_id"], feedback_cutoff)).fetchone()
+            item.update(predict_source_recovery(
+                (metrics["started"] or 0), (metrics["stalled"] or 0),
+                (metrics["failed"] or 0), (metrics["recovered"] or 0),
+                item.get("health"), item.get("consecutive_failures", 0),
+            ))
 
     candidates = [annotate_failover_candidate(item, cutoff) for item in candidates]
-    candidates.sort(key=failover_recommendation_key)
+    candidates.sort(key=lambda item: (
+        0 if item.get("viewer_eligible") else 1,
+        0 if item.get("recovery_prediction_score") is not None else 1,
+        -(item.get("recovery_prediction_score") or 0),
+        failover_recommendation_key(item),
+    ))
     return {
         "match_id": match_id,
         "candidate_count": len(candidates),
