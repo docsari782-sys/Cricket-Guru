@@ -646,6 +646,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     bool loadStarted = false;
     bool tokenConfigured = false;
     bool encryptionReady = false;
+    Map<String, dynamic> syncStatus = {};
     String? errorText;
 
     await showDialog<void>(
@@ -662,6 +663,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 enabled = config['enabled'] == true;
                 tokenConfigured = config['token_configured'] == true;
                 encryptionReady = config['encryption_ready'] == true;
+                syncStatus = config['sync_status'] is Map
+                    ? Map<String, dynamic>.from(config['sync_status'] as Map)
+                    : <String, dynamic>{};
                 busy = false;
               });
             } catch (error) {
@@ -724,6 +728,82 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         color: encryptionReady ? Colors.greenAccent : Colors.orangeAccent,
                         fontSize: 12,
                       ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Divider(color: Colors.white24),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Provider Connection Health',
+                      style: TextStyle(color: Colors.lightGreenAccent,
+                        fontWeight: FontWeight.bold)),
+                  ),
+                  const SizedBox(height: 8),
+                  _buildServerRow(
+                    'Health',
+                    (syncStatus['health'] ?? 'not_checked').toString().toUpperCase(),
+                    syncStatus['health'] == 'healthy' ? Colors.greenAccent :
+                      syncStatus['health'] == 'degraded' ? Colors.orangeAccent :
+                      Colors.white60,
+                  ),
+                  _buildServerRow(
+                    'Last attempt',
+                    (syncStatus['last_attempt_at'] ?? 'Never').toString(),
+                    Colors.white70,
+                  ),
+                  _buildServerRow(
+                    'Last successful sync',
+                    (syncStatus['last_success_at'] ?? 'Never').toString(),
+                    Colors.lightGreenAccent,
+                  ),
+                  _buildServerRow(
+                    'Matches checked / accepted',
+                    '${syncStatus['matches_checked'] ?? 0} / ${syncStatus['accepted'] ?? 0}',
+                    Colors.white70,
+                  ),
+                  _buildServerRow(
+                    'Updated / rejected',
+                    '${syncStatus['updated'] ?? 0} / ${syncStatus['rejected'] ?? 0}',
+                    (syncStatus['rejected'] ?? 0) == 0
+                        ? Colors.white70 : Colors.orangeAccent,
+                  ),
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Recent failures',
+                      style: TextStyle(color: Colors.orangeAccent,
+                        fontWeight: FontWeight.w600, fontSize: 12)),
+                  ),
+                  if (syncStatus['recent_failures'] is List &&
+                      (syncStatus['recent_failures'] as List).isNotEmpty)
+                    ...((syncStatus['recent_failures'] as List).reversed.take(5).map((item) {
+                      final failure = item is Map ? item : <String, dynamic>{};
+                      return Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            '${failure['at'] ?? ''} — ${failure['reason'] ?? 'provider_error'}',
+                            style: const TextStyle(color: Colors.orangeAccent, fontSize: 11),
+                          ),
+                        ),
+                      );
+                    }))
+                  else
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text('No recorded failures.',
+                        style: TextStyle(color: Colors.white54, fontSize: 11)),
+                    ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: busy ? null : () {
+                        setDialogState(() => busy = true);
+                        load();
+                      },
+                      icon: const Icon(Icons.refresh, size: 16),
+                      label: const Text('Refresh status'),
                     ),
                   ),
                   const SizedBox(height: 8),
