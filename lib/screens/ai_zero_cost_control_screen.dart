@@ -20,6 +20,7 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
   Map<String, dynamic>? _aiStatus;
   Map<String, dynamic>? _developerStatus;
   List<dynamic> _proposals = const [];
+  List<dynamic> _findings = const [];
   bool _busy = false;
   String? _error;
 
@@ -79,12 +80,14 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
         _request('/v1/ai/status'),
         _request('/v1/ai/developer-access/status'),
         _request('/v1/ai/developer-access/proposals'),
+        _request('/v1/ai/developer-access/findings'),
       ]);
       if (!mounted) return;
       setState(() {
         _aiStatus = results[0];
         _developerStatus = results[1];
         _proposals = results[2]['proposals'] is List ? results[2]['proposals'] as List : const [];
+        _findings = results[3]['findings'] is List ? results[3]['findings'] as List : const [];
       });
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
@@ -204,12 +207,14 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
       _request('/v1/ai/status'),
       _request('/v1/ai/developer-access/status'),
       _request('/v1/ai/developer-access/proposals'),
+      _request('/v1/ai/developer-access/findings'),
     ]);
     if (!mounted) return;
     setState(() {
       _aiStatus = results[0];
       _developerStatus = results[1];
       _proposals = results[2]['proposals'] is List ? results[2]['proposals'] as List : const [];
+      _findings = results[3]['findings'] is List ? results[3]['findings'] as List : const [];
     });
   }
 
@@ -294,6 +299,11 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
           ),
           const SizedBox(height: 12),
           _panel(
+            'Repository Review Findings • Owner Review',
+            _buildFindingList(),
+          ),
+          const SizedBox(height: 12),
+          _panel(
             'AI Change Proposals • Owner Review',
             _buildProposalList(),
           ),
@@ -369,6 +379,117 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _reviewFinding(Map item, String decision) async {
+    if (_busy) return;
+    final label = decision == 'resolved'
+        ? 'Mark as resolved'
+        : decision == 'dismissed' ? 'Dismiss finding' : 'Acknowledge finding';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('$label?'),
+        content: const Text('This records the Owner review only. It does not modify repository files or execute any code.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, true),
+              child: const Text('Confirm')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      final id = Uri.encodeComponent((item['finding_id'] ?? '').toString());
+      if (id.isEmpty) throw Exception('Finding ID is missing.');
+      await _request('/v1/ai/developer-access/findings/$id/review',
+          method: 'POST',
+          body: {
+            'decision': decision,
+            'reason': 'Owner $decision from CRICFY TV Admin Panel',
+          });
+      await _refreshAfterAction();
+      if (mounted) _message('Repository finding status updated: $decision');
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _buildFindingList() {
+    if (_developerStatus == null) {
+      return const Text('Repository findings unavailable until the server responds.',
+          style: TextStyle(color: Colors.white54, fontSize: 12));
+    }
+    if (_findings.isEmpty) {
+      return const Text('এখনো কোনো Repository Review Finding জমা হয়নি।',
+          style: TextStyle(color: Colors.white54, fontSize: 12));
+    }
+    return Column(children: _findings.take(100).map((item) {
+      if (item is! Map) return const SizedBox.shrink();
+      final severity = (item['severity'] ?? 'info').toString();
+      final status = (item['status'] ?? 'unknown').toString();
+      final color = severity == 'critical' || severity == 'high'
+          ? Colors.redAccent
+          : severity == 'medium' ? Colors.orangeAccent : Colors.lightBlueAccent;
+      final lineStart = item['line_start'];
+      final lineEnd = item['line_end'];
+      final lineText = lineStart == null ? '—' :
+          lineEnd == null || lineEnd == lineStart ? '$lineStart' : '$lineStart-$lineEnd';
+      return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: const Color(0xFF10151e),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: color.withOpacity(0.35)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: Text((item['title'] ?? 'Untitled finding').toString(),
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12))),
+            Text(severity.toUpperCase(), style: TextStyle(
+                color: color, fontSize: 10, fontWeight: FontWeight.bold)),
+          ]),
+          const SizedBox(height: 5),
+          Text('${item['path'] ?? '—'}  •  Lines: $lineText',
+              style: const TextStyle(color: Colors.lightBlueAccent, fontSize: 10)),
+          Text('Category: ${item['category'] ?? 'other'}  •  Status: ${status.toUpperCase()}',
+              style: const TextStyle(color: Colors.white54, fontSize: 10)),
+          const SizedBox(height: 6),
+          Text((item['description'] ?? '').toString(),
+              style: const TextStyle(color: Colors.white70, fontSize: 11)),
+          const SizedBox(height: 6),
+          const Text('Recommendation', style: TextStyle(
+              color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 10)),
+          Text((item['recommendation'] ?? '').toString(),
+              style: const TextStyle(color: Colors.white70, fontSize: 11)),
+          Text('Finding: ${item['finding_id'] ?? '—'}  •  ${_date(item['created_at'])}',
+              style: const TextStyle(color: Colors.white38, fontSize: 9)),
+          if (status == 'pending_owner_review') ...[
+            const SizedBox(height: 8),
+            Wrap(spacing: 6, children: [
+              OutlinedButton(
+                onPressed: _busy ? null : () => _reviewFinding(item, 'acknowledged'),
+                child: const Text('Acknowledge'),
+              ),
+              OutlinedButton(
+                onPressed: _busy ? null : () => _reviewFinding(item, 'resolved'),
+                child: const Text('Resolved'),
+              ),
+              OutlinedButton(
+                onPressed: _busy ? null : () => _reviewFinding(item, 'dismissed'),
+                child: const Text('Dismiss'),
+              ),
+            ]),
+          ],
+        ]),
+      );
+    }).toList());
   }
 
   Widget _buildAuditList() {
