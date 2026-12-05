@@ -3975,7 +3975,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: ElevatedButton.icon(
                       onPressed: () => Navigator.push(
                         context,
-                        MaterialPageRoute(builder: (_) => const AdminAiAssistantScreen()),
+                        MaterialPageRoute(builder: (_) => AdminAiAssistantScreen(adminToken: _streamAdminToken)),
                       ),
                       icon: const Icon(Icons.admin_panel_settings, color: Colors.black),
                       label: const Text('Open AI & Approval Dashboard',
@@ -4016,7 +4016,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: ElevatedButton.icon(
                       onPressed: () => Navigator.push(
                         context,
-                        MaterialPageRoute(builder: (_) => const DiscoveryFeedManagerScreen()),
+                        MaterialPageRoute(builder: (_) => DiscoveryFeedManagerScreen(adminToken: _streamAdminToken)),
                       ),
                       icon: const Icon(Icons.travel_explore, color: Colors.black),
                       label: const Text('Manage Global Sports Feeds',
@@ -4033,7 +4033,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: OutlinedButton.icon(
                       onPressed: () => Navigator.push(
                         context,
-                        MaterialPageRoute(builder: (_) => const DiscoveryReviewScreen()),
+                        MaterialPageRoute(builder: (_) => DiscoveryReviewScreen(adminToken: _streamAdminToken)),
                       ),
                       icon: const Icon(Icons.fact_check, color: Colors.amber),
                       label: const Text('Review Discovered Sources',
