@@ -1783,6 +1783,27 @@ def _api_metric_route(path: str) -> str:
     return path if len(path) <= 160 else path[:160]
 
 
+def _try_acquire_api_slot(route: str) -> bool:
+    limit = API_EXPENSIVE_LIMITS.get(route)
+    if limit is None:
+        return True
+    active = API_IN_FLIGHT.get(route, 0)
+    if active >= limit:
+        return False
+    API_IN_FLIGHT[route] = active + 1
+    return True
+
+
+def _release_api_slot(route: str) -> None:
+    if route not in API_EXPENSIVE_LIMITS:
+        return
+    remaining = API_IN_FLIGHT.get(route, 1) - 1
+    if remaining > 0:
+        API_IN_FLIGHT[route] = remaining
+    else:
+        API_IN_FLIGHT.pop(route, None)
+
+
 def _record_api_metric(route: str, status_code: int, duration_ms: float) -> None:
     if route not in API_METRICS and len(API_METRICS) >= API_METRICS_MAX_ROUTES:
         API_METRICS.pop(next(iter(API_METRICS)))
@@ -1804,17 +1825,14 @@ async def security_headers_and_owner_rate_limit(request: Request, call_next):
     client_ip = request.client.host if request.client else "unknown"
     content_length = request.headers.get("content-length", "")
     expensive_limit = API_EXPENSIVE_LIMITS.get(route)
-    current_active = API_IN_FLIGHT.get(route, 0)
-    rejected_for_load = expensive_limit is not None and current_active >= expensive_limit
-    if rejected_for_load:
+    slot_acquired = _try_acquire_api_slot(route)
+    if not slot_acquired:
         response = JSONResponse(
             status_code=429,
             content={"detail": "This operation is busy. Retry shortly."},
             headers={"Retry-After": "5"},
         )
     else:
-        if expensive_limit is not None:
-            API_IN_FLIGHT[route] = current_active + 1
         try:
             if path.startswith("/v1/") and content_length.isdigit() and int(content_length) > MAX_API_BODY_BYTES:
                 response = JSONResponse(status_code=413, content={"detail": "API request body exceeds the 64 KiB limit."})
@@ -1855,12 +1873,8 @@ async def security_headers_and_owner_rate_limit(request: Request, call_next):
             else:
                 response = await call_next(request)
         finally:
-            if expensive_limit is not None:
-                remaining = API_IN_FLIGHT.get(route, 1) - 1
-                if remaining > 0:
-                    API_IN_FLIGHT[route] = remaining
-                else:
-                    API_IN_FLIGHT.pop(route, None)
+            if expensive_limit is not None and slot_acquired:
+                _release_api_slot(route)
 
     duration_ms = (time.perf_counter() - started) * 1000
     _record_api_metric(route, response.status_code, duration_ms)
