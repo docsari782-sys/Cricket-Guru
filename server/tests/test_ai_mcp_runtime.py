@@ -57,6 +57,34 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
             self.assertTrue(status["full_access"])
             self.assertEqual(status["access_mode"], "full_project_access")
 
+    def test_oauth_readiness_is_owner_only_and_reports_not_implemented(self):
+        response = self.client.get(
+            "/v1/ai/developer-access/oauth-readiness",
+            headers=self.owner,
+        )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertFalse(body["oauth_implemented"])
+        self.assertFalse(body["oauth_enabled"])
+        self.assertFalse(body["oauth_ready"])
+        self.assertFalse(body["public_base_url"]["configured"])
+        self.assertTrue(any("not implemented" in item for item in body["blockers"]))
+
+    def test_oauth_readiness_rejects_non_https_base_url(self):
+        with patch.dict(os.environ, {"CRICFY_PUBLIC_BASE_URL": "http://cricfy.example"}):
+            response = self.client.get(
+                "/v1/ai/developer-access/oauth-readiness",
+                headers=self.owner,
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["public_base_url"]["configured"])
+        self.assertFalse(response.json()["public_base_url"]["valid_https"])
+        self.assertFalse(response.json()["oauth_ready"])
+
+    def test_oauth_readiness_requires_owner_authentication(self):
+        response = self.client.get("/v1/ai/developer-access/oauth-readiness")
+        self.assertIn(response.status_code, (401, 403))
+
     def test_mcp_authentication_does_not_probe_or_deny_unrequested_scopes(self):
         with patch.dict(os.environ, {
             "CRICFY_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"
