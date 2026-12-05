@@ -318,6 +318,43 @@ class StreamSourceService {
     }
   }
 
+  static Future<Map<String, dynamic>> upsertMatch({
+    required String adminToken,
+    required String id,
+    required String title,
+    required String sport,
+    required String status,
+    String? scheduledAt,
+  }) {
+    final normalizedId = id.trim();
+    final normalizedTitle = title.trim();
+    if (normalizedId.isEmpty || normalizedId.length > 180 ||
+        normalizedTitle.isEmpty || normalizedTitle.length > 240) {
+      throw ArgumentError('Match ID or title is invalid.');
+    }
+    if (!{'upcoming', 'live', 'finished'}.contains(status)) {
+      throw ArgumentError.value(status, 'status', 'Unsupported match status.');
+    }
+    if (status == 'upcoming' && (scheduledAt == null || scheduledAt.isEmpty)) {
+      throw ArgumentError('Upcoming matches require a kickoff timestamp.');
+    }
+    return _priorityProposalRequest(
+      _endpoint('/v1/matches'),
+      adminToken,
+      method: 'PUT',
+      body: {
+        'id': normalizedId,
+        'title': normalizedTitle,
+        'sport': sport.trim(),
+        'status': status,
+        'scheduled_at': scheduledAt,
+        'finished_at': null,
+        // Stream URLs are managed separately and must pass source approval.
+        'stream_url': '',
+      },
+    );
+  }
+
   static Future<Map<String, dynamic>> updateMatchData({
     required String adminToken,
     required String matchId,
