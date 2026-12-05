@@ -122,6 +122,18 @@ class DatabaseBackupTests(unittest.TestCase):
         self.assertEqual(ids, [valid["backup_id"]])
         self.assertEqual(result["count"], 1)
 
+    def test_offsite_upload_rejects_oversized_backup_before_reading(self):
+        oversized = self.backup_path / "cricfy-oversized.sqlite3"
+        with oversized.open("wb") as handle:
+            handle.truncate(main.MAX_OFFSITE_BACKUP_BYTES + 1)
+        with patch.object(
+            main, "offsite_backup_configuration",
+            return_value=({"encryption_key": "unused"}, "configured"),
+        ), patch.object(main, "_offsite_s3_client") as client:
+            with self.assertRaisesRegex(ValueError, "size is outside"):
+                main.upload_encrypted_offsite_backup(oversized)
+            client.assert_not_called()
+
     def test_backup_listing_is_newest_first_and_bounded(self):
         first = main.create_database_backup()
         second = main.create_database_backup()
