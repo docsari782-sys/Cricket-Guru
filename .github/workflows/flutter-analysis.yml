@@ -36,8 +36,22 @@ jobs:
           flutter --version
           dart --version
 
-      - name: Install Flutter dependencies
+      - name: Install Flutter dependencies and resolve lockfile
         run: flutter pub get
+
+      - name: Verify resolved dependency lockfile exists
+        run: test -s pubspec.lock
+
+      - name: Set up Go for OSV Scanner
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.x"
+
+      - name: Install OSV Scanner
+        run: go install github.com/google/osv-scanner/v2/cmd/osv-scanner@latest
+
+      - name: Audit resolved Flutter dependencies
+        run: osv-scanner scan source --lockfile=pubspec.lock
 
       - name: Analyze Flutter project
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
