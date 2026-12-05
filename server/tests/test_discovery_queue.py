@@ -30,6 +30,10 @@ class DiscoveryQueueTests(unittest.TestCase):
                 "INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",
                 ("old-1", "Finished match", "Cricket", "finished", main.utc_now()),
             )
+            db.execute(
+                "INSERT INTO matches(id,title,sport,status,scheduled_at,updated_at) VALUES(?,?,?,?,?,?)",
+                ("upcoming-1", "Upcoming match", "Cricket", "upcoming", main.utc_now(), main.utc_now()),
+            )
         discovery.ensure_schema()
 
     def tearDown(self):
@@ -64,6 +68,47 @@ class DiscoveryQueueTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as raised:
             discovery.submit_discovered_source(payload, authorization="Bearer wrong")
         self.assertEqual(raised.exception.status_code, 401)
+
+    def test_upcoming_match_candidate_is_queued_without_viewer_access(self):
+        result = discovery.submit_discovered_source(
+            discovery.DiscoveredSourceInput(
+                match_id="upcoming-1", label="Pre-match candidate",
+                url="https://1.1.1.8/upcoming.m3u8",
+            ), authorization="Bearer agent-secret",
+        )
+        self.assertEqual(result["status"], "pending")
+        self.assertFalse(result["viewer_eligible"])
+        with discovery.db_connect() as db:
+            row = db.execute(
+                "SELECT status FROM discovered_stream_sources WHERE discovery_id=?",
+                (result["discovery_id"],),
+            ).fetchone()
+        self.assertEqual(row["status"], "pending")
+
+    def test_upcoming_candidate_registration_stays_unapproved(self):
+        submitted = discovery.submit_discovered_source(
+            discovery.DiscoveredSourceInput(
+                match_id="upcoming-1", label="Pre-match candidate",
+                url="https://1.1.1.7/pre-match.m3u8",
+            ), authorization="Bearer agent-secret",
+        )
+        discovery.review_discovered_source(
+            submitted["discovery_id"],
+            discovery.DiscoveryReviewInput(decision="accept"),
+            authorization="Bearer owner-secret",
+        )
+        result = discovery.register_accepted_discovery_source(
+            submitted["discovery_id"], authorization="Bearer owner-secret",
+        )
+        self.assertFalse(result["approved"])
+        self.assertFalse(result["viewer_eligible"])
+        with main.connect() as db:
+            row = db.execute(
+                "SELECT approved,health FROM stream_sources WHERE match_id=? AND source_id=?",
+                ("upcoming-1", result["source_id"]),
+            ).fetchone()
+        self.assertEqual(row["approved"], 0)
+        self.assertEqual(row["health"], "pending")
 
     def test_candidate_must_belong_to_live_match(self):
         payload = discovery.DiscoveredSourceInput(
