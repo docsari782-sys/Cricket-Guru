@@ -364,3 +364,24 @@ The authenticated Main Admin Panel action **Generate Match Recovery Quality Repo
 The report is strictly scoped to the supplied match ID. The API accepts a 1–168 hour window; the current Main Admin Panel action requests the last 24 hours. It combines the existing exact-match source quality comparison with Player runtime telemetry and playback feedback. It includes match-level buffering, source-switch attempts/success/failure, switch success event ratio, quality fallback, retry and network-recovery counts; per-source health, confidence-gated quality score, viewer eligibility, buffering/switch counts, feedback counts and average switch setup duration; and hourly recovery activity.
 
 The report does not infer that two sources belong to the same match from their hostnames, does not combine telemetry from other matches, and never changes source health, approval, enablement or stored priority. The success ratio is based on reported switch events and is not proof of uninterrupted playback. Player telemetry is best-effort and may undercount sessions that are offline, terminated, or unable to reach the server. Sources with no sufficient feedback retain an unavailable quality score rather than receiving an invented score.
+
+
+## Automated Source Reliability Alerts & Admin Recommendations
+
+The server-side automation worker runs `check_stream_reliability_alerts()` after the live-match source probe cycle. It evaluates enabled sources for live matches and creates deduplicated, persistent alerts for:
+- server-probe unhealthy or degraded states;
+- at least five recent viewer feedback events with at least four failed/stalled events and a failure share of 60% or more;
+- at least two Player retry-exhausted events;
+- at least four source-switch attempts with at least a 50% setup-failure share;
+- at least five buffering-start events.
+
+Viewer/runtime evidence is advisory and never overrides server probe health. The authenticated Main Admin Panel **Source Reliability Alerts & Recommendations** view can run a check immediately, list open alerts, and acknowledge them. Alerts are automatically resolved when the corresponding condition clears or the source is no longer enabled/live.
+
+For each alert, the server may recommend up to five alternative sources from the **same exact match** only. A recommendation must be approved, enabled, healthy, and have a probe timestamp within 180 seconds. Recommendations are informational; the worker does not switch, attach, enable, approve, disable, or reprioritize sources. No cross-match or hostname-based match inference is performed.
+
+Authenticated endpoints:
+- `POST /v1/streams/reliability-alerts/check` — run an immediate alert evaluation.
+- `GET /v1/streams/reliability-alerts?status=open&limit=100` — list alerts; status may be `open`, `acknowledged`, `resolved`, or `all`.
+- `POST /v1/streams/reliability-alerts/{alert_id}/acknowledge` — acknowledge an open alert.
+
+Alerts are deduplicated by exact match, source and alert type. They are persisted in SQLite. Worker automation requires the server process to be deployed and running; stopping the server stops scheduled alert evaluation. Telegram notifications are not connected by this feature.
