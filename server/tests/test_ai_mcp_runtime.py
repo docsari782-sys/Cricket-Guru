@@ -38,6 +38,14 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
             "Bearer owner-test-secret",
         )
 
+    def test_status_reports_access_off_until_owner_grants_a_session(self):
+        status = access.developer_access_status("Bearer owner-test-secret")
+        self.assertFalse(status["enabled"])
+        self.assertFalse(status["full_access"])
+        self.assertEqual(status["access_mode"], "off")
+        self.assertIn("emergency_lock", status)
+        self.assertFalse(status["credential_disclosed"])
+
     def test_owner_can_grant_all_configured_project_tools_with_one_request(self):
         with patch.dict(os.environ, {"CRICFY_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"}):
             grant = access.grant_developer_access(access.GrantRequest(duration_minutes=20), "Bearer owner-test-secret")
