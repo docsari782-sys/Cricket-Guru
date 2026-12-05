@@ -646,7 +646,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     bool loadStarted = false;
     bool tokenConfigured = false;
     bool encryptionReady = false;
+    bool testingConnection = false;
     Map<String, dynamic> syncStatus = {};
+    String? testMessage;
+    bool? testSucceeded;
     String? errorText;
 
     await showDialog<void>(
@@ -798,7 +801,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton.icon(
-                      onPressed: busy ? null : () {
+                      onPressed: busy || testingConnection ? null : () {
                         setDialogState(() => busy = true);
                         load();
                       },
@@ -806,6 +809,58 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       label: const Text('Refresh status'),
                     ),
                   ),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: busy || testingConnection ? null : () async {
+                        setDialogState(() {
+                          testingConnection = true;
+                          testMessage = null;
+                          testSucceeded = null;
+                        });
+                        try {
+                          final result = await StreamSourceService.testLiveScoreProviderConnection(
+                            adminToken: _streamAdminToken,
+                            endpointUrl: endpoint.text,
+                            accessToken: token.text,
+                          );
+                          if (!dialogContext.mounted) return;
+                          setDialogState(() {
+                            testSucceeded = result['success'] == true;
+                            testMessage = '${result['message'] ?? 'Connection test finished.'}'
+                                '${result['latency_ms'] == null ? '' : ' (${result['latency_ms']} ms)'}'
+                                '${result['tested_match'] == null ? '' : ' — ${result['tested_match']}'}';
+                            testingConnection = false;
+                          });
+                        } catch (error) {
+                          if (!dialogContext.mounted) return;
+                          setDialogState(() {
+                            testSucceeded = false;
+                            testMessage = error.toString();
+                            testingConnection = false;
+                          });
+                        }
+                      },
+                      icon: testingConnection
+                          ? const SizedBox(width: 16, height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.wifi_tethering, color: Colors.cyanAccent),
+                      label: Text(testingConnection ? 'Testing connection...' : 'Test Provider Connection',
+                        style: const TextStyle(color: Colors.cyanAccent)),
+                    ),
+                  ),
+                  if (testMessage != null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        testMessage!,
+                        style: TextStyle(
+                          color: testSucceeded == true ? Colors.greenAccent : Colors.orangeAccent,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
