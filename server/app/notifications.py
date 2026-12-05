@@ -80,11 +80,11 @@ def _firebase_messaging():
     return messaging, app
 
 
-def send_topic_notification(title: str, body: str) -> str:
+def send_topic_notification(title: str, body: str, topic: str = "cricfy_tv_general") -> str:
     messaging, app = _firebase_messaging()
     message = messaging.Message(
         notification=messaging.Notification(title=title, body=body),
-        topic="cricfy_tv_all",
+        topic=topic,
     )
     return messaging.send(message, app=app)
 
@@ -131,7 +131,7 @@ def publish_match_status_change(
     delivery = "inbox_only"
     if firebase_configured():
         try:
-            send_topic_notification(title, body)
+            send_topic_notification(title, body, "cricfy_tv_match_status")
             delivery = "sent_to_fcm"
         except Exception:
             delivery = "fcm_failed"
@@ -144,7 +144,7 @@ def publish_match_status_change(
 
 
 
-def _publish_event(event_key: str, title: str, body: str) -> dict:
+def _publish_event(event_key: str, title: str, body: str, topic: str) -> dict:
     """Persist a deduplicated viewer event before attempting optional FCM delivery."""
     created_at = datetime.now(timezone.utc).isoformat()
     with _connect() as db:
@@ -166,7 +166,7 @@ def _publish_event(event_key: str, title: str, body: str) -> dict:
     delivery = "inbox_only"
     if firebase_configured():
         try:
-            send_topic_notification(title[:120], body[:500])
+            send_topic_notification(title[:120], body[:500], topic)
             delivery = "sent_to_fcm"
         except Exception:
             delivery = "fcm_failed"
@@ -194,7 +194,7 @@ def publish_match_schedule_change(
         f"Previous kickoff: {previous_value}. New kickoff: {new_value}. "
         "Open CRICFY TV for the latest schedule."
     )
-    return _publish_event(event_key, title, body)
+    return _publish_event(event_key, title, body, "cricfy_tv_schedule_changes")
 
 
 def publish_kickoff_reminder(
@@ -224,7 +224,7 @@ def publish_kickoff_reminder(
     ).hexdigest()
     title = f"Kickoff in {minutes_before} minutes: {str(match_title)[:80]}"
     body = f"{str(match_title)[:180]} is scheduled to start in {minutes_before} minutes. Open CRICFY TV for match details."
-    return _publish_event(event_key, title, body)
+    return _publish_event(event_key, title, body, "cricfy_tv_kickoff_reminders")
 
 
 def publish_score_update(match_id: str, match_title: str, teams: list[dict]) -> dict:
@@ -270,7 +270,7 @@ def publish_score_update(match_id: str, match_title: str, teams: list[dict]) -> 
     delivery = "inbox_only"
     if firebase_configured():
         try:
-            send_topic_notification(title, body)
+            send_topic_notification(title, body, "cricfy_tv_score_updates")
             delivery = "sent_to_fcm"
         except Exception:
             delivery = "fcm_failed"
@@ -306,7 +306,7 @@ def notification_status(authorization: str | None = Header(default=None)):
     return {
         "provider": "firebase_cloud_messaging",
         "configured": firebase_configured(),
-        "topic": "cricfy_tv_all",
+        "topics": ["cricfy_tv_general", "cricfy_tv_score_updates", "cricfy_tv_match_status", "cricfy_tv_schedule_changes", "cricfy_tv_kickoff_reminders"],
         "credentials_stored_on_server": firebase_configured(),
         "delivery_mode": "firebase_and_inbox" if firebase_configured() else "inbox_only",
         "inbox_count": int(total),
@@ -335,7 +335,7 @@ def send_notification(
     delivery_error = None
     if firebase_configured():
         try:
-            message_id = send_topic_notification(title, body)
+            message_id = send_topic_notification(title, body, "cricfy_tv_general")
             delivery = "sent_to_fcm"
         except Exception as exc:
             delivery = "fcm_failed"
