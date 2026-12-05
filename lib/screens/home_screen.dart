@@ -25,7 +25,13 @@ class _HomeScreenState extends State<HomeScreen> {
   static const Color panel = Color(0xFF151B26);
 
   bool _isLoadingMatches = true;
+  bool _isLoadingMoreMatches = false;
+  bool _hasMoreMatches = true;
+  int _matchOffset = 0;
+  static const int _matchPageSize = 40;
   String? _matchLoadError;
+  String? _loadMoreError;
+  final ScrollController _matchScrollController = ScrollController();
   String _announcementText = '';
   String _announcementLink = '';
   bool _announcementEnabled = false;
@@ -66,6 +72,7 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _loadFavorites();
     unawaited(StreamSourceService.trackViewerEvent(eventName: 'app_open'));
+    _matchScrollController.addListener(_onMatchScroll);
     _loadMatches();
     _loadAnnouncement();
     _loadAppConfig();
@@ -73,26 +80,91 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _matchScrollController
+      ..removeListener(_onMatchScroll)
+      ..dispose();
     super.dispose();
   }
 
+  void _onMatchScroll() {
+    if (!_matchScrollController.hasClients ||
+        !_hasMoreMatches ||
+        _isLoadingMatches ||
+        _isLoadingMoreMatches) return;
+    if (_matchScrollController.position.extentAfter < 500) {
+      _loadMoreMatches();
+    }
+  }
+
+  void _checkForShortPage() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_matchScrollController.hasClients ||
+          !_hasMoreMatches || _isLoadingMoreMatches) return;
+      if (_matchScrollController.position.extentAfter < 500) {
+        _loadMoreMatches();
+      }
+    });
+  }
+
   Future<void> _loadMatches() async {
-    if (mounted) setState(() { _isLoadingMatches = true; _matchLoadError = null; });
+    if (_isLoadingMatches) return;
+    setState(() {
+      _isLoadingMatches = true;
+      _matchLoadError = null;
+      _loadMoreError = null;
+      _matchOffset = 0;
+      _hasMoreMatches = true;
+    });
     try {
-      final records = await StreamSourceService.fetchMatches();
+      final page = await StreamSourceService.fetchMatchPage(
+        limit: _matchPageSize, offset: 0);
+      final records = page['matches'] as List<Map<String, dynamic>>;
       final loaded = records.map(_matchFromServer).toList(growable: false);
       if (!mounted) return;
       setState(() {
         matches
           ..clear()
           ..addAll(loaded);
+        _matchOffset = records.length;
+        _hasMoreMatches = page['has_more'] == true;
         _isLoadingMatches = false;
       });
+      _checkForShortPage();
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _isLoadingMatches = false;
         _matchLoadError = error.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _loadMoreMatches() async {
+    if (_isLoadingMatches || _isLoadingMoreMatches || !_hasMoreMatches) return;
+    setState(() {
+      _isLoadingMoreMatches = true;
+      _loadMoreError = null;
+    });
+    try {
+      final page = await StreamSourceService.fetchMatchPage(
+        limit: _matchPageSize, offset: _matchOffset);
+      final records = page['matches'] as List<Map<String, dynamic>>;
+      final loaded = records.map(_matchFromServer).toList(growable: false);
+      if (!mounted) return;
+      final existingIds = matches.map((match) => match.id).toSet();
+      final unique = loaded.where((match) => existingIds.add(match.id)).toList();
+      setState(() {
+        matches.addAll(unique);
+        _matchOffset += records.length;
+        _hasMoreMatches = page['has_more'] == true && records.isNotEmpty;
+        _isLoadingMoreMatches = false;
+      });
+      _checkForShortPage();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingMoreMatches = false;
+        _loadMoreError = error.toString().replaceFirst('Exception: ', '');
       });
     }
   }
