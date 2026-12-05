@@ -350,5 +350,88 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
                 self.assertEqual(oversized.exception.status_code, 413)
 
 
+    def test_repository_finding_is_submitted_for_owner_review_without_execution(self):
+        with patch.dict(os.environ, {
+            "CRICFY_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"
+        }):
+            grant = self._grant(["repository_review"])
+            headers = {"Authorization": "Bearer " + grant["credential"]}
+            response = self.client.post(
+                "/v1/ai/developer-access/mcp",
+                headers=headers,
+                json={
+                    "jsonrpc": "2.0", "id": 70, "method": "tools/call",
+                    "params": {
+                        "name": "submit_repository_finding",
+                        "arguments": {
+                            "path": "server/app/main.py",
+                            "title": "Potential unsafe error disclosure",
+                            "severity": "medium",
+                            "category": "security",
+                            "description": "An exception response may expose internal implementation details to a remote caller.",
+                            "recommendation": "Return a generic error response and record detailed diagnostics only in protected server logs.",
+                            "line_start": 120,
+                            "line_end": 124,
+                            "file_sha": "a" * 40,
+                        },
+                    },
+                },
+            )
+            self.assertFalse(response.json()["result"]["isError"])
+            result = response.json()["result"]["structuredContent"]
+            self.assertEqual(result["status"], "pending_owner_review")
+            self.assertFalse(result["executed"])
+
+            findings = self.client.get(
+                "/v1/ai/developer-access/findings", headers=self.owner
+            ).json()["findings"]
+            self.assertEqual(len(findings), 1)
+            self.assertEqual(findings[0]["finding_id"], result["finding_id"])
+            self.assertEqual(findings[0]["severity"], "medium")
+
+            reviewed = self.client.post(
+                f"/v1/ai/developer-access/findings/{result['finding_id']}/review",
+                headers=self.owner,
+                json={"decision": "acknowledged", "reason": "Owner reviewed the report"},
+            )
+            self.assertEqual(reviewed.status_code, 200)
+            self.assertFalse(reviewed.json()["executed"])
+            again = self.client.post(
+                f"/v1/ai/developer-access/findings/{result['finding_id']}/review",
+                headers=self.owner,
+                json={"decision": "resolved", "reason": "Attempt second review"},
+            )
+            self.assertEqual(again.status_code, 409)
+
+    def test_repository_finding_requires_repository_scope_and_validates_fields(self):
+        with patch.dict(os.environ, {
+            "CRICFY_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"
+        }):
+            grant = self._grant(["diagnostics_read"])
+            headers = {"Authorization": "Bearer " + grant["credential"]}
+            denied = self.client.post(
+                "/v1/ai/developer-access/mcp",
+                headers=headers,
+                json={
+                    "jsonrpc": "2.0", "id": 71, "method": "tools/call",
+                    "params": {
+                        "name": "submit_repository_finding",
+                        "arguments": {},
+                    },
+                },
+            )
+            self.assertIn("permission scope not granted",
+                          denied.json()["error"]["message"])
+            with self.assertRaises(ValueError):
+                access._create_repository_finding({
+                    "path": "../secrets.env",
+                    "title": "Unsafe path",
+                    "severity": "high",
+                    "category": "security",
+                    "description": "This description is sufficiently long for validation.",
+                    "recommendation": "Use a safe normalized path instead.",
+                }, "test-session")
+
+
 if __name__ == "__main__":
     unittest.main()
