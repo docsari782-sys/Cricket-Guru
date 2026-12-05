@@ -157,8 +157,8 @@ def ensure_feedback_schema(db):
         ON stream_reliability_alerts(status, updated_at DESC)
     """)
     db.execute("""
-        CREATE INDEX IF NOT EXISTS idx_stream_reliability_alerts_match_history
-        ON stream_reliability_alerts(match_id, status, updated_at DESC)
+        CREATE INDEX IF NOT EXISTS idx_stream_reliability_alerts_match_updated
+        ON stream_reliability_alerts(match_id, updated_at DESC)
     """)
     db.execute("""
         CREATE TABLE IF NOT EXISTS telegram_notification_outbox (
