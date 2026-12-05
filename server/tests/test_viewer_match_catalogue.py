@@ -117,6 +117,7 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
         new = "2026-12-05T12:00:00+00:00"
         with main.connect() as db:
             db.execute("UPDATE matches SET updated_at=? WHERE id='upcoming-1'", (old,))
+            db.execute("UPDATE matches SET updated_at=? WHERE id='finished-1'", (old,))
             db.execute("UPDATE matches SET updated_at=? WHERE id='live-1'", (new,))
         result = main.viewer_match_updates(since="2026-12-05T11:00:00+00:00")
         self.assertEqual([item["id"] for item in result["matches"]], ["live-1"])
