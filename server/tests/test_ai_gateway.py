@@ -1,0 +1,98 @@
+"""Tests for the read-only OpenAI gateway."""
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, Mock, patch
+
+from fastapi import HTTPException
+
+from app import ai_gateway, security
+
+
+class AIGatewayTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.env = patch.dict(os.environ, {
+            "CRICFY_DB_PATH": str(Path(self.temp.name) / "ai.sqlite3"),
+            "CRICFY_OWNER_TOKEN": "owner-ai-secret",
+            "OPENAI_API_KEY": "provider-secret",
+            "CRICFY_OPENAI_MODEL": "test-model",
+            "CRICFY_AI_REQUESTS_PER_MINUTE": "10",
+        }, clear=False)
+        self.env.start()
+        security.set_emergency_lock(False)
+
+    def tearDown(self):
+        self.env.stop()
+        self.temp.cleanup()
+
+    def test_status_never_exposes_provider_key_and_is_read_only(self):
+        result = ai_gateway.ai_status("Bearer owner-ai-secret")
+        self.assertTrue(result["configured"])
+        self.assertEqual(result["mode"], "read_only_advisory")
+        self.assertFalse(result["tools_enabled"])
+        self.assertFalse(result["privileged_actions_enabled"])
+        self.assertNotIn("provider-secret", str(result))
+
+    def test_gateway_requires_owner_and_respects_emergency_lock(self):
+        with self.assertRaises(HTTPException) as denied:
+            ai_gateway.ai_status("Bearer wrong")
+        self.assertEqual(denied.exception.status_code, 401)
+        security.set_emergency_lock(True)
+        with self.assertRaises(HTTPException) as locked:
+            ai_gateway.ai_status("Bearer owner-ai-secret")
+        self.assertEqual(locked.exception.status_code, 423)
+
+    def test_extracts_only_output_text(self):
+        result = ai_gateway._extract_text({
+            "output": [
+                {"type": "reasoning", "summary": [{"text": "hidden"}]},
+                {"type": "message", "content": [
+                    {"type": "output_text", "text": "Safe answer"}
+                ]},
+            ]
+        })
+        self.assertEqual(result, "Safe answer")
+
+    def test_rate_limit_is_enforced(self):
+        os.environ["CRICFY_AI_REQUESTS_PER_MINUTE"] = "1"
+        ai_gateway._record("one", "success")
+        with self.assertRaises(HTTPException) as limited:
+            ai_gateway._rate_limit()
+        self.assertEqual(limited.exception.status_code, 429)
+
+    def test_ask_calls_responses_api_without_tools_or_persistent_storage(self):
+        response = Mock(status_code=200, headers={"x-request-id": "provider-request"})
+        response.json.return_value = {
+            "output": [{"type": "message", "content": [
+                {"type": "output_text", "text": "Read-only recommendation"}
+            ]}]
+        }
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(return_value=response)
+
+        async def run():
+            with patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+                return await ai_gateway.ask_ai(
+                    ai_gateway.AIAskRequest(message="Review server health safely"),
+                    "Bearer owner-ai-secret",
+                )
+
+        import asyncio
+        result = asyncio.run(run())
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["answer"], "Read-only recommendation")
+        self.assertEqual(result["mode"], "read_only_advisory")
+        args, kwargs = client.post.call_args
+        self.assertEqual(args[0], "https://api.openai.com/v1/responses")
+        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer provider-secret")
+        self.assertFalse(kwargs["json"]["store"])
+        self.assertNotIn("tools", kwargs["json"])
+        self.assertNotIn("provider-secret", str(result))
+
+
+if __name__ == "__main__":
+    unittest.main()
