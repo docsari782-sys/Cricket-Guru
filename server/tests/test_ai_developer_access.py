@@ -102,6 +102,26 @@ class AIDeveloperAccessTests(unittest.TestCase):
             access.grant_developer_access(access.GrantRequest(), "Bearer owner-test-secret")
         self.assertEqual(locked.exception.status_code, 423)
 
+    def test_scope_check_requires_explicit_bearer_scheme(self):
+        grant = access.grant_developer_access(
+            access.GrantRequest(scopes=["diagnostics_read"]), "Bearer owner-test-secret"
+        )
+        with self.assertRaises(HTTPException) as missing_scheme:
+            access.require_ai_developer_scope(grant["credential"], "diagnostics_read")
+        self.assertEqual(missing_scheme.exception.status_code, 401)
+        with self.assertRaises(HTTPException) as wrong_scheme:
+            access.require_ai_developer_scope("Basic " + grant["credential"], "diagnostics_read")
+        self.assertEqual(wrong_scheme.exception.status_code, 401)
+
+    def test_emergency_lock_invalidates_existing_ai_session_immediately(self):
+        grant = access.grant_developer_access(
+            access.GrantRequest(scopes=["diagnostics_read"]), "Bearer owner-test-secret"
+        )
+        security.set_emergency_lock(True)
+        with self.assertRaises(HTTPException) as locked:
+            access.require_ai_developer_scope("Bearer " + grant["credential"], "diagnostics_read")
+        self.assertEqual(locked.exception.status_code, 423)
+
     def test_grant_duration_is_bounded_by_schema(self):
         with self.assertRaises(ValueError):
             access.GrantRequest(duration_minutes=61)
