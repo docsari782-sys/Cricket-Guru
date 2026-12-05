@@ -1,6 +1,7 @@
 """Tests for owner-only authentication and persistent Emergency Lock."""
 import os
 import tempfile
+import sqlite3
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -46,6 +47,33 @@ class OwnerSecurityTests(unittest.TestCase):
         security.set_emergency_lock(False)
         security.require_owner_access("Bearer owner-secret")
         self.assertFalse(security.emergency_lock_status())
+
+    def test_repeated_owner_auth_failures_trigger_temporary_lockout(self):
+        now = 10000.0
+        for _ in range(security.OWNER_FAILURE_LIMIT):
+            result = security.record_owner_auth_failure("203.0.113.42", now=now)
+        self.assertTrue(result["blocked"])
+        status = security.owner_rate_limit_status("203.0.113.42", now=now + 1)
+        self.assertTrue(status["blocked"])
+        self.assertGreater(status["retry_after"], 0)
+
+    def test_owner_auth_lockout_expires(self):
+        now = 20000.0
+        for _ in range(security.OWNER_FAILURE_LIMIT):
+            security.record_owner_auth_failure("198.51.100.17", now=now)
+        status = security.owner_rate_limit_status(
+            "198.51.100.17",
+            now=now + security.OWNER_LOCKOUT_SECONDS + 1,
+        )
+        self.assertFalse(status["blocked"])
+
+    def test_rate_limit_stores_hashed_client_key_not_raw_ip(self):
+        security.record_owner_auth_failure("192.0.2.99", now=30000.0)
+        with sqlite3.connect(self.db_path) as db:
+            row = db.execute("SELECT client_key FROM owner_auth_failures").fetchone()
+        self.assertIsNotNone(row)
+        self.assertNotEqual(row[0], "192.0.2.99")
+        self.assertEqual(len(row[0]), 64)
 
     def test_lock_state_persists_in_database(self):
         security.set_emergency_lock(True)
