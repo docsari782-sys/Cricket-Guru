@@ -28,6 +28,7 @@ from .streams import (router as streams_router, check_live_sources, check_stream
 from .channels import router as channels_router, check_channel_sources
 from .discovery import router as discovery_router
 from .provider_feeds import router as provider_feeds_router
+from .notifications import router as notifications_router
 from .telegram import (
     router as telegram_router,
     telegram_status,
@@ -1438,6 +1439,7 @@ app.include_router(provider_feeds_router)
 app.include_router(telegram_router)
 app.include_router(ai_router)
 app.include_router(approvals_router)
+app.include_router(notifications_router)
 
 
 @app.get("/v1/security/status")
