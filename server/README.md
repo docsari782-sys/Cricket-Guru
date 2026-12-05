@@ -419,6 +419,7 @@ Available commands:
 - `/status`: worker, automation, maintenance and Telegram readiness.
 - `/matches`: live/upcoming counts and a short match list; no stream URLs are returned.
 - `/alerts`: open reliability alerts, prioritizing Critical alerts.
+- `/channels`: channel directory totals and Healthy/Degraded/Unhealthy channel counts.
 - `/check`: manually run live-source probes and refresh reliability alerts.
 
 Commands have per-user cooldowns (3 seconds generally; 120 seconds for `/check`). They do not change bot start/stop state, source URLs, source approval, channel settings, priorities, or credentials. Unknown commands return help guidance. Telegram update IDs and recent command cooldowns are stored in SQLite so already handled updates are not repeatedly executed after a worker restart. Incoming command processing runs once per automation worker cycle and therefore depends on the server worker being running and the bot being enabled.
