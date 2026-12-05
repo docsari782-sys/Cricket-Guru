@@ -188,6 +188,43 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> with WidgetsBin
               ),
             ),
             const SizedBox(height: 16),
+            if ((_details['venue'] ?? '').toString().isNotEmpty ||
+                (_details['summary'] ?? '').toString().isNotEmpty ||
+                (_details['teams'] is List && (_details['teams'] as List).isNotEmpty) ||
+                (_details['statistics'] is List && (_details['statistics'] as List).isNotEmpty)) ...[
+              const SizedBox(height: 16),
+              const Text('MATCH SCORECARD', style: TextStyle(
+                color: Colors.white, fontWeight: FontWeight.bold, letterSpacing: 1.1)),
+              const SizedBox(height: 10),
+              if ((_details['venue'] ?? '').toString().isNotEmpty)
+                _infoTile(Icons.stadium_outlined, 'Venue', _details['venue'].toString()),
+              if ((_details['summary'] ?? '').toString().isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(13)),
+                  child: Text(_details['summary'].toString(),
+                    style: const TextStyle(color: Colors.white70)),
+                ),
+              ],
+              if (_details['teams'] is List)
+                for (final item in (_details['teams'] as List).whereType<Map>())
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: _teamScoreTile(Map<String, dynamic>.from(item)),
+                  ),
+              if (_details['statistics'] is List &&
+                  (_details['statistics'] as List).isNotEmpty) ...[
+                const SizedBox(height: 14),
+                const Text('MATCH STATISTICS', style: TextStyle(
+                  color: Colors.white, fontWeight: FontWeight.bold, letterSpacing: 1.0)),
+                const SizedBox(height: 8),
+                for (final item in (_details['statistics'] as List).whereType<Map>())
+                  _infoTile(Icons.insights, (item['label'] ?? '').toString(),
+                    (item['value'] ?? '').toString()),
+              ],
+            ],
+            const SizedBox(height: 14),
             _infoTile(Icons.event, 'Scheduled time', _dateTime(_details['scheduled_at'])),
             const SizedBox(height: 10),
             _infoTile(Icons.flag_outlined, 'Match status', statusText),
@@ -249,6 +286,37 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> with WidgetsBin
           ],
         ),
       ),
+    );
+  }
+
+  Widget _teamScoreTile(Map<String, dynamic> team) {
+    final name = (team['team_name'] ?? 'Team').toString();
+    final score = (team['score'] ?? '').toString();
+    final overs = (team['overs'] ?? '').toString();
+    final wickets = team['wickets'];
+    final detail = [
+      if (overs.isNotEmpty) 'Overs $overs',
+      if (wickets is int) '$wickets wickets',
+    ].join('  •  ');
+    return Container(
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: _panel,
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Row(children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(name, style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
+          if (detail.isNotEmpty) ...[
+            const SizedBox(height: 5),
+            Text(detail, style: const TextStyle(color: Colors.white38, fontSize: 11)),
+          ],
+        ])),
+        const SizedBox(width: 12),
+        Text(score.isEmpty ? '—' : score, style: const TextStyle(
+          color: Colors.white, fontSize: 21, fontWeight: FontWeight.bold)),
+      ]),
     );
   }
 
