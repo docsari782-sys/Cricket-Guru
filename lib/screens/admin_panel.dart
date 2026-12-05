@@ -1507,6 +1507,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     }
     List<Map<String, dynamic>> backups = [];
     List<Map<String, dynamic>> offsiteBackups = [];
+    List<Map<String, dynamic>> backupAlerts = [];
+    String? backupAlertsError;
     Map<String, dynamic> readiness = {};
     Map<String, dynamic> backupHealth = {};
     String? backupHealthError;
@@ -1544,6 +1546,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         );
       } catch (e) {
         backupHealthError = e.toString();
+      }
+      try {
+        backupAlerts = await StreamSourceService.fetchDatabaseBackupAlerts(
+          adminToken: _streamAdminToken, status: 'all', limit: 30,
+        );
+      } catch (e) {
+        backupAlertsError = e.toString();
       }
     }
     await initialLoad();
@@ -1594,6 +1603,17 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             } catch (e) {
               setDialogState(() => backupHealthError = e.toString());
             }
+            try {
+              final result = await StreamSourceService.fetchDatabaseBackupAlerts(
+                adminToken: _streamAdminToken, status: 'all', limit: 30,
+              );
+              setDialogState(() {
+                backupAlerts = result;
+                backupAlertsError = null;
+              });
+            } catch (e) {
+              setDialogState(() => backupAlertsError = e.toString());
+            }
             setDialogState(() => loading = false);
           }
           Future<void> create() async {
@@ -1607,6 +1627,23 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 'Backup verified: ${result['backup_id']}', Colors.greenAccent);
             } catch (e) {
               setDialogState(() => error = e.toString());
+            } finally {
+              setDialogState(() => busy = false);
+            }
+          }
+          Future<void> updateBackupAlert(String id, String action) async {
+            setDialogState(() => busy = true);
+            try {
+              await StreamSourceService.updateDatabaseBackupAlert(
+                adminToken: _streamAdminToken, alertId: id, action: action,
+              );
+              await load();
+              if (mounted) _showSnackBar(
+                action == 'acknowledge' ? 'Backup alert acknowledged.' : 'Backup alert resolved.',
+                Colors.greenAccent,
+              );
+            } catch (e) {
+              setDialogState(() => backupAlertsError = e.toString());
             } finally {
               setDialogState(() => busy = false);
             }
@@ -1789,6 +1826,55 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                                 ),
                               ),
                             ))),
+                        ],
+                        if (backupAlertsError != null)
+                          Text('Backup alerts unavailable: $backupAlertsError',
+                            style: const TextStyle(color: Colors.orangeAccent, fontSize: 10)),
+                        if (backupAlerts.isNotEmpty) ...[
+                          const Divider(color: Colors.white12, height: 16),
+                          const Text('BACKUP FAILURE ALERTS',
+                            style: TextStyle(color: Colors.white,
+                              fontWeight: FontWeight.bold, fontSize: 10)),
+                          ...backupAlerts.take(8).map((alert) {
+                            final alertId = (alert['alert_id'] ?? '').toString();
+                            final status = (alert['status'] ?? 'open').toString();
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text(
+                                    '${alert['stage'] ?? 'backup'} · ${alert['error_type'] ?? 'Error'} · $status',
+                                    style: TextStyle(
+                                      color: status == 'resolved' ? Colors.greenAccent
+                                        : status == 'open' ? Colors.orangeAccent : Colors.amberAccent,
+                                      fontSize: 10, fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${alert['created_at'] ?? ''} · ${alert['backup_id'] ?? ''}',
+                                    style: const TextStyle(color: Colors.white54, fontSize: 9),
+                                  ),
+                                  if (status != 'resolved')
+                                    Wrap(
+                                      alignment: WrapAlignment.end,
+                                      spacing: 4,
+                                      children: [
+                                        if (status == 'open')
+                                          TextButton(
+                                            onPressed: busy ? null : () => updateBackupAlert(alertId, 'acknowledge'),
+                                            child: const Text('Acknowledge', style: TextStyle(fontSize: 10)),
+                                          ),
+                                        TextButton(
+                                          onPressed: busy ? null : () => updateBackupAlert(alertId, 'resolve'),
+                                          child: const Text('Resolve', style: TextStyle(fontSize: 10)),
+                                        ),
+                                      ],
+                                    ),
+                                ],
+                              ),
+                            );
+                          }),
                         ],
                         if (readinessError != null)
                           Text('Readiness check unavailable: $readinessError',
