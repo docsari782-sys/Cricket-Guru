@@ -181,6 +181,15 @@ def initialize_database() -> None:
           verified_at TEXT,
           updated_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS match_details (
+          match_id TEXT PRIMARY KEY,
+          venue TEXT NOT NULL DEFAULT '',
+          summary TEXT NOT NULL DEFAULT '',
+          teams_json TEXT NOT NULL DEFAULT '[]',
+          statistics_json TEXT NOT NULL DEFAULT '[]',
+          updated_at TEXT NOT NULL,
+          FOREIGN KEY(match_id) REFERENCES matches(id) ON DELETE CASCADE
+        );
         CREATE TABLE IF NOT EXISTS settings (
           key TEXT PRIMARY KEY,
           value TEXT NOT NULL
@@ -375,6 +384,25 @@ class AppConfigInput(SafeInputModel):
     home_message: str = Field(default="", max_length=160)
     maintenance_enabled: bool = False
     maintenance_message: str = Field(default="", max_length=160)
+
+
+class TeamScoreInput(SafeInputModel):
+    team_name: str = Field(min_length=1, max_length=100)
+    score: str = Field(default="", max_length=40)
+    overs: str = Field(default="", max_length=20)
+    wickets: int | None = Field(default=None, ge=0, le=10)
+
+
+class MatchStatisticInput(SafeInputModel):
+    label: str = Field(min_length=1, max_length=60)
+    value: str = Field(min_length=1, max_length=100)
+
+
+class MatchDataInput(SafeInputModel):
+    venue: str = Field(default="", max_length=160)
+    summary: str = Field(default="", max_length=300)
+    teams: list[TeamScoreInput] = Field(default_factory=list, max_length=2)
+    statistics: list[MatchStatisticInput] = Field(default_factory=list, max_length=12)
 
 
 class VerificationInput(SafeInputModel):
@@ -2270,13 +2298,42 @@ def viewer_match_detail(match_id: str):
         raise HTTPException(status_code=422, detail="Invalid match ID")
     with connect() as db:
         row = db.execute(
-            """SELECT id,title,sport,status,scheduled_at,finished_at,updated_at
-               FROM matches WHERE id=?""",
+            """SELECT m.id,m.title,m.sport,m.status,m.scheduled_at,m.finished_at,m.updated_at,
+                      d.venue,d.summary,d.teams_json,d.statistics_json,d.updated_at AS details_updated_at
+               FROM matches m LEFT JOIN match_details d ON d.match_id=m.id WHERE m.id=?""",
             (normalized_id,),
         ).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Match not found")
-    return {"match": dict(row)}
+    result = dict(row)
+    result["teams"] = json.loads(result.pop("teams_json") or "[]")
+    result["statistics"] = json.loads(result.pop("statistics_json") or "[]")
+    result["details_updated_at"] = result.pop("details_updated_at")
+    return {"match": result}
+
+
+@app.put("/v1/matches/{match_id}/data", dependencies=[Depends(require_admin)])
+def update_match_data(match_id: str, payload: MatchDataInput):
+    normalized_id = match_id.strip()
+    with connect() as db:
+        exists = db.execute("SELECT id FROM matches WHERE id=?", (normalized_id,)).fetchone()
+        if exists is None:
+            raise HTTPException(status_code=404, detail="Match not found")
+        db.execute(
+            """INSERT INTO match_details(match_id,venue,summary,teams_json,statistics_json,updated_at)
+               VALUES(?,?,?,?,?,?)
+               ON CONFLICT(match_id) DO UPDATE SET venue=excluded.venue,
+                 summary=excluded.summary,teams_json=excluded.teams_json,
+                 statistics_json=excluded.statistics_json,updated_at=excluded.updated_at""",
+            (normalized_id, payload.venue, payload.summary,
+             json.dumps([item.model_dump() for item in payload.teams], ensure_ascii=False),
+             json.dumps([item.model_dump() for item in payload.statistics], ensure_ascii=False),
+             utc_now()),
+        )
+        db.execute("UPDATE matches SET updated_at=? WHERE id=?", (utc_now(), normalized_id))
+    _clear_match_catalogue_cache()
+    record_event("INFO", "match_data_updated", normalized_id)
+    return {"ok": True, "match_id": normalized_id}
 
 
 @app.get("/v1/matches/updates")
