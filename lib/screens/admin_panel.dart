@@ -275,7 +275,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     style: const TextStyle(color: Colors.white38, fontSize: 9)),
                 Text('Reliability score: $reliabilityScore / 100 • $priorityAdvice',
                     style: const TextStyle(color: Colors.amberAccent, fontSize: 9)),
-                Text('90-day domain history ($historicalDomain): '
+                Text('12-hour domain history ($historicalDomain): '
                     '${historicalUsed ? 'score $historicalScore/100 • $historicalSamples reports across $historicalMatches other matches' : 'not enough independent history ($historicalSamples reports / $historicalMatches matches)'}',
                     style: const TextStyle(color: Colors.white38, fontSize: 9)),
               ],
