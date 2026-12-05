@@ -45,3 +45,31 @@ The grant credential must be delivered only to an explicitly configured AI runti
 ## Important limitation
 
 This feature does not make the ChatGPT conversation itself a permanently logged-in account. The application needs a separately configured AI runtime/connector to present the temporary credential. Until that integration exists, this repository can implement the secure permission system and Owner controls, but cannot claim that ChatGPT can independently log into the live app.
+
+
+## MCP Runtime implementation
+
+The first remote runtime endpoint is implemented in the existing access router:
+
+- MCP Streamable HTTP: `POST /v1/ai/developer-access/mcp`
+- Owner proposal queue: `GET /v1/ai/developer-access/proposals`
+- Protocol handshake: MCP `2025-03-26`
+- Authentication: the dedicated AI Developer credential in the HTTP `Authorization: Bearer` header. The Owner/Admin token is never accepted as an AI runtime credential.
+- Every initialize, tool-list, and tool-call request checks the current session against the database. Revocation and expiry therefore block the next request.
+
+### Available MCP tools
+
+- `get_app_diagnostics` (`diagnostics_read`): sanitized worker and database health only; no secrets, stream URLs, or private viewer data.
+- `submit_change_proposal` (`change_proposals`): saves a bounded proposal to the Owner review queue. It does not modify app data, edit source code, run commands, or deploy anything.
+
+The runtime does not expose arbitrary shell, SQL, filesystem, GitHub, account-management, or deployment tools. Repository review is not yet connected to a Git provider and is not advertised as an available tool.
+
+### Connecting ChatGPT after deployment
+
+1. Deploy the FastAPI service behind a public HTTPS URL.
+2. In the CRICFY TV Owner panel, grant a temporary AI Developer session with the required scopes.
+3. Copy the one-time credential directly into the authenticated ChatGPT remote MCP connector configuration. Do not paste it into a normal chat, source code, APK, or issue.
+4. Configure the MCP server URL as `https://YOUR-HOST/v1/ai/developer-access/mcp` and use bearer-token authentication.
+5. Revoke the session in CRICFY TV when finished. The next MCP request will be denied.
+
+The URL above is a template, not a live endpoint. A deployed public HTTPS host and an Owner-issued one-time credential are required before ChatGPT can connect. Do not configure a guessed URL or store the credential in this repository.
