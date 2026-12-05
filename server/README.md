@@ -444,3 +444,13 @@ Stopping Automation Bot or enabling Maintenance Mode pauses automation, match-so
 - Confirmation payloads remain server-side only until expiry. Audit details record channel ID and field/count metadata, not URLs. Bot replies never echo URLs, headers or credentials.
 - Avoid long-lived secrets in URL query strings; pending confirmation data includes the URL until the 90-second expiry.
 - No channel deletion or source approval/health override is provided by these commands.
+
+
+## Telegram match management and exact-match source registration
+
+- `/match_add ID|TITLE|SPORT|STATUS|SCHEDULED_AT` adds a match; status must be `upcoming`, `live`, or `finished`. Use an empty final time field when unknown.
+- `/match_edit ID|FIELD|VALUE` edits one field: `title`, `sport`, `status`, or `scheduled_at`. Status changes to finished set a finish timestamp and reset prior verification; they do not mark a result verified.
+- `/match_source_add MATCH_ID|SOURCE_ID|LABEL|URL|PRIORITY` registers one source only against the exact existing match ID.
+- All three operations require the requesting Telegram Admin's one-time 90-second `/confirm CODE`. Match IDs are never inferred from team names.
+- A Telegram-added source is inserted as `approved=0`, `health='pending'` and is not eligible for viewers until a separate authorized Admin approval and a successful health probe. Adding a URL does not assert that it belongs to the match or is licensed; an Admin must verify match identity and rights before approval.
+- Source URLs remain server-side in the pending confirmation record until it expires; Telegram replies and audit details do not echo URLs or credentials.
