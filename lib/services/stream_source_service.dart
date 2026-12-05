@@ -1574,17 +1574,13 @@ class StreamSourceService {
     int limit = 50,
   }) async {
     const allowed = {'open', 'acknowledged', 'resolved', 'all'};
-    if (!allowed.contains(status)) {
-      throw ArgumentError.value(status, 'status', 'Unsupported backup alert status');
-    }
+    if (!allowed.contains(status)) throw ArgumentError.value(status, 'status');
     final result = await _discoveryFeedRequest(
       path: '/v1/admin/database/backup-alerts?status=$status&limit=${limit.clamp(1, 200)}',
       adminToken: adminToken,
     );
     final raw = result['alerts'];
-    if (raw is! List) {
-      throw const FormatException('Invalid database backup alert response.');
-    }
+    if (raw is! List) throw const FormatException('Invalid database backup alert response.');
     return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
   }
 
@@ -1950,9 +1946,7 @@ class StreamSourceService {
       adminToken: adminToken,
     );
     final raw = result['history'];
-    if (raw is! List) {
-      throw const FormatException('Invalid backup alert history response.');
-    }
+    if (raw is! List) throw const FormatException('Invalid backup alert history response.');
     return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
   }
 
