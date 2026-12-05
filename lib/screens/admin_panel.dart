@@ -225,6 +225,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           final priorityAdvice = (source['priority_advice'] ?? 'collect_more_health_data').toString();
           final recoveredAverageMs = source['feedback_recovered_average_duration_ms'];
           final failureAverageMs = source['feedback_failure_average_duration_ms'];
+          final historicalDomain = (source['historical_domain'] ?? '').toString();
+          final historicalScore = source['historical_domain_score'];
+          final historicalSamples = source['historical_domain_sample_count'] ?? 0;
+          final historicalMatches = source['historical_domain_match_count'] ?? 0;
+          final historicalUsed = source['historical_domain_used'] == true;
           final stateColor = state == 'healthy' ? Colors.greenAccent
               : state == 'probe_unhealthy' ? Colors.redAccent
               : state == 'probe_degraded' || state == 'viewer_reports_weak'
@@ -270,6 +275,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     style: const TextStyle(color: Colors.white38, fontSize: 9)),
                 Text('Reliability score: $reliabilityScore / 100 • $priorityAdvice',
                     style: const TextStyle(color: Colors.amberAccent, fontSize: 9)),
+                Text('90-day domain history ($historicalDomain): '
+                    '${historicalUsed ? 'score $historicalScore/100 • $historicalSamples reports across $historicalMatches other matches' : 'not enough independent history ($historicalSamples reports / $historicalMatches matches)'}',
+                    style: const TextStyle(color: Colors.white38, fontSize: 9)),
               ],
             ),
           );
