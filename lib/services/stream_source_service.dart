@@ -786,4 +786,82 @@ class StreamSourceService {
       client.close(force: true);
     }
   }
+  static Future<Map<String, dynamic>> _discoveryFeedRequest({
+    required String path,
+    required String adminToken,
+    String method = 'GET',
+    Map<String, dynamic>? body,
+  }) async {
+    final uri = _endpoint(path);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await (() async {
+        switch (method) {
+          case 'POST': return client.postUrl(uri);
+          case 'PATCH': return client.patchUrl(uri);
+          case 'DELETE': return client.deleteUrl(uri);
+          default: return client.getUrl(uri);
+        }
+      })().timeout(const Duration(seconds: 6));
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      if (body != null) {
+        request.headers.contentType = ContentType.json;
+        request.write(jsonEncode(body));
+      }
+      final response = await request.close().timeout(const Duration(seconds: 12));
+      final raw = await response.transform(utf8.decoder).join();
+      final decoded = raw.isEmpty ? <String, dynamic>{} : jsonDecode(raw);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final message = decoded is Map ? decoded['detail'] : null;
+        throw Exception(message ?? 'Discovery feed request failed (${response.statusCode}).');
+      }
+      return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> fetchDiscoveryFeeds({
+    required String adminToken,
+  }) async {
+    final result = await _discoveryFeedRequest(
+      path: '/v1/discovery/feeds/admin', adminToken: adminToken,
+    );
+    final raw = result['feeds'];
+    if (raw is! List) throw const FormatException('Invalid discovery feed response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> createDiscoveryFeed({
+    required String adminToken,
+    required String url,
+    required String feedType,
+    required String provider,
+    required String country,
+  }) => _discoveryFeedRequest(
+    path: '/v1/discovery/feeds/admin', adminToken: adminToken, method: 'POST',
+    body: {
+      'url': url, 'feed_type': feedType, 'provider': provider,
+      'country': country, 'enabled': true,
+    },
+  );
+
+  static Future<Map<String, dynamic>> updateDiscoveryFeed({
+    required String adminToken,
+    required String feedId,
+    required Map<String, dynamic> changes,
+  }) => _discoveryFeedRequest(
+    path: '/v1/discovery/feeds/admin/${Uri.encodeComponent(feedId)}',
+    adminToken: adminToken, method: 'PATCH', body: changes,
+  );
+
+  static Future<Map<String, dynamic>> deleteDiscoveryFeed({
+    required String adminToken,
+    required String feedId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/discovery/feeds/admin/${Uri.encodeComponent(feedId)}',
+    adminToken: adminToken, method: 'DELETE',
+  );
+
 }
