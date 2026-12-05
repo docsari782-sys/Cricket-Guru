@@ -285,4 +285,4 @@ workflows:
           test -n "$(find build/app/outputs/flutter-apk -maxdepth 1 -name '*.apk' -print -quit)"
           echo "Admin APK built. Keep obfuscation symbols private."
     artifacts:
-      - build/app/outputs/flutter-apk/*.apk"
+      - build/app/outputs/flutter-apk/*.apk
