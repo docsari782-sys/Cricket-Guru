@@ -315,8 +315,8 @@ The dashboard refreshes the reports on its existing 30-second health interval. A
 The live-match and country-channel workers share `app/media_probe.py`:
 
 - Each HTTP probe reads at most 64 KiB, uses a bounded timeout, and does not follow redirects.
-- HLS URLs/MIME types are checked for the `#EXTM3U` header and playlist structure. The probe follows one selected variant when the URL is a master playlist, then requests one referenced media segment. A missing/unavailable segment marks the probe as failed.
-- DASH URLs/MIME types are checked for well-formed XML with an `MPD` root element. An explicit `SegmentURL` or initialization `sourceURL` is requested when present. Dynamic `SegmentTemplate` placeholders are not expanded because their values depend on live MPD timing/representation state; those manifests receive structural validation only.
+- HLS URLs/MIME types are checked for the `#EXTM3U` header and playlist structure. The probe follows one selected variant when the URL is a master playlist, requests one referenced media segment, and checks an `EXT-X-MAP` initialization resource when present. Missing/unavailable referenced resources mark the probe as failed.
+- DASH URLs/MIME types are checked for well-formed XML with an `MPD` root element. An explicit `SegmentURL` or initialization `sourceURL` is requested when present. A `SegmentTemplate` media URL is also resolved when its first segment number and required representation/time identifiers are available in the MPD; unresolved dynamic templates remain structural-only rather than being guessed.
 - Manifest child URLs are resolved relative to the manifest and checked for public HTTP(S) destinations before requests. Redirects remain disabled.
 - Direct media URLs retain a bounded non-empty HTTP response check; their codecs and actual decoder playback are not tested.
 - Each probe reads at most 64 KiB for a manifest and 1 KiB for a media segment, with the existing request timeout and bounded worker concurrency.
@@ -328,7 +328,7 @@ Run the server unit tests from the `server` directory with:
 python -m unittest discover -s tests -v
 ```
 
-These checks improve detection of broken HLS/DASH manifests but are not a substitute for device playback tests, segment-by-segment validation, or a real decoder.
+These checks improve detection of unavailable referenced HLS/DASH media resources, but sample only one media segment (plus an HLS initialization resource when declared). They are not a substitute for exhaustive segment-by-segment validation, device playback tests, or a real decoder.
 
 
 ## Player-to-server recovery integration contract tests
