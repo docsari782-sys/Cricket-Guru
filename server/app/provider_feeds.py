@@ -22,35 +22,187 @@ FETCH_TIMEOUT = httpx.Timeout(8.0, connect=4.0)
 M3U_ATTR = re.compile(r'([A-Za-z0-9_-]+)="([^"]*)"')
 
 
+from datetime import datetime, timezone
+import uuid
+
+from fastapi import APIRouter, Header, HTTPException
+from pydantic import BaseModel, Field
+from .security import require_owner_access
+
+router = APIRouter()
+
+
+def _db_connect():
+    from . import main
+    return main.connect()
+
+
+def ensure_feed_schema() -> None:
+    with _db_connect() as db:
+        db.execute("""
+          CREATE TABLE IF NOT EXISTS discovery_feeds (
+            feed_id TEXT PRIMARY KEY,
+            url TEXT NOT NULL UNIQUE,
+            feed_type TEXT NOT NULL CHECK(feed_type IN ('auto','m3u','json')),
+            provider TEXT NOT NULL,
+            country TEXT NOT NULL DEFAULT '',
+            enabled INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          )
+        """)
+        db.execute("CREATE INDEX IF NOT EXISTS idx_discovery_feeds_enabled ON discovery_feeds(enabled,updated_at DESC)")
+
+
+def _validate_feed_url(value: str) -> str:
+    url = value.strip()
+    validate_public_url(url)
+    parsed = urlsplit(url)
+    sensitive = {"token", "key", "api_key", "apikey", "auth", "password", "signature", "sig"}
+    from urllib.parse import parse_qsl
+    if any(key.lower() in sensitive for key, _ in parse_qsl(parsed.query, keep_blank_values=True)):
+        raise HTTPException(422, "Feed URL must not contain API credentials or secret query parameters")
+    return url
+
+
+class DiscoveryFeedInput(BaseModel):
+    url: str = Field(min_length=8, max_length=2048)
+    feed_type: str = Field(default="auto", pattern=r"^(auto|m3u|json)$")
+    provider: str = Field(min_length=1, max_length=100)
+    country: str = Field(default="", max_length=100)
+    enabled: bool = True
+
+
+class DiscoveryFeedPatch(BaseModel):
+    url: str | None = Field(default=None, min_length=8, max_length=2048)
+    feed_type: str | None = Field(default=None, pattern=r"^(auto|m3u|json)$")
+    provider: str | None = Field(default=None, min_length=1, max_length=100)
+    country: str | None = Field(default=None, max_length=100)
+    enabled: bool | None = None
+
+
+def _feed_dict(row) -> dict:
+    return {
+        "feed_id": row["feed_id"], "url": row["url"],
+        "feed_type": row["feed_type"], "provider": row["provider"],
+        "country": row["country"], "enabled": bool(row["enabled"]),
+        "created_at": row["created_at"], "updated_at": row["updated_at"],
+    }
+
+
+@router.get("/v1/discovery/feeds/admin")
+def list_discovery_feeds(authorization: str | None = Header(default=None)):
+    require_owner_access(authorization)
+    ensure_feed_schema()
+    with _db_connect() as db:
+        rows = db.execute("SELECT * FROM discovery_feeds ORDER BY created_at DESC LIMIT 10").fetchall()
+    return {"feeds": [_feed_dict(row) for row in rows], "max_feeds": MAX_FEEDS_PER_CYCLE}
+
+
+@router.post("/v1/discovery/feeds/admin")
+def create_discovery_feed(payload: DiscoveryFeedInput, authorization: str | None = Header(default=None)):
+    require_owner_access(authorization)
+    ensure_feed_schema()
+    url = _validate_feed_url(payload.url)
+    stamp = datetime.now(timezone.utc).isoformat()
+    feed_id = uuid.uuid4().hex
+    with _db_connect() as db:
+        count = db.execute("SELECT COUNT(*) AS n FROM discovery_feeds").fetchone()["n"]
+        if count >= MAX_FEEDS_PER_CYCLE:
+            raise HTTPException(409, f"Maximum {MAX_FEEDS_PER_CYCLE} discovery feeds allowed")
+        try:
+            db.execute("""
+              INSERT INTO discovery_feeds(feed_id,url,feed_type,provider,country,enabled,created_at,updated_at)
+              VALUES(?,?,?,?,?,?,?,?)
+            """, (feed_id, url, payload.feed_type, payload.provider.strip(),
+                  payload.country.strip(), int(payload.enabled), stamp, stamp))
+        except Exception as exc:
+            if "UNIQUE" in str(exc).upper():
+                raise HTTPException(409, "This feed URL is already registered")
+            raise
+        row = db.execute("SELECT * FROM discovery_feeds WHERE feed_id=?", (feed_id,)).fetchone()
+    return {"ok": True, "feed": _feed_dict(row)}
+
+
+@router.patch("/v1/discovery/feeds/admin/{feed_id}")
+def update_discovery_feed(feed_id: str, payload: DiscoveryFeedPatch,
+                          authorization: str | None = Header(default=None)):
+    require_owner_access(authorization)
+    ensure_feed_schema()
+    changes = payload.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(422, "No feed changes supplied")
+    if "url" in changes and changes["url"] is not None:
+        changes["url"] = _validate_feed_url(changes["url"])
+    if "enabled" in changes and changes["enabled"] is not None:
+        changes["enabled"] = int(changes["enabled"])
+    if "provider" in changes and changes["provider"] is not None:
+        changes["provider"] = changes["provider"].strip()
+    if "country" in changes and changes["country"] is not None:
+        changes["country"] = changes["country"].strip()
+    stamp = datetime.now(timezone.utc).isoformat()
+    with _db_connect() as db:
+        existing = db.execute("SELECT feed_id FROM discovery_feeds WHERE feed_id=?", (feed_id,)).fetchone()
+        if existing is None:
+            raise HTTPException(404, "Discovery feed not found")
+        assignments = [f"{key}=? " for key in changes]
+        values = list(changes.values())
+        assignments.append("updated_at=?")
+        values.extend([stamp, feed_id])
+        try:
+            db.execute(f"UPDATE discovery_feeds SET {','.join(assignments)} WHERE feed_id=?", values)
+        except Exception as exc:
+            if "UNIQUE" in str(exc).upper():
+                raise HTTPException(409, "This feed URL is already registered")
+            raise
+        row = db.execute("SELECT * FROM discovery_feeds WHERE feed_id=?", (feed_id,)).fetchone()
+    return {"ok": True, "feed": _feed_dict(row)}
+
+
+@router.delete("/v1/discovery/feeds/admin/{feed_id}")
+def delete_discovery_feed(feed_id: str, authorization: str | None = Header(default=None)):
+    require_owner_access(authorization)
+    ensure_feed_schema()
+    with _db_connect() as db:
+        cursor = db.execute("DELETE FROM discovery_feeds WHERE feed_id=?", (feed_id,))
+    if cursor.rowcount == 0:
+        raise HTTPException(404, "Discovery feed not found")
+    return {"ok": True, "deleted": True}
+
+
 def _configured_feeds() -> list[dict]:
+    ensure_feed_schema()
+    with _db_connect() as db:
+        rows = db.execute("SELECT * FROM discovery_feeds WHERE enabled=1 ORDER BY created_at LIMIT ?",
+                          (MAX_FEEDS_PER_CYCLE,)).fetchall()
+    feeds = [{
+        "url": row["url"], "type": row["feed_type"],
+        "provider": row["provider"], "country": row["country"],
+    } for row in rows]
+    # Environment configuration remains supported for deployments migrating
+    # from the initial adapter, but database-managed Owner feeds take priority.
     raw = os.getenv("CRICFY_DISCOVERY_FEEDS_JSON", "").strip()
-    if not raw:
-        return []
-    try:
-        value = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise ValueError("CRICFY_DISCOVERY_FEEDS_JSON must be valid JSON") from exc
-    if not isinstance(value, list):
-        raise ValueError("Discovery feeds config must be a JSON array")
-    if len(value) > MAX_FEEDS_PER_CYCLE:
-        raise ValueError(f"At most {MAX_FEEDS_PER_CYCLE} feeds may be configured")
-    feeds = []
-    for item in value:
-        if not isinstance(item, dict):
-            continue
-        feed_url = str(item.get("url", "")).strip()
-        feed_type = str(item.get("type", "auto")).lower().strip()
-        if feed_type not in {"auto", "m3u", "json"} or not feed_url:
-            continue
-        # Feed URLs are Owner-provisioned, never accepted from public requests.
-        validate_public_url(feed_url)
-        host = (urlsplit(feed_url).hostname or "").lower()
-        feeds.append({
-            "url": feed_url,
-            "type": feed_type,
-            "provider": str(item.get("provider", host))[:100],
-            "country": str(item.get("country", ""))[:100],
-        })
+    if raw and not feeds:
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ValueError("CRICFY_DISCOVERY_FEEDS_JSON must be valid JSON") from exc
+        if not isinstance(value, list):
+            raise ValueError("Discovery feeds config must be a JSON array")
+        for item in value[:MAX_FEEDS_PER_CYCLE]:
+            if not isinstance(item, dict):
+                continue
+            feed_url = str(item.get("url", "")).strip()
+            feed_type = str(item.get("type", "auto")).lower().strip()
+            if feed_type not in {"auto", "m3u", "json"} or not feed_url:
+                continue
+            validate_public_url(feed_url)
+            parsed = urlsplit(feed_url)
+            feeds.append({
+                "url": feed_url, "type": feed_type,
+                "provider": str(item.get("provider", parsed.hostname or "feed"))[:100],
+                "country": str(item.get("country", ""))[:100],
+            })
     return feeds
 
 
