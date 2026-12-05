@@ -85,7 +85,7 @@ class GrantRequest(BaseModel):
 
 
 class PermissionUpdateRequest(BaseModel):
-    scopes: list[Literal["diagnostics_read", "repository_review", "change_proposals"]] = Field(
+    scopes: list[Literal["diagnostics_read", "change_proposals"]] = Field(
         min_length=1, max_length=2
     )
 
