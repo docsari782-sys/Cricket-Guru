@@ -680,6 +680,8 @@ def request_daily_telegram_recovery_report(report_date: str | None = None, resen
         report_date = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
     try:
         parsed = datetime.strptime(report_date, "%Y-%m-%d").date()
+        if parsed.isoformat() != report_date:
+            raise ValueError("non-canonical date")
     except (TypeError, ValueError):
         raise HTTPException(422, "report_date must use YYYY-MM-DD")
     today = datetime.now(timezone.utc).date()
