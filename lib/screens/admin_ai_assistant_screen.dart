@@ -23,6 +23,8 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
   String _action = 'bot_start';
   String _answer = '';
   String _streamAnalysis = '';
+  List<Map<String, dynamic>> _streamCandidates = [];
+  Map<String, dynamic>? _streamProposal;
   String? _error;
   bool _busy = false;
   List<Map<String, dynamic>> _requests = [];
@@ -109,7 +111,46 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
     final result = await _request('/v1/ai/stream-analysis', method: 'POST',
         body: {'match_id': id});
     if (!mounted) return;
-    setState(() => _streamAnalysis = (result['analysis'] ?? '').toString());
+    final raw = result['recommendations'];
+    setState(() {
+      _streamAnalysis = (result['analysis'] ?? '').toString();
+      _streamCandidates = raw is List
+          ? raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+          : [];
+      _streamProposal = null;
+      _confirmation.clear();
+    });
+  });
+
+  Future<void> _proposeStreamPriority(Map<String, dynamic> candidate) => _run(() async {
+    final id = _matchId.text.trim();
+    final sourceId = (candidate['source_id'] ?? '').toString();
+    if (id.isEmpty || sourceId.isEmpty) throw Exception('Match ID বা Source ID পাওয়া যায়নি।');
+    final result = await _request('/v1/ai/actions/propose', method: 'POST', body: {
+      'action': 'stream_priority_set',
+      'match_id': id,
+      'source_id': sourceId,
+      'target_priority': 1,
+      'reason': 'Owner review: promote eligible same-match backup source ${sourceId}',
+    });
+    if (!mounted) return;
+    setState(() {
+      _streamProposal = result;
+      _confirmation.clear();
+    });
+    await _refreshRequests();
+  });
+
+  Future<void> _approveStreamPriority() => _run(() async {
+    final proposal = _streamProposal;
+    if (proposal == null) return;
+    final code = _confirmation.text.trim();
+    if (code.isEmpty) throw Exception('Confirmation Code লিখুন।');
+    await _request('/v1/ai/actions/${proposal['action_id']}/approve',
+        method: 'POST', body: {'confirmation': code});
+    if (!mounted) return;
+    setState(() { _streamProposal = null; _confirmation.clear(); });
+    await _loadRequests();
   });
 
   Future<void> _refreshRequests() async {
@@ -285,6 +326,58 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
                 const SizedBox(height: 12),
                 SelectableText(_streamAnalysis,
                     style: const TextStyle(color: Colors.white, height: 1.45)),
+                const SizedBox(height: 12),
+                const Text('Eligible same-match sources (Owner approval required to change priority):',
+                    style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 12)),
+                ..._streamCandidates.map((candidate) {
+                  final eligible = candidate['viewer_eligible'] == true &&
+                      candidate['approved'] == true && candidate['enabled'] == true &&
+                      candidate['health'] == 'healthy';
+                  return Container(
+                    margin: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF10151e),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.white12),
+                    ),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text((candidate['label'] ?? candidate['source_id'] ?? 'Source').toString(),
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                      Text('ID: ${candidate['source_id']} • Health: ${candidate['health']} • Priority: ${candidate['priority']}',
+                          style: const TextStyle(color: Colors.white60, fontSize: 10)),
+                      if (eligible)
+                        Align(alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: _busy ? null : () => _proposeStreamPriority(candidate),
+                            icon: const Icon(Icons.approval, color: Colors.amber),
+                            label: const Text('Propose priority 1', style: TextStyle(color: Colors.amber)),
+                          ))
+                      else
+                        const Text('Not eligible for priority change',
+                            style: TextStyle(color: Colors.white38, fontSize: 10)),
+                    ]),
+                  );
+                }),
+                if (_streamProposal != null) ...[
+                  const SizedBox(height: 10),
+                  Text('Pending source priority proposal: ${_streamProposal!['source_id']} → ${_streamProposal!['target_priority']}',
+                      style: const TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold)),
+                  SelectableText('Confirmation: ${_streamProposal!['confirmation']}',
+                      style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+                  TextField(controller: _confirmation, obscureText: true,
+                      style: const TextStyle(color: Colors.white),
+                      decoration: _decoration('Enter code to approve source priority change')),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    Expanded(child: _button('Approve Priority', Icons.verified, _approveStreamPriority)),
+                    const SizedBox(width: 8),
+                    Expanded(child: OutlinedButton(
+                      onPressed: _busy ? null : () => _cancel((_streamProposal!['action_id']).toString()),
+                      child: const Text('Cancel'),
+                    )),
+                  ]),
+                ],
               ],
               const SizedBox(height: 6),
               const Text('AI কেবল এই Match ID-এর অনুমোদিত ও সক্রিয় source-এর স্বাস্থ্য এবং গত ১২ ঘণ্টার recovery evidence বিশ্লেষণ করে। এটি URL দেখায় না, অন্য ম্যাচের source নেয় না এবং priority/approval পরিবর্তন করে না।',
