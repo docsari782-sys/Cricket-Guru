@@ -596,23 +596,21 @@ def check_stream_reliability_alerts() -> dict:
 
 
 def queue_daily_telegram_recovery_report(report_date: str | None = None) -> dict:
-    """Queue one report for the previous UTC day after the configured UTC hour."""
+    """Queue one report for the trailing 12-hour window; never query older history."""
     current = datetime.now(timezone.utc)
     try:
         report_hour = int(os.getenv("CRICFY_TELEGRAM_DAILY_REPORT_UTC_HOUR", "9"))
     except ValueError:
         report_hour = 9
     report_hour = min(max(report_hour, 0), 23)
-    if report_date is None:
-        if current.hour < report_hour:
-            return {"queued": False, "reason": "waiting_for_daily_report_hour"}
-        report_date = (current.date() - timedelta(days=1)).isoformat()
-    try:
-        day_start = datetime.fromisoformat(report_date).replace(tzinfo=timezone.utc)
-    except ValueError:
-        return {"queued": False, "reason": "invalid_report_date"}
-    day_end = day_start + timedelta(days=1)
-    start, end = day_start.isoformat(), day_end.isoformat()
+    if current.hour < report_hour and report_date is None:
+        return {"queued": False, "reason": "waiting_for_daily_report_hour"}
+    report_date = report_date or current.date().isoformat()
+    if report_date != current.date().isoformat():
+        return {"queued": False, "reason": "only_current_utc_day_is_available"}
+    end = current
+    start = current - timedelta(hours=12)
+    start, end = start.isoformat(), end.isoformat()
     with db_connect() as db:
         ensure_feedback_schema(db)
         runtime = db.execute("""
@@ -664,6 +662,7 @@ def queue_daily_telegram_recovery_report(report_date: str | None = None) -> dict
         number = lambda row, key: int(row[key] or 0)
         payload = {
             "report_date": report_date,
+            "window_hours": 12,
             "player": {key: number(runtime, key) for key in (
                 "buffering_starts","switch_started","switch_success","switch_failed",
                 "quality_fallbacks","retries_scheduled","retry_exhausted","network_recovered")},
@@ -727,18 +726,18 @@ def daily_telegram_report_status(limit: int = 20) -> dict:
 
 
 def request_daily_telegram_recovery_report(report_date: str | None = None, resend: bool = False) -> dict:
-    """Queue or explicitly requeue a report for an admin-requested UTC date."""
+    """Queue a report for the current trailing 12-hour window only."""
+    today = datetime.now(timezone.utc).date()
     if report_date is None:
-        report_date = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
+        report_date = today.isoformat()
     try:
         parsed = datetime.strptime(report_date, "%Y-%m-%d").date()
         if parsed.isoformat() != report_date:
             raise ValueError("non-canonical date")
     except (TypeError, ValueError):
         raise HTTPException(422, "report_date must use YYYY-MM-DD")
-    today = datetime.now(timezone.utc).date()
-    if parsed >= today or parsed < today - timedelta(days=90):
-        raise HTTPException(422, "report_date must be a completed UTC day within the last 90 days")
+    if parsed != today:
+        raise HTTPException(422, "Only the current UTC day is available under the 12-hour retention policy")
     queued = queue_daily_telegram_recovery_report(report_date)
     if not queued.get("queued") and resend:
         with db_connect() as db:
