@@ -586,10 +586,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             actions: [
               TextButton(
-                onPressed: busy ? null : () => setDialogState(() {
-                  busy = true;
-                  errorText = null;
-                }),
+                onPressed: busy ? null : () async {
+                  setDialogState(() {
+                    busy = true;
+                    errorText = null;
+                  });
+                  await load();
+                },
                 child: const Text('Reload'),
               ),
               TextButton(
