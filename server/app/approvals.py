@@ -16,7 +16,7 @@ from .database import connect_sqlite
 from .security import require_owner_access
 
 router = APIRouter()
-ACTIONS = {"bot_start", "bot_stop", "maintenance_on", "maintenance_off", "stream_priority_set"}
+ACTIONS = {"bot_start", "bot_stop", "maintenance_on", "maintenance_off", "stream_priority_set", "stream_source_approve", "stream_source_enable", "stream_source_disable"}
 TTL_SECONDS = 300
 
 
@@ -69,8 +69,36 @@ def _validate_stream_candidate(match_id: str, source_id: str):
         raise HTTPException(status_code=409, detail="Source health evidence is stale; recheck before proposing")
 
 
+def _validate_source_state(match_id: str, source_id: str, *, approved=None, enabled=None,
+                           require_healthy=False, require_fresh=False):
+    from datetime import datetime, timezone
+    with _db() as db:
+        row = db.execute(
+            "SELECT approved,enabled,health,checked_at FROM stream_sources WHERE match_id=? AND source_id=?",
+            (match_id, source_id),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Source does not belong to this exact match")
+    if approved is not None and bool(row["approved"]) != approved:
+        raise HTTPException(status_code=409, detail="Source approval state changed; review it again")
+    if enabled is not None and bool(row["enabled"]) != enabled:
+        raise HTTPException(status_code=409, detail="Source enabled state changed; review it again")
+    if require_healthy and row["health"] != "healthy":
+        raise HTTPException(status_code=409, detail="Source must be healthy before this action")
+    if require_fresh:
+        try:
+            checked = datetime.fromisoformat(row["checked_at"])
+            if checked.tzinfo is None:
+                checked = checked.replace(tzinfo=timezone.utc)
+            age = (datetime.now(timezone.utc) - checked.astimezone(timezone.utc)).total_seconds()
+        except (TypeError, ValueError):
+            age = 999999
+        if age < 0 or age > 180:
+            raise HTTPException(status_code=409, detail="Source health evidence is stale; recheck before proposing")
+
+
 class ActionProposal(BaseModel):
-    action: Literal["bot_start", "bot_stop", "maintenance_on", "maintenance_off", "stream_priority_set"]
+    action: Literal["bot_start", "bot_stop", "maintenance_on", "maintenance_off", "stream_priority_set", "stream_source_approve", "stream_source_enable", "stream_source_disable"]
     match_id: str | None = Field(default=None, min_length=1, max_length=160)
     source_id: str | None = Field(default=None, min_length=1, max_length=160)
     target_priority: int | None = Field(default=None, ge=0, le=100000)
@@ -97,12 +125,26 @@ def _prune(db):
 @router.post("/v1/ai/actions/propose")
 def propose_action(body: ActionProposal, authorization: str | None = Header(default=None)):
     require_owner_access(authorization)
-    if body.action == "stream_priority_set":
-        if not body.match_id or not body.source_id or body.target_priority is None:
-            raise HTTPException(status_code=422, detail="match_id, source_id and target_priority are required")
-        _validate_stream_candidate(body.match_id, body.source_id)
+    source_actions = {"stream_priority_set", "stream_source_approve", "stream_source_enable", "stream_source_disable"}
+    if body.action in source_actions:
+        if not body.match_id or not body.source_id:
+            raise HTTPException(status_code=422, detail="exact match_id and source_id are required")
+        if body.action == "stream_priority_set":
+            if body.target_priority is None:
+                raise HTTPException(status_code=422, detail="target_priority is required")
+            _validate_stream_candidate(body.match_id, body.source_id)
+        elif body.target_priority is not None:
+            raise HTTPException(status_code=422, detail="target_priority is only valid for stream_priority_set")
+        elif body.action == "stream_source_approve":
+            _validate_source_state(body.match_id, body.source_id, approved=False, enabled=True,
+                                   require_healthy=True, require_fresh=True)
+        elif body.action == "stream_source_enable":
+            _validate_source_state(body.match_id, body.source_id, approved=True, enabled=False,
+                                   require_healthy=True, require_fresh=True)
+        else:
+            _validate_source_state(body.match_id, body.source_id)
     elif body.match_id or body.source_id or body.target_priority is not None:
-        raise HTTPException(status_code=422, detail="Stream fields are only valid for stream_priority_set")
+        raise HTTPException(status_code=422, detail="Match/source fields are only valid for stream actions")
     action_id = str(uuid.uuid4())
     code = secrets.token_urlsafe(18)
     now = time.time()
@@ -175,6 +217,35 @@ def approve_action(action_id: str, body: ActionApproval, authorization: str | No
             ).rowcount
             if changed_source != 1:
                 raise HTTPException(status_code=409, detail="Source is no longer eligible; approval was not applied")
+        elif row["action"] == "stream_source_approve":
+            _validate_source_state(row["match_id"], row["source_id"], approved=False, enabled=True,
+                                   require_healthy=True, require_fresh=True)
+            changed_source = db.execute(
+                "UPDATE stream_sources SET approved=1,updated_at=datetime('now') "
+                "WHERE match_id=? AND source_id=? AND approved=0 AND enabled=1 AND health='healthy'",
+                (row["match_id"], row["source_id"]),
+            ).rowcount
+            if changed_source != 1:
+                raise HTTPException(status_code=409, detail="Source changed; approval was not applied")
+        elif row["action"] == "stream_source_enable":
+            _validate_source_state(row["match_id"], row["source_id"], approved=True, enabled=False,
+                                   require_healthy=True, require_fresh=True)
+            changed_source = db.execute(
+                "UPDATE stream_sources SET enabled=1,updated_at=datetime('now') "
+                "WHERE match_id=? AND source_id=? AND approved=1 AND enabled=0 AND health='healthy'",
+                (row["match_id"], row["source_id"]),
+            ).rowcount
+            if changed_source != 1:
+                raise HTTPException(status_code=409, detail="Source changed; enable was not applied")
+        elif row["action"] == "stream_source_disable":
+            _validate_source_state(row["match_id"], row["source_id"])
+            changed_source = db.execute(
+                "UPDATE stream_sources SET enabled=0,updated_at=datetime('now') "
+                "WHERE match_id=? AND source_id=?",
+                (row["match_id"], row["source_id"]),
+            ).rowcount
+            if changed_source != 1:
+                raise HTTPException(status_code=409, detail="Source changed; disable was not applied")
         else:
             setting = {
                 "bot_start": ("bot_enabled", "1"),
