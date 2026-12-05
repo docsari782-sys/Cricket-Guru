@@ -1140,3 +1140,11 @@ The production Compose API container runs with a read-only root filesystem, all 
 These settings reduce container privileges but do not replace host hardening, network firewalling, TLS termination, secret rotation, vulnerability remediation, or runtime monitoring. Validate the Compose file and run an application smoke test on the target Docker host before production use.
 
 The Dockerfile uses a multi-stage build: Python and application dependencies are prepared in the builder stage, then only the merged Python runtime and application are copied into a minimal Debian runtime stage. Build-only `setuptools` files are removed from the final image. CI uses Trivy for OS package HIGH/CRITICAL findings and the existing `pip-audit` job for Python direct/transitive dependencies; these checks are complementary, not duplicate scanners.
+
+## Encrypted off-site database backups
+
+- The existing SQLite backup operation now optionally uploads a client-side Fernet-encrypted copy to an S3-compatible private bucket. The local verified snapshot remains available even if remote upload fails; the result reports `uploaded`, `not_configured`, or `upload_failed`.
+- Configure `CRICFY_OFFSITE_BUCKET`, `CRICFY_OFFSITE_ACCESS_KEY`, `CRICFY_OFFSITE_SECRET_KEY`, and a dedicated `CRICFY_OFFSITE_ENCRYPTION_KEY`. Set `CRICFY_OFFSITE_REGION` and optionally `CRICFY_OFFSITE_ENDPOINT` for providers such as Cloudflare R2. Do not reuse the app configuration encryption key.
+- Generate the encryption key on a trusted machine with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Store it in the host secret manager separately from object-storage credentials. If the key is lost, remote backup contents cannot be decrypted.
+- Objects are written under `cricfy-encrypted-backups/` with a `.fernet` suffix. The production readiness report checks that the newest local snapshot has a corresponding remote object. A successful object check does not prove a full restore; schedule a controlled restore drill.
+- Remote bucket versioning, private access, lifecycle/retention, cross-region replication, and credential rotation must be configured in the storage provider. No bucket, account, credential, or encryption key is provisioned by this repository change; off-site backups remain inactive until the deployment host is configured.
