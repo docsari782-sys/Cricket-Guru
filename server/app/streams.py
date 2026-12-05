@@ -238,6 +238,7 @@ class StreamSourceInput(BaseModel):
     priority: int = Field(default=100, ge=1, le=10000)
     approved: bool = False
     quality_urls: dict[str, str] = Field(default_factory=dict)
+    source_type: str = Field(default="live", pattern=r"^(live|preview)$")
 
 
 class StreamSourceControl(BaseModel):
@@ -1007,17 +1008,59 @@ def add_stream(match_id: str, payload: StreamSourceInput,
             raise HTTPException(404, "Match not found; create the match first")
         db.execute("""
             INSERT INTO stream_sources
-              (match_id,source_id,label,url,priority,approved,enabled,health,quality_urls,updated_at)
-            VALUES(?,?,?,?,?,?,1,'pending',?,?)
+              (match_id,source_id,label,url,priority,approved,enabled,health,quality_urls,source_type,updated_at)
+            VALUES(?,?,?,?,?,?,1,'pending',?,?,?)
             ON CONFLICT(match_id,source_id) DO UPDATE SET
               label=excluded.label,url=excluded.url,priority=excluded.priority,
               approved=excluded.approved,enabled=1,health='pending',
-              quality_urls=excluded.quality_urls,
+              quality_urls=excluded.quality_urls,source_type=excluded.source_type,
               consecutive_failures=0,last_error=NULL,checked_at=NULL,
               updated_at=excluded.updated_at
         """, (match_id, payload.source_id, payload.label, payload.url,
-              payload.priority, int(payload.approved), json.dumps(payload.quality_urls), now()))
-    return {"ok": True, "match_id": match_id, "source_id": payload.source_id, "health": "pending"}
+              payload.priority, int(payload.approved), json.dumps(payload.quality_urls),
+              payload.source_type, now()))
+    return {"ok": True, "match_id": match_id, "source_id": payload.source_id,
+            "source_type": payload.source_type, "health": "pending"}
+
+
+@router.get("/v1/matches/{match_id}/preview-streams")
+def viewer_preview_streams(match_id: str):
+    """Return approved, healthy preview feeds during the ten minutes before kickoff."""
+    now_dt = datetime.now(timezone.utc)
+    cutoff = (now_dt - timedelta(seconds=180)).isoformat()
+    with db_connect() as db:
+        match = db.execute(
+            "SELECT status,scheduled_at FROM matches WHERE id=?", (match_id,)
+        ).fetchone()
+        if not match:
+            raise HTTPException(404, "Match not found")
+        if match["status"] != "upcoming" or not match["scheduled_at"]:
+            return {"match_id": match_id, "preview_available": False, "sources": []}
+        try:
+            kickoff = datetime.fromisoformat(str(match["scheduled_at"]).replace("Z", "+00:00"))
+            if kickoff.tzinfo is None or kickoff.utcoffset() is None:
+                return {"match_id": match_id, "preview_available": False, "sources": []}
+            kickoff = kickoff.astimezone(timezone.utc)
+        except (TypeError, ValueError):
+            return {"match_id": match_id, "preview_available": False, "sources": []}
+        if not (now_dt <= kickoff <= now_dt + timedelta(minutes=10)):
+            return {"match_id": match_id, "preview_available": False, "sources": []}
+        rows = db.execute("""
+            SELECT source_id,label,url,priority,health,checked_at,quality_urls
+            FROM stream_sources
+            WHERE match_id=? AND source_type='preview' AND approved=1 AND enabled=1
+              AND health='healthy' AND checked_at IS NOT NULL AND checked_at>=?
+            ORDER BY priority ASC,checked_at DESC LIMIT 10
+        """, (match_id, cutoff)).fetchall()
+    sources = []
+    for row in rows:
+        item = dict(row)
+        try:
+            item["quality_urls"] = json.loads(item.pop("quality_urls") or "{}")
+        except (TypeError, ValueError):
+            item["quality_urls"] = {}
+        sources.append(item)
+    return {"match_id": match_id, "preview_available": bool(sources), "sources": sources}
 
 
 @router.get("/v1/matches/{match_id}/streams")
@@ -1042,7 +1085,8 @@ def viewer_streams(match_id: str):
             LEFT JOIN playback_feedback f
               ON f.match_id=s.match_id AND f.source_id=s.source_id
              AND f.created_at>=?
-            WHERE s.match_id=? AND s.approved=1 AND s.enabled=1 AND s.health='healthy'
+            WHERE s.match_id=? AND s.source_type='live'
+              AND s.approved=1 AND s.enabled=1 AND s.health='healthy'
               AND s.checked_at IS NOT NULL AND s.checked_at>=?
             GROUP BY s.source_id,s.label,s.url,s.priority,s.health,s.checked_at,
                      s.quality_urls,s.consecutive_failures
