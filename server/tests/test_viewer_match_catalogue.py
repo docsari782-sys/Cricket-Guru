@@ -76,6 +76,36 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
             main.update_announcement(payload)
         self.assertEqual(raised.exception.status_code, 422)
 
+    def test_app_config_defaults_are_safe(self):
+        self.assertEqual(main.public_app_config(), {
+            "app_name": "CRICFY TV",
+            "home_message": "",
+            "maintenance_enabled": False,
+            "maintenance_message": "",
+        })
+
+    def test_owner_app_config_update_is_persisted(self):
+        payload = main.AppConfigInput(
+            app_name="CRICFY LIVE", home_message="Welcome",
+            maintenance_enabled=True, maintenance_message="Service update in progress"
+        )
+        result = main.update_app_config(payload)
+        self.assertTrue(result["ok"])
+        self.assertEqual(main.public_app_config(), {
+            "app_name": "CRICFY LIVE",
+            "home_message": "Welcome",
+            "maintenance_enabled": True,
+            "maintenance_message": "Service update in progress",
+        })
+
+    def test_app_config_requires_maintenance_message_when_enabled(self):
+        payload = main.AppConfigInput(
+            app_name="CRICFY TV", maintenance_enabled=True, maintenance_message=""
+        )
+        with self.assertRaises(HTTPException) as raised:
+            main.update_app_config(payload)
+        self.assertEqual(raised.exception.status_code, 422)
+
     def test_limit_is_bounded(self):
         self.assertEqual(len(main.viewer_matches(limit=0)["matches"]), 1)
         self.assertEqual(len(main.viewer_matches(limit=999)["matches"]), 3)
