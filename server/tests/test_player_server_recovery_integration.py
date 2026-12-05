@@ -6,6 +6,7 @@ schema. They do not emulate a Flutter decoder or claim device playback success.
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timezone
 
 from app import streams
@@ -286,6 +287,33 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
             authorization="Bearer integration-test-token",
         )
         self.assertTrue(any(item["alert_id"] == alert["alert_id"] for item in resolved["alerts"]))
+
+    def test_reliability_alert_is_queued_until_telegram_is_configured(self):
+        with patch.dict(os.environ, {
+            "CRICFY_TELEGRAM_BOT_TOKEN": "",
+            "CRICFY_TELEGRAM_CHAT_ID": "",
+            "CRICFY_TELEGRAM_ENABLED": "1",
+        }):
+            with streams.db_connect() as db:
+                db.execute("""
+                    UPDATE stream_sources SET health='unhealthy',consecutive_failures=3
+                    WHERE match_id='match-A' AND source_id='primary'
+                """)
+            result = streams.check_stream_reliability_alerts()
+            self.assertEqual(result["telegram_delivery"], "not_configured_or_disabled")
+            with streams.db_connect() as db:
+                rows = db.execute("""
+                    SELECT alert_id,attempts,sent_at
+                    FROM telegram_notification_outbox
+                    WHERE alert_id IN (
+                      SELECT alert_id FROM stream_reliability_alerts
+                      WHERE match_id='match-A' AND source_id='primary'
+                        AND alert_type='probe_unhealthy'
+                    )
+                """).fetchall()
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["attempts"], 0)
+            self.assertIsNone(rows[0]["sent_at"])
 
     def test_reliability_alerts_do_not_escalate_small_viewer_samples(self):
         with streams.db_connect() as db:
