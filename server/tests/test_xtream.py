@@ -156,6 +156,24 @@ class XtreamAccountTests(unittest.TestCase):
                 ))
         self.assertEqual(caught.exception.status_code, 422)
 
+    def test_proxy_forwards_only_single_safe_byte_ranges(self):
+        self.assertEqual(xtream._proxy_request_headers('bytes=100-199', 'etag-value'), {
+            'Range': 'bytes=100-199', 'If-Range': 'etag-value'
+        })
+        self.assertEqual(xtream._proxy_request_headers(None, None), {})
+        for invalid in ('bytes=1-2,4-5', 'items=1-2', 'bytes=abc', 'bytes=1-2\\r\\nX-Evil: yes'):
+            with self.assertRaises(HTTPException):
+                xtream._proxy_request_headers(invalid, None)
+
+    def test_proxy_response_preserves_range_metadata_only(self):
+        headers = xtream._proxy_response_headers(xtream.httpx.Headers({
+            'content-length': '100', 'content-range': 'bytes 0-99/1000',
+            'accept-ranges': 'bytes', 'etag': 'abc', 'set-cookie': 'secret=1'
+        }))
+        self.assertEqual(headers['Content-Length'], '100')
+        self.assertEqual(headers['Content-Range'], 'bytes 0-99/1000')
+        self.assertNotIn('Set-Cookie', headers)
+
     def test_proxy_token_rejects_invalid_stream_ids_and_extensions(self):
         with self.assertRaises(HTTPException):
             xtream.create_proxy_token("../admin", "ts")
