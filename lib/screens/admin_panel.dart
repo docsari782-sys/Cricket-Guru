@@ -1740,6 +1740,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final disableSourceId = TextEditingController();
     final priorityProposalId = TextEditingController();
     bool approved = false;
+    String sourceType = 'live';
     String resultText = '';
     bool busy = false;
 
@@ -1761,6 +1762,23 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   _streamField(sourceId, 'Source ID (e.g. tsports-backup)'),
                   _streamField(label, 'Source Label'),
                   _streamField(url, 'Stream URL (HTTP/HTTPS)'),
+                  DropdownButtonFormField<String>(
+                    value: sourceType,
+                    dropdownColor: const Color(0xFF1c222d),
+                    decoration: const InputDecoration(
+                      labelText: 'Source Type',
+                      labelStyle: TextStyle(color: Colors.white70),
+                    ),
+                    style: const TextStyle(color: Colors.white),
+                    items: const [
+                      DropdownMenuItem(value: 'live', child: Text('Actual Live Source')),
+                      DropdownMenuItem(value: 'preview', child: Text('Pre-match Preview Source')),
+                    ],
+                    onChanged: busy ? null : (value) {
+                      if (value != null) setDialogState(() => sourceType = value);
+                    },
+                  ),
+                  const SizedBox(height: 8),
                   const Align(
                     alignment: Alignment.centerLeft,
                     child: Text('Optional manual quality URLs', style: TextStyle(color: Colors.amber, fontSize: 12, fontWeight: FontWeight.bold)),
@@ -2177,7 +2195,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                                       '${(event['reason'] ?? '').toString().isEmpty ? '' : ' • ${event['reason']}'}';
                                 }).join('\n')
                               : '';
-                          return '${item['label']} • ${item['health']} • priority ${item['priority']}'
+                          return '${item['label']} • ${(item['source_type'] ?? 'live').toString().toUpperCase()} • ${item['health']} • priority ${item['priority']}'
+                              ' • ${item['approved'] == true ? 'Approved' : 'Pending Approval'}'
                               ' • ${item['enabled'] == true ? 'Enabled' : 'Disabled'}'
                               '${qualities.isEmpty ? '' : ' • Quality: $qualities'}'
                               '${history.isEmpty ? '' : '\nRecent health changes:\n$history'}';
@@ -2289,6 +2308,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     url: url.text.trim(),
                     priority: p,
                     approved: approved,
+                    sourceType: sourceType,
                     qualityUrls: {
                       if (quality240.text.trim().isNotEmpty) '240p': quality240.text.trim(),
                       if (quality360.text.trim().isNotEmpty) '360p': quality360.text.trim(),
@@ -2298,7 +2318,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     },
                   );
                   _streamAdminToken = token.text.trim();
-                  setDialogState(() => resultText = 'Source saved. Bot will check it on its next cycle.');
+                  setDialogState(() => resultText = '${sourceType.toUpperCase()} source saved. It remains subject to server health checks and explicit approval.');
                   _showSnackBar('Stream source saved for exact match.', Colors.green);
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
