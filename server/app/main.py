@@ -2295,11 +2295,20 @@ def get_live_score_provider_config():
         encryption_ready = bool(os.getenv("CRICFY_CONFIG_ENCRYPTION_KEY", "").strip())
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
+    with connect() as db:
+        row = db.execute(
+            "SELECT value FROM settings WHERE key='live_score_provider_sync_status'"
+        ).fetchone()
+    try:
+        sync_status = json.loads(row["value"]) if row else {}
+    except (TypeError, ValueError):
+        sync_status = {}
     return {
         "endpoint_url": config["url"],
         "enabled": config["enabled"],
         "token_configured": config["token_configured"],
         "encryption_ready": encryption_ready,
+        "sync_status": sync_status,
     }
 
 
