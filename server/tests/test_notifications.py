@@ -82,6 +82,59 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(len(feed["notifications"]), 1)
         self.assertEqual(feed["notifications"][0]["title"], "MATCH FINISHED: Bangladesh vs India")
 
+    def test_schedule_change_alert_is_deduplicated_and_uses_new_time(self):
+        first = notifications.publish_match_schedule_change(
+            "match-schedule", "Bangladesh vs India",
+            "2026-12-06T10:00:00+00:00", "2026-12-06T11:00:00+00:00",
+        )
+        duplicate = notifications.publish_match_schedule_change(
+            "match-schedule", "Bangladesh vs India",
+            "2026-12-06T10:00:00+00:00", "2026-12-06T11:00:00+00:00",
+        )
+        self.assertTrue(first["published"])
+        self.assertFalse(duplicate["published"])
+        feed = notifications.list_notifications()
+        self.assertEqual(len(feed["notifications"]), 1)
+        self.assertIn("11:00:00", feed["notifications"][0]["body"])
+
+    def test_schedule_change_ignores_unchanged_or_missing_time(self):
+        unchanged = notifications.publish_match_schedule_change(
+            "match-schedule", "Match", "2026-12-06T10:00:00+00:00", "2026-12-06T10:00:00+00:00",
+        )
+        missing = notifications.publish_match_schedule_change("match-schedule", "Match", "", "2026-12-06T11:00:00+00:00")
+        self.assertEqual(unchanged["reason"], "schedule_not_changed_or_missing")
+        self.assertEqual(missing["reason"], "schedule_not_changed_or_missing")
+        self.assertEqual(notifications.list_notifications()["notifications"], [])
+
+    def test_kickoff_reminder_publishes_once_only_inside_due_window(self):
+        now = notifications.datetime.fromisoformat("2026-12-05T10:00:00+00:00")
+        kickoff = "2026-12-05T10:30:00+00:00"
+        early = notifications.publish_kickoff_reminder("m1", "Match", kickoff, 30, now=now)
+        self.assertEqual(early["reason"], "not_due")
+        due = notifications.publish_kickoff_reminder(
+            "m1", "Match", kickoff, 30,
+            now=notifications.datetime.fromisoformat("2026-12-05T10:00:30+00:00"),
+        )
+        duplicate = notifications.publish_kickoff_reminder(
+            "m1", "Match", kickoff, 30,
+            now=notifications.datetime.fromisoformat("2026-12-05T10:00:45+00:00"),
+        )
+        self.assertTrue(due["published"])
+        self.assertFalse(duplicate["published"])
+        self.assertEqual(len(notifications.list_notifications()["notifications"]), 1)
+
+    def test_kickoff_reminder_rejects_naive_time_and_unsupported_offset(self):
+        naive = notifications.publish_kickoff_reminder(
+            "m1", "Match", "2026-12-05T10:30:00", 30,
+            now=notifications.datetime.fromisoformat("2026-12-05T10:00:00+00:00"),
+        )
+        unsupported = notifications.publish_kickoff_reminder(
+            "m1", "Match", "2026-12-05T10:30:00+00:00", 10,
+            now=notifications.datetime.fromisoformat("2026-12-05T10:20:00+00:00"),
+        )
+        self.assertEqual(naive["reason"], "schedule_timezone_missing")
+        self.assertEqual(unsupported["reason"], "unsupported_reminder_offset")
+
     def test_score_update_publishes_inbox_and_deduplicates_repeats(self):
         teams = [
             {"team_name": "Bangladesh", "score": "100/2", "overs": "12.0"},
