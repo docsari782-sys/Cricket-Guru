@@ -12,6 +12,40 @@ import httpx
 MAX_PROBE_BYTES = 64 * 1024
 MAX_SEGMENT_PROBE_BYTES = 1024
 
+def _manifest_kind(url: str, content_type: str, body: bytes) -> str:
+    path = urlsplit(url).path.lower()
+    mime = (content_type or "").lower()
+    sample = body.lstrip()[:256].lower()
+    if path.endswith((".m3u8", ".m3u")) or "mpegurl" in mime or sample.startswith(b"#extm3u"):
+        return "hls"
+    if path.endswith(".mpd") or "dash+xml" in mime or b"<mpd" in sample:
+        return "dash"
+    return "direct"
+
+
+def validate_media_payload(url: str, content_type: str, body: bytes) -> tuple[bool, str]:
+    """Validate a bounded HLS/DASH manifest sample or non-empty direct media."""
+    if not body:
+        return False, "empty_response"
+    kind = _manifest_kind(url, content_type, body)
+    if kind == "hls":
+        text = body.decode("utf-8-sig", errors="replace").lstrip()
+        if not text.startswith("#EXTM3U"):
+            return False, "invalid_hls_header"
+        if "#EXT-X-STREAM-INF:" not in text and "#EXTINF:" not in text:
+            return False, "invalid_hls_playlist"
+        return True, ""
+    if kind == "dash":
+        try:
+            root = ET.fromstring(body)
+        except ET.ParseError:
+            return False, "invalid_dash_xml"
+        if root.tag.split("}", 1)[-1].lower() != "mpd":
+            return False, "invalid_dash_root"
+        return True, ""
+    return True, ""
+
+
 
 def _validate_public_child_url(url: str) -> bool:
     """Reject unsafe manifest references before making a secondary request."""
