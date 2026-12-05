@@ -355,6 +355,46 @@ if __name__ == "__main__":
                     count=db.execute("SELECT COUNT(*) AS n FROM telegram_recovery_outbox WHERE event_type='player_backup_switch'").fetchone()["n"]
                 self.assertEqual(count,1)
 
+    def test_daily_recovery_report_is_queued_once_per_utc_date(self):
+        from app import streams
+        with tempfile.TemporaryDirectory() as directory:
+            dbpath=os.path.join(directory,"daily-report.sqlite3")
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(streams,"DB_PATH",dbpath), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+                main.initialize_database()
+                with streams.db_connect() as db:
+                    streams.ensure_feedback_schema(db)
+                    db.execute("INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",("daily_match","Daily Match","Cricket","live","2026-01-01"))
+                    db.execute("INSERT INTO playback_runtime_events(match_id,source_id,event,created_at) VALUES(?,?,?,?)",("daily_match","backup_1","buffering_start","2026-01-02T05:00:00+00:00"))
+                    db.execute("INSERT INTO playback_runtime_events(match_id,source_id,event,created_at) VALUES(?,?,?,?)",("daily_match","backup_1","source_switch_failure","2026-01-02T05:01:00+00:00"))
+                    db.execute("INSERT INTO playback_feedback(match_id,source_id,event,created_at) VALUES(?,?,?,?)",("daily_match","backup_1","failed","2026-01-02T05:02:00+00:00"))
+                    db.execute("INSERT INTO stream_reliability_alerts(alert_id,dedupe_key,match_id,source_id,alert_type,severity,title,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",("a1","d1","daily_match","backup_1","probe","critical","Probe down","open","2026-01-02T05:00:00+00:00","2026-01-02T05:00:00+00:00"))
+                first=streams.queue_daily_telegram_recovery_report("2026-01-02")
+                second=streams.queue_daily_telegram_recovery_report("2026-01-02")
+                self.assertTrue(first["queued"])
+                self.assertFalse(second["queued"])
+                with streams.db_connect() as db:
+                    row=db.execute("SELECT payload_json FROM telegram_daily_reports WHERE report_date='2026-01-02'").fetchone()
+                payload=__import__("json").loads(row["payload_json"])
+                self.assertEqual(payload["player"]["buffering_starts"],1)
+                self.assertEqual(payload["player"]["switch_failed"],1)
+                self.assertEqual(payload["playback_feedback"]["failed"],1)
+                self.assertEqual(payload["alerts"]["critical_open"],1)
+                self.assertEqual(payload["top_sources"][0]["match_id"],"daily_match")
+
+    def test_daily_recovery_report_formatter_escapes_and_excludes_urls(self):
+        message=telegram.build_daily_recovery_report_message({
+            "report_date":"2026-01-02",
+            "player":{"buffering_starts":2,"switch_started":3,"switch_success":2,"switch_failed":1},
+            "playback_feedback":{"started":5,"stalled":1,"failed":1,"recovered":2},
+            "alerts":{"open":1,"critical_open":1,"resolved":0},
+            "top_sources":[{"match_id":"<match>","source_id":"<src>","label":"<backup>","buffering":2,"switch_failed":1,
+                            "url":"https://secret.example/live.m3u8"}],
+        })
+        self.assertIn("DAILY RECOVERY REPORT",message)
+        self.assertNotIn("<match>",message)
+        self.assertNotIn("secret.example",message)
+        self.assertIn("switch failures 1",message)
+
     def test_probe_recovery_notice_only_on_degraded_to_healthy_transition(self):
         from app import streams
         async def healthy_probe(_url):
