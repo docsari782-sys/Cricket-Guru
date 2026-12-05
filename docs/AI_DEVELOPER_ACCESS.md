@@ -10,7 +10,7 @@ Provide an Owner-controlled, temporary AI developer identity for CRICFY TV. Acce
 - `server/app/approvals.py` queues a limited set of operations for explicit Owner confirmation; AI proposals do not execute automatically.
 - `server/app/security.py` authenticates the Owner and supports an emergency lock.
 - `lib/screens/admin_ai_assistant_screen.dart` exposes the existing read-only assistant and proposal UI.
-- There is no temporary AI Developer principal, session grant/revoke lifecycle, or broad developer tool permission in the current implementation.
+- The temporary AI Developer principal, Owner grant/revoke lifecycle, scoped MCP proposal runtime, and audit trail are now implemented. Direct ChatGPT Free custom-MCP connectivity and production deployment are not available yet.
 
 ## Security model
 
@@ -75,3 +75,19 @@ ChatGPT's custom MCP app connection has separate product and authentication requ
 A ChatGPT web OAuth adapter and the Owner-facing connection workflow are a separate remaining implementation phase. The current account's Free plan also does not provide the documented custom MCP connection capability.
 
 The URL above is a template, not a live endpoint. A deployed public HTTPS host, supported ChatGPT plan/workspace, OAuth adapter (for ChatGPT web), and Owner-issued temporary credential are required before a direct ChatGPT web connection can be completed. Do not configure a guessed URL or store the credential in this repository.
+
+
+## Zero-Cost Mode (current Owner decision)
+
+CRICFY TV must operate in Zero-Cost Mode unless the Owner explicitly changes this decision.
+
+- ChatGPT Free is used manually for planning, code review, and development guidance; no paid OpenAI API is required for this workflow.
+- The server-side OpenAI gateway is now **OFF by default**, even if an `OPENAI_API_KEY` happens to be present.
+- Paid provider calls are allowed only when the Owner explicitly sets `CRICFY_AI_PAID_API_ENABLED=true` in the server environment **and** supplies a valid `OPENAI_API_KEY`. The default is false.
+- The Owner-only `GET /v1/ai/status` reports `billing_mode=zero_cost_manual` and `api_calls_enabled=false` while paid API use is off.
+- No automatic recharge, paid API provisioning, paid hosting, or paid external AI service is part of this mode.
+- The AI Developer grant/revoke and proposal queue are application code, not a paid AI service. The temporary AI session remains OFF until the Owner grants it.
+- The MCP endpoint is not a ChatGPT Free connection. It remains a future integration endpoint; do not configure a guessed public URL or assume it is deployed.
+- This mode does not promise free always-on model inference. Until a verified free runtime is available, use ChatGPT Free manually and apply code changes through the authorized GitHub workflow.
+
+To preserve the no-cost decision, do not set `CRICFY_AI_PAID_API_ENABLED=true` without the Owner's separate, explicit approval.
