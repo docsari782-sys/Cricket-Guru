@@ -483,3 +483,14 @@ Stopping Automation Bot or enabling Maintenance Mode pauses automation, match-so
 - Messages include only match/source IDs and labels, health transition or Player setup outcome. They never include stream URLs, HTTP headers, credentials or Telegram secrets.
 - A server-probe recovery confirms the bounded HTTP media probe passed, not that a full broadcast decodes. A Player switch success confirms setup completion, not first decoded frame or measured visual interruption.
 - This feature requires the server worker to be deployed and running, plus valid Telegram token, chat ID and enabled setting. No client APK update is needed for the server-only notification logic.
+
+
+## Telegram daily Stream Recovery Performance Report
+
+The server worker queues one summary for the previous UTC calendar day after the configured report hour. Configure the optional environment variable `CRICFY_TELEGRAM_DAILY_REPORT_UTC_HOUR` to an integer from 0 to 23; the default is `9` (09:00 UTC). The report date is a UTC date and is unique in SQLite, so worker restarts or repeated cycles do not create duplicate reports.
+
+The report summarizes Player buffering starts, backup-switch setup attempts/successes/failures, quality fallbacks, scheduled/exhausted retries, reported network recoveries, playback feedback (started/stalled/failed/recovered), server-probe recoveries, and reliability-alert counts. It may include up to five most-affected exact match/source pairs by buffering and switch-failure reports. It never includes stream URLs, request headers, user IDs, Telegram credentials or other secrets.
+
+Reports are stored in a persistent `telegram_daily_reports` outbox and sent in a bounded batch with exponential retry (60 seconds up to one hour). If Telegram is not configured or delivery is disabled, queued reports remain pending. The daily reporting scheduler runs while the server worker is alive, including when the Automation Bot toggle is stopped; stopping the server process stops scheduling and delivery. The report is diagnostic only: it does not modify source health, approval, enablement, priority, match state or viewer source order.
+
+All Player metrics are best-effort and may undercount sessions that are offline or terminated. A successful source-switch event measures completion of the player setup call, not first decoded frame or guaranteed seamless playback. The report is sent only when Telegram token, chat ID and enabled configuration are available.
