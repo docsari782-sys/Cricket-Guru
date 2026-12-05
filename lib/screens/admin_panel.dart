@@ -1103,6 +1103,121 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     disableSourceId.dispose();
   }
 
+  Future<void> _showDailyReportDashboard() async {
+    final token = TextEditingController(text: _streamAdminToken);
+    final utc = DateTime.now().toUtc();
+    final prev = DateTime.utc(utc.year, utc.month, utc.day).subtract(const Duration(days: 1));
+    String reportDate = '${prev.year.toString().padLeft(4, '0')}-${prev.month.toString().padLeft(2, '0')}-${prev.day.toString().padLeft(2, '0')}';
+    bool busy = false;
+    String? message;
+    Map<String, dynamic>? status;
+
+    Future<void> refresh(StateSetter setStateDialog) async {
+      if (token.text.trim().isEmpty) { setStateDialog(() => message = 'Admin API Token is required.'); return; }
+      setStateDialog(() { busy = true; message = 'Loading report status...'; });
+      try {
+        final data = await StreamSourceService.fetchDailyTelegramReports(adminToken: token.text.trim(), limit: 30);
+        _streamAdminToken = token.text.trim();
+        setStateDialog(() { status = data; message = 'Delivery status refreshed.'; });
+      } catch (error) { setStateDialog(() => message = error.toString()); }
+      finally { setStateDialog(() => busy = false); }
+    }
+
+    Future<void> submit(StateSetter setStateDialog, bool resend) async {
+      if (token.text.trim().isEmpty) { setStateDialog(() => message = 'Admin API Token is required.'); return; }
+      setStateDialog(() { busy = true; message = 'Submitting report request...'; });
+      try {
+        final result = await StreamSourceService.requestDailyTelegramReport(
+          adminToken: token.text.trim(), reportDate: reportDate, resend: resend);
+        _streamAdminToken = token.text.trim();
+        final delivery = result['delivery'] is Map ? result['delivery'] as Map : const <dynamic, dynamic>{};
+        setStateDialog(() => message = 'Report $reportDate: ${result['queued'] == true ? 'queued' : 'already queued/sent'}. Sent now: ${delivery['telegram_daily_reports_sent'] ?? 0}.');
+        final data = await StreamSourceService.fetchDailyTelegramReports(adminToken: token.text.trim(), limit: 30);
+        setStateDialog(() => status = data);
+      } catch (error) { setStateDialog(() => message = error.toString()); }
+      finally { setStateDialog(() => busy = false); }
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setStateDialog) {
+          final reports = status?['reports'] is List ? status!['reports'] as List : const <dynamic>[];
+          final health = (status?['delivery_health'] ?? 'not_loaded').toString();
+          final color = health == 'ok' ? Colors.greenAccent : health == 'needs_attention' ? Colors.redAccent : Colors.orangeAccent;
+          return AlertDialog(
+            backgroundColor: const Color(0xFF1c222d),
+            title: const Text('Daily Recovery Report Dashboard', style: TextStyle(color: Colors.white)),
+            content: SizedBox(width: double.maxFinite, child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                _streamField(token, 'Admin API Token', obscure: true),
+                Row(children: [
+                  Expanded(child: Text('Delivery: ${health.toUpperCase()}', style: TextStyle(color: color, fontWeight: FontWeight.bold))),
+                  IconButton(onPressed: busy ? null : () => refresh(setStateDialog), icon: const Icon(Icons.refresh, color: Colors.cyanAccent)),
+                ]),
+                if (status != null) ...[
+                  Text('Total: ${status!['total_reports'] ?? 0} • Sent: ${status!['sent_reports'] ?? 0} • Pending: ${status!['pending_reports'] ?? 0}',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                  Text('Needs attention: ${status!['reports_needing_attention'] ?? 0}',
+                    style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+                  Text('Telegram configured: ${status!['telegram_configured'] == true ? 'Yes' : 'No'} • Enabled: ${status!['telegram_enabled'] == true ? 'Yes' : 'No'}',
+                    style: const TextStyle(color: Colors.white60, fontSize: 11)),
+                  const SizedBox(height: 10),
+                  const Text('Recent report history', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+                  ...reports.map((item) {
+                    if (item is! Map) return const SizedBox.shrink();
+                    final state = (item['status'] ?? 'unknown').toString();
+                    final stateColor = state == 'sent' ? Colors.greenAccent : state == 'needs_attention' ? Colors.redAccent : Colors.orangeAccent;
+                    return Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${item['report_date'] ?? '-'} • ${state.toUpperCase()}',
+                          style: TextStyle(color: stateColor, fontWeight: FontWeight.bold, fontSize: 11)),
+                        Text('Attempts: ${item['attempts'] ?? 0} • Next retry: ${item['next_attempt_at'] ?? '—'}',
+                          style: const TextStyle(color: Colors.white60, fontSize: 10)),
+                        if ((item['last_error'] ?? '').toString().isNotEmpty)
+                          Text('Last error: ${item['last_error']}', style: const TextStyle(color: Colors.redAccent, fontSize: 10)),
+                      ]));
+                  }),
+                ],
+                const SizedBox(height: 12),
+                const Text('Manual report request', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+                Row(children: [
+                  Expanded(child: Text(reportDate, style: const TextStyle(color: Colors.white))),
+                  TextButton.icon(
+                    onPressed: busy ? null : () async {
+                      final today = DateTime.now();
+                      final picked = await showDatePicker(
+                        context: dialogContext,
+                        initialDate: DateTime.now().subtract(const Duration(days: 1)),
+                        firstDate: DateTime(today.year, today.month, today.day).subtract(const Duration(days: 90)),
+                        lastDate: DateTime(today.year, today.month, today.day).subtract(const Duration(days: 1)),
+                        builder: (context, child) => Theme(data: ThemeData.dark(), child: child!),
+                      );
+                      if (picked != null) {
+                        setStateDialog(() => reportDate = '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}');
+                      }
+                    },
+                    icon: const Icon(Icons.calendar_month, color: Colors.cyanAccent),
+                    label: const Text('Choose date', style: TextStyle(color: Colors.cyanAccent)),
+                  ),
+                ]),
+                if (message != null) Text(message!, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+              ]),
+            )),
+            actions: [
+              TextButton(onPressed: busy ? null : () => Navigator.pop(dialogContext), child: const Text('Close')),
+              TextButton(onPressed: busy ? null : () => submit(setStateDialog, true),
+                child: const Text('Resend selected', style: TextStyle(color: Colors.orangeAccent))),
+              ElevatedButton(onPressed: busy ? null : () => submit(setStateDialog, false),
+                child: Text(busy ? 'Working...' : 'Request Report')),
+            ],
+          );
+        },
+      ),
+    );
+    token.dispose();
+  }
+
   Future<void> _showTelegramSettings() async {
     final token = TextEditingController(text: _streamAdminToken);
     bool busy = false;
