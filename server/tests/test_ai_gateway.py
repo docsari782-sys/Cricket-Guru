@@ -17,6 +17,7 @@ class AIGatewayTests(unittest.TestCase):
             "CRICFY_DB_PATH": str(Path(self.temp.name) / "ai.sqlite3"),
             "CRICFY_OWNER_TOKEN": "owner-ai-secret",
             "OPENAI_API_KEY": "provider-secret",
+            "CRICFY_AI_PAID_API_ENABLED": "true",
             "CRICFY_OPENAI_MODEL": "test-model",
             "CRICFY_AI_REQUESTS_PER_MINUTE": "10",
         }, clear=False)
@@ -36,6 +37,17 @@ class AIGatewayTests(unittest.TestCase):
         self.assertTrue(result["action_proposals_enabled"])
         self.assertTrue(result["owner_confirmation_required"])
         self.assertNotIn("provider-secret", str(result))
+
+    def test_paid_api_is_off_without_explicit_owner_opt_in(self):
+        with patch.dict(os.environ, {"CRICFY_AI_PAID_API_ENABLED": "false"}):
+            self.assertFalse(ai_gateway._enabled())
+            result = ai_gateway.ai_status("Bearer owner-ai-secret")
+            self.assertFalse(result["configured"])
+            self.assertEqual(result["billing_mode"], "zero_cost_manual")
+            self.assertFalse(result["api_calls_enabled"])
+
+        with patch.dict(os.environ, {"CRICFY_AI_PAID_API_ENABLED": "true"}):
+            self.assertTrue(ai_gateway._enabled())
 
     def test_gateway_requires_owner_and_respects_emergency_lock(self):
         with self.assertRaises(HTTPException) as denied:
