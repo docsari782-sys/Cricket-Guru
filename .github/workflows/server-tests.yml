@@ -63,6 +63,75 @@ jobs:
         run: |
           docker build --pull --file server/Dockerfile --tag cricfy-tv-server:ci .
 
+      - name: Run production container smoke and authentication tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          container_name="cricfy-tv-smoke-${GITHUB_RUN_ID}"
+          cleanup() {
+            docker logs "$container_name" || true
+            docker rm --force "$container_name" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          docker run --detach \
+            --name "$container_name" \
+            --publish 127.0.0.1:18080:8080 \
+            --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            --env CRICFY_ADMIN_TOKEN=ci-smoke-owner-token-0123456789abcdef \
+            --env CRICFY_CONFIG_ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \
+            --env CRICFY_DB_PATH=/tmp/cricfy-smoke.sqlite3 \
+            --env CRICFY_BACKUP_DIR=/tmp/cricfy-smoke-backups \
+            --env CRICFY_WORKER_INTERVAL_SECONDS=60 \
+            cricfy-tv-server:ci
+
+          python - <<'PY'
+          import json
+          import time
+          import urllib.error
+          import urllib.request
+
+          base = "http://127.0.0.1:18080"
+          token = "ci-smoke-owner-token-0123456789abcdef"
+          deadline = time.monotonic() + 60
+          health = None
+
+          while time.monotonic() < deadline:
+              try:
+                  with urllib.request.urlopen(base + "/health", timeout=3) as response:
+                      health = json.load(response)
+                  break
+              except Exception:
+                  time.sleep(2)
+
+          if not isinstance(health, dict):
+              raise SystemExit("Container did not become healthy within 60 seconds.")
+          if health.get("service") != "cricfy-tv-automation":
+              raise SystemExit(f"Unexpected health response: {health!r}")
+
+          protected_url = base + "/v1/admin/production-readiness"
+          try:
+              urllib.request.urlopen(protected_url, timeout=5)
+          except urllib.error.HTTPError as error:
+              if error.code != 401:
+                  raise SystemExit(f"Expected unauthenticated 401, got {error.code}.")
+          else:
+              raise SystemExit("Protected admin endpoint accepted a request without credentials.")
+
+          request = urllib.request.Request(
+              protected_url,
+              headers={"Authorization": "Bearer " + token},
+          )
+          with urllib.request.urlopen(request, timeout=10) as response:
+              readiness = json.load(response)
+
+          if not isinstance(readiness.get("checks"), list) or not readiness["checks"]:
+              raise SystemExit("Authenticated production-readiness endpoint returned no checks.")
+
+          print("Container startup, public health, admin 401 protection, and authenticated readiness API passed.")
+          PY
+
       - name: Scan production OS packages and save detailed vulnerability report
         uses: aquasecurity/trivy-action@v0.36.0
         with:
