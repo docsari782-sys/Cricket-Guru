@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
 
 from app import main
 from app.live_scores import normalize_live_score_payload, store_live_scorecard
