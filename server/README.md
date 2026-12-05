@@ -409,9 +409,9 @@ Telegram delivery requires the deployed server to have outbound HTTPS access to 
 
 The bot also supports limited, read-only operational commands through Telegram long polling. Commands are processed by the server worker; no public webhook is required. Set this additional private environment variable:
 
-- `CRICFY_TELEGRAM_ALLOWED_USER_IDS`: comma-separated numeric Telegram user IDs authorized to issue commands, for example `123456789,987654321`. Use individual numeric user IDs, not usernames. An empty or invalid allowlist disables incoming commands.
+- `CRICFY_TELEGRAM_OWNER_USER_ID`: the single numeric Telegram user ID authorized to issue commands. Shared administrator allowlists are not accepted. An empty or invalid value disables incoming commands.
 
-A command is accepted only when both the sender's numeric user ID is allowlisted and the message comes from the exact configured `CRICFY_TELEGRAM_CHAT_ID`. The bot ignores other users and chats. The Admin Panel Telegram status view reports whether commands are enabled and how many IDs are allowlisted; it never returns the IDs.
+A command is accepted only when the sender's numeric user ID exactly matches `CRICFY_TELEGRAM_OWNER_USER_ID` and the message comes from the exact configured `CRICFY_TELEGRAM_CHAT_ID`. The bot ignores every other user and chat. CRICFY TV uses one Owner/Master Admin identity; do not configure additional administrator IDs. The Admin Panel Telegram status view reports whether commands are enabled and how many IDs are allowlisted; it never returns the IDs.
 
 Available commands:
 
@@ -530,6 +530,21 @@ python -m unittest discover -s tests -v
 ```
 
 The workflow has read-only repository permissions, does not require production Admin/Telegram secrets, and cancels older runs for the same Git ref when a newer run starts. A successful workflow verifies the Python server test suite only; it does not deploy the server, run Flutter Analyze, build an APK, or test real IPTV playback.
+
+## Owner-only security and Emergency Lock
+
+CRICFY TV server administration is Owner-only. Set the private server environment variable `CRICFY_OWNER_TOKEN` to a strong random secret and use it as the single Owner Bearer credential. During migration only, if it is absent, the service falls back to the existing `CRICFY_ADMIN_TOKEN`; configure `CRICFY_OWNER_TOKEN` before removing or rotating the legacy token. Never place either credential in the APK, Flutter compile-time defines, GitHub source, Telegram messages, or ChatGPT prompts.
+
+All Main Admin, stream, channel and Telegram Admin API routes use the same Owner authentication and reject privileged operations while Emergency Lock is active. The persistent lock is stored in the server SQLite settings table and survives process restarts. Public viewer endpoints and the basic health endpoint remain available.
+
+Owner-only security endpoints (Bearer Owner token required):
+- `GET /v1/security/status` — inspect Owner-only mode and Emergency Lock state.
+- `POST /v1/security/emergency-lock` — activate the global privileged-operation lock.
+- `POST /v1/security/emergency-unlock` — deactivate the lock. This recovery endpoint checks the Owner credential directly and remains available while the lock is active.
+
+During Emergency Lock, privileged Telegram commands are rejected; only basic status/help commands remain available. Telegram command access is restricted to the one numeric `CRICFY_TELEGRAM_OWNER_USER_ID`, plus the exact configured chat ID. The old multi-user allowlist is not used.
+
+Emergency Lock blocks Admin APIs and Telegram administration; it does not stop public playback, public channel reads, or the server's 12-hour retention worker. It is not a substitute for rotating compromised credentials. Keep the Owner token in the deployment platform's secret store, restrict who can read deployment settings, and rotate it immediately if exposure is suspected.
 
 ## Android release APK code protection
 
