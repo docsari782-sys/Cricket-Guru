@@ -170,7 +170,7 @@ workflows:
           if build_file is None:
               raise SystemExit("Android Gradle build file was not found")
           source = build_file.read_text()
-          if "signingConfigs" not in source:
+          if not re.search(r"signingConfigs\\s*\\{", source):
               android = re.search(r"android\s*\{", source)
               if not android:
                   raise SystemExit("Could not find Android Gradle block")
@@ -237,7 +237,7 @@ workflows:
           if build_file is None:
               raise SystemExit("Android Gradle build file was not found")
           source = build_file.read_text()
-          if "signingConfigs" not in source:
+          if not re.search(r"signingConfigs\\s*\\{", source):
               android = re.search(r"android\s*\{", source)
               if not android:
                   raise SystemExit("Could not find Android Gradle block")
