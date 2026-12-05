@@ -117,6 +117,38 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
         ids_b = [item["source_id"] for item in response_b["sources"]]
         self.assertEqual(ids_b, ["other-match"])
 
+    def test_runtime_events_are_match_scoped_and_visible_in_timeline(self):
+        result = streams.playback_runtime_event(
+            "match-A", "primary",
+            streams.PlaybackRuntimeEventInput(
+                event="source_switch_success", detail_code="backup_promoted", duration_ms=2300,
+            ),
+        )
+        self.assertTrue(result["accepted"])
+        report = streams.playback_runtime_timeline(
+            "match-A", limit=20, authorization="Bearer integration-test-token",
+        )
+        self.assertEqual(report["match_id"], "match-A")
+        self.assertEqual(len(report["events"]), 1)
+        self.assertEqual(report["events"][0]["source_id"], "primary")
+        self.assertEqual(report["events"][0]["event"], "source_switch_success")
+        self.assertEqual(report["events"][0]["duration_ms"], 2300)
+
+    def test_runtime_event_unknown_source_is_rejected(self):
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException) as raised:
+            streams.playback_runtime_event(
+                "match-A", "not-a-source",
+                streams.PlaybackRuntimeEventInput(event="retry_exhausted"),
+            )
+        self.assertEqual(raised.exception.status_code, 404)
+
+    def test_runtime_timeline_requires_admin_authentication(self):
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException) as raised:
+            streams.playback_runtime_timeline("match-A", limit=20, authorization=None)
+        self.assertEqual(raised.exception.status_code, 401)
+
     def test_viewer_feedback_does_not_mutate_admin_source_controls(self):
         before = streams.viewer_streams("match-A")
         streams.playback_feedback(
