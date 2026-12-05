@@ -55,10 +55,12 @@ def send_telegram_message(text: str) -> dict[str, Any]:
         if response.status_code != 200:
             return {"sent": False, "reason": f"telegram_http_{response.status_code}"}
         data = response.json()
-        if data.get("ok") is not True:
+        if not isinstance(data, dict) or data.get("ok") is not True:
             return {"sent": False, "reason": "telegram_api_rejected"}
-        return {"sent": True, "message_id": (data.get("result") or {}).get("message_id")}
-    except (httpx.HTTPError, ValueError):
+        result = data.get("result")
+        message_id = result.get("message_id") if isinstance(result, dict) else None
+        return {"sent": True, "message_id": message_id}
+    except (httpx.HTTPError, ValueError, AttributeError, TypeError):
         return {"sent": False, "reason": "telegram_network_or_response_error"}
 
 
