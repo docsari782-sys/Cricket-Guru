@@ -198,6 +198,11 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> with WidgetsBin
               const SizedBox(height: 10),
               if ((_details['venue'] ?? '').toString().isNotEmpty)
                 _infoTile(Icons.stadium_outlined, 'Venue', _details['venue'].toString()),
+              if ((_details['provider_source'] ?? '').toString().isNotEmpty) ...[
+                const SizedBox(height: 10),
+                _infoTile(Icons.verified_outlined, 'Score data source',
+                  _details['provider_source'].toString()),
+              ],
               if ((_details['summary'] ?? '').toString().isNotEmpty) ...[
                 const SizedBox(height: 10),
                 Container(
