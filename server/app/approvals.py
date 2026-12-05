@@ -227,6 +227,7 @@ def approve_action(action_id: str, body: ActionApproval, authorization: str | No
     require_owner_access(authorization)
     import hashlib
     now = time.time()
+    notification = None
     with _db() as db:
         db.execute("BEGIN IMMEDIATE")
         _prune(db)
@@ -285,6 +286,71 @@ def approve_action(action_id: str, body: ActionApproval, authorization: str | No
             ).rowcount
             if changed_source != 1:
                 raise HTTPException(status_code=409, detail="Source changed; disable was not applied")
+        elif row["action"] == "match_status_set":
+            from datetime import datetime, timezone
+            stamp = datetime.now(timezone.utc).isoformat()
+            finished_at = stamp if row["target_value"] == "finished" else None
+            changed_match = db.execute(
+                "UPDATE matches SET status=?,finished_at=?,status_verified=0,verification_source='',verified_at=NULL,updated_at=? "
+                "WHERE id=? AND status=?",
+                (row["target_value"], finished_at, stamp, row["match_id"], row["expected_state"]),
+            ).rowcount
+            if changed_match != 1:
+                raise HTTPException(status_code=409, detail="Match status changed after proposal; no update applied")
+            match_row = db.execute("SELECT title FROM matches WHERE id=?", (row["match_id"],)).fetchone()
+            notification = ("status", row["match_id"], match_row["title"] if match_row else row["match_id"],
+                            row["expected_state"], row["target_value"], stamp)
+        elif row["action"] == "match_schedule_set":
+            from datetime import datetime, timezone
+            target = datetime.fromisoformat(row["target_value"].replace("Z", "+00:00")).isoformat()
+            stamp = datetime.now(timezone.utc).isoformat()
+            changed_match = db.execute(
+                "UPDATE matches SET scheduled_at=?,updated_at=? WHERE id=? AND COALESCE(scheduled_at,'')=?",
+                (target, stamp, row["match_id"], row["expected_state"]),
+            ).rowcount
+            if changed_match != 1:
+                raise HTTPException(status_code=409, detail="Match schedule changed after proposal; no update applied")
+            match_row = db.execute("SELECT title FROM matches WHERE id=?", (row["match_id"],)).fetchone()
+            notification = ("schedule", row["match_id"], match_row["title"] if match_row else row["match_id"],
+                            row["expected_state"], target)
+        elif row["action"] in {"discovery_accept", "discovery_reject"}:
+            from datetime import datetime, timezone
+            new_status = "accepted" if row["action"] == "discovery_accept" else "rejected"
+            changed_candidate = db.execute(
+                "UPDATE discovered_stream_sources SET status=?,reviewed_at=?,review_note=? "
+                "WHERE discovery_id=? AND status='pending'",
+                (new_status, datetime.now(timezone.utc).isoformat(), row["reason"][:500], row["discovery_id"]),
+            ).rowcount
+            if changed_candidate != 1:
+                raise HTTPException(status_code=409, detail="Discovery candidate changed; review was not applied")
+        elif row["action"] == "discovery_register":
+            from datetime import datetime, timezone
+            candidate = db.execute(
+                "SELECT discovery_id,match_id,label,url,status,registered_source_id "
+                "FROM discovered_stream_sources WHERE discovery_id=?",
+                (row["discovery_id"],),
+            ).fetchone()
+            if candidate is None or candidate["status"] != "accepted":
+                raise HTTPException(status_code=409, detail="Only an accepted discovery candidate can be registered")
+            if candidate["registered_source_id"]:
+                raise HTTPException(status_code=409, detail="Discovery candidate is already registered")
+            match = db.execute("SELECT status FROM matches WHERE id=?", (candidate["match_id"],)).fetchone()
+            if match is None or match["status"] not in {"upcoming", "live"}:
+                raise HTTPException(status_code=409, detail="Exact match is no longer upcoming or live")
+            source_id = "disc_" + candidate["discovery_id"][:32]
+            stamp = datetime.now(timezone.utc).isoformat()
+            db.execute(
+                "INSERT INTO stream_sources(match_id,source_id,label,url,priority,approved,enabled,health,consecutive_failures,updated_at,quality_urls) "
+                "VALUES(?,?,?,?,100,0,1,'pending',0,?,'{}')",
+                (candidate["match_id"], source_id, candidate["label"], candidate["url"], stamp),
+            )
+            changed_candidate = db.execute(
+                "UPDATE discovered_stream_sources SET registered_source_id=?,registered_at=? "
+                "WHERE discovery_id=? AND status='accepted' AND registered_source_id IS NULL",
+                (source_id, stamp, row["discovery_id"]),
+            ).rowcount
+            if changed_candidate != 1:
+                raise HTTPException(status_code=409, detail="Discovery registration raced; no source was registered")
         else:
             setting = {
                 "bot_start": ("bot_enabled", "1"),
@@ -306,6 +372,16 @@ def approve_action(action_id: str, body: ActionApproval, authorization: str | No
             "UPDATE ai_action_approvals SET status='executed',executed_at=?,outcome='success' "
             "WHERE action_id=?", (time.time(), action_id)
         )
+    if notification:
+        try:
+            if notification[0] == "status":
+                from .notifications import publish_match_status_change
+                publish_match_status_change(*notification[1:])
+            else:
+                from .notifications import publish_match_schedule_change
+                publish_match_schedule_change(*notification[1:])
+        except Exception:
+            pass
     return {"ok": True, "action_id": action_id, "action": row["action"], "status": "executed"}
 
 
