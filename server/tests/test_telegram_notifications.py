@@ -337,15 +337,29 @@ class TelegramNotificationTests(unittest.TestCase):
                             "title": "Stream Reliability Alert", "source_id": "stream-1",
                         }), 0, "2026-12-05T10:00:00+00:00", None, "", "2026-12-05T09:00:00+00:00"),
                     )
+                    db.execute(
+                        """INSERT INTO telegram_notification_outbox
+                           (alert_id,payload_json,attempts,next_attempt_at,sent_at,last_error,created_at)
+                           VALUES(?,?,?,?,?,?,?)""",
+                        ("worker-recovery-1", __import__("json").dumps({
+                            "title": "Worker Phase Recovered",
+                            "source_id": "database_backup",
+                            "details": {"message": "Worker phase database_backup recovered"},
+                        }), 0, "2026-12-05T10:00:00+00:00", None, "", "2026-12-05T09:30:00+00:00"),
+                    )
                 result = streams.telegram_notification_outbox_status(
                     limit=20, authorization="Bearer owner"
                 )
                 owner_check.assert_called_once_with("Bearer owner")
-        self.assertEqual(result["total_alerts"], 1)
+        self.assertEqual(result["total_alerts"], 2)
         self.assertEqual(result["alerts_needing_attention"], 1)
-        self.assertEqual(result["alerts"][0]["phase"], "provider_sync")
-        self.assertEqual(result["alerts"][0]["status"], "needs_attention")
-        self.assertEqual(result["alerts"][0]["last_error"], "telegram_http_500")
+        slow_alert = next(item for item in result["alerts"] if item["title"] == "Worker Phase Slow Warning")
+        recovery_alert = next(item for item in result["alerts"] if item["title"] == "Worker Phase Recovered")
+        self.assertEqual(slow_alert["phase"], "provider_sync")
+        self.assertEqual(slow_alert["status"], "needs_attention")
+        self.assertEqual(slow_alert["last_error"], "telegram_http_500")
+        self.assertEqual(recovery_alert["phase"], "database_backup")
+        self.assertEqual(recovery_alert["status"], "pending")
         self.assertNotIn("payload_json", str(result))
         self.assertNotIn("bot_token", str(result).lower())
 
