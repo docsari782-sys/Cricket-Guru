@@ -223,75 +223,6 @@ workflows:
           build_file.write_text(source)
           print("Configured release APK signing from Codemagic-provided keystore.")
           PY
-      - name: Configure Android release signing
-        script: |
-          set -e
-          : "${CM_KEYSTORE_PATH:?Upload the workflow keystore in Codemagic Code signing identities.}"
-          : "${CM_KEYSTORE_PASSWORD:?Codemagic keystore password is missing.}"
-          : "${CM_KEY_ALIAS:?Codemagic key alias is missing.}"
-          : "${CM_KEY_PASSWORD:?Codemagic key password is missing.}"
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
-          build_file = next((p for p in candidates if p.exists()), None)
-          if build_file is None:
-              raise SystemExit("Android Gradle build file was not found")
-          source = build_file.read_text()
-          if not re.search(r"signingConfigs\s*\{", source):
-              android = re.search(r"android\s*\{", source)
-              if not android:
-                  raise SystemExit("Could not find Android Gradle block")
-              if build_file.suffix == ".kts":
-                  signing = '''
-              signingConfigs {
-                  create("release") {
-                      storeFile = file(System.getenv("CM_KEYSTORE_PATH"))
-                      storePassword = System.getenv("CM_KEYSTORE_PASSWORD")
-                      keyAlias = System.getenv("CM_KEY_ALIAS")
-                      keyPassword = System.getenv("CM_KEY_PASSWORD")
-                  }
-              }
-          '''
-              else:
-                  signing = '''
-              signingConfigs {
-                  release {
-                      storeFile file(System.getenv("CM_KEYSTORE_PATH"))
-                      storePassword System.getenv("CM_KEYSTORE_PASSWORD")
-                      keyAlias System.getenv("CM_KEY_ALIAS")
-                      keyPassword System.getenv("CM_KEY_PASSWORD")
-                  }
-              }
-          '''
-              source = source[:android.end()] + signing + source[android.end():]
-
-          build_types = re.search(r"buildTypes\s*\{", source)
-          if not build_types:
-              raise SystemExit("Could not find buildTypes block")
-          tail = source[build_types.end():]
-          release = re.search(r'(?:getByName\("release"\)|release)\s*\{', tail)
-          if not release:
-              raise SystemExit("Could not find release buildType")
-          release_start = build_types.end() + release.end()
-          closing = source.find("}", release_start)
-          if closing < 0:
-              raise SystemExit("Could not find release buildType closing brace")
-          release_body = source[release_start:closing]
-          if "signingConfig" not in release_body:
-              line = ('\n                signingConfig = signingConfigs.getByName("release")'
-                      if build_file.suffix == ".kts"
-                      else '\n                signingConfig signingConfigs.release')
-              source = source[:release_start] + line + source[release_start:]
-          else:
-              source = re.sub(r'signingConfig\s*=\s*signingConfigs.getByName\("debug"\)',
-                              'signingConfig = signingConfigs.getByName("release")', source, count=1)
-              source = re.sub(r'signingConfig\s+signingConfigs\.debug',
-                              'signingConfig signingConfigs.release', source, count=1)
-          build_file.write_text(source)
-          print("Configured release APK signing from Codemagic-provided keystore.")
-          PY
       - name: Analyze Flutter project
         script: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Build obfuscated release APK
@@ -416,6 +347,144 @@ workflows:
                       changed.append(str(gradle_file))
           if not changed:
               raise SystemExit("Could not update better_player_enhanced compile SDK")
+          PY
+      - name: Configure Android release signing
+        script: |
+          set -e
+          : "${CM_KEYSTORE_PATH:?Upload the workflow keystore in Codemagic Code signing identities.}"
+          : "${CM_KEYSTORE_PASSWORD:?Codemagic keystore password is missing.}"
+          : "${CM_KEY_ALIAS:?Codemagic key alias is missing.}"
+          : "${CM_KEY_PASSWORD:?Codemagic key password is missing.}"
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          def matching_brace(text, opening):
+              depth = 0
+              quote = None
+              escaped = False
+              line_comment = False
+              block_comment = False
+              i = opening
+              while i < len(text):
+                  ch = text[i]
+                  nxt = text[i + 1] if i + 1 < len(text) else ""
+                  if line_comment:
+                      if ch == "\\n":
+                          line_comment = False
+                  elif block_comment:
+                      if ch == "*" and nxt == "/":
+                          block_comment = False
+                          i += 1
+                  elif quote:
+                      if escaped:
+                          escaped = False
+                      elif ch == "\\\\":
+                          escaped = True
+                      elif ch == quote:
+                          quote = None
+                  elif ch == "/" and nxt == "/":
+                      line_comment = True
+                      i += 1
+                  elif ch == "/" and nxt == "*":
+                      block_comment = True
+                      i += 1
+                  elif ch in ("\\\"", "'"):
+                      quote = ch
+                  elif ch == "{":
+                      depth += 1
+                  elif ch == "}":
+                      depth -= 1
+                      if depth == 0:
+                          return i
+                  i += 1
+              raise SystemExit("Unbalanced Gradle braces")
+
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          build_file = next((p for p in candidates if p.exists()), None)
+          if build_file is None:
+              raise SystemExit("Android Gradle build file was not generated")
+          is_kts = build_file.suffix == ".kts"
+          source = build_file.read_text()
+
+          signing_match = re.search(r"signingConfigs\\s*\\{", source)
+          if signing_match:
+              signing_open = signing_match.end() - 1
+              signing_close = matching_brace(source, signing_open)
+              signing_body = source[signing_open + 1:signing_close]
+              has_release = re.search(r'(?:create\\s*\\(\\s*["\\']release["\\']\\s*\\)|release)\\s*\\{', signing_body)
+              if not has_release:
+                  release_config = (
+                      '''
+                  create("release") {
+                      storeFile = file(System.getenv("CM_KEYSTORE_PATH"))
+                      storePassword = System.getenv("CM_KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("CM_KEY_ALIAS")
+                      keyPassword = System.getenv("CM_KEY_PASSWORD")
+                  }
+              '''
+                      if is_kts else
+                      '''
+                  release {
+                      storeFile file(System.getenv("CM_KEYSTORE_PATH"))
+                      storePassword System.getenv("CM_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("CM_KEY_ALIAS")
+                      keyPassword System.getenv("CM_KEY_PASSWORD")
+                  }
+              '''
+                  )
+                  source = source[:signing_close] + release_config + source[signing_close:]
+          else:
+              android_match = re.search(r"android\\s*\\{", source)
+              if not android_match:
+                  raise SystemExit("Could not find Android Gradle block")
+              android_open = android_match.end() - 1
+              release_config = (
+                  '''
+              signingConfigs {
+                  create("release") {
+                      storeFile = file(System.getenv("CM_KEYSTORE_PATH"))
+                      storePassword = System.getenv("CM_KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("CM_KEY_ALIAS")
+                      keyPassword = System.getenv("CM_KEY_PASSWORD")
+                  }
+              }
+          '''
+                  if is_kts else
+                  '''
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv("CM_KEYSTORE_PATH"))
+                      storePassword System.getenv("CM_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("CM_KEY_ALIAS")
+                      keyPassword System.getenv("CM_KEY_PASSWORD")
+                  }
+              }
+          '''
+              )
+              source = source[:android_open + 1] + release_config + source[android_open + 1:]
+
+          build_types_match = re.search(r"buildTypes\\s*\\{", source)
+          if not build_types_match:
+              raise SystemExit("Could not find buildTypes block")
+          build_types_open = build_types_match.end() - 1
+          build_types_close = matching_brace(source, build_types_open)
+          build_types_body = source[build_types_open + 1:build_types_close]
+          release_match = re.search(r'(?:getByName\\s*\\(\\s*["\\']release["\\']\\s*\\)|release)\\s*\\{', build_types_body)
+          if not release_match:
+              raise SystemExit("Could not find release buildType")
+          release_open = build_types_open + 1 + release_match.end() - 1
+          release_close = matching_brace(source, release_open)
+          release_body = source[release_open + 1:release_close]
+          release_body = re.sub(r"(?m)^\\s*signingConfig\\s*(?:=\\s*)?(?:signingConfigs\\.debug|signingConfigs\\.release|signingConfigs\\.getByName\\s*\\(\\s*['\\\"](?:debug|release)['\\\"]\\s*\\))\\s*;?\\s*\\n?", "", release_body)
+          signing_line = (
+              '\\n                signingConfig = signingConfigs.getByName("release")\\n'
+              if is_kts else
+              '\\n                signingConfig signingConfigs.release\\n'
+          )
+          source = source[:release_open + 1] + signing_line + release_body + source[release_close:]
+          build_file.write_text(source)
+          print("Configured dedicated release signing from the workflow keystore.")
           PY
       - name: Analyze Flutter project
         script: flutter analyze --no-fatal-infos --no-fatal-warnings
