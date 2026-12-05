@@ -100,10 +100,22 @@ class StreamSourceService {
   }
 
   static Future<void> endActiveViewerSession() async {
+    final sessionId = _activeViewerSessionId;
+    if (sessionId == null) return;
+    _activeViewerSessionId = null;
+    final uri = _endpoint('/v1/analytics/sessions/end');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
     try {
-      await _viewerSessionRequest('/v1/analytics/sessions/end');
+      final request = await client.postUrl(uri).timeout(const Duration(seconds: 4));
+      request.headers.contentType = ContentType.json;
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      request.write(jsonEncode({'session_id': sessionId}));
+      final response = await request.close().timeout(const Duration(seconds: 5));
+      await response.drain<void>();
+    } catch (_) {
+      // The 90-second server expiry remains the fallback if the app is terminated.
     } finally {
-      _activeViewerSessionId = null;
+      client.close(force: true);
     }
   }
 
