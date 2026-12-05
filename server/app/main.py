@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from .verifier import verify_with_provider
 from .streams import router as streams_router, check_live_sources, check_stream_reliability_alerts
 from .channels import router as channels_router, check_channel_sources
-from .telegram import router as telegram_router
+from .telegram import router as telegram_router, telegram_status
 
 APP_STARTED = time.time()
 DB_PATH = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
@@ -354,6 +354,7 @@ def bot_status():
         "last_cycle_duration_ms": WORKER_STATE["last_cycle_duration_ms"],
         "seconds_since_last_cycle": seconds_since_last_cycle,
         "last_error": WORKER_STATE["last_error"],
+        "telegram": telegram_status(),
         "matches": match_count,
         "finished_waiting_for_verification": pending,
         "recent_events": [dict(row) for row in recent_events],
