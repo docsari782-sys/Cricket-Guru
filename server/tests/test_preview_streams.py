@@ -108,6 +108,24 @@ class PreviewStreamTests(unittest.TestCase):
         self.assertFalse(result["preview_available"])
         self.assertEqual(result["sources"], [])
 
+    def test_probe_groups_duplicate_urls_per_match_but_keeps_source_ids(self):
+        rows = [
+            {"match_id": "preview-1", "source_id": "one", "url": "https://same.example/feed.m3u8"},
+            {"match_id": "preview-1", "source_id": "two", "url": "https://same.example/feed.m3u8"},
+            {"match_id": "live-1", "source_id": "three", "url": "https://same.example/feed.m3u8"},
+            {"match_id": "preview-1", "source_id": "four", "url": "https://other.example/feed.m3u8"},
+        ]
+        groups = streams.group_probe_rows_by_match_url(rows)
+        self.assertEqual(len(groups), 3)
+        same_match_duplicate = next(
+            group for group in groups if group[0]["match_id"] == "preview-1"
+            and group[0]["url"] == "https://same.example/feed.m3u8"
+        )
+        self.assertEqual(
+            {item["source_id"] for item in same_match_duplicate},
+            {"one", "two"},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
