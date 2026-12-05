@@ -150,6 +150,22 @@ def ensure_feedback_schema(db):
         CREATE INDEX IF NOT EXISTS idx_stream_reliability_alerts_status
         ON stream_reliability_alerts(status, updated_at DESC)
     """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS telegram_notification_outbox (
+          outbox_id INTEGER PRIMARY KEY AUTOINCREMENT,
+          alert_id TEXT NOT NULL UNIQUE,
+          payload_json TEXT NOT NULL,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          next_attempt_at TEXT NOT NULL,
+          sent_at TEXT,
+          last_error TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        )
+    """)
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_telegram_outbox_pending
+        ON telegram_notification_outbox(sent_at, next_attempt_at)
+    """)
 
 
 def admin(authorization):
@@ -402,6 +418,7 @@ def check_stream_reliability_alerts() -> dict:
                     (dedupe_key,),
                 ).fetchone()
                 should_notify = previous is None or previous["status"] == "resolved"
+                alert_id = uuid.uuid4().hex
                 db.execute("""
                     INSERT INTO stream_reliability_alerts
                       (alert_id,dedupe_key,match_id,source_id,alert_type,severity,title,
@@ -417,7 +434,7 @@ def check_stream_reliability_alerts() -> dict:
                                             THEN NULL ELSE stream_reliability_alerts.acknowledged_at END,
                       resolved_at=NULL,updated_at=excluded.updated_at
                 """, (
-                    uuid.uuid4().hex, dedupe_key, match_id, source_id, alert_type,
+                    alert_id, dedupe_key, match_id, source_id, alert_type,
                     severity, title, json.dumps({"message": details, "feedback_samples": samples,
                     "feedback_failures": failures, "buffering_events": buffering,
                     "switch_attempts": switch_started, "switch_failures": switch_failed,
@@ -425,7 +442,7 @@ def check_stream_reliability_alerts() -> dict:
                     json.dumps(recommendations, ensure_ascii=False), stamp, stamp,
                 ))
                 if should_notify:
-                    telegram_notifications.append({
+                    alert_payload = {
                         "severity": severity,
                         "title": title,
                         "match_id": match_id,
@@ -433,7 +450,12 @@ def check_stream_reliability_alerts() -> dict:
                         "alert_type": alert_type,
                         "details": {"message": details},
                         "recommendations": recommendations,
-                    })
+                    }
+                    db.execute("""
+                        INSERT OR IGNORE INTO telegram_notification_outbox
+                          (alert_id,payload_json,attempts,next_attempt_at,created_at)
+                        VALUES(?,?,0,?,?)
+                    """, (alert_id, json.dumps(alert_payload, ensure_ascii=False), stamp, stamp))
                 created_or_updated += 1
 
             existing = db.execute("""
@@ -462,18 +484,55 @@ def check_stream_reliability_alerts() -> dict:
                   AND s.enabled=1 AND m.status='live'
               )
         """, (stamp, stamp))
-    telegram_sent = 0
-    telegram_failures = 0
-    for alert in telegram_notifications:
-        result = send_telegram_message(build_reliability_alert_message(alert))
-        if result.get("sent"):
-            telegram_sent += 1
-        elif result.get("reason") != "telegram_not_configured" and result.get("reason") != "telegram_disabled":
-            telegram_failures += 1
+    telegram_result = dispatch_pending_telegram_notifications()
     return {"checked_sources": len(sources), "alerts_created_or_updated": created_or_updated,
-            "alerts_resolved": resolved, "telegram_notifications_queued": len(telegram_notifications),
-            "telegram_notifications_sent": telegram_sent, "telegram_send_failures": telegram_failures,
-            "checked_at": stamp}
+            "alerts_resolved": resolved, **telegram_result, "checked_at": stamp}
+
+
+def dispatch_pending_telegram_notifications(limit: int = 20) -> dict:
+    """Deliver queued alert messages with bounded exponential retry."""
+    stamp = now()
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        pending = db.execute("""
+            SELECT outbox_id,alert_id,payload_json,attempts
+            FROM telegram_notification_outbox
+            WHERE sent_at IS NULL AND next_attempt_at<=?
+            ORDER BY outbox_id LIMIT ?
+        """, (stamp, min(max(limit, 1), 100))).fetchall()
+    sent = 0
+    failed = 0
+    for row in pending:
+        try:
+            payload = json.loads(row["payload_json"])
+            result = send_telegram_message(build_reliability_alert_message(payload))
+        except (ValueError, TypeError):
+            result = {"sent": False, "reason": "invalid_queued_payload"}
+        if result.get("sent"):
+            with db_connect() as db:
+                db.execute("""
+                    UPDATE telegram_notification_outbox
+                    SET sent_at=?,last_error=''
+                    WHERE outbox_id=? AND sent_at IS NULL
+                """, (now(), row["outbox_id"]))
+            sent += 1
+            continue
+        reason = str(result.get("reason", "telegram_send_failed"))[:120]
+        attempts = int(row["attempts"] or 0) + 1
+        delay = min(3600, 60 * (2 ** min(attempts - 1, 6)))
+        next_attempt = (datetime.now(timezone.utc) + timedelta(seconds=delay)).isoformat()
+        with db_connect() as db:
+            db.execute("""
+                UPDATE telegram_notification_outbox
+                SET attempts=?,next_attempt_at=?,last_error=?
+                WHERE outbox_id=? AND sent_at IS NULL
+            """, (attempts, next_attempt, reason, row["outbox_id"]))
+        failed += 1
+    return {
+        "telegram_notifications_pending": len(pending) - sent,
+        "telegram_notifications_sent": sent,
+        "telegram_send_failures": failed,
+    }
 
 
 @router.post("/v1/streams/reliability-alerts/check")
