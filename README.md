@@ -56,3 +56,5 @@ Built with Flutter.
 - On app resume, the Player immediately re-checks trusted status for a Preview session or refreshes approved healthy live sources for a Live match, rather than waiting for the next periodic check or a playback failure. Existing foreground watchdog, buffering recovery, channel health refresh, and 30-second retry behavior remain in place.
 
 - The Player now listens for Wi-Fi/mobile-data connectivity transitions with a short debounce. When a usable connection returns, it refreshes the existing approved Preview or Live/Channel source list; it does not interrupt a healthy active stream. If all sources had failed, it invokes the existing retry flow. The listener and pending debounce are disposed with the Player screen. This is client-side recovery assistance, not a guarantee of network or stream availability.
+
+- Playback Watchdog also detects a decoder that silently stops after playback has started, even when no buffering/error event arrives. It waits 12 seconds before recovery and ignores deliberate user pauses; the existing 18-second stalled-position, buffering timeout, quality fallback, and source failover remain in place.
