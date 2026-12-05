@@ -23,7 +23,7 @@ workflows:
           import re
 
           application_id = os.environ["CRICFY_USER_APPLICATION_ID"].strip()
-          if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+", application_id):
+          if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", application_id):
               raise SystemExit("CRICFY_USER_APPLICATION_ID is not a valid Android application ID")
           if application_id == "com.cricfy.tv.admin":
               raise SystemExit("Viewer and Admin application IDs must be different")
@@ -33,10 +33,10 @@ workflows:
           if build_file is None:
               raise SystemExit("Android app Gradle build file was not generated")
           if build_file.suffix == ".kts":
-              pattern = r'applicationId\\s*=\\s*"[^"]+"'
+              pattern = r'applicationId\s*=\s*"[^"]+"'
               replacement = 'applicationId = "' + application_id + '"'
           else:
-              pattern = r'applicationId\\s+"[^"]+"'
+              pattern = r'applicationId\s+"[^"]+"'
               replacement = 'applicationId "' + application_id + '"'
           updated, count = re.subn(pattern, lambda _: replacement, build_file.read_text(), count=1)
           if count != 1:
