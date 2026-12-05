@@ -1514,6 +1514,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     String? backupHealthError;
     String? readinessError;
     final Map<String, Map<String, dynamic>> drillResults = {};
+    final Map<String, Map<String, dynamic>> localVerifyResults = {};
     final Map<String, List<Map<String, dynamic>>> backupAlertHistory = {};
     bool loading = true;
     bool busy = false;
@@ -1657,6 +1658,26 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               setDialogState(() => backupAlertHistory[id] = history);
             } catch (e) {
               setDialogState(() => backupAlertsError = e.toString());
+            }
+          }
+          Future<void> verifyLocal(String id) async {
+            setDialogState(() => busy = true);
+            try {
+              final result = await StreamSourceService.verifyLocalDatabaseBackup(
+                adminToken: _streamAdminToken, backupId: id,
+              );
+              setDialogState(() => localVerifyResults[id] = result);
+              if (mounted) _showSnackBar(
+                result['status'] == 'verified'
+                    ? 'Local backup verified: $id'
+                    : 'Local backup verification failed: $id',
+                result['status'] == 'verified' ? Colors.greenAccent : Colors.redAccent);
+            } catch (e) {
+              setDialogState(() => localVerifyResults[id] = {
+                'status': 'failed', 'detail': e.toString(),
+              });
+            } finally {
+              setDialogState(() => busy = false);
             }
           }
           Future<void> verifyOffsite(String id) async {
@@ -1958,11 +1979,26 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                             dense: true,
                             contentPadding: EdgeInsets.zero,
                             title: Text(id, style: const TextStyle(color: Colors.white, fontSize: 10)),
-                            subtitle: Text('$size bytes',
-                              style: const TextStyle(color: Colors.white54, fontSize: 10)),
-                            trailing: TextButton(
-                              onPressed: busy || id.isEmpty ? null : () => restore(id),
-                              child: const Text('Restore'),
+                            subtitle: Text(
+                              '$size bytes'
+                              '${localVerifyResults[id] == null ? '' : ' • ${localVerifyResults[id]!['status'] ?? 'failed'}'}',
+                              style: TextStyle(
+                                color: localVerifyResults[id]?['status'] == 'verified'
+                                    ? Colors.greenAccent : Colors.white54,
+                                fontSize: 10)),
+
+                            trailing: Wrap(
+                              spacing: 2,
+                              children: [
+                                TextButton(
+                                  onPressed: busy || id.isEmpty ? null : () => verifyLocal(id),
+                                  child: const Text('Verify'),
+                                ),
+                                TextButton(
+                                  onPressed: busy || id.isEmpty ? null : () => restore(id),
+                                  child: const Text('Restore'),
+                                ),
+                              ],
                             ),
                           );
                         },
