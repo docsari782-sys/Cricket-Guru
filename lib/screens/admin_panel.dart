@@ -1508,6 +1508,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     List<Map<String, dynamic>> backups = [];
     List<Map<String, dynamic>> offsiteBackups = [];
     Map<String, dynamic> readiness = {};
+    Map<String, dynamic> backupHealth = {};
+    String? backupHealthError;
     String? readinessError;
     final Map<String, Map<String, dynamic>> drillResults = {};
     bool loading = true;
@@ -1535,6 +1537,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         );
       } catch (e) {
         readinessError = e.toString();
+      }
+      try {
+        backupHealth = await StreamSourceService.fetchDatabaseBackupHealth(
+          adminToken: _streamAdminToken,
+        );
+      } catch (e) {
+        backupHealthError = e.toString();
       }
     }
     await initialLoad();
@@ -1573,6 +1582,17 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               setDialogState(() { readiness = result; readinessError = null; });
             } catch (e) {
               setDialogState(() => readinessError = e.toString());
+            }
+            try {
+              final result = await StreamSourceService.fetchDatabaseBackupHealth(
+                adminToken: _streamAdminToken,
+              );
+              setDialogState(() {
+                backupHealth = result;
+                backupHealthError = null;
+              });
+            } catch (e) {
+              setDialogState(() => backupHealthError = e.toString());
             }
             setDialogState(() => loading = false);
           }
@@ -1715,6 +1735,28 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         healthLine('Latest cloud backup',
                           cloudLatest == null ? 'Not available'
                             : (cloudLatest['modified_at'] ?? 'Timestamp unavailable').toString()),
+                        healthLine('Daily schedule',
+                          backupHealth['schedule'] == 'daily_utc' ? 'Every day (UTC)' : 'Unknown'),
+                        healthLine('Next backup due (UTC)',
+                          (backupHealth['next_backup_due_at'] ?? 'Unavailable').toString(),
+                          color: backupHealth['backup_completed_today'] == true
+                            ? Colors.greenAccent : Colors.orangeAccent),
+                        healthLine('Automatic backup today',
+                          backupHealth['backup_completed_today'] == true ? 'Completed' : 'Due / waiting for worker',
+                          color: backupHealth['backup_completed_today'] == true
+                            ? Colors.greenAccent : Colors.orangeAccent),
+                        healthLine('Last successful automatic backup',
+                          (backupHealth['last_successful_backup'] is Map
+                            ? (backupHealth['last_successful_backup'] as Map)['created_at'] ??
+                              (backupHealth['last_successful_backup'] as Map)['details'] ??
+                              'Recorded'
+                            : 'No success event recorded').toString()),
+                        healthLine('Last backup failure',
+                          (backupHealth['last_backup_failure'] is Map
+                            ? (backupHealth['last_backup_failure'] as Map)['event'] ?? 'Failure recorded'
+                            : 'No recent failure recorded').toString(),
+                          color: backupHealth['last_backup_failure'] is Map
+                            ? Colors.orangeAccent : Colors.greenAccent),
                         healthLine('Cloud integrity drill',
                           latestDrillPassed ? 'Latest cloud backup verified'
                             : 'Not verified in this session',
@@ -1725,6 +1767,29 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         healthLine('Retention policy',
                           retentionReady ? 'Ready' : 'Needs attention',
                           color: retentionReady ? Colors.greenAccent : Colors.orangeAccent),
+                        if (backupHealthError != null)
+                          Text('Backup schedule/history unavailable: $backupHealthError',
+                            style: const TextStyle(color: Colors.orangeAccent, fontSize: 10)),
+                        if (backupHealth['recent_backup_events'] is List &&
+                            (backupHealth['recent_backup_events'] as List).isNotEmpty) ...[
+                          const Divider(color: Colors.white12, height: 16),
+                          const Text('RECENT BACKUP EVENTS',
+                            style: TextStyle(color: Colors.white,
+                              fontWeight: FontWeight.bold, fontSize: 10)),
+                          ...((backupHealth['recent_backup_events'] as List)
+                            .whereType<Map>().take(5).map((event) => Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                '${event['created_at'] ?? ''} · ${event['event'] ?? ''} · ${event['level'] ?? ''}',
+                                style: TextStyle(
+                                  color: event['level'] == 'ERROR' ||
+                                      event['level'] == 'WARNING'
+                                    ? Colors.orangeAccent : Colors.white60,
+                                  fontSize: 10,
+                                ),
+                              ),
+                            ))),
+                        ],
                         if (readinessError != null)
                           Text('Readiness check unavailable: $readinessError',
                             style: const TextStyle(color: Colors.orangeAccent, fontSize: 10)),
