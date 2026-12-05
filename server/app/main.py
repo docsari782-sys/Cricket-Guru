@@ -66,6 +66,7 @@ ADMIN_TOKEN = os.getenv("CRICFY_ADMIN_TOKEN", "")
 WORKER_INTERVAL = max(15, int(os.getenv("CRICFY_WORKER_INTERVAL_SECONDS", "60")))
 WORKER_PHASE_SLOW_SECONDS = max(30, min(int(os.getenv("CRICFY_WORKER_PHASE_SLOW_SECONDS", "600")), 3600))
 VERIFY_MAX_AGE_SECONDS = 6 * 60 * 60
+MAX_OFFSITE_BACKUP_BYTES = 512 * 1024 * 1024
 VERIFIER_CHECK_INTERVAL_SECONDS = max(60, int(os.getenv("CRICFY_VERIFIER_CHECK_INTERVAL_SECONDS", "300")))
 logger = logging.getLogger("cricfy.bot")
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -174,8 +175,18 @@ def upload_encrypted_offsite_backup(path: Path) -> dict:
     if settings is None:
         return {"status": "not_configured", "detail": detail}
     from cryptography.fernet import Fernet
-    plaintext = path.read_bytes()
+    metadata = path.stat(follow_symlinks=False)
+    if not stat_module.S_ISREG(metadata.st_mode):
+        raise ValueError("Off-site backup source must be a regular file")
+    if metadata.st_size <= 0 or metadata.st_size > MAX_OFFSITE_BACKUP_BYTES:
+        raise ValueError("Off-site backup size is outside the permitted limit")
+    with path.open("rb") as source:
+        plaintext = source.read(MAX_OFFSITE_BACKUP_BYTES + 1)
+    if len(plaintext) != metadata.st_size or len(plaintext) > MAX_OFFSITE_BACKUP_BYTES:
+        raise OSError("Local backup changed while preparing off-site upload")
     encrypted = Fernet(settings["encryption_key"].encode("ascii")).encrypt(plaintext)
+    if len(encrypted) > MAX_OFFSITE_BACKUP_BYTES:
+        raise ValueError("Encrypted off-site backup exceeds the permitted storage limit")
     ciphertext_sha256 = hashlib.sha256(encrypted).hexdigest()
     plaintext_sha256 = hashlib.sha256(plaintext).hexdigest()
     object_key = "cricfy-encrypted-backups/" + path.name + ".fernet"
@@ -326,11 +337,11 @@ def verify_encrypted_offsite_backup(backup_id: str) -> dict:
     client = _offsite_s3_client(settings)
     head = client.head_object(Bucket=settings["bucket"], Key=object_key)
     encrypted_size = int(head.get("ContentLength", 0))
-    if encrypted_size <= 0 or encrypted_size > 512 * 1024 * 1024:
+    if encrypted_size <= 0 or encrypted_size > MAX_OFFSITE_BACKUP_BYTES:
         raise ValueError("Off-site backup size is outside the permitted limit")
     response = client.get_object(Bucket=settings["bucket"], Key=object_key)
-    encrypted = response["Body"].read(512 * 1024 * 1024 + 1)
-    if len(encrypted) != encrypted_size or len(encrypted) > 512 * 1024 * 1024:
+    encrypted = response["Body"].read(MAX_OFFSITE_BACKUP_BYTES + 1)
+    if len(encrypted) != encrypted_size or len(encrypted) > MAX_OFFSITE_BACKUP_BYTES:
         raise sqlite3.DatabaseError("Off-site backup download size verification failed")
     metadata = head.get("Metadata", {})
     ciphertext_sha = hashlib.sha256(encrypted).hexdigest()
@@ -432,11 +443,11 @@ def restore_encrypted_offsite_backup(backup_id: str) -> dict:
     client = _offsite_s3_client(settings)
     metadata = client.head_object(Bucket=settings["bucket"], Key=object_key)
     encrypted_size = int(metadata.get("ContentLength", 0))
-    if encrypted_size <= 0 or encrypted_size > 512 * 1024 * 1024:
+    if encrypted_size <= 0 or encrypted_size > MAX_OFFSITE_BACKUP_BYTES:
         raise ValueError("Off-site backup size is outside the permitted limit")
     response = client.get_object(Bucket=settings["bucket"], Key=object_key)
-    encrypted = response["Body"].read(512 * 1024 * 1024 + 1)
-    if len(encrypted) != encrypted_size or len(encrypted) > 512 * 1024 * 1024:
+    encrypted = response["Body"].read(MAX_OFFSITE_BACKUP_BYTES + 1)
+    if len(encrypted) != encrypted_size or len(encrypted) > MAX_OFFSITE_BACKUP_BYTES:
         raise sqlite3.DatabaseError("Off-site backup download size verification failed")
     remote_metadata = metadata.get("Metadata", {})
     if (remote_metadata.get("encryption") != "fernet"
