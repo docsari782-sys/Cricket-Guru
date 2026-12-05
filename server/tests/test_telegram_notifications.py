@@ -347,19 +347,33 @@ class TelegramNotificationTests(unittest.TestCase):
                             "details": {"message": "Worker phase database_backup recovered"},
                         }), 0, "2026-12-05T10:00:00+00:00", None, "", "2026-12-05T09:30:00+00:00"),
                     )
+                    db.execute(
+                        """INSERT INTO telegram_notification_outbox
+                           (alert_id,payload_json,attempts,next_attempt_at,sent_at,last_error,created_at)
+                           VALUES(?,?,?,?,?,?,?)""",
+                        ("worker-failure-1", __import__("json").dumps({
+                            "title": "Worker Phase Failed",
+                            "source_id": "live_score_sync",
+                            "details": {"message": "Worker phase live_score_sync failed with TimeoutError"},
+                        }), 2, "2026-12-05T10:00:00+00:00", None, "telegram_http_503", "2026-12-05T09:45:00+00:00"),
+                    )
                 result = streams.telegram_notification_outbox_status(
                     limit=20, authorization="Bearer owner"
                 )
                 owner_check.assert_called_once_with("Bearer owner")
-        self.assertEqual(result["total_alerts"], 2)
+        self.assertEqual(result["total_alerts"], 3)
         self.assertEqual(result["alerts_needing_attention"], 1)
         slow_alert = next(item for item in result["alerts"] if item["title"] == "Worker Phase Slow Warning")
         recovery_alert = next(item for item in result["alerts"] if item["title"] == "Worker Phase Recovered")
+        failure_alert = next(item for item in result["alerts"] if item["title"] == "Worker Phase Failed")
         self.assertEqual(slow_alert["phase"], "provider_sync")
         self.assertEqual(slow_alert["status"], "needs_attention")
         self.assertEqual(slow_alert["last_error"], "telegram_http_500")
         self.assertEqual(recovery_alert["phase"], "database_backup")
         self.assertEqual(recovery_alert["status"], "pending")
+        self.assertEqual(failure_alert["phase"], "live_score_sync")
+        self.assertEqual(failure_alert["status"], "pending")
+        self.assertEqual(failure_alert["last_error"], "telegram_http_503")
         self.assertNotIn("payload_json", str(result))
         self.assertNotIn("bot_token", str(result).lower())
 
