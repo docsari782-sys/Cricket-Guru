@@ -30,3 +30,13 @@ Built with Flutter.
 - AI never receives tools or direct privileged execution access. Unsupported or ambiguous requests (including live publication, match status changes, schedule edits, discovery and registration) are rejected without creating an approval.
 - Every supported proposal remains pending for explicit Owner confirmation. Telegram approval/cancellation commands are `/ai_action_approve ACTION_ID|CODE` and `/ai_action_cancel ACTION_ID`; the existing approval service revalidates exact-match source health before approving/enabling a source or changing its priority.
 - The one-time confirmation expires after five minutes. Proposals are audit logged by the existing approval store. AI prompt/response text and provider credentials are not persisted by this proposal flow.
+
+
+## Trusted automatic match status engine
+
+- The existing background live-score worker also runs the separate trusted match-status poller. It is opt-in: set `CRICFY_MATCH_STATUS_PROVIDER_ENABLED=1` in the server environment after confirming that the configured HTTPS provider supports the `operation=match_status` request contract.
+- The poller reuses the encrypted Owner-configured live-score provider endpoint/token. It queries exact upcoming/live match IDs, with an 8-second timeout, redirects and environment proxies disabled, and a 64 KB response cap.
+- Provider response contract: JSON fields `match_id`, `status`, and non-empty `source`; for a finished status, `finished_at` is mandatory ISO-8601 with an explicit timezone. The provider must return the exact requested match ID.
+- Only upcoming-to-live and live-to-finished transitions are accepted. Unknown/postponed/abandoned values, wrong IDs, missing/naive finish timestamps, provider failures, and unsupported transitions do not change status. A database compare-and-set prevents overwriting a concurrent Owner edit.
+- Finished time is stored from the provider timestamp normalized to UTC; the server never invents it. Existing match-status notifications are published only after a successful database transition.
+- This is code-level integration only. It remains inactive until the environment flag is enabled and the provider is configured to implement this contract. Provider compatibility, deployment, and live operation have not been verified by this repository change.
