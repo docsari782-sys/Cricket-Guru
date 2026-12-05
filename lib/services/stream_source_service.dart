@@ -290,6 +290,25 @@ class StreamSourceService {
     return result;
   }
 
+  static Future<Map<String, dynamic>> sendPushNotification({
+    required String adminToken,
+    required String title,
+    required String body,
+  }) async {
+    if (title.trim().isEmpty || title.trim().length > 120) {
+      throw ArgumentError.value(title, 'title', 'Title must be 1–120 characters.');
+    }
+    if (body.trim().isEmpty || body.trim().length > 500) {
+      throw ArgumentError.value(body, 'body', 'Message must be 1–500 characters.');
+    }
+    return _priorityProposalRequest(
+      _endpoint('/v1/notifications/send'),
+      adminToken,
+      method: 'POST',
+      body: {'title': title.trim(), 'body': body.trim()},
+    );
+  }
+
   static Future<Map<String, dynamic>> fetchBotStatus({
     required String adminToken,
   }) async {
