@@ -727,3 +727,22 @@ initial adapter is for public feeds and does not yet implement private API
 credential profiles. The worker only performs discovery when the Bot is enabled
 and Maintenance Mode is off. A deployed always-on server and real configured
 feed URLs are required before discovery runs in production.
+
+
+### Owner-managed discovery feed controls
+
+The Admin Panel now has a Global Sports Feed Manager backed by these Owner-only
+server endpoints:
+
+- `GET /v1/discovery/feeds/admin`: list up to 10 configured feeds.
+- `POST /v1/discovery/feeds/admin`: add a public M3U/M3U8 or JSON feed.
+- `PATCH /v1/discovery/feeds/admin/{feed_id}`: pause/resume or update feed metadata.
+- `DELETE /v1/discovery/feeds/admin/{feed_id}`: remove a feed.
+
+Feed definitions are stored in the persistent server database and survive the
+12-hour operational-data cleanup. The Flutter screen keeps the Owner token in
+memory only. Feed URLs containing common secret query parameters (API keys,
+tokens, passwords, signatures) are rejected. This first UI supports public
+feeds only; authenticated private-provider API credential profiles and
+provider-specific response adapters are not yet implemented. Do not paste
+private API keys into a feed URL.
