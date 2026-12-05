@@ -9,6 +9,7 @@ WORKDIR /app
 COPY server/requirements.txt ./requirements.txt
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
+    && apt-get purge -y --no-install-recommends python3-setuptools \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip install --upgrade pip setuptools wheel jaraco.context \
     && pip install -r requirements.txt \
