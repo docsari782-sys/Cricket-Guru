@@ -116,6 +116,65 @@ class StreamSourceService {
     }
   }
 
+  static Future<void> reportRuntimeEvent({
+    required String matchId,
+    required String sourceId,
+    required String event,
+    String detailCode = '',
+    int? durationMs,
+  }) async {
+    if (_baseUrl.isEmpty || sourceId.isEmpty) return;
+    final uri = _endpoint(
+      '/v1/matches/${Uri.encodeComponent(matchId)}/streams/${Uri.encodeComponent(sourceId)}/runtime-event',
+    );
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+    try {
+      final request = await client.postUrl(uri).timeout(const Duration(seconds: 4));
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode({
+        'event': event,
+        'detail_code': detailCode,
+        if (durationMs != null) 'duration_ms': durationMs.clamp(0, 600000),
+      }));
+      final response = await request.close().timeout(const Duration(seconds: 5));
+      await response.drain<void>();
+    } catch (_) {
+      // Runtime telemetry is best-effort and must never interrupt playback.
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<Map<String, dynamic>> fetchRuntimeTimeline({
+    required String matchId,
+    required String adminToken,
+    int limit = 100,
+  }) async {
+    final uri = _endpoint(
+      '/v1/matches/${Uri.encodeComponent(matchId)}/streams/runtime-timeline?limit=$limit',
+    );
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+    try {
+      final request = await client.getUrl(uri).timeout(const Duration(seconds: 5));
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(const Duration(seconds: 7));
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = body.isEmpty ? <String, dynamic>{} : jsonDecode(body);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final message = decoded is Map ? decoded['detail'] : null;
+        throw Exception(message ?? 'Runtime timeline request failed (${response.statusCode}).');
+      }
+      if (decoded is! Map<String, dynamic> || decoded['match_id'] != matchId ||
+          decoded['events'] is! List) {
+        throw Exception('Invalid runtime timeline response.');
+      }
+      return decoded;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   static Future<Map<String, dynamic>> adminRequest({
     required String matchId,
     required String adminToken,
