@@ -1065,3 +1065,15 @@ Configure `CRICFY_LIVE_SCORE_PROVIDER_URL` as a fixed HTTPS JSON endpoint and op
 For each request, the adapter sends `match_id`, `title`, and `sport` query parameters. The provider must return JSON with the exact same `match_id`, a live status (`live`, `in_progress`, or `ongoing`), and a non-empty `source` label. Optional `venue`, `summary`, up to two `teams` (each with `team_name`, optional `score`, `overs`, `wickets`), and up to twelve labeled `statistics` are validated before storage. Wrong-match, non-live, malformed, oversized, or failed responses are rejected. Unchanged scorecards are not rewritten. Provider source attribution is stored and displayed with the scorecard.
 
 This is a provider-neutral adapter contract, not a subscription or a live provider service. A compatible provider endpoint, valid credentials, deployment, and operational testing are still required before real automatic score updates can occur. The poller runs only while the server worker and Automation Bot are enabled and the service is not in maintenance mode.
+
+
+## Owner-managed Live Score Provider configuration
+
+The main Flutter Admin Panel includes a **Live Score Provider Configuration** editor backed by Owner-only endpoints:
+
+- `GET /v1/admin/live-score-provider`: returns the endpoint, enabled state, whether a token is stored, and whether encryption is ready. It never returns the token.
+- `PUT /v1/admin/live-score-provider`: saves a fixed HTTPS endpoint, optional replacement access token, and enabled state.
+
+Before saving a provider token, configure `CRICFY_CONFIG_ENCRYPTION_KEY` on the server as a valid Fernet key. Generate one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Keep this key in the host's secret environment/secret manager, back it up securely, and never commit it or put it in the APK. If the key is lost, previously encrypted provider tokens cannot be recovered; issue a replacement token and save it again. The token is encrypted before it is stored in the existing settings table. It is write-only from the app: the Admin Panel displays only whether a token exists and never reads the secret back.
+
+Only HTTPS fixed endpoints are accepted; embedded credentials, query strings, fragments, localhost and non-public IP literals are rejected. Provider polling disables redirects and environment proxy inheritance and limits response bodies to 256 KB. The Owner endpoint requires the existing Owner bearer credential. Configure the encryption key before opening the editor; without it, the server rejects token saves. The provider must still implement the documented response contract in the Trusted live score provider integration section. Saving settings does not deploy the server or prove the provider is operational.
