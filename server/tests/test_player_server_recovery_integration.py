@@ -287,6 +287,26 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
         )
         self.assertTrue(any(item["alert_id"] == alert["alert_id"] for item in resolved["alerts"]))
 
+    def test_reliability_alerts_do_not_escalate_small_viewer_samples(self):
+        with streams.db_connect() as db:
+            for index in range(4):
+                db.execute("""
+                    INSERT INTO playback_feedback
+                    (match_id,source_id,event,error_code,created_at)
+                    VALUES('match-A','primary','failed','network_timeout',?)
+                """, (datetime.now(timezone.utc).isoformat(),))
+        streams.check_stream_reliability_alerts()
+        report = streams.list_reliability_alerts(
+            status="open", limit=100,
+            authorization="Bearer integration-test-token",
+        )
+        self.assertFalse(any(
+            item["match_id"] == "match-A"
+            and item["source_id"] == "primary"
+            and item["alert_type"] == "viewer_failure_rate"
+            for item in report["alerts"]
+        ))
+
     def test_reliability_alert_endpoints_require_admin_authentication(self):
         from fastapi import HTTPException
         with self.assertRaises(HTTPException) as raised:
