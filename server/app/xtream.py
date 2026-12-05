@@ -109,7 +109,10 @@ def save_account(payload: XtreamAccountInput, authorization: str | None = None) 
         {"username": payload.username.strip(), "password": payload.password},
         separators=(",", ":"),
     )
-    encrypted = encrypt_provider_token(credentials)
+    try:
+        encrypted = encrypt_provider_token(credentials)
+    except RuntimeError as exc:
+        raise HTTPException(503, "Server credential encryption is not configured.") from exc
     updated_at = datetime.now(timezone.utc).isoformat()
     ensure_schema()
     with db_connect() as db:
