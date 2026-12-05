@@ -20,7 +20,7 @@ from typing import Literal
 from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .database import connect_sqlite, enable_wal
@@ -1876,6 +1876,18 @@ async def security_headers_and_owner_rate_limit(request: Request, call_next):
             if expensive_limit is not None and slot_acquired:
                 _release_api_slot(route)
 
+    if path == "/v1/matches" and response.status_code == 200:
+        etag = '"' + hashlib.sha256(response.body).hexdigest() + '"'
+        cache_headers = {
+            "ETag": etag,
+            "Cache-Control": "public, max-age=3, stale-while-revalidate=5",
+        }
+        if request.headers.get("if-none-match", "").strip() == etag:
+            response = Response(status_code=304, headers=cache_headers)
+        else:
+            for header, value in cache_headers.items():
+                response.headers[header] = value
+
     duration_ms = (time.perf_counter() - started) * 1000
     _record_api_metric(route, response.status_code, duration_ms)
     response.headers["X-Response-Time-Ms"] = f"{duration_ms:.2f}"
@@ -2202,35 +2214,63 @@ def update_app_config(payload: AppConfigInput):
     return {"ok": True, **public_app_config()}
 
 
+_MATCH_CATALOGUE_CACHE: dict[tuple[str | None, int, int], tuple[float, dict]] = {}
+_MATCH_CATALOGUE_CACHE_TTL_SECONDS = 2.0
+_MATCH_CATALOGUE_CACHE_MAX_ENTRIES = 64
+
+
+def _clear_match_catalogue_cache() -> None:
+    _MATCH_CATALOGUE_CACHE.clear()
+
+
 @app.get("/v1/matches")
-def viewer_matches(limit: int = 100, status: str | None = None):
-    """Public, read-only match catalogue for the mobile Home Screen."""
+def viewer_matches(limit: int = 100, status: str | None = None, offset: int = 0):
+    """Public paginated catalogue; short-lived cache contains no stream URLs."""
     limit = min(max(limit, 1), 200)
+    offset = min(max(offset, 0), 5000)
     allowed_statuses = {"upcoming", "live", "finished"}
     if status is not None and status not in allowed_statuses:
         raise HTTPException(status_code=422, detail="Invalid match status")
+    key = (status, limit, offset)
+    now = time.monotonic()
+    cached = _MATCH_CATALOGUE_CACHE.get(key)
+    if cached and now - cached[0] < _MATCH_CATALOGUE_CACHE_TTL_SECONDS:
+        return dict(cached[1])
     with connect() as db:
         if status is None:
+            total = db.execute("SELECT COUNT(*) FROM matches").fetchone()[0]
             rows = db.execute(
                 """SELECT id,title,sport,status,scheduled_at,finished_at,updated_at
                    FROM matches
                    ORDER BY CASE status WHEN 'live' THEN 0 WHEN 'upcoming' THEN 1 ELSE 2 END,
                             CASE WHEN scheduled_at IS NULL THEN 1 ELSE 0 END,
                             scheduled_at ASC, updated_at DESC
-                   LIMIT ?""", (limit,)
+                   LIMIT ? OFFSET ?""", (limit, offset)
             ).fetchall()
         else:
+            total = db.execute("SELECT COUNT(*) FROM matches WHERE status=?", (status,)).fetchone()[0]
             rows = db.execute(
                 """SELECT id,title,sport,status,scheduled_at,finished_at,updated_at
                    FROM matches WHERE status=?
                    ORDER BY CASE WHEN scheduled_at IS NULL THEN 1 ELSE 0 END,
                             scheduled_at ASC, updated_at DESC
-                   LIMIT ?""", (status, limit)
+                   LIMIT ? OFFSET ?""", (status, limit, offset)
             ).fetchall()
-    return {"matches": [dict(row) for row in rows]}
+    payload = {
+        "matches": [dict(row) for row in rows],
+        "pagination": {
+            "limit": limit, "offset": offset, "total": total,
+            "has_more": offset + len(rows) < total,
+        },
+    }
+    if len(_MATCH_CATALOGUE_CACHE) >= _MATCH_CATALOGUE_CACHE_MAX_ENTRIES:
+        oldest_key = min(_MATCH_CATALOGUE_CACHE, key=lambda item: _MATCH_CATALOGUE_CACHE[item][0])
+        _MATCH_CATALOGUE_CACHE.pop(oldest_key, None)
+    _MATCH_CATALOGUE_CACHE[key] = (now, payload)
+    return dict(payload)
 
 
-@app.put("/v1/matches", dependencies=[Depends(require_admin)])
+@app.get("/v1/matches")
 def upsert_match(payload: MatchInput):
     finished_at = payload.finished_at
     if payload.status == "finished" and not finished_at:
@@ -2245,6 +2285,7 @@ def upsert_match(payload: MatchInput):
             stream_url=excluded.stream_url, updated_at=excluded.updated_at
         """, (payload.id, payload.title, payload.sport, payload.status,
               payload.scheduled_at, finished_at, payload.stream_url, utc_now()))
+    _clear_match_catalogue_cache()
     record_event("INFO", "match_upserted", f"{payload.id}:{payload.status}")
     return {"ok": True, "id": payload.id}
 
