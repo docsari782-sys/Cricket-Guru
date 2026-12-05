@@ -1,0 +1,224 @@
+"""Safe intake and Owner review queue for newly discovered live-match sources.
+
+Discovery agents may submit candidate URLs, but submissions are never viewer
+eligible and never modify the approved stream registry.
+"""
+from __future__ import annotations
+
+import hmac
+import json
+import os
+import sqlite3
+import uuid
+from datetime import datetime, timezone
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, Header, HTTPException
+from pydantic import BaseModel, Field
+
+from .security import require_owner_access
+from .streams import validate_public_url
+
+router = APIRouter()
+
+
+def _db_path() -> str:
+    return os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
+
+
+def db_connect():
+    db = sqlite3.connect(_db_path(), timeout=20)
+    db.row_factory = sqlite3.Row
+    return db
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def ensure_schema() -> None:
+    with db_connect() as db:
+        db.execute("""
+          CREATE TABLE IF NOT EXISTS discovered_stream_sources (
+            discovery_id TEXT PRIMARY KEY,
+            match_id TEXT NOT NULL,
+            label TEXT NOT NULL,
+            url TEXT NOT NULL,
+            source_country TEXT NOT NULL DEFAULT '',
+            quality TEXT NOT NULL DEFAULT '',
+            discovery_method TEXT NOT NULL DEFAULT '',
+            evidence_json TEXT NOT NULL DEFAULT '{}',
+            status TEXT NOT NULL DEFAULT 'pending'
+              CHECK(status IN ('pending','accepted','rejected')),
+            submitted_at TEXT NOT NULL,
+            reviewed_at TEXT,
+            review_note TEXT NOT NULL DEFAULT '',
+            UNIQUE(match_id,url)
+          )
+        """)
+        db.execute("""
+          CREATE INDEX IF NOT EXISTS idx_discovered_sources_review
+          ON discovered_stream_sources(status,submitted_at DESC)
+        """)
+
+
+class DiscoveredSourceInput(BaseModel):
+    match_id: str = Field(min_length=1, max_length=180)
+    label: str = Field(min_length=1, max_length=160)
+    url: str = Field(min_length=8, max_length=2048)
+    source_country: str = Field(default="", max_length=100)
+    quality: str = Field(default="", max_length=24)
+    discovery_method: str = Field(default="provider", max_length=80)
+    evidence: dict = Field(default_factory=dict)
+
+
+class DiscoveryReviewInput(BaseModel):
+    decision: str = Field(pattern="^(accept|reject)$")
+    note: str = Field(default="", max_length=500)
+
+
+def _require_discovery_agent(authorization: str | None) -> None:
+    expected = os.getenv("CRICFY_DISCOVERY_TOKEN", "").strip()
+    supplied = (authorization or "").strip()
+    if not expected or not supplied.startswith("Bearer "):
+        raise HTTPException(503 if not expected else 401, "Discovery agent authentication unavailable")
+    if not hmac.compare_digest(supplied[7:].strip(), expected):
+        raise HTTPException(401, "Invalid discovery agent credential")
+
+
+def _safe_evidence(value: dict) -> str:
+    # Keep bounded, non-secret evidence only; never store request headers/tokens.
+    allowed = {"provider", "channel", "event", "observed_at", "probe_status", "content_type"}
+    clean = {}
+    for key, item in value.items():
+        if key in allowed and isinstance(item, (str, int, float, bool)):
+            clean[key] = str(item)[:200]
+    return json.dumps(clean, ensure_ascii=False, separators=(",", ":"))
+
+
+@router.post("/v1/discovery/sources")
+def submit_discovered_source(
+    payload: DiscoveredSourceInput,
+    authorization: str | None = Header(default=None),
+):
+    """Accept a candidate from a configured discovery agent; never auto-approve."""
+    _require_discovery_agent(authorization)
+    validate_public_url(payload.url)
+    host = (urlsplit(payload.url).hostname or "").lower()
+    if not host:
+        raise HTTPException(422, "Source URL has no hostname")
+    ensure_schema()
+    stamp = now()
+    discovery_id = uuid.uuid4().hex
+    with db_connect() as db:
+        match = db.execute(
+            "SELECT id,status FROM matches WHERE id=?", (payload.match_id,)
+        ).fetchone()
+        if match is None or match["status"] != "live":
+            raise HTTPException(409, "Candidate must belong to an existing live match")
+        existing = db.execute(
+            "SELECT discovery_id,status FROM discovered_stream_sources WHERE match_id=? AND url=?",
+            (payload.match_id, payload.url),
+        ).fetchone()
+        if existing:
+            return {
+                "ok": True,
+                "discovery_id": existing["discovery_id"],
+                "status": existing["status"],
+                "duplicate": True,
+                "viewer_eligible": False,
+            }
+        db.execute("""
+          INSERT INTO discovered_stream_sources(
+            discovery_id,match_id,label,url,source_country,quality,
+            discovery_method,evidence_json,status,submitted_at
+          ) VALUES(?,?,?,?,?,?,?,?, 'pending',?)
+        """, (
+            discovery_id, payload.match_id, payload.label.strip(), payload.url,
+            payload.source_country.strip(), payload.quality.strip(),
+            payload.discovery_method.strip(), _safe_evidence(payload.evidence), stamp,
+        ))
+    return {
+        "ok": True,
+        "discovery_id": discovery_id,
+        "status": "pending",
+        "viewer_eligible": False,
+    }
+
+
+@router.get("/v1/discovery/sources/admin")
+def list_discovered_sources(
+    status: str = "pending",
+    limit: int = 100,
+    authorization: str | None = Header(default=None),
+):
+    require_owner_access(authorization)
+    if status not in {"pending", "accepted", "rejected", "all"}:
+        raise HTTPException(422, "Invalid discovery status")
+    if not 1 <= limit <= 500:
+        raise HTTPException(422, "Limit must be 1–500")
+    ensure_schema()
+    with db_connect() as db:
+        if status == "all":
+            rows = db.execute(
+                "SELECT * FROM discovered_stream_sources ORDER BY submitted_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        else:
+            rows = db.execute(
+                "SELECT * FROM discovered_stream_sources WHERE status=? ORDER BY submitted_at DESC LIMIT ?",
+                (status, limit),
+            ).fetchall()
+    return {"sources": [{
+        "discovery_id": row["discovery_id"],
+        "match_id": row["match_id"],
+        "label": row["label"],
+        "url": row["url"],
+        "source_host": (urlsplit(row["url"]).hostname or ""),
+        "source_country": row["source_country"],
+        "quality": row["quality"],
+        "discovery_method": row["discovery_method"],
+        "evidence": json.loads(row["evidence_json"] or "{}"),
+        "status": row["status"],
+        "submitted_at": row["submitted_at"],
+        "reviewed_at": row["reviewed_at"],
+        "review_note": row["review_note"],
+        "viewer_eligible": False,
+    } for row in rows]}
+
+
+@router.post("/v1/discovery/sources/{discovery_id}/review")
+def review_discovered_source(
+    discovery_id: str,
+    payload: DiscoveryReviewInput,
+    authorization: str | None = Header(default=None),
+):
+    require_owner_access(authorization)
+    ensure_schema()
+    stamp = now()
+    with db_connect() as db:
+        row = db.execute(
+            "SELECT discovery_id,match_id,status FROM discovered_stream_sources WHERE discovery_id=?",
+            (discovery_id,),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(404, "Discovered source not found")
+        if row["status"] != "pending":
+            raise HTTPException(409, "Discovery candidate has already been reviewed")
+        db.execute("""
+          UPDATE discovered_stream_sources
+          SET status=?,reviewed_at=?,review_note=?
+          WHERE discovery_id=? AND status='pending'
+        """, (
+            "accepted" if payload.decision == "accept" else "rejected",
+            stamp, payload.note.strip(), discovery_id,
+        ))
+    # Acceptance means accepted into the review workflow only. A separate
+    # stream-source registration and health/Owner approval is still required.
+    return {
+        "ok": True,
+        "discovery_id": discovery_id,
+        "status": "accepted" if payload.decision == "accept" else "rejected",
+        "stream_registry_changed": False,
+        "viewer_eligible": False,
+    }
