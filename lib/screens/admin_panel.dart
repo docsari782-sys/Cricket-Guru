@@ -7,7 +7,9 @@ import 'discovery_feed_manager_screen.dart';
 import 'discovery_review_screen.dart';
 
 class AdminPanelScreen extends StatefulWidget {
-  const AdminPanelScreen({super.key});
+  final String adminToken;
+
+  const AdminPanelScreen({super.key, required this.adminToken});
 
   @override
   State<AdminPanelScreen> createState() => _AdminPanelScreenState();
@@ -36,6 +38,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   @override
   void initState() {
     super.initState();
+    _streamAdminToken = widget.adminToken;
+    unawaited(_refreshServerHealth());
     _healthTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (_streamAdminToken.isNotEmpty) _refreshServerHealth();
     });
@@ -1777,6 +1781,156 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     );
   }
 
+
+
+  Future<void> _confirmLogout() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF1c222d),
+        title: const Text('Owner Logout', style: TextStyle(color: Colors.white)),
+        content: const Text('এই Admin Session থেকে Logout করবেন?',
+            style: TextStyle(color: Colors.white70)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
+            child: const Text('Logout', style: TextStyle(color: Colors.black)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) Navigator.pop(context);
+  }
+
+  Future<void> _showAddMatchDialog() async {
+    if (_streamAdminToken.isEmpty) {
+      _showSnackBar('Owner login is required.', Colors.orange);
+      return;
+    }
+    final id = TextEditingController();
+    final title = TextEditingController();
+    final sport = TextEditingController(text: 'Cricket');
+    final schedule = TextEditingController();
+    String status = 'upcoming';
+    bool busy = false;
+    String? errorText;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xFF1c222d),
+          title: const Text('Add Match', style: TextStyle(color: Colors.white)),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _streamField(id, 'Unique Match ID'),
+                  const SizedBox(height: 8),
+                  _streamField(title, 'Match Title'),
+                  const SizedBox(height: 8),
+                  _streamField(sport, 'Sport'),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    value: status,
+                    dropdownColor: const Color(0xFF1c222d),
+                    decoration: const InputDecoration(
+                      labelText: 'Match Status',
+                      labelStyle: TextStyle(color: Colors.white70),
+                      enabledBorder: OutlineInputBorder(
+                        borderSide: BorderSide(color: Colors.white24),
+                      ),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'upcoming', child: Text('Upcoming')),
+                      DropdownMenuItem(value: 'live', child: Text('Live')),
+                      DropdownMenuItem(value: 'finished', child: Text('Finished')),
+                    ],
+                    onChanged: busy ? null : (value) {
+                      if (value != null) setDialogState(() => status = value);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  _streamField(schedule, 'Kickoff time (ISO-8601; required for Upcoming)'),
+                  if (errorText != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(errorText!,
+                          style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: busy ? null : () async {
+                final matchId = id.text.trim();
+                final matchTitle = title.text.trim();
+                final kickoffText = schedule.text.trim();
+                if (matchId.isEmpty || matchTitle.isEmpty) {
+                  setDialogState(() => errorText = 'Match ID এবং Title দিতে হবে।');
+                  return;
+                }
+                String? kickoffUtc;
+                if (kickoffText.isNotEmpty) {
+                  final parsed = DateTime.tryParse(kickoffText);
+                  if (parsed == null) {
+                    setDialogState(() => errorText = 'Kickoff time ISO-8601 ফরম্যাটে দিন।');
+                    return;
+                  }
+                  kickoffUtc = parsed.toUtc().toIso8601String();
+                } else if (status == 'upcoming') {
+                  setDialogState(() => errorText = 'Upcoming ম্যাচের Kickoff time আবশ্যক।');
+                  return;
+                }
+                setDialogState(() {
+                  busy = true;
+                  errorText = null;
+                });
+                try {
+                  await StreamSourceService.upsertMatch(
+                    adminToken: _streamAdminToken,
+                    id: matchId,
+                    title: matchTitle,
+                    sport: sport.text.trim(),
+                    status: status,
+                    scheduledAt: kickoffUtc,
+                  );
+                  if (dialogContext.mounted) Navigator.pop(dialogContext);
+                  if (mounted) _showSnackBar('Match saved to server.', Colors.green);
+                  await _refreshServerHealth();
+                } catch (error) {
+                  setDialogState(() {
+                    busy = false;
+                    errorText = 'Match save failed: $error';
+                  });
+                }
+              },
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
+              child: Text(busy ? 'Saving...' : 'Save Match',
+                  style: const TextStyle(color: Colors.black)),
+            ),
+          ],
+        ),
+      ),
+    );
+    id.dispose();
+    title.dispose();
+    sport.dispose();
+    schedule.dispose();
+  }
 
   Future<void> _manageMatchStreams() async {
     final matchId = TextEditingController();
@@ -3606,6 +3760,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.white),
             onPressed: _healthBusy ? null : _refreshServerHealth,
+            tooltip: 'Refresh',
+          ),
+          IconButton(
+            icon: const Icon(Icons.logout, color: Colors.amber),
+            onPressed: _confirmLogout,
+            tooltip: 'Owner Logout',
           ),
         ],
       ),
@@ -3888,6 +4048,35 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               ),
             ),
 
+            const SizedBox(height: 24),
+            const Text(
+              'Match Management',
+              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: _showAddMatchDialog,
+                    icon: const Icon(Icons.add, color: Colors.black),
+                    label: const Text('Add Match',
+                        style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+                    style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _manageMatchStreams,
+                    icon: const Icon(Icons.link, color: Colors.amber),
+                    label: const Text('Check Links',
+                        style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+                    style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.amber)),
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: 24),
             const Text(
               'Match Stream Source Manager',
