@@ -844,12 +844,15 @@ class StreamSourceService {
     required String country,
     int scanIntervalMinutes = 5,
     int retryAttempts = 1,
+    bool autoPauseEnabled = true,
+    int failureThreshold = 3,
   }) => _discoveryFeedRequest(
     path: '/v1/discovery/feeds/admin', adminToken: adminToken, method: 'POST',
     body: {
       'url': url, 'feed_type': feedType, 'provider': provider,
       'country': country, 'enabled': true,
       'scan_interval_minutes': scanIntervalMinutes, 'retry_attempts': retryAttempts,
+      'auto_pause_enabled': autoPauseEnabled, 'failure_threshold': failureThreshold,
     },
   );
 
