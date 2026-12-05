@@ -22,6 +22,7 @@ from .source_intelligence import (
     build_priority_proposal,
     failover_recommendation_key,
     historical_domain_metrics,
+    match_quality_metrics,
     playback_duration_metrics,
     source_intelligence,
 )
@@ -425,6 +426,89 @@ def match_stream_recommendations(
         "stored_priorities_changed": False,
     }
 
+
+
+@router.get("/v1/matches/{match_id}/streams/quality-comparison")
+def match_stream_quality_comparison(
+    match_id: str,
+    hours: int = 24,
+    authorization: str | None = Header(default=None),
+):
+    """Compare sources only within the requested exact match; evidence is advisory."""
+    admin(authorization)
+    if hours < 1 or hours > 168:
+        raise HTTPException(422, detail="hours must be between 1 and 168")
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    freshness_cutoff = (datetime.now(timezone.utc) - timedelta(seconds=180)).isoformat()
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        if not db.execute("SELECT 1 FROM matches WHERE id=?", (match_id,)).fetchone():
+            raise HTTPException(404, detail="Match not found")
+        rows = db.execute("""
+            SELECT s.source_id,s.label,s.priority,s.approved,s.enabled,s.health,
+                   s.consecutive_failures,s.checked_at,s.last_error,
+                   COALESCE(SUM(CASE WHEN f.event='started' THEN 1 ELSE 0 END),0) AS started,
+                   COALESCE(SUM(CASE WHEN f.event='stalled' THEN 1 ELSE 0 END),0) AS stalled,
+                   COALESCE(SUM(CASE WHEN f.event='failed' THEN 1 ELSE 0 END),0) AS failed,
+                   COALESCE(SUM(CASE WHEN f.event='recovered' THEN 1 ELSE 0 END),0) AS recovered,
+                   AVG(CASE WHEN f.event='recovered' THEN f.duration_ms END) AS average_recovery_ms,
+                   AVG(CASE WHEN f.event IN ('failed','stalled') THEN f.duration_ms END) AS average_failure_ms
+            FROM stream_sources s
+            LEFT JOIN playback_feedback f
+              ON f.match_id=s.match_id AND f.source_id=s.source_id AND f.created_at>=?
+            WHERE s.match_id=?
+            GROUP BY s.source_id,s.label,s.priority,s.approved,s.enabled,s.health,
+                     s.consecutive_failures,s.checked_at,s.last_error
+            ORDER BY s.priority ASC
+            LIMIT 50
+        """, (cutoff, match_id)).fetchall()
+
+    comparisons = []
+    for row in rows:
+        item = dict(row)
+        metrics = match_quality_metrics(
+            item["started"], item["stalled"], item["failed"], item["recovered"],
+            item["health"], bool(item["approved"]), bool(item["enabled"]),
+            item["checked_at"], freshness_cutoff,
+        )
+        comparisons.append({
+            "source_id": item["source_id"],
+            "label": item["label"],
+            "priority": item["priority"],
+            "approved": bool(item["approved"]),
+            "enabled": bool(item["enabled"]),
+            "health": item["health"],
+            "consecutive_failures": item["consecutive_failures"],
+            "checked_at": item["checked_at"],
+            "last_error": item["last_error"],
+            "average_recovery_duration_ms": (
+                round(float(item["average_recovery_ms"]))
+                if item["average_recovery_ms"] is not None else None
+            ),
+            "average_failure_duration_ms": (
+                round(float(item["average_failure_ms"]))
+                if item["average_failure_ms"] is not None else None
+            ),
+            **metrics,
+        })
+    comparisons.sort(key=lambda item: (
+        0 if item["viewer_eligible"] else 1,
+        0 if item["rankable"] else 1,
+        -(item["quality_score"] if item["quality_score"] is not None else -1),
+        int(item["priority"] or 0),
+        str(item["source_id"]),
+    ))
+    return {
+        "match_id": match_id,
+        "window_hours": hours,
+        "comparison_scope": "exact_match_only",
+        "source_count": len(comparisons),
+        "ranked_source_count": sum(1 for item in comparisons if item["rankable"]),
+        "sources": comparisons,
+        "quality_score_is_advisory": True,
+        "stored_priorities_changed": False,
+        "note": "Viewer feedback is anonymous and confidence-gated. Only approved, enabled, healthy sources with a fresh server probe can be ranked; no cross-match source identity is inferred.",
+    }
 
 
 @router.post("/v1/matches/{match_id}/streams/priority-proposals")
