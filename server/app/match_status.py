@@ -90,9 +90,14 @@ def _match_title(path: str, match_id: str) -> str:
     return str(row["title"]) if row else match_id
 
 
-async def sync_match_statuses() -> dict:
-    """Poll exact upcoming/live matches only when explicitly enabled in server env."""
-    if os.getenv("CRICFY_MATCH_STATUS_PROVIDER_ENABLED", "0").strip() != "1":
+async def _sync_match_statuses() -> dict:
+    """Poll exact upcoming/live matches when Owner enables it in Admin Panel."""
+    path = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
+    with connect_sqlite(path, timeout=20) as db:
+        row = db.execute(
+            "SELECT value FROM settings WHERE key='match_status_automation_enabled'"
+        ).fetchone()
+    if not row or row["value"] != "1":
         return {"enabled": False, "checked": 0, "changed": 0, "rejected": 0}
     path = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
     try:
@@ -143,3 +148,24 @@ async def sync_match_statuses() -> dict:
                     failures.append(str(exc)[:100])
     return {"enabled": True, "checked": len(matches), "accepted": accepted,
             "changed": changed, "rejected": rejected, "failures": failures[-10:]}
+
+
+
+async def sync_match_statuses() -> dict:
+    """Persist a compact health record for the Admin Panel."""
+    from datetime import datetime, timezone
+    import json
+
+    result = await _sync_match_statuses()
+    path = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
+    record = {
+        **result,
+        "last_attempt_at": datetime.now(timezone.utc).isoformat(),
+    }
+    with connect_sqlite(path, timeout=20) as db:
+        db.execute(
+            "INSERT INTO settings(key,value) VALUES('match_status_sync_status',?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (json.dumps(record, ensure_ascii=False),),
+        )
+    return result
