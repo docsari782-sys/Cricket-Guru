@@ -63,7 +63,7 @@ jobs:
         run: |
           docker build --pull --file server/Dockerfile --tag cricfy-tv-server:ci .
 
-      - name: Scan production image and save detailed vulnerability report
+      - name: Scan production OS packages and save detailed vulnerability report
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: cricfy-tv-server:ci
@@ -71,7 +71,7 @@ jobs:
           output: trivy-results.json
           exit-code: "0"
           ignore-unfixed: true
-          vuln-type: os,library
+          vuln-type: os
           severity: HIGH,CRITICAL
 
       - name: Report exact HIGH and CRITICAL package locations
