@@ -2043,12 +2043,17 @@ async def probe_source(url: str, client: httpx.AsyncClient | None = None):
 async def check_live_sources():
     with db_connect() as db:
         ensure_feedback_schema(db)
+        preview_cutoff = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
         rows = db.execute("""
             SELECT s.match_id,s.source_id,s.url,s.label,m.title AS match_title
             FROM stream_sources s JOIN matches m ON m.id=s.match_id
-            WHERE m.status='live' AND s.enabled=1
+            WHERE s.enabled=1 AND (
+              (m.status='live' AND s.source_type='live') OR
+              (m.status='upcoming' AND s.source_type='preview'
+               AND m.scheduled_at IS NOT NULL AND m.scheduled_at>=? AND m.scheduled_at<=?)
+            )
             ORDER BY s.priority LIMIT 200
-        """).fetchall()
+        """, ((datetime.now(timezone.utc)-timedelta(seconds=1)).isoformat(),preview_cutoff)).fetchall()
     semaphore = asyncio.Semaphore(8)
 
     async def check(row):
