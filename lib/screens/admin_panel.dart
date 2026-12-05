@@ -2105,6 +2105,140 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     token.dispose();
   }
 
+  Future<void> _showAppStability() async {
+    if (_streamAdminToken.isEmpty) {
+      _showSnackBar('Connect to the server before viewing app stability.', Colors.orange);
+      return;
+    }
+    int hours = 24;
+    bool busy = false;
+    String? errorText;
+    Map<String, dynamic>? report;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final types = report?['by_type'] is List
+              ? report!['by_type'] as List : const <dynamic>[];
+          final versions = report?['by_version'] is List
+              ? report!['by_version'] as List : const <dynamic>[];
+          final errors = report?['recent_errors'] is List
+              ? report!['recent_errors'] as List : const <dynamic>[];
+          Future<void> load() async {
+            setDialogState(() { busy = true; errorText = null; });
+            try {
+              final data = await StreamSourceService.fetchAppHealthSummary(
+                adminToken: _streamAdminToken, hours: hours,
+              );
+              setDialogState(() { report = data; busy = false; });
+            } catch (error) {
+              setDialogState(() { errorText = error.toString(); busy = false; });
+            }
+          }
+          if (report == null && !busy && errorText == null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (dialogContext.mounted) load();
+            });
+          }
+          return AlertDialog(
+            backgroundColor: const Color(0xFF1c222d),
+            title: const Text('App Stability Monitoring',
+              style: TextStyle(color: Colors.amber)),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  DropdownButtonFormField<int>(
+                    value: hours,
+                    dropdownColor: const Color(0xFF252d3a),
+                    decoration: const InputDecoration(
+                      labelText: 'Reporting period',
+                      labelStyle: TextStyle(color: Colors.white70),
+                    ),
+                    style: const TextStyle(color: Colors.white),
+                    items: const [
+                      DropdownMenuItem(value: 1, child: Text('Last 1 hour')),
+                      DropdownMenuItem(value: 24, child: Text('Last 24 hours')),
+                      DropdownMenuItem(value: 168, child: Text('Last 7 days')),
+                      DropdownMenuItem(value: 720, child: Text('Last 30 days')),
+                    ],
+                    onChanged: busy ? null : (value) {
+                      if (value == null) return;
+                      setDialogState(() { hours = value; report = null; });
+                      load();
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  if (report != null) ...[
+                    Text('Total health events: ${report!['total_events']}',
+                      style: const TextStyle(color: Colors.amber,
+                        fontSize: 20, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 10),
+                    const Text('Event summary',
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                    for (final item in types)
+                      if (item is Map)
+                        ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('${item['event_type']}',
+                            style: const TextStyle(color: Colors.white70)),
+                          trailing: Text('${item['count']}',
+                            style: const TextStyle(color: Colors.amber)),
+                        ),
+                    const Divider(color: Colors.white24),
+                    const Text('App versions',
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                    for (final item in versions)
+                      if (item is Map)
+                        ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('${item['app_version'].toString().isEmpty ? 'Unknown' : item['app_version']}',
+                            style: const TextStyle(color: Colors.white70)),
+                          trailing: Text('${item['count']}',
+                            style: const TextStyle(color: Colors.amber)),
+                        ),
+                    const Divider(color: Colors.white24),
+                    const Text('Recent fatal signals',
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                    if (errors.isEmpty)
+                      const Text('No fatal error signals recorded.',
+                        style: TextStyle(color: Colors.greenAccent))
+                    else
+                      for (final item in errors)
+                        if (item is Map)
+                          ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text('${item['error_code']}',
+                              style: const TextStyle(color: Colors.redAccent)),
+                            subtitle: Text('${item['event_type']} • ${item['app_version']}',
+                              style: const TextStyle(color: Colors.white54)),
+                          ),
+                    const Text('Only safe error categories and app versions are stored. Full stack traces stay in Firebase Crashlytics.',
+                      style: TextStyle(color: Colors.white54, fontSize: 11)),
+                  ] else if (busy)
+                    const Center(child: Padding(
+                      padding: EdgeInsets.all(20),
+                      child: CircularProgressIndicator(color: Colors.amber)))
+                  else if (errorText != null)
+                    Text(errorText!, style: const TextStyle(color: Colors.redAccent)),
+                ]),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: busy ? null : load,
+                child: const Text('Refresh')),
+              TextButton(onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Close')),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _showViewerAnalytics() async {
     if (_streamAdminToken.isEmpty) {
       _showSnackBar('Connect to the server before viewing analytics.', Colors.orange);
@@ -2825,6 +2959,20 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 ),
               ),
             ),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: _showAppStability,
+                icon: const Icon(Icons.health_and_safety, color: Colors.black),
+                label: const Text('App Stability Monitoring',
+                  style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.lightGreenAccent,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
