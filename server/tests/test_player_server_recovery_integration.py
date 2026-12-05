@@ -18,6 +18,8 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
         os.close(handle)
         self.old_db_path = streams.DB_PATH
         self.old_admin_token = streams.ADMIN_TOKEN
+        self.old_env_admin_token = os.environ.get("CRICFY_ADMIN_TOKEN")
+        os.environ["CRICFY_ADMIN_TOKEN"] = "integration-test-token"
         streams.DB_PATH = self.db_path
         streams.ADMIN_TOKEN = "integration-test-token"
         with streams.db_connect() as db:
@@ -66,6 +68,10 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
     def tearDown(self):
         streams.DB_PATH = self.old_db_path
         streams.ADMIN_TOKEN = self.old_admin_token
+        if self.old_env_admin_token is None:
+            os.environ.pop("CRICFY_ADMIN_TOKEN", None)
+        else:
+            os.environ["CRICFY_ADMIN_TOKEN"] = self.old_env_admin_token
         try:
             os.remove(self.db_path)
         except FileNotFoundError:
