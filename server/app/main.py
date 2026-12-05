@@ -2940,6 +2940,12 @@ app.include_router(notifications_router)
 
 PUBLIC_INGESTION_LIMIT = max(10, min(int(os.getenv("CRICFY_PUBLIC_INGESTION_LIMIT_PER_MINUTE", "60")), 600))
 PUBLIC_INGESTION_WINDOW_SECONDS = 60
+PUBLIC_INGESTION_PATHS = {
+    "/v1/analytics/events",
+    "/v1/analytics/sessions/heartbeat",
+    "/v1/analytics/sessions/end",
+    "/v1/app-health/events",
+}
 MAX_API_BODY_BYTES = 64 * 1024
 API_METRICS_MAX_ROUTES = 50
 API_METRICS: dict[str, dict[str, float | int]] = {}
@@ -3028,7 +3034,7 @@ async def security_headers_and_owner_rate_limit(request: Request, call_next):
         try:
             if path.startswith("/v1/") and content_length.isdigit() and int(content_length) > MAX_API_BODY_BYTES:
                 response = JSONResponse(status_code=413, content={"detail": "API request body exceeds the 64 KiB limit."})
-            elif path in {"/v1/analytics/events", "/v1/app-health/events"}:
+            elif path in PUBLIC_INGESTION_PATHS:
                 limited, retry_after = _public_ingestion_rate_limited(client_ip, path)
                 if limited:
                     response = JSONResponse(
