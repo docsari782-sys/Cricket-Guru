@@ -205,6 +205,61 @@ def upload_encrypted_offsite_backup(path: Path) -> dict:
     }
 
 
+def offsite_bucket_retention_report() -> dict:
+    settings, detail = offsite_backup_configuration()
+    if settings is None:
+        return {
+            "configured": False,
+            "versioning_enabled": False,
+            "lifecycle_retention_days": None,
+            "required_retention_days": max(1, min(int(os.getenv("CRICFY_OFFSITE_RETENTION_DAYS", "90")), 3650)),
+            "detail": detail,
+        }
+    required_days = max(1, min(int(os.getenv("CRICFY_OFFSITE_RETENTION_DAYS", "90")), 3650))
+    client = _offsite_s3_client(settings)
+    report = {
+        "configured": True,
+        "versioning_enabled": False,
+        "lifecycle_retention_days": None,
+        "required_retention_days": required_days,
+        "detail": "",
+    }
+    try:
+        versioning = client.get_bucket_versioning(Bucket=settings["bucket"])
+        report["versioning_enabled"] = versioning.get("Status") == "Enabled"
+        lifecycle = client.get_bucket_lifecycle_configuration(Bucket=settings["bucket"])
+        rules = lifecycle.get("Rules", [])
+        matching_days = []
+        for rule in rules:
+            if rule.get("Status") != "Enabled":
+                continue
+            rule_filter = rule.get("Filter", {})
+            prefix = rule_filter.get("Prefix", rule.get("Prefix", ""))
+            if prefix not in ("", "cricfy-encrypted-backups/"):
+                continue
+            expiration = rule.get("Expiration", {})
+            days = expiration.get("Days")
+            if isinstance(days, int) and days > 0:
+                matching_days.append(days)
+        report["lifecycle_retention_days"] = min(matching_days) if matching_days else None
+        version_ok = report["versioning_enabled"]
+        retention_ok = (report["lifecycle_retention_days"] is not None
+                        and report["lifecycle_retention_days"] >= required_days)
+        report["ready"] = version_ok and retention_ok
+        report["detail"] = (
+            "Bucket versioning is enabled and an active lifecycle rule retains encrypted backups for at least "
+            + str(required_days) + " days."
+            if report["ready"] else
+            "Bucket policy needs attention: enable versioning and configure an active lifecycle expiration rule "
+            "for cricfy-encrypted-backups/ with at least " + str(required_days) + " days retention."
+        )
+    except Exception as exc:
+        report["ready"] = False
+        report["detail"] = "Bucket versioning or lifecycle policy could not be verified: " + type(exc).__name__
+        logger.warning("Off-site bucket policy check failed: %s", type(exc).__name__)
+    return report
+
+
 def offsite_backup_readiness() -> tuple[bool, str]:
     settings, detail = offsite_backup_configuration()
     if settings is None:
@@ -3056,6 +3111,14 @@ def production_readiness_report() -> dict:
 
     offsite_ready, offsite_detail = offsite_backup_readiness()
     add("encrypted_offsite_backup", offsite_ready, offsite_detail, "warning")
+
+    bucket_policy = offsite_bucket_retention_report()
+    add("offsite_bucket_versioning", bucket_policy.get("versioning_enabled", False),
+        "Object versioning is enabled." if bucket_policy.get("versioning_enabled")
+        else "Object versioning is disabled or could not be verified.", "warning")
+    retention_days = bucket_policy.get("lifecycle_retention_days")
+    retention_ok = isinstance(retention_days, int) and retention_days >= bucket_policy["required_retention_days"]
+    add("offsite_bucket_retention", retention_ok, bucket_policy["detail"], "warning")
 
     worker = worker_health_snapshot()
     add("automation_worker", worker["health"] == "healthy",
