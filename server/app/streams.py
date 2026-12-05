@@ -1028,7 +1028,7 @@ def add_stream(match_id: str, payload: StreamSourceInput,
 
 @router.get("/v1/matches/{match_id}/preview-streams")
 def viewer_preview_streams(match_id: str):
-    """Return approved, healthy preview feeds during the ten minutes before kickoff."""
+    """Return approved, healthy preview feeds from 10m before to 10m after kickoff."""
     now_dt = datetime.now(timezone.utc)
     cutoff = (now_dt - timedelta(seconds=180)).isoformat()
     with db_connect() as db:
@@ -1046,7 +1046,9 @@ def viewer_preview_streams(match_id: str):
             kickoff = kickoff.astimezone(timezone.utc)
         except (TypeError, ValueError):
             return {"match_id": match_id, "preview_available": False, "sources": []}
-        if not (now_dt <= kickoff <= now_dt + timedelta(minutes=10)):
+        preview_window_start = now_dt - timedelta(minutes=10)
+        preview_window_end = now_dt + timedelta(minutes=10)
+        if not (preview_window_start <= kickoff <= preview_window_end):
             return {"match_id": match_id, "preview_available": False, "sources": []}
         rows = db.execute("""
             SELECT source_id,label,url,priority,health,checked_at,quality_urls
@@ -2047,17 +2049,20 @@ async def probe_source(url: str, client: httpx.AsyncClient | None = None):
 async def check_live_sources():
     with db_connect() as db:
         ensure_feedback_schema(db)
-        preview_cutoff = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+        preview_now = datetime.now(timezone.utc)
+        preview_cutoff = (preview_now + timedelta(minutes=10)).isoformat()
+        preview_grace_start = (preview_now - timedelta(minutes=10)).isoformat()
         rows = db.execute("""
             SELECT s.match_id,s.source_id,s.url,s.label,m.title AS match_title
             FROM stream_sources s JOIN matches m ON m.id=s.match_id
             WHERE s.enabled=1 AND (
               (m.status='live' AND s.source_type='live') OR
               (m.status='upcoming' AND s.source_type='preview'
-               AND m.scheduled_at IS NOT NULL AND m.scheduled_at>=? AND m.scheduled_at<=?)
+               AND m.scheduled_at IS NOT NULL
+               AND m.scheduled_at>=? AND m.scheduled_at<=?)
             )
             ORDER BY s.priority LIMIT 200
-        """, ((datetime.now(timezone.utc)-timedelta(seconds=1)).isoformat(),preview_cutoff)).fetchall()
+        """, (preview_grace_start, preview_cutoff)).fetchall()
     semaphore = asyncio.Semaphore(8)
 
     async def check(row):
