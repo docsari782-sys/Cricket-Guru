@@ -7,7 +7,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY server/requirements.txt ./requirements.txt
-RUN python -m pip install --upgrade pip \
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip install --upgrade pip setuptools wheel jaraco.context \
     && pip install -r requirements.txt \
     && groupadd --system cricfy \
     && useradd --system --gid cricfy --home-dir /app cricfy \
