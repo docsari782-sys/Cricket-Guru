@@ -102,7 +102,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // make applying the same update more than once harmless.
     final cursor = DateTime.now().toUtc().subtract(const Duration(seconds: 90));
     try {
-      final updates = await StreamSourceService.fetchMatchUpdates(since: cursor);
+      final updates = <Map<String, dynamic>>[];
+      var offset = 0;
+      var hasMore = true;
+      while (hasMore && offset <= 5000) {
+        final page = await StreamSourceService.fetchMatchUpdates(
+          since: cursor, limit: 200, offset: offset,
+        );
+        updates.addAll(page['matches'] as List<Map<String, dynamic>>);
+        hasMore = page['has_more'] == true;
+        offset += (page['matches'] as List).length;
+        if ((page['matches'] as List).isEmpty) break;
+      }
       if (!mounted || updates.isEmpty) return;
       final existing = {for (final match in matches) match.id: match};
       final replacements = <String, MatchModel>{};
