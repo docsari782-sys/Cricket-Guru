@@ -88,6 +88,25 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
                 {"team_name": "A"}, {"team_name": "B"}, {"team_name": "C"},
             ])
 
+    def test_match_data_http_route_requires_owner_authentication(self):
+        client = TestClient(main.app)
+        payload = {
+            "venue": "National Stadium",
+            "teams": [{"team_name": "Bangladesh", "score": "150/4", "overs": "15.0", "wickets": 4}],
+        }
+        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "test-owner-token"}):
+            denied = client.put("/v1/matches/live-1/data", json=payload)
+            self.assertEqual(denied.status_code, 401)
+            accepted = client.put(
+                "/v1/matches/live-1/data",
+                json=payload,
+                headers={"Authorization": "Bearer test-owner-token"},
+            )
+            self.assertEqual(accepted.status_code, 200)
+            public = client.get("/v1/matches/live-1/details")
+            self.assertEqual(public.status_code, 200)
+            self.assertEqual(public.json()["match"]["teams"][0]["score"], "150/4")
+
     def test_match_data_update_requires_existing_match(self):
         with self.assertRaises(HTTPException) as raised:
             main.update_match_data("not-found", main.MatchDataInput(venue="Venue"))
