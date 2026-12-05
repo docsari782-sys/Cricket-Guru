@@ -67,7 +67,7 @@ class DatabaseIndexTests(unittest.TestCase):
             ("match-1",),
         )
         self.assertIn("idx_playback_runtime_match_time", runtime)
-        self.assertIn("idx_stream_reliability_alerts_match_history", alerts)
+        self.assertIn("idx_stream_reliability_alerts_match_updated", alerts)
 
     def test_event_retention_and_ordered_event_history_are_indexed(self):
         plan = self._plan(
