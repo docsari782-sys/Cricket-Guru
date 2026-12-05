@@ -6,7 +6,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import '../models/match_model.dart';
 import '../services/stream_source_service.dart';
 import '../services/channel_service.dart';
-import 'admin_panel.dart';
+import 'admin_login_screen.dart';
 
 class PlayerScreen extends StatefulWidget {
   final MatchModel match;
@@ -1183,7 +1183,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
               onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (context) => const AdminPanelScreen(),
+                  builder: (context) => const AdminLoginScreen(),
                 ),
               ),
               icon: const Icon(Icons.admin_panel_settings, color: Colors.black),
