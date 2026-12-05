@@ -33,16 +33,28 @@ class ProductionReadinessTests(unittest.TestCase):
         with patch.dict(os.environ, {
             "CRICFY_OWNER_TOKEN": "x" * 40,
             "CRICFY_BACKUP_DIR": str(backup_dir),
+            "CRICFY_CONFIG_ENCRYPTION_KEY": "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=",
         }):
             report = main.production_readiness_report()
         names = {item["name"] for item in report["checks"]}
         self.assertTrue({
-            "owner_credential", "database_integrity", "backup_storage",
+            "owner_credential", "provider_encryption_key", "database_integrity", "backup_storage",
             "recent_backup", "automation_worker", "telegram_configuration",
         }.issubset(names))
         serialized = str(report)
         self.assertNotIn("x" * 40, serialized)
         self.assertIn(report["overall"], {"ready", "needs_attention"})
+
+    def test_invalid_provider_encryption_key_is_reported_without_echoing_value(self):
+        invalid_key = "not-a-valid-fernet-key"
+        with patch.dict(os.environ, {
+            "CRICFY_OWNER_TOKEN": "k" * 40,
+            "CRICFY_CONFIG_ENCRYPTION_KEY": invalid_key,
+        }):
+            report = main.production_readiness_report()
+        check = next(item for item in report["checks"] if item["name"] == "provider_encryption_key")
+        self.assertEqual(check["status"], "needs_attention")
+        self.assertNotIn(invalid_key, str(report))
 
     def test_missing_owner_credential_is_reported(self):
         with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "", "CRICFY_ADMIN_TOKEN": ""}):
