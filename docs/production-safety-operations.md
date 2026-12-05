@@ -48,6 +48,14 @@ Reject or keep disabled any source with unclear, expired, disputed, or unverifia
 - Only HTTPS direct playlist-manifest URLs ending in .m3u8, .m3u, or .mpd are admitted; credential-bearing URLs and ordinary web pages are rejected. A manifest URL is still an unverified candidate, not evidence of legal playback permission. Owner review and source-health checks remain required.
 - This feature remains inactive until a valid API key is provisioned. API plan limits, quota, and charges are controlled by the Brave account.
 
+## 2B. Active viewer count semantics
+
+- Player screens send an anonymous heartbeat every 30 seconds while the app is foregrounded.
+- The server counts a session as active only when its last heartbeat is within 90 seconds. Backgrounding or leaving the Player screen sends a best-effort session-end request; if the app is terminated, the 90-second expiry removes it from the active count.
+- Only a SHA-256 hash of a random per-process session token is stored. The raw token, account identity, hardware identifier, IP address, and stream URL are not stored in the session table.
+- Player UI shows the active count for the exact match when available; channel playback shows the global active Player-session count. Admin Viewer Analytics shows the global count and active counts by match.
+- These are active Player sessions, not app installs, unique people, or Home-screen visitors. Network loss may temporarily undercount until the next successful heartbeat.
+
 ## 3. Disaster Recovery: backups and restoration
 
 ### Existing repository controls
