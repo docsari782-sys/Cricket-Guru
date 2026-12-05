@@ -182,9 +182,9 @@ class ApprovalTests(unittest.TestCase):
             "Bearer owner-approval-secret")
         self.assertEqual(done["status"], "executed")
         with approvals._db() as db:
-            self.assertEqual(db.execute(
+            self.assertEqual(tuple(db.execute(
                 "SELECT approved,enabled FROM stream_sources WHERE match_id='match-A' AND source_id='source-A'"
-            ).fetchone(), (1, 1))
+            ).fetchone()), (1, 1))
 
     def test_source_enable_requires_prior_approval_and_fresh_health(self):
         self._create_pending_or_disabled_source(approved=True, enabled=False)
