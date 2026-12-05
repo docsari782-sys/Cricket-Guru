@@ -818,7 +818,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _cancelNetworkRecovery();
       _reportRuntimeEvent(
         'source_switch_success',
-        durationMs: DateTime.now().difference(switchStartedAt).inMilliseconds.clamp(0, 600000),
+        durationMs: DateTime.now().difference(switchStartedAt).inMilliseconds.clamp(0, 600000).toInt(),
       );
       if (mounted) setState(() => _allSourcesFailed = false);
     } catch (_) {
