@@ -662,6 +662,124 @@ def match_stream_quality_comparison(
     }
 
 
+@router.get("/v1/matches/{match_id}/streams/recovery-report")
+def match_recovery_quality_report(
+    match_id: str,
+    hours: int = 24,
+    authorization: str | None = Header(default=None),
+):
+    """Build a match-only recovery report from source quality and Player events."""
+    admin(authorization)
+    if hours < 1 or hours > 168:
+        raise HTTPException(422, detail="hours must be between 1 and 168")
+    # Reuse the established exact-match quality comparison as the source baseline.
+    quality = match_stream_quality_comparison(
+        match_id=match_id, hours=hours, authorization=authorization,
+    )
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        totals = db.execute("""
+            SELECT COUNT(*) AS total,
+              SUM(CASE WHEN event='buffering_start' THEN 1 ELSE 0 END) AS buffering,
+              SUM(CASE WHEN event='source_switch_start' THEN 1 ELSE 0 END) AS switch_started,
+              SUM(CASE WHEN event='source_switch_success' THEN 1 ELSE 0 END) AS switch_success,
+              SUM(CASE WHEN event='source_switch_failure' THEN 1 ELSE 0 END) AS switch_failed,
+              SUM(CASE WHEN event='quality_fallback' THEN 1 ELSE 0 END) AS quality_fallbacks,
+              SUM(CASE WHEN event='retry_scheduled' THEN 1 ELSE 0 END) AS retries,
+              SUM(CASE WHEN event='retry_exhausted' THEN 1 ELSE 0 END) AS exhausted,
+              SUM(CASE WHEN event='network_recovered' THEN 1 ELSE 0 END) AS network_recovered,
+              AVG(CASE WHEN event='source_switch_success' THEN duration_ms END) AS avg_switch_ms
+            FROM playback_runtime_events
+            WHERE match_id=? AND created_at>=?
+        """, (match_id, cutoff)).fetchone()
+        source_rows = db.execute("""
+            SELECT source_id,
+              COUNT(*) AS runtime_events,
+              SUM(CASE WHEN event='buffering_start' THEN 1 ELSE 0 END) AS buffering,
+              SUM(CASE WHEN event='source_switch_start' THEN 1 ELSE 0 END) AS switch_started,
+              SUM(CASE WHEN event='source_switch_success' THEN 1 ELSE 0 END) AS switch_success,
+              SUM(CASE WHEN event='source_switch_failure' THEN 1 ELSE 0 END) AS switch_failed,
+              SUM(CASE WHEN event='quality_fallback' THEN 1 ELSE 0 END) AS quality_fallbacks,
+              SUM(CASE WHEN event='retry_scheduled' THEN 1 ELSE 0 END) AS retries,
+              SUM(CASE WHEN event='retry_exhausted' THEN 1 ELSE 0 END) AS exhausted,
+              SUM(CASE WHEN event='network_recovered' THEN 1 ELSE 0 END) AS network_recovered,
+              AVG(CASE WHEN event='source_switch_success' THEN duration_ms END) AS avg_switch_ms,
+              MAX(created_at) AS last_event_at
+            FROM playback_runtime_events
+            WHERE match_id=? AND created_at>=?
+            GROUP BY source_id
+        """, (match_id, cutoff)).fetchall()
+        hourly = db.execute("""
+            SELECT substr(created_at,1,13) AS hour,
+              SUM(CASE WHEN event='buffering_start' THEN 1 ELSE 0 END) AS buffering,
+              SUM(CASE WHEN event='source_switch_start' THEN 1 ELSE 0 END) AS switch_started,
+              SUM(CASE WHEN event='source_switch_success' THEN 1 ELSE 0 END) AS switch_success,
+              SUM(CASE WHEN event='source_switch_failure' THEN 1 ELSE 0 END) AS switch_failed,
+              SUM(CASE WHEN event='quality_fallback' THEN 1 ELSE 0 END) AS quality_fallbacks,
+              SUM(CASE WHEN event='retry_scheduled' THEN 1 ELSE 0 END) AS retries
+            FROM playback_runtime_events
+            WHERE match_id=? AND created_at>=?
+            GROUP BY substr(created_at,1,13) ORDER BY hour LIMIT 168
+        """, (match_id, cutoff)).fetchall()
+
+    number = lambda key: int(totals[key] or 0)
+    switch_started = number("switch_started")
+    switch_success = number("switch_success")
+    runtime_by_source = {row["source_id"]: dict(row) for row in source_rows}
+    sources = []
+    for source in quality["sources"]:
+        runtime = runtime_by_source.get(source["source_id"], {})
+        sources.append({
+            **source,
+            "runtime_events": int(runtime.get("runtime_events") or 0),
+            "runtime_buffering": int(runtime.get("buffering") or 0),
+            "runtime_switch_started": int(runtime.get("switch_started") or 0),
+            "runtime_switch_success": int(runtime.get("switch_success") or 0),
+            "runtime_switch_failed": int(runtime.get("switch_failed") or 0),
+            "runtime_quality_fallbacks": int(runtime.get("quality_fallbacks") or 0),
+            "runtime_retries": int(runtime.get("retries") or 0),
+            "runtime_retry_exhausted": int(runtime.get("exhausted") or 0),
+            "runtime_network_recovered": int(runtime.get("network_recovered") or 0),
+            "average_switch_setup_ms": (
+                round(float(runtime["avg_switch_ms"]))
+                if runtime.get("avg_switch_ms") is not None else None
+            ),
+            "last_runtime_event_at": runtime.get("last_event_at"),
+        })
+    return {
+        "match_id": match_id,
+        "window_hours": hours,
+        "comparison_scope": "exact_match_only",
+        "summary": {
+            "runtime_events": number("total"),
+            "buffering_starts": number("buffering"),
+            "source_switch_started": switch_started,
+            "source_switch_success": switch_success,
+            "source_switch_failed": number("switch_failed"),
+            "source_switch_success_rate_percent": (
+                round(switch_success * 100 / switch_started, 1)
+                if switch_started else None
+            ),
+            "quality_fallbacks": number("quality_fallbacks"),
+            "retries_scheduled": number("retries"),
+            "retry_exhausted": number("exhausted"),
+            "network_recovered": number("network_recovered"),
+            "average_switch_setup_ms": (
+                round(float(totals["avg_switch_ms"]))
+                if totals["avg_switch_ms"] is not None else None
+            ),
+            "ranked_source_count": quality["ranked_source_count"],
+            "source_count": quality["source_count"],
+        },
+        "sources": sources,
+        "hourly": [dict(row) for row in hourly],
+        "quality_score_is_advisory": True,
+        "stored_priorities_changed": False,
+        "note": "Exact-match report only. Runtime telemetry is best-effort and may undercount offline sessions. Quality and switch metrics are diagnostic; no source state or priority is changed.",
+    }
+
+
 @router.post("/v1/matches/{match_id}/streams/priority-proposals")
 def create_stream_priority_proposal(
     match_id: str,
