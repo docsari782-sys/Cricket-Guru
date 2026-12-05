@@ -46,6 +46,35 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
         self.assertEqual(result["matches"][0]["status"], "live")
         self.assertTrue(all("stream_url" not in item for item in result["matches"]))
 
+    def test_match_updates_returns_only_records_changed_after_cursor(self):
+        old = "2026-12-01T00:00:00+00:00"
+        new = "2026-12-05T12:00:00+00:00"
+        with main.connect() as db:
+            db.execute("UPDATE matches SET updated_at=? WHERE id='upcoming-1'", (old,))
+            db.execute("UPDATE matches SET updated_at=? WHERE id='live-1'", (new,))
+        result = main.viewer_match_updates(since="2026-12-05T11:00:00+00:00")
+        self.assertEqual([item["id"] for item in result["matches"]], ["live-1"])
+        self.assertNotIn("stream_url", result["matches"][0])
+        self.assertFalse(result["has_more"])
+
+    def test_match_updates_rejects_naive_or_invalid_cursor(self):
+        for cursor in ("not-a-date", "2026-12-05T11:00:00"):
+            with self.assertRaises(HTTPException) as raised:
+                main.viewer_match_updates(since=cursor)
+            self.assertEqual(raised.exception.status_code, 422)
+
+    def test_match_updates_clamps_limit_and_reports_more(self):
+        for index in range(205):
+            with main.connect() as db:
+                db.execute(
+                    "INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",
+                    (f"delta-{index}", f"Team {index} vs Team X", "Cricket", "upcoming",
+                     "2026-12-05T13:00:00+00:00"),
+                )
+        result = main.viewer_match_updates(since="2026-12-05T12:00:00+00:00", limit=999)
+        self.assertEqual(len(result["matches"]), 200)
+        self.assertTrue(result["has_more"])
+
     def test_status_filter_returns_only_requested_status(self):
         result = main.viewer_matches(status="upcoming")
         self.assertEqual([item["id"] for item in result["matches"]], ["upcoming-1"])
