@@ -487,7 +487,7 @@ Stopping Automation Bot or enabling Maintenance Mode pauses automation, match-so
 
 ## Telegram daily Stream Recovery Performance Report
 
-The server worker queues one summary after the configured report hour, covering only the trailing 12 hours. Configure the optional environment variable `CRICFY_TELEGRAM_DAILY_REPORT_UTC_HOUR` to an integer from 0 to 23; the default is `9` (09:00 UTC). The report date is a UTC date and is unique in SQLite, so worker restarts or repeated cycles do not create duplicate reports.
+The server worker queues one summary after the configured report hour, covering only the trailing 12 hours. Configure the optional environment variable `CRICFY_TELEGRAM_DAILY_REPORT_UTC_HOUR` to an integer from 0 to 23; the default is `9` (09:00 UTC). The report key is the current UTC date and is unique in SQLite, so worker restarts or repeated cycles do not create duplicate reports. The payload summarizes the trailing 12 hours only.
 
 The report summarizes Player buffering starts, backup-switch setup attempts/successes/failures, quality fallbacks, scheduled/exhausted retries, reported network recoveries, playback feedback (started/stalled/failed/recovered), server-probe recoveries, and reliability-alert counts. It may include up to five most-affected exact match/source pairs by buffering and switch-failure reports. It never includes stream URLs, request headers, user IDs, Telegram credentials or other secrets.
 
@@ -515,6 +515,6 @@ CRICFY TV is a live-streaming app, not a historical match archive. The server wo
 - Match-independent operational telemetry, channel-source transition history, and queued Telegram operational reports/outbox records are pruned after 12 hours.
 - The channel directory, channel metadata, logos, primary/backup URLs, channel-wide headers, current channel health state, Admin settings, and Bot configuration are persistent and are not removed by match cleanup.
 - Telegram recovery reports use a rolling 12-hour window only. The report request API accepts only the current UTC date; prior-day and older report requests are rejected because their underlying event history is intentionally not retained.
-- This is server/database retention. Android image/file cache and player-library internal cache require separate client-side limits and are not claimed to be cleared by this server worker.
+- The Flutter app also bounds its in-memory image cache to 80 entries and 32 MiB using Flutter's LRU eviction. This is an image-memory limit, not a disk-cache quota. No video stream is intentionally cached as an offline archive; channel directory data and favorites remain in SharedPreferences.
 
 The cleanup is scoped by exact match ID and does not delete live/upcoming matches, channel definitions, or persistent configuration.
