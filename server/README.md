@@ -959,3 +959,15 @@ Firebase Crashlytics contains the detailed diagnostic stack traces in the Fireba
 The public `GET /health` endpoint now reports an overall service status and the worker health category. The Owner-only `GET /v1/bot/status` endpoint also reports worker heartbeat age, stale threshold, start time, and automatic in-process restart count; the Admin Panel's Background Worker Activity section displays the health and restart information.
 
 The worker loop updates a heartbeat on each cycle. If the worker coroutine exits unexpectedly, an in-process supervisor starts it again using bounded exponential backoff (5 seconds, doubling up to 60 seconds) and records a server event. Exceptions inside an individual automation cycle are logged and the next cycle continues. This protects against a terminated worker task, but it does not restart a crashed server process, recover a permanently hung task, or replace infrastructure-level process supervision. Configure the hosting platform's process restart policy and an external health check against `/health` for full process-level recovery. The health endpoint reports application state; it is not a guarantee that external providers or Telegram are reachable.
+
+
+## Database backup and disaster recovery
+
+The main SQLite database is backed up using SQLite's online backup API, so a consistent snapshot can be created while the service is running. A daily UTC backup is attempted by the background worker, independently of the Automation Bot enabled/maintenance switches. Each backup is checked with `PRAGMA integrity_check` before it is published. The default directory is `data/backups`; set `CRICFY_BACKUP_DIR` to a persistent, separately mounted storage directory in production. The latest 14 backups are retained by default (the retention helper is bounded to 1–60).
+
+Owner-only endpoints:
+- `GET /v1/admin/database/backups?limit=20` lists backup files and sizes.
+- `POST /v1/admin/database/backups` creates and verifies a backup immediately.
+- `POST /v1/admin/database/restore` with JSON `{"backup_id":"cricfy-...sqlite3"}` restores a selected verified backup. It always creates a verified pre-restore safety backup first and checks the restored database integrity.
+
+The Admin Panel exposes **Database Backup & Recovery** for listing, creating, and restoring backups with a confirmation prompt. Restore is a high-impact operation and requires the Owner token. Backups on the same disk are not protection against disk loss: configure the backup directory on persistent storage and arrange encrypted off-host copies using the hosting/storage provider. Never commit database files or backups to Git. Configure the host's persistent volume and backup directory before relying on daily backups. The application does not automatically restore after corruption; an Owner must select and confirm a verified backup.
