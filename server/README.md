@@ -1117,3 +1117,18 @@ The Owner-only `GET /v1/admin/production-readiness` preflight performs a bounded
 
 The optional real-Redis contention integration test is `RedisSourceHealthLockIntegrationTests.test_independent_redis_clients_never_run_probes_concurrently` in `server/tests/test_preview_streams.py`. Set `CRICFY_TEST_REDIS_URL` to a dedicated test Redis database before running the Server Tests workflow/test suite to exercise two independent Redis clients contending for the same lock. Do not point this test at production Redis; it creates and releases the health-probe lock key. Without this variable the integration test is intentionally skipped, while mocked lease-loss/fail-closed tests still run.
  in `server/tests/test_preview_streams.py`. Set `CRICFY_TEST_REDIS_URL` to a dedicated test Redis database before running the Server Tests workflow/test suite to exercise two independent Redis clients contending for the same lock. Do not point this test at production Redis; it creates and releases the health-probe lock key. Without this variable the integration test is intentionally skipped, while mocked lease-loss/fail-closed tests still run.
+
+## Docker Compose production deployment scaffold
+
+The repository includes a production-oriented Docker image and Compose file:
+
+- Build image: `server/Dockerfile` (Python 3.11, non-root runtime user, HTTP health check).
+- Compose: `docker-compose.production.yml` (API + private Redis service, persistent SQLite/backup/Redis volumes, restart policies).
+- Environment template: `.env.production.example`. Copy it to `.env` on the host and replace every placeholder. The real `.env` must remain private and must never be committed.
+- Generate `CRICFY_ADMIN_TOKEN` with a cryptographically secure random generator. Generate `CRICFY_CONFIG_ENCRYPTION_KEY` with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Use a long URL-safe random value for `REDIS_PASSWORD` because it is embedded in the internal Redis URL.
+- Start from the repository root with `docker compose --env-file .env config` to validate interpolation, then `docker compose --env-file .env -f docker-compose.production.yml up -d --build`.
+- The API port binds to loopback only; put a separately configured HTTPS reverse proxy in front of it. Redis is not published to the host network.
+- SQLite, backups, and Redis AOF data use named persistent Docker volumes. Configure encrypted off-host backups separately; local volumes are not disaster recovery.
+- Check `docker compose -f docker-compose.production.yml ps`, container logs, `/health`, and the Owner-authenticated `/v1/admin/production-readiness` endpoint after deployment.
+
+This is a deployment scaffold, not proof of deployment. It does not provision a host, domain, TLS certificate, firewall, off-host backup, Telegram/Firebase credentials, or external providers. Validate Compose on the target Docker host and test a real Redis-backed two-instance setup before enabling horizontal scaling. Do not run multiple API replicas against the same SQLite file; SQLite is not a shared multi-host database.
