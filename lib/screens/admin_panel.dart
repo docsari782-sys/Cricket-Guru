@@ -1161,6 +1161,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     'Server environment variables required:\n'
                     'CRICFY_TELEGRAM_BOT_TOKEN\n'
                     'CRICFY_TELEGRAM_CHAT_ID\n'
+                    'CRICFY_TELEGRAM_ALLOWED_USER_IDS\n'
                     'CRICFY_TELEGRAM_ENABLED=1',
                     style: TextStyle(color: Colors.cyanAccent, fontSize: 11),
                   ),
