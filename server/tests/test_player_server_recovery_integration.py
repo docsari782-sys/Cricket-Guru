@@ -168,7 +168,7 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
             streams.PlaybackFeedbackInput(event="stalled"),
         )
         report = streams.stream_recovery_performance(
-            hours=24, authorization="Bearer integration-test-token",
+            hours=12, authorization="Bearer integration-test-token",
         )
         self.assertEqual(report["player"]["buffering_starts"], 1)
         self.assertEqual(report["player"]["source_switch_started"], 1)
@@ -199,7 +199,7 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
             streams.PlaybackFeedbackInput(event="stalled"),
         )
         report = streams.match_recovery_quality_report(
-            "match-A", hours=24, authorization="Bearer integration-test-token",
+            "match-A", hours=12, authorization="Bearer integration-test-token",
         )
         self.assertEqual(report["comparison_scope"], "exact_match_only")
         self.assertEqual(report["match_id"], "match-A")
@@ -348,7 +348,7 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
         from fastapi import HTTPException
         with self.assertRaises(HTTPException) as raised:
             streams.match_recovery_quality_report(
-                "missing-match", hours=24,
+                "missing-match", hours=12,
                 authorization="Bearer integration-test-token",
             )
         self.assertEqual(raised.exception.status_code, 404)
