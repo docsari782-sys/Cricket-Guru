@@ -1132,3 +1132,9 @@ The repository includes a production-oriented Docker image and Compose file:
 - Check `docker compose -f docker-compose.production.yml ps`, container logs, `/health`, and the Owner-authenticated `/v1/admin/production-readiness` endpoint after deployment.
 
 This is a deployment scaffold, not proof of deployment. It does not provision a host, domain, TLS certificate, firewall, off-host backup, Telegram/Firebase credentials, or external providers. Validate Compose on the target Docker host and test a real Redis-backed two-instance setup before enabling horizontal scaling. Do not run multiple API replicas against the same SQLite file; SQLite is not a shared multi-host database.
+
+## Container runtime hardening
+
+The production Compose API container runs with a read-only root filesystem, all Linux capabilities dropped, `no-new-privileges`, a bounded PID count, a small `/tmp` tmpfs, and Docker init. SQLite and backup writes remain on their dedicated persistent volumes. Redis also has `no-new-privileges` and a bounded PID count; its data remains on the persistent Redis volume.
+
+These settings reduce container privileges but do not replace host hardening, network firewalling, TLS termination, secret rotation, vulnerability remediation, or runtime monitoring. Validate the Compose file and run an application smoke test on the target Docker host before production use.
