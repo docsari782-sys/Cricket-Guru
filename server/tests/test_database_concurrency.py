@@ -81,5 +81,28 @@ class DatabaseConcurrencyTests(unittest.TestCase):
                 self.assertEqual(db.execute("PRAGMA journal_mode").fetchone()[0].lower(), "wal")
 
 
+    def test_worker_phase_records_duration_and_clears_current_phase(self):
+        import asyncio
+        async def operation():
+            await asyncio.sleep(0)
+            return {"ok": True}
+        result = asyncio.run(main.run_worker_phase("test_phase", operation()))
+        self.assertEqual(result, {"ok": True})
+        self.assertIsNone(main.WORKER_STATE["current_phase"])
+        self.assertEqual(main.WORKER_STATE["last_phase"], "test_phase")
+        self.assertGreaterEqual(main.WORKER_STATE["last_phase_duration_ms"], 0)
+        self.assertIn("test_phase", main.WORKER_STATE["phase_durations_ms"])
+
+    def test_worker_phase_records_safe_error_type(self):
+        import asyncio
+        async def operation():
+            raise ValueError("sensitive detail should not be stored")
+        with self.assertRaises(ValueError):
+            asyncio.run(main.run_worker_phase("failing_test_phase", operation()))
+        self.assertEqual(main.WORKER_STATE["phase_errors"]["failing_test_phase"], "ValueError")
+        self.assertNotIn("sensitive detail", str(main.WORKER_STATE["phase_errors"]))
+        self.assertIsNone(main.WORKER_STATE["current_phase"])
+
+
 if __name__ == "__main__":
     unittest.main()
