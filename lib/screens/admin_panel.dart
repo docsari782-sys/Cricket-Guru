@@ -1034,6 +1034,179 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     disableSourceId.dispose();
   }
 
+  Future<void> _showRecoveryPerformance() async {
+    final token = TextEditingController(text: _streamAdminToken);
+    int hours = 24;
+    bool busy = false;
+    String? errorText;
+    Map<String, dynamic>? report;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final player = report?['player'] is Map
+              ? report!['player'] as Map : const <dynamic, dynamic>{};
+          final feedback = report?['playback_feedback'] is Map
+              ? report!['playback_feedback'] as Map : const <dynamic, dynamic>{};
+          final sources = report?['sources'] is List
+              ? report!['sources'] as List : const <dynamic>[];
+          final hourly = report?['hourly'] is List
+              ? report!['hourly'] as List : const <dynamic>[];
+
+          Widget metric(String label, Object? value, Color color) => Expanded(
+            child: Container(
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                color: const Color(0xFF10151e),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${value ?? '-'}',
+                    style: TextStyle(color: color, fontSize: 19, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 3),
+                  Text(label, style: const TextStyle(color: Colors.white60, fontSize: 10)),
+                ],
+              ),
+            ),
+          );
+
+          return AlertDialog(
+            backgroundColor: const Color(0xFF1c222d),
+            title: const Text('Player Recovery Performance',
+                style: TextStyle(color: Colors.white)),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _streamField(token, 'Admin API Token', obscure: true),
+                    DropdownButtonFormField<int>(
+                      value: hours,
+                      dropdownColor: const Color(0xFF10151e),
+                      style: const TextStyle(color: Colors.white),
+                      decoration: const InputDecoration(
+                        labelText: 'Report window',
+                        labelStyle: TextStyle(color: Colors.white70),
+                      ),
+                      items: const [1, 6, 12, 24, 48, 72, 168]
+                          .map((value) => DropdownMenuItem(
+                                value: value, child: Text('$value hours')))
+                          .toList(),
+                      onChanged: busy ? null : (value) =>
+                          setDialogState(() => hours = value ?? 24),
+                    ),
+                    const SizedBox(height: 12),
+                    if (errorText != null)
+                      Text(errorText!, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+                    if (report != null) ...[
+                      Row(children: [
+                        metric('Buffering', player['buffering_starts'], Colors.orangeAccent),
+                        const SizedBox(width: 6),
+                        metric('Switch starts', player['source_switch_started'], Colors.white),
+                      ]),
+                      const SizedBox(height: 6),
+                      Row(children: [
+                        metric('Switch success', player['source_switch_success'], Colors.greenAccent),
+                        const SizedBox(width: 6),
+                        metric('Switch failed', player['source_switch_failed'], Colors.redAccent),
+                      ]),
+                      const SizedBox(height: 6),
+                      Row(children: [
+                        metric('Success rate', player['source_switch_success_rate_percent'] == null
+                            ? 'N/A' : '${player['source_switch_success_rate_percent']}%',
+                            Colors.lightGreenAccent),
+                        const SizedBox(width: 6),
+                        metric('Quality fallback', player['quality_fallbacks'], Colors.cyanAccent),
+                      ]),
+                      const SizedBox(height: 6),
+                      Row(children: [
+                        metric('Retries', player['retries_scheduled'], Colors.amber),
+                        const SizedBox(width: 6),
+                        metric('Retry exhausted', player['retry_exhausted'], Colors.redAccent),
+                      ]),
+                      const SizedBox(height: 10),
+                      Text('Playback feedback • Started ${feedback['started'] ?? 0} • Stalled ${feedback['stalled'] ?? 0} • Failed ${feedback['failed'] ?? 0} • Recovered ${feedback['recovered'] ?? 0}',
+                          style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                      const SizedBox(height: 10),
+                      Text('Average switch setup duration: ${player['average_switch_duration_ms'] == null ? 'Not available' : '${player['average_switch_duration_ms']} ms'}',
+                          style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                      const SizedBox(height: 14),
+                      const Text('Sources with most runtime events',
+                          style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 6),
+                      if (sources.isEmpty)
+                        const Text('No Player runtime events recorded.',
+                            style: TextStyle(color: Colors.white60, fontSize: 11)),
+                      ...sources.take(12).map((item) {
+                        if (item is! Map) return const SizedBox.shrink();
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 7),
+                          child: Text(
+                            '${item['label'] ?? item['source_id']} • Match ${item['match_id']}\n'
+                            'Buffering ${item['buffering'] ?? 0} • Switch ${item['switch_started'] ?? 0}'
+                            ' • Success ${item['switch_success'] ?? 0} • Failed ${item['switch_failed'] ?? 0}',
+                            style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                        );
+                      }),
+                      const SizedBox(height: 10),
+                      const Text('Hourly recovery activity',
+                          style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 5),
+                      ...hourly.reversed.take(12).map((item) {
+                        if (item is! Map) return const SizedBox.shrink();
+                        return Text(
+                          '${item['hour']} • Buffer ${item['buffering'] ?? 0}'
+                          ' • Switch ${item['switch_started'] ?? 0}'
+                          ' • OK ${item['switch_success'] ?? 0}'
+                          ' • Failed ${item['switch_failed'] ?? 0}',
+                          style: const TextStyle(color: Colors.white60, fontSize: 10));
+                      }),
+                      const SizedBox(height: 10),
+                      Text((report?['note'] ?? '').toString(),
+                          style: const TextStyle(color: Colors.white38, fontSize: 10)),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: busy ? null : () => Navigator.pop(dialogContext),
+                child: const Text('Close'),
+              ),
+              ElevatedButton(
+                onPressed: busy ? null : () async {
+                  if (token.text.trim().isEmpty) {
+                    setDialogState(() => errorText = 'Admin API token is required.');
+                    return;
+                  }
+                  setDialogState(() { busy = true; errorText = null; });
+                  try {
+                    final data = await StreamSourceService.fetchRecoveryPerformance(
+                      adminToken: token.text.trim(), hours: hours);
+                    _streamAdminToken = token.text.trim();
+                    setDialogState(() => report = data);
+                  } catch (error) {
+                    setDialogState(() => errorText = error.toString());
+                  } finally {
+                    setDialogState(() => busy = false);
+                  }
+                },
+                child: Text(busy ? 'Loading...' : 'Load Performance'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    token.dispose();
+  }
+
   Future<void> _showStreamFailureAnalytics() async {
     final token = TextEditingController(text: _streamAdminToken);
     int hours = 24;
@@ -1511,6 +1684,20 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.amber,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: _showRecoveryPerformance,
+                      icon: const Icon(Icons.monitor_heart, color: Colors.black),
+                      label: const Text('Player Recovery Performance',
+                          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.cyanAccent,
                         padding: const EdgeInsets.symmetric(vertical: 13),
                       ),
                     ),
