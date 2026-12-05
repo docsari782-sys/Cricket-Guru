@@ -256,11 +256,26 @@ class StreamSourceService {
     );
   }
 
-  static Future<List<Map<String, dynamic>>> fetchMatches({int limit = 100}) async {
+  static Future<List<Map<String, dynamic>>> fetchMatches({
+    int limit = 100,
+    int offset = 0,
+    String? status,
+  }) async {
     if (limit < 1 || limit > 200) {
       throw ArgumentError.value(limit, 'limit', 'Must be between 1 and 200.');
     }
-    final uri = _endpoint('/v1/matches?limit=$limit');
+    if (offset < 0 || offset > 5000) {
+      throw ArgumentError.value(offset, 'offset', 'Must be between 0 and 5000.');
+    }
+    if (status != null && !{'upcoming', 'live', 'finished'}.contains(status)) {
+      throw ArgumentError.value(status, 'status', 'Unsupported match status.');
+    }
+    final query = <String, String>{
+      'limit': '$limit',
+      'offset': '$offset',
+      if (status != null) 'status': status,
+    };
+    final uri = _endpoint('/v1/matches?${Uri(queryParameters: query).query}');
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final request = await client.getUrl(uri).timeout(const Duration(seconds: 6));
