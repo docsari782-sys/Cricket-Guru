@@ -13,6 +13,37 @@ workflows:
             flutter create --platforms=android --no-pub .
           fi
           rm -f test/widget_test.dart
+      - name: Configure and validate existing Viewer application ID
+        script: |
+          set -e
+          : "${CRICFY_USER_APPLICATION_ID:?Set CRICFY_USER_APPLICATION_ID to the existing Viewer Android application ID before release builds.}"
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import re
+
+          application_id = os.environ["CRICFY_USER_APPLICATION_ID"].strip()
+          if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+", application_id):
+              raise SystemExit("CRICFY_USER_APPLICATION_ID is not a valid Android application ID")
+          if application_id == "com.cricfy.tv.admin":
+              raise SystemExit("Viewer and Admin application IDs must be different")
+
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          build_file = next((p for p in candidates if p.exists()), None)
+          if build_file is None:
+              raise SystemExit("Android app Gradle build file was not generated")
+          if build_file.suffix == ".kts":
+              pattern = r'applicationId\\s*=\\s*"[^"]+"'
+              replacement = 'applicationId = "' + application_id + '"'
+          else:
+              pattern = r'applicationId\\s+"[^"]+"'
+              replacement = 'applicationId "' + application_id + '"'
+          updated, count = re.subn(pattern, lambda _: replacement, build_file.read_text(), count=1)
+          if count != 1:
+              raise SystemExit("Could not safely set Viewer applicationId in " + str(build_file))
+          build_file.write_text(updated)
+          print("Configured Viewer application ID:", application_id)
+          PY
       - name: Set Android compile SDK to 36
         script: |
           python3 - <<'PY'
