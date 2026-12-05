@@ -321,6 +321,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             "/match_priority_approve ACTION_ID|CODE — Approve pending priority change\n"
             "/match_priority_cancel ACTION_ID — Cancel pending priority change\n"
             "/approvals — List pending Owner approval requests\n"
+            "/server_health — Database, stream, alert and worker diagnostics\n"
             "/audit — Recent Telegram admin actions"
         )
     if command == "/daily_report_status":
@@ -363,6 +364,56 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             f"Last cycle: {last}\n"
             f"Telegram alerts: {'CONFIGURED' if telegram_status()['configured'] and telegram_status()['enabled'] else 'NOT READY'}"
         )
+    if command == "/server_health":
+        try:
+            with connect() as db:
+                db.execute("SELECT 1").fetchone()
+                match_counts = {
+                    row["status"]: row["n"] for row in db.execute(
+                        "SELECT status,COUNT(*) AS n FROM matches GROUP BY status"
+                    ).fetchall()
+                }
+                stream_counts = db.execute(
+                    "SELECT COUNT(*) AS total,"
+                    "SUM(CASE WHEN approved=1 AND enabled=1 AND health='healthy' THEN 1 ELSE 0 END) AS eligible,"
+                    "SUM(CASE WHEN health='unhealthy' THEN 1 ELSE 0 END) AS unhealthy "
+                    "FROM stream_sources"
+                ).fetchone()
+                alert_count = db.execute(
+                    "SELECT COUNT(*) AS n FROM stream_reliability_alerts WHERE status='open'"
+                ).fetchone()["n"]
+                pending_actions = db.execute(
+                    "SELECT COUNT(*) AS n FROM ai_action_approvals WHERE status='pending' AND expires_at>?",
+                    (time.time(),),
+                ).fetchone()["n"]
+            db_state = "OK"
+        except sqlite3.Error:
+            return "Server Health: DEGRADED\\nDatabase query failed; inspect server logs."
+        channel_state = "Unavailable"
+        try:
+            from .channels import db_connect as channel_db_connect, ensure_schema as ensure_channel_schema
+            ensure_channel_schema()
+            with channel_db_connect() as db:
+                channel_count = db.execute(
+                    "SELECT COUNT(*) AS n FROM channels WHERE enabled=1"
+                ).fetchone()["n"]
+            channel_state = f"{channel_count} enabled"
+        except sqlite3.Error:
+            channel_state = "Database error"
+        worker_state = "RUNNING" if WORKER_STATE["running"] else "STOPPED"
+        last_error = WORKER_STATE["last_error"]
+        return (
+            "CRICFY TV Server Health\\n"
+            f"Database: {db_state}\\n"
+            f"Worker: {worker_state} | cycles: {WORKER_STATE['cycle_count']}\\n"
+            f"Last cycle: {WORKER_STATE['last_cycle_at'] or 'Never'}\\n"
+            f"Last worker error: {(str(last_error)[:180] if last_error else 'None reported')}\\n"
+            f"Matches: live {match_counts.get('live', 0)}, upcoming {match_counts.get('upcoming', 0)}, finished {match_counts.get('finished', 0)}\\n"
+            f"Match streams: {stream_counts['total'] or 0} total, {stream_counts['eligible'] or 0} eligible, {stream_counts['unhealthy'] or 0} unhealthy\\n"
+            f"Open reliability alerts: {alert_count} | Pending Owner approvals: {pending_actions}\\n"
+            f"Channels: {channel_state}\\n"
+            f"Telegram: {'READY' if telegram_status()['configured'] and telegram_status()['enabled'] else 'NOT READY'}"
+        )[:3800]
     if command == "/matches":
         with connect() as db:
             live = db.execute(
