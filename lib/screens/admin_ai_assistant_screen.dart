@@ -99,14 +99,16 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
     setState(() => _answer = (result['answer'] ?? '').toString());
   });
 
-  Future<void> _loadRequests() => _run(() async {
+  Future<void> _refreshRequests() async {
     final result = await _request('/v1/ai/actions');
     final raw = result['actions'];
     if (!mounted) return;
     setState(() => _requests = raw is List
         ? raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
         : []);
-  });
+  }
+
+  Future<void> _loadRequests() => _run(_refreshRequests);
 
   Future<void> _propose() => _run(() async {
     if (_reason.text.trim().length < 5) {
@@ -119,7 +121,7 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
       _proposal = result;
       _confirmation.clear();
     });
-    await _loadRequests();
+    await _refreshRequests();
   });
 
   Future<void> _approve(String id) => _run(() async {
