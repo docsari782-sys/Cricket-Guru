@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from .verifier import verify_with_provider
 from .streams import router as streams_router, check_live_sources, check_stream_reliability_alerts
 from .channels import router as channels_router, check_channel_sources
-from .telegram import router as telegram_router, telegram_status, poll_telegram_commands
+from .telegram import (router as telegram_router, telegram_status, poll_telegram_commands,\n                       create_admin_confirmation, consume_admin_confirmation,\n                       record_admin_audit, recent_admin_audit)
 
 APP_STARTED = time.time()
 DB_PATH = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
@@ -254,27 +254,33 @@ async def automation_cycle() -> None:
                 ("WARNING", "finished_matches_waiting_for_verification", str(awaiting), utc_now()),
             )
 
-async def handle_telegram_admin_command(raw_text: str) -> str:
-    """Read-only operational commands from explicitly allowlisted Telegram admins."""
-    command = raw_text.strip().split()[0].split("@", 1)[0].lower() if raw_text.strip() else ""
+async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "") -> str:
+    """Allowlisted operational commands; every state-changing action requires confirmation."""
+    parts = raw_text.strip().split()
+    command = parts[0].split("@", 1)[0].lower() if parts else ""
     if command in {"/start", "/help"}:
         return (
-            "CRICFY TV Admin Bot\n"
-            "/status — Automation worker status\n"
-            "/matches — Live and upcoming match summary\n"
-            "/alerts — Open source reliability alerts\n"
-            "/channels — Country channel health summary\n"
-            "/check — Run live source and reliability checks now"
+            "CRICFY TV Admin Bot\\n"
+            "/status — Automation worker status\\n"
+            "/matches — Live and upcoming match summary\\n"
+            "/alerts — Open source reliability alerts\\n"
+            "/channels — Country channel health summary\\n"
+            "/check — Run live source and reliability checks now\\n"
+            "/bot_start or /bot_stop — Request automation control\\n"
+            "/maintenance_on or /maintenance_off — Request maintenance change\\n"
+            "/ack ALERT_ID — Request alert acknowledgement\\n"
+            "/confirm CODE — Confirm a pending admin action\\n"
+            "/audit — Recent Telegram admin actions"
         )
     if command == "/status":
         last = WORKER_STATE["last_cycle_at"] or "Not yet completed"
         return (
-            "CRICFY TV Server Status\n"
-            f"Worker: {'RUNNING' if WORKER_STATE['running'] else 'STOPPED'}\n"
-            f"Bot enabled: {'YES' if get_setting('bot_enabled', '1') == '1' else 'NO'}\n"
-            f"Maintenance: {'ON' if get_setting('maintenance_mode', '0') == '1' else 'OFF'}\n"
-            f"Completed cycles: {WORKER_STATE['cycle_count']}\n"
-            f"Last cycle: {last}\n"
+            "CRICFY TV Server Status\\n"
+            f"Worker process: {'RUNNING' if WORKER_STATE['running'] else 'STOPPED'}\\n"
+            f"Automation: {'ENABLED' if get_setting('bot_enabled', '1') == '1' else 'STOPPED'}\\n"
+            f"Maintenance: {'ON' if get_setting('maintenance_mode', '0') == '1' else 'OFF'}\\n"
+            f"Completed cycles: {WORKER_STATE['cycle_count']}\\n"
+            f"Last cycle: {last}\\n"
             f"Telegram alerts: {'CONFIGURED' if telegram_status()['configured'] and telegram_status()['enabled'] else 'NOT READY'}"
         )
     if command == "/matches":
@@ -296,7 +302,7 @@ async def handle_telegram_admin_command(raw_text: str) -> str:
                 lines.append(f"🕒 {row['title']} — {row['scheduled_at'] or 'Time TBA'}")
         if not live and not upcoming:
             lines.append("No live or upcoming matches are currently registered.")
-        return "\n".join(lines)[:3800]
+        return "\\n".join(lines)[:3800]
     if command == "/channels":
         try:
             from .channels import db_connect as channel_db_connect, ensure_schema as ensure_channel_schema
@@ -310,8 +316,7 @@ async def handle_telegram_admin_command(raw_text: str) -> str:
                 """).fetchone()
                 health = db.execute("""
                     SELECT health,COUNT(DISTINCT channel_id) AS channels
-                    FROM channel_stream_health
-                    GROUP BY health
+                    FROM channel_stream_health GROUP BY health
                 """).fetchall()
             counts = {row["health"]: row["channels"] for row in health}
             return (
@@ -332,34 +337,105 @@ async def handle_telegram_admin_command(raw_text: str) -> str:
                 ensure_feedback_schema(db)
                 rows = db.execute("""
                     SELECT severity,title,match_id,source_id,updated_at
-                    FROM stream_reliability_alerts
-                    WHERE status IN ('open','acknowledged')
-                    ORDER BY CASE severity WHEN 'critical' THEN 0 ELSE 1 END,updated_at DESC
-                    LIMIT 8
+                    FROM stream_reliability_alerts WHERE status IN ('open','acknowledged')
+                    ORDER BY CASE severity WHEN 'critical' THEN 0 ELSE 1 END,updated_at DESC LIMIT 8
                 """).fetchall()
         except sqlite3.Error:
             return "Reliability alert data is temporarily unavailable."
         if not rows:
             return "CRICFY TV: No open source reliability alerts."
-        lines = [f"Open reliability alerts: {len(rows)}"]
-        for row in rows:
-            lines.append(
-                f"{'🚨' if row['severity'] == 'critical' else '⚠️'} "
-                f"{row['severity'].upper()}: {row['title']} | "
-                f"Match {row['match_id']} | Source {row['source_id']}"
-            )
-        return "\n".join(lines)[:3800]
+        return "\\n".join(
+            [f"Open reliability alerts: {len(rows)}"] + [
+                f"{'🚨' if row['severity'] == 'critical' else '⚠️'} {row['severity'].upper()}: "
+                f"{row['title']} | Match {row['match_id']} | Source {row['source_id']}"
+                for row in rows
+            ]
+        )[:3800]
     if command == "/check":
         await check_live_sources()
         await check_channel_sources()
         result = check_stream_reliability_alerts()
         return (
-            "CRICFY TV manual check completed.\n"
-            f"Live match sources checked: {result.get('checked_sources', 0)}\n"
-            "Country channel checks: completed\n"
-            f"Alerts updated: {result.get('alerts_created_or_updated', 0)}\n"
+            "CRICFY TV manual check completed.\\n"
+            f"Live match sources checked: {result.get('checked_sources', 0)}\\n"
+            "Country channel checks: completed\\n"
+            f"Alerts updated: {result.get('alerts_created_or_updated', 0)}\\n"
             f"Alerts resolved: {result.get('alerts_resolved', 0)}"
         )
+    action_map = {
+        "/bot_start": ("bot_start", "Enable Automation Bot"),
+        "/bot_stop": ("bot_stop", "Stop Automation Bot"),
+        "/maintenance_on": ("maintenance_on", "Enable Maintenance Mode"),
+        "/maintenance_off": ("maintenance_off", "Disable Maintenance Mode"),
+    }
+    if command in action_map:
+        action, label = action_map[command]
+        code = create_admin_confirmation(telegram_user_id, action)
+        record_admin_audit(telegram_user_id, action, "requested", "confirmation issued")
+        return (
+            f"CONFIRMATION REQUIRED\\n{label}\\n"
+            f"Send /confirm {code} within 90 seconds.\\n"
+            "This code is valid only for your Telegram User ID."
+        )
+    if command == "/ack":
+        if len(parts) != 2 or len(parts[1]) > 180:
+            return "Usage: /ack ALERT_ID"
+        alert_id = parts[1].strip()
+        code = create_admin_confirmation(telegram_user_id, "ack_alert", alert_id)
+        record_admin_audit(telegram_user_id, "ack_alert", "requested", f"alert_id={alert_id}")
+        return f"Confirm acknowledgement of alert {alert_id}: send /confirm {code} within 90 seconds."
+    if command == "/confirm":
+        if len(parts) != 2 or len(parts[1]) != 6:
+            return "Usage: /confirm 6_CHARACTER_CODE"
+        pending = consume_admin_confirmation(telegram_user_id, parts[1])
+        if pending is None:
+            record_admin_audit(telegram_user_id, "confirm", "rejected", "invalid, expired or wrong-user code")
+            return "Confirmation failed: code invalid, expired, already used or belongs to another user."
+        action = pending["action"]
+        if action == "bot_start":
+            set_setting("bot_enabled", "1")
+            result = "Automation Bot ENABLED."
+        elif action == "bot_stop":
+            set_setting("bot_enabled", "0")
+            result = "Automation Bot STOPPED. Telegram command polling remains available."
+        elif action == "maintenance_on":
+            set_setting("maintenance_mode", "1")
+            result = "Maintenance Mode ENABLED. Automated monitoring cycles are paused."
+        elif action == "maintenance_off":
+            set_setting("maintenance_mode", "0")
+            result = "Maintenance Mode DISABLED."
+        elif action == "ack_alert":
+            from .streams import db_connect, ensure_feedback_schema
+            with db_connect() as db:
+                ensure_feedback_schema(db)
+                cursor = db.execute("""
+                    UPDATE stream_reliability_alerts
+                    SET status='acknowledged',acknowledged_at=?,updated_at=?
+                    WHERE alert_id=? AND status='open'
+                """, (utc_now(), utc_now(), pending["payload"]))
+                if cursor.rowcount:
+                    result = f"Alert {pending['payload']} acknowledged."
+                else:
+                    row = db.execute(
+                        "SELECT status FROM stream_reliability_alerts WHERE alert_id=?",
+                        (pending["payload"],),
+                    ).fetchone()
+                    result = ("Alert is already acknowledged." if row and row["status"] == "acknowledged"
+                              else "Alert not found or no longer open.")
+        else:
+            record_admin_audit(telegram_user_id, action, "rejected", "unknown action")
+            return "Unknown pending action; no change was applied."
+        record_admin_audit(telegram_user_id, action, "completed", result)
+        return f"CONFIRMED\\n{result}"
+    if command == "/audit":
+        rows = recent_admin_audit(8)
+        if not rows:
+            return "No Telegram admin actions recorded yet."
+        lines = ["Recent Telegram Admin Audit"]
+        for row in rows:
+            stamp = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(row["created_at"]))
+            lines.append(f"{stamp} | User {row['user_id']} | {row['action']} | {row['result']} | {row['details']}")
+        return "\\n".join(lines)[:3800]
     return "Unknown command. Send /help to see available commands."
 
 
@@ -370,15 +446,13 @@ async def worker_loop() -> None:
     try:
         while True:
             try:
-                if get_setting("bot_enabled", "1") == "1":
+                if get_setting("bot_enabled", "1") == "1" and get_setting("maintenance_mode", "0") != "1":
                     started = time.monotonic()
                     WORKER_STATE["cycle_started_at"] = utc_now()
                     await automation_cycle()
                     await check_live_sources()
                     await check_stream_reliability_alerts()
                     await check_channel_sources()
-                    telegram_poll = await poll_telegram_commands(handle_telegram_admin_command)
-                    WORKER_STATE["telegram_commands_processed"] = telegram_poll.get("commands_processed", 0)
                     WORKER_STATE["cycle_count"] += 1
                     WORKER_STATE["last_cycle_at"] = utc_now()
                     WORKER_STATE["last_cycle_duration_ms"] = int((time.monotonic() - started) * 1000)
@@ -387,6 +461,9 @@ async def worker_loop() -> None:
                                  f"cycle={WORKER_STATE['cycle_count']};duration_ms={WORKER_STATE['last_cycle_duration_ms']}")
                 else:
                     WORKER_STATE["cycle_started_at"] = None
+                # Keep Telegram polling active so an Admin can reverse Stop/Maintenance.
+                telegram_poll = await poll_telegram_commands(handle_telegram_admin_command)
+                WORKER_STATE["telegram_commands_processed"] = telegram_poll.get("commands_processed", 0)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
