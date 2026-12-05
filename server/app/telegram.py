@@ -101,7 +101,7 @@ def create_admin_confirmation(user_id: str, action: str, payload: str = "") -> s
             INSERT INTO telegram_admin_actions
               (confirmation_code,user_id,action,payload,created_at,expires_at)
             VALUES(?,?,?,?,?,?)
-        """, (code, user_id, action, payload[:180], current, current + 90))
+        """, (code, user_id, action, payload[:6000], current, current + 90))
     return code
 
 
