@@ -417,7 +417,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
           'channel_id': channel['id'], 'name': channel['name'],
           'country': channel['country'], 'category': channel['category'],
           'logo_url': channel['logo'], 'stream_url': channel['url'],
-          'backup_urls': (channel['backup_urls'] ?? '').split('\\n').where((value) => value.isNotEmpty).toList(),
+          'backup_urls': (channel['backup_urls'] ?? '').split('\n').where((value) => value.isNotEmpty).toList(),
           'http_headers': {
             if ((channel['user_agent'] ?? '').isNotEmpty) 'User-Agent': channel['user_agent'],
             if ((channel['referer'] ?? '').isNotEmpty) 'Referer': channel['referer'],
