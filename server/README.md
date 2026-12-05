@@ -994,3 +994,10 @@ JSON request models for the main administration/configuration endpoints reject u
 Public viewer analytics and app-health ingestion endpoints are independently throttled per client address to 60 requests per minute by default. Set `CRICFY_PUBLIC_INGESTION_LIMIT_PER_MINUTE` to 10–600 to tune this limit. Only a SHA-256 digest is used as the in-process rate-limit key; raw client addresses are not written to telemetry tables. This in-process throttle resets on restart and is per server instance, so apply edge/WAF rate limits for multi-instance deployments.
 
 Viewer analytics and coarse app-health telemetry are pruned daily, retaining up to 90 days. Cleanup deletes at most 10,000 expired rows per table per pass to keep database work bounded. This retention does not alter match/source data or the existing 12-hour operational sports-data cleanup.
+
+
+## SQLite query performance indexes
+
+Database initialization now adds idempotent indexes for the high-traffic match catalogue (status plus scheduled/updated time), per-match stream priority ordering, and the due pre-match alert queue. Stream operational schema setup adds composite indexes for playback time-window analytics and per-match reliability-alert history. Event timestamps are indexed for retention cleanup and recent-event reads. Existing indexes for viewer analytics, app health, channels, discovery feeds, playback feedback and health history are retained; this is additive and does not duplicate those definitions.
+
+The server test suite includes SQLite `EXPLAIN QUERY PLAN` regression checks for the intended hot queries. Indexes speed up reads at the cost of additional disk space and write work; avoid adding indexes without a measured query pattern. SQLite chooses plans based on its own statistics and data distribution, so production latency should still be monitored on representative data.
