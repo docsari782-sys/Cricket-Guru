@@ -10,6 +10,7 @@ from pathlib import Path
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from .database import connect_sqlite
 from .security import require_owner_access
 
 router = APIRouter()
@@ -22,9 +23,7 @@ class PushNotificationInput(BaseModel):
 
 def _connect() -> sqlite3.Connection:
     path = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(path, timeout=20)
-    db.row_factory = sqlite3.Row
+    db = connect_sqlite(path, timeout=20)
     db.execute("""
         CREATE TABLE IF NOT EXISTS viewer_notifications (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
