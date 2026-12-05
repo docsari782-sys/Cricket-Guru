@@ -273,6 +273,23 @@ class StreamSourceService {
     }
   }
 
+  static Future<Map<String, dynamic>> fetchServerEvents({
+    required String adminToken,
+    int limit = 100,
+  }) async {
+    if (limit < 1 || limit > 200) {
+      throw ArgumentError.value(limit, 'limit', 'Must be between 1 and 200.');
+    }
+    final result = await _priorityProposalRequest(
+      _endpoint('/v1/events?limit=$limit'),
+      adminToken,
+    );
+    if (result['events'] is! List) {
+      throw const FormatException('Invalid server events response.');
+    }
+    return result;
+  }
+
   static Future<Map<String, dynamic>> fetchBotStatus({
     required String adminToken,
   }) async {
