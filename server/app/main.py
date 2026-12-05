@@ -14,6 +14,7 @@ import logging
 import re
 import os
 import sqlite3
+import stat as stat_module
 import shutil
 import time
 import tempfile
@@ -472,6 +473,26 @@ def restore_encrypted_offsite_backup(backup_id: str) -> dict:
         staged.unlink(missing_ok=True)
 
 
+def local_database_backup_files(directory: Path) -> list[Path]:
+    """Return only regular, non-symlink snapshots inside the backup directory."""
+    candidates: list[tuple[float, Path]] = []
+    try:
+        entries = directory.glob("cricfy-*.sqlite3")
+        for item in entries:
+            try:
+                metadata = item.stat(follow_symlinks=False)
+                if not stat_module.S_ISREG(metadata.st_mode):
+                    continue
+                candidates.append((metadata.st_mtime, item))
+            except OSError:
+                # A concurrently removed or inaccessible entry is not a usable backup.
+                continue
+    except OSError:
+        return []
+    candidates.sort(key=lambda entry: entry[0], reverse=True)
+    return [item for _, item in candidates]
+
+
 def create_database_backup(retain: int = 14) -> dict:
     """Create and verify a consistent SQLite snapshot using SQLite's backup API."""
     if not DB_PATH.exists():
@@ -491,7 +512,7 @@ def create_database_backup(retain: int = 14) -> dict:
     finally:
         if temporary.exists():
             temporary.unlink()
-    backups = sorted(directory.glob("cricfy-*.sqlite3"), key=lambda item: item.stat().st_mtime, reverse=True)
+    backups = local_database_backup_files(directory)
     for stale in backups[max(1, min(retain, 60)):]:
         stale.unlink(missing_ok=True)
     offsite = {"status": "not_configured", "detail": "Off-site backup is not configured."}
@@ -516,13 +537,17 @@ def create_database_backup(retain: int = 14) -> dict:
 def list_database_backups(limit: int = 20) -> dict:
     directory = backup_directory()
     directory.mkdir(parents=True, exist_ok=True)
-    files = sorted(directory.glob("cricfy-*.sqlite3"), key=lambda item: item.stat().st_mtime, reverse=True)
+    files = local_database_backup_files(directory)
     items = []
     for item in files[:max(1, min(limit, 50))]:
+        try:
+            metadata = item.stat(follow_symlinks=False)
+        except OSError:
+            continue
         items.append({
             "backup_id": item.name,
-            "size_bytes": item.stat().st_size,
-            "modified_at": datetime.fromtimestamp(item.stat().st_mtime, timezone.utc).isoformat(),
+            "size_bytes": metadata.st_size,
+            "modified_at": datetime.fromtimestamp(metadata.st_mtime, timezone.utc).isoformat(),
         })
     return {"backups": items, "count": len(files)}
 
