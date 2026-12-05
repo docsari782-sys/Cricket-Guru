@@ -129,11 +129,36 @@ jobs:
           if not isinstance(readiness.get("checks"), list) or not readiness["checks"]:
               raise SystemExit("Authenticated production-readiness endpoint returned no checks.")
 
-          print("Container startup, public health, admin 401 protection, and authenticated readiness API passed.")
+          # Verify the background worker completes a real cycle, not merely starts.
+          status_url = base + "/v1/bot/status"
+          deadline = time.monotonic() + 45
+          bot_status = None
+          while time.monotonic() < deadline:
+              status_request = urllib.request.Request(
+                  status_url,
+                  headers={"Authorization": "Bearer " + token},
+              )
+              with urllib.request.urlopen(status_request, timeout=10) as response:
+                  bot_status = json.load(response)
+              if int(bot_status.get("cycle_count", 0)) >= 1:
+                  break
+              time.sleep(2)
+
+          if not isinstance(bot_status, dict) or int(bot_status.get("cycle_count", 0)) < 1:
+              raise SystemExit(
+                  "Background worker did not complete its first cycle: "
+                  + repr({
+                      "phase": (bot_status or {}).get("worker_phase"),
+                      "last_error": (bot_status or {}).get("last_error"),
+                      "phase_errors": (bot_status or {}).get("worker_health", {}).get("phase_errors"),
+                  })
+              )
+          if bot_status.get("last_error"):
+              raise SystemExit("Worker completed a cycle with a recorded error.")
+
+          print("Container startup, public health, admin auth, readiness, and first worker cycle passed.")
           PY
 
-          # Give the background worker time to execute its first full cycle.
-          sleep 5
           if docker logs "$container_name" 2>&1 | grep -q "Automation cycle failed"; then
             echo "Background automation worker reported a cycle failure."
             exit 1
