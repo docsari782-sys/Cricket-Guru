@@ -2003,7 +2003,7 @@ async def worker_loop() -> None:
                             f"matches={readiness['matches_examined']};alerts={readiness['alerts_queued']}",
                         )
                     await run_worker_phase_resilient('stream_reliability_alerts', asyncio.to_thread(check_stream_reliability_alerts), {})
-                    await run_worker_phase('channel_health', check_channel_sources())
+                    await run_worker_phase_resilient('channel_health', check_channel_sources())
                     WORKER_STATE["cycle_count"] += 1
                     WORKER_STATE["last_cycle_at"] = utc_now()
                     WORKER_STATE["last_cycle_duration_ms"] = int((time.monotonic() - started) * 1000)
