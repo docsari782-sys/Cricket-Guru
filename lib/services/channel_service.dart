@@ -9,6 +9,39 @@ class ChannelService {
 
   static bool get isConfigured => _baseUrl.isNotEmpty;
 
+  static String resolveServerUrl(String path) {
+    final parsed = Uri.tryParse(path);
+    if (parsed != null && parsed.hasAuthority &&
+        (parsed.scheme == 'http' || parsed.scheme == 'https')) return path;
+    return _endpoint(path.startsWith('/') ? path : '/$path').toString();
+  }
+
+  static Map<String, dynamic> _resolveChannelUrls(Map<String, dynamic> item) {
+    final result = Map<String, dynamic>.from(item);
+    final streamUrl = result['stream_url'];
+    if (streamUrl is String && streamUrl.startsWith('/')) {
+      result['stream_url'] = resolveServerUrl(streamUrl);
+    }
+    final backups = result['backup_urls'];
+    if (backups is List) {
+      result['backup_urls'] = backups.map((value) =>
+          value is String && value.startsWith('/') ? resolveServerUrl(value) : value).toList();
+    }
+    final sources = result['source_health'];
+    if (sources is List) {
+      result['source_health'] = sources.map((entry) {
+        if (entry is! Map) return entry;
+        final source = Map<String, dynamic>.from(entry);
+        if (source['url'] is String && (source['url'] as String).startsWith('/')) {
+          source['url'] = resolveServerUrl(source['url'] as String);
+        }
+        return source;
+      }).toList();
+    }
+    return result;
+  }
+
+
   static Uri _endpoint(String path) {
     final base = Uri.tryParse(_baseUrl);
     if (base == null || !base.hasAuthority ||
@@ -43,7 +76,7 @@ class ChannelService {
       if (decoded is! Map || decoded['channels'] is! List) return const [];
       return (decoded['channels'] as List)
           .whereType<Map>()
-          .map((item) => Map<String, dynamic>.from(item))
+          .map((item) => _resolveChannelUrls(Map<String, dynamic>.from(item)))
           .toList(growable: false);
     } finally {
       client.close(force: true);
@@ -67,7 +100,13 @@ class ChannelService {
       if (decoded is! Map || decoded['sources'] is! List) return const [];
       return (decoded['sources'] as List)
           .whereType<Map>()
-          .map((item) => Map<String, dynamic>.from(item))
+          .map((item) {
+            final source = Map<String, dynamic>.from(item);
+            if (source['url'] is String && (source['url'] as String).startsWith('/')) {
+              source['url'] = resolveServerUrl(source['url'] as String);
+            }
+            return source;
+          })
           .toList(growable: false);
     } finally {
       client.close(force: true);
