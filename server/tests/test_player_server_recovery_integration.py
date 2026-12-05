@@ -1,0 +1,136 @@
+"""Integration checks for the Player -> feedback API -> viewer failover contract.
+
+These tests exercise the real FastAPI route functions against an isolated SQLite
+schema. They do not emulate a Flutter decoder or claim device playback success.
+"""
+import os
+import tempfile
+import unittest
+from datetime import datetime, timezone
+
+from app import streams
+
+
+class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        handle, self.db_path = tempfile.mkstemp(suffix=".sqlite3")
+        os.close(handle)
+        self.old_db_path = streams.DB_PATH
+        self.old_admin_token = streams.ADMIN_TOKEN
+        streams.DB_PATH = self.db_path
+        streams.ADMIN_TOKEN = "integration-test-token"
+        with streams.db_connect() as db:
+            db.executescript("""
+                CREATE TABLE matches (
+                    id TEXT PRIMARY KEY,
+                    status TEXT NOT NULL
+                );
+                CREATE TABLE stream_sources (
+                    match_id TEXT NOT NULL,
+                    source_id TEXT NOT NULL,
+                    label TEXT NOT NULL,
+                    url TEXT NOT NULL,
+                    priority INTEGER NOT NULL,
+                    approved INTEGER NOT NULL,
+                    enabled INTEGER NOT NULL,
+                    health TEXT NOT NULL,
+                    checked_at TEXT,
+                    quality_urls TEXT NOT NULL DEFAULT '{}',
+                    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+                    last_error TEXT,
+                    updated_at TEXT,
+                    PRIMARY KEY(match_id, source_id)
+                );
+            """)
+            db.executemany(
+                "INSERT INTO matches(id,status) VALUES(?,?)",
+                [("match-A", "live"), ("match-B", "live")],
+            )
+            checked = datetime.now(timezone.utc).isoformat()
+            sources = [
+                ("match-A", "primary", "Primary", "https://primary.example/live.m3u8", 1, 1, 1, "healthy", checked, "{}", 0, None, checked),
+                ("match-A", "backup-good", "Backup Good", "https://good.example/live.m3u8", 2, 1, 1, "healthy", checked, "{}", 0, None, checked),
+                ("match-A", "backup-weak", "Backup Weak", "https://weak.example/live.m3u8", 3, 1, 1, "healthy", checked, "{}", 0, None, checked),
+                ("match-B", "other-match", "Other Match", "https://other.example/live.m3u8", 1, 1, 1, "healthy", checked, "{}", 0, None, checked),
+            ]
+            db.executemany("""
+                INSERT INTO stream_sources
+                (match_id,source_id,label,url,priority,approved,enabled,health,
+                 checked_at,quality_urls,consecutive_failures,last_error,updated_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """, sources)
+
+    def tearDown(self):
+        streams.DB_PATH = self.old_db_path
+        streams.ADMIN_TOKEN = self.old_admin_token
+        try:
+            os.remove(self.db_path)
+        except FileNotFoundError:
+            pass
+
+    def test_player_feedback_is_saved_only_for_exact_match_source(self):
+        result = streams.playback_feedback(
+            "match-A", "primary",
+            streams.PlaybackFeedbackInput(event="failed", error_code="network_timeout", duration_ms=12000),
+        )
+        self.assertTrue(result["accepted"])
+        with streams.db_connect() as db:
+            rows = db.execute(
+                "SELECT match_id,source_id,event,error_code,duration_ms FROM playback_feedback"
+            ).fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(tuple(rows[0]), (
+            "match-A", "primary", "failed", "network_timeout", 12000,
+        ))
+
+    def test_unknown_source_cannot_submit_feedback_for_another_match(self):
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException) as raised:
+            streams.playback_feedback(
+                "match-A", "other-match",
+                streams.PlaybackFeedbackInput(event="failed"),
+            )
+        self.assertEqual(raised.exception.status_code, 404)
+
+    def test_exact_match_feedback_changes_only_that_match_failover_order(self):
+        # Primary is the source that failed. The good backup receives five
+        # positive events; the weak backup receives five failure events.
+        for event in ("started", "started", "started", "started", "recovered"):
+            streams.playback_feedback(
+                "match-A", "backup-good",
+                streams.PlaybackFeedbackInput(event=event),
+            )
+        for event in ("failed", "failed", "failed", "stalled", "stalled"):
+            streams.playback_feedback(
+                "match-A", "backup-weak",
+                streams.PlaybackFeedbackInput(event=event),
+            )
+
+        response_a = streams.viewer_streams("match-A")
+        ids_a = [item["source_id"] for item in response_a["sources"]]
+        self.assertEqual(response_a["match_id"], "match-A")
+        self.assertEqual(ids_a[0], "backup-good")
+        self.assertIn("primary", ids_a)
+        self.assertNotIn("other-match", ids_a)
+
+        response_b = streams.viewer_streams("match-B")
+        ids_b = [item["source_id"] for item in response_b["sources"]]
+        self.assertEqual(ids_b, ["other-match"])
+
+    def test_viewer_feedback_does_not_mutate_admin_source_controls(self):
+        before = streams.viewer_streams("match-A")
+        streams.playback_feedback(
+            "match-A", "primary",
+            streams.PlaybackFeedbackInput(event="failed", error_code="decoder_error"),
+        )
+        with streams.db_connect() as db:
+            row = db.execute("""
+                SELECT priority,approved,enabled,health
+                FROM stream_sources WHERE match_id=? AND source_id=?
+            """, ("match-A", "primary")).fetchone()
+        self.assertEqual(tuple(row), (1, 1, 1, "healthy"))
+        self.assertTrue(before["prediction_is_advisory"])
+
+
+if __name__ == "__main__":
+    unittest.main()
