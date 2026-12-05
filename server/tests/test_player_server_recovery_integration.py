@@ -178,6 +178,49 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
         self.assertEqual(report["playback_feedback"]["stalled"], 1)
         self.assertEqual(len(report["sources"]), 2)
 
+    def test_match_recovery_quality_report_is_exact_match_scoped(self):
+        for source_id, event, duration in [
+            ("primary", "buffering_start", None),
+            ("primary", "source_switch_start", None),
+            ("primary", "source_switch_success", 1450),
+            ("backup-good", "quality_fallback", None),
+            ("other-match", "source_switch_success", 900),
+        ]:
+            match_id = "match-B" if source_id == "other-match" else "match-A"
+            streams.playback_runtime_event(
+                match_id, source_id,
+                streams.PlaybackRuntimeEventInput(
+                    event=event, duration_ms=duration,
+                ),
+            )
+        streams.playback_feedback(
+            "match-A", "primary",
+            streams.PlaybackFeedbackInput(event="stalled"),
+        )
+        report = streams.match_recovery_quality_report(
+            "match-A", hours=24, authorization="Bearer integration-test-token",
+        )
+        self.assertEqual(report["comparison_scope"], "exact_match_only")
+        self.assertEqual(report["match_id"], "match-A")
+        self.assertEqual(report["summary"]["buffering_starts"], 1)
+        self.assertEqual(report["summary"]["source_switch_started"], 1)
+        self.assertEqual(report["summary"]["source_switch_success"], 1)
+        self.assertEqual(report["summary"]["average_switch_setup_ms"], 1450)
+        self.assertEqual(len(report["sources"]), 3)
+        primary = next(item for item in report["sources"] if item["source_id"] == "primary")
+        self.assertEqual(primary["runtime_buffering"], 1)
+        self.assertEqual(primary["feedback_stalled"], 1)
+        self.assertEqual(report["stored_priorities_changed"], False)
+
+    def test_match_recovery_report_rejects_unknown_match(self):
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException) as raised:
+            streams.match_recovery_quality_report(
+                "missing-match", hours=24,
+                authorization="Bearer integration-test-token",
+            )
+        self.assertEqual(raised.exception.status_code, 404)
+
     def test_recovery_performance_rejects_invalid_window(self):
         from fastapi import HTTPException
         with self.assertRaises(HTTPException) as raised:
