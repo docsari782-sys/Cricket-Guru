@@ -1506,16 +1506,29 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       return;
     }
     List<Map<String, dynamic>> backups = [];
+    List<Map<String, dynamic>> offsiteBackups = [];
+    final Map<String, Map<String, dynamic>> drillResults = {};
     bool loading = true;
     bool busy = false;
     String? error;
-    try {
-      backups = await StreamSourceService.fetchDatabaseBackups(
-        adminToken: _streamAdminToken,
-      );
-    } catch (e) {
-      error = e.toString();
+    String? offsiteError;
+    Future<void> initialLoad() async {
+      try {
+        backups = await StreamSourceService.fetchDatabaseBackups(
+          adminToken: _streamAdminToken,
+        );
+      } catch (e) {
+        error = e.toString();
+      }
+      try {
+        offsiteBackups = await StreamSourceService.fetchOffsiteDatabaseBackups(
+          adminToken: _streamAdminToken,
+        );
+      } catch (e) {
+        offsiteError = e.toString();
+      }
     }
+    await initialLoad();
     loading = false;
     if (!mounted) return;
     await showDialog<void>(
@@ -1523,15 +1536,28 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) {
           Future<void> load() async {
-            setDialogState(() { loading = true; error = null; });
+            setDialogState(() {
+              loading = true;
+              error = null;
+              offsiteError = null;
+            });
             try {
               final result = await StreamSourceService.fetchDatabaseBackups(
                 adminToken: _streamAdminToken,
               );
-              setDialogState(() { backups = result; loading = false; });
+              setDialogState(() => backups = result);
             } catch (e) {
-              setDialogState(() { error = e.toString(); loading = false; });
+              setDialogState(() => error = e.toString());
             }
+            try {
+              final result = await StreamSourceService.fetchOffsiteDatabaseBackups(
+                adminToken: _streamAdminToken,
+              );
+              setDialogState(() => offsiteBackups = result);
+            } catch (e) {
+              setDialogState(() => offsiteError = e.toString());
+            }
+            setDialogState(() => loading = false);
           }
           Future<void> create() async {
             setDialogState(() => busy = true);
@@ -1544,6 +1570,24 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 'Backup verified: ${result['backup_id']}', Colors.greenAccent);
             } catch (e) {
               setDialogState(() => error = e.toString());
+            } finally {
+              setDialogState(() => busy = false);
+            }
+          }
+          Future<void> verifyOffsite(String id) async {
+            setDialogState(() => busy = true);
+            try {
+              final result = await StreamSourceService.verifyOffsiteDatabaseBackup(
+                adminToken: _streamAdminToken,
+                backupId: id,
+              );
+              setDialogState(() => drillResults[id] = result);
+              if (mounted) _showSnackBar(
+                'Recovery Drill passed: $id', Colors.greenAccent);
+            } catch (e) {
+              setDialogState(() {
+                drillResults[id] = {'status': 'failed', 'detail': e.toString()};
+              });
             } finally {
               setDialogState(() => busy = false);
             }
@@ -1578,23 +1622,36 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               setDialogState(() => busy = false);
             }
           }
+          Widget sectionTitle(String title, int count) => Padding(
+            padding: const EdgeInsets.only(top: 12, bottom: 6),
+            child: Row(children: [
+              Expanded(child: Text(title,
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+              Text('$count', style: const TextStyle(color: Colors.white54)),
+            ]),
+          );
           return AlertDialog(
             backgroundColor: const Color(0xFF1c222d),
             title: const Text('Database Backup & Recovery',
                 style: TextStyle(color: Colors.white)),
             content: SizedBox(
-              width: 420,
+              width: 440,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text('Verified SQLite backups. Restore automatically creates a safety copy first.',
-                      style: TextStyle(color: Colors.white70)),
-                  const SizedBox(height: 12),
-                  if (loading) const CircularProgressIndicator(),
-                  if (error != null) Text(error!, style: const TextStyle(color: Colors.redAccent)),
+                  const Text(
+                    'Local snapshots can be restored with a safety copy. Cloud Recovery Drill verifies an encrypted backup without changing the live database.',
+                    style: TextStyle(color: Colors.white70, fontSize: 12)),
+                  const SizedBox(height: 8),
+                  if (loading) const LinearProgressIndicator(),
+                  if (error != null) Text('Local backup: $error',
+                    style: const TextStyle(color: Colors.redAccent, fontSize: 11)),
+                  sectionTitle('LOCAL DATABASE BACKUPS', backups.length),
                   if (!loading && backups.isEmpty && error == null)
-                    const Text('No backups found.', style: TextStyle(color: Colors.white70)),
-                  if (!loading)
+                    const Text('No local backups found.',
+                      style: TextStyle(color: Colors.white54, fontSize: 12)),
+                  if (backups.isNotEmpty)
                     Flexible(
                       child: ListView.builder(
                         shrinkWrap: true,
@@ -1605,11 +1662,53 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           final size = item['size_bytes'] ?? 0;
                           return ListTile(
                             dense: true,
-                            title: Text(id, style: const TextStyle(color: Colors.white, fontSize: 11)),
-                            subtitle: Text('$size bytes', style: const TextStyle(color: Colors.white54)),
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(id, style: const TextStyle(color: Colors.white, fontSize: 10)),
+                            subtitle: Text('$size bytes',
+                              style: const TextStyle(color: Colors.white54, fontSize: 10)),
                             trailing: TextButton(
                               onPressed: busy || id.isEmpty ? null : () => restore(id),
                               child: const Text('Restore'),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  sectionTitle('ENCRYPTED CLOUD BACKUPS', offsiteBackups.length),
+                  if (offsiteError != null) Text(offsiteError!,
+                    style: const TextStyle(color: Colors.orangeAccent, fontSize: 11)),
+                  if (!loading && offsiteBackups.isEmpty && offsiteError == null)
+                    const Text('No cloud backups found or off-site storage is not configured.',
+                      style: TextStyle(color: Colors.white54, fontSize: 12)),
+                  if (offsiteBackups.isNotEmpty)
+                    Flexible(
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: offsiteBackups.length,
+                        itemBuilder: (context, index) {
+                          final item = offsiteBackups[index];
+                          final id = (item['backup_id'] ?? '').toString();
+                          final size = item['encrypted_size_bytes'] ?? 0;
+                          final result = drillResults[id];
+                          final passed = result?['status'] == 'verified';
+                          final failed = result?['status'] == 'failed';
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(id, style: const TextStyle(color: Colors.white, fontSize: 10)),
+                            subtitle: Text(
+                              result == null ? '$size encrypted bytes'
+                                : passed
+                                  ? 'VERIFIED • SQLite integrity OK • Live DB unchanged'
+                                  : failed ? 'Verification failed: ${result['detail']}' : '$size encrypted bytes',
+                              style: TextStyle(
+                                color: passed ? Colors.greenAccent
+                                  : failed ? Colors.redAccent : Colors.white54,
+                                fontSize: 10),
+                            ),
+                            trailing: TextButton(
+                              onPressed: busy || id.isEmpty ? null : () => verifyOffsite(id),
+                              child: const Text('Test'),
                             ),
                           );
                         },
@@ -1619,13 +1718,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               ),
             ),
             actions: [
-              TextButton(onPressed: busy ? null : load, child: const Text('Refresh')),
+              TextButton(onPressed: busy || loading ? null : load,
+                child: const Text('Refresh')),
               ElevatedButton(
-                onPressed: busy ? null : create,
+                onPressed: busy || loading ? null : create,
                 child: Text(busy ? 'Working…' : 'Create Backup'),
               ),
               TextButton(onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text('Close')),
+                child: const Text('Close')),
             ],
           );
         },
