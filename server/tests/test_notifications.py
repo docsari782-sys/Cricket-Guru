@@ -164,7 +164,8 @@ class NotificationTests(unittest.TestCase):
             result = notifications.publish_score_update("match-2", "Bangladesh vs India", teams)
         sender.assert_called_once_with(
             "Score Update: Bangladesh vs India", "Bangladesh: 101/2 (12.1 ov)", "cricfy_tv_score_updates"
-        )\n        self.assertEqual(result["push_delivery"], "sent_to_fcm")
+        )
+        self.assertEqual(result["push_delivery"], "sent_to_fcm")
         self.assertEqual(len(notifications.list_notifications()["notifications"]), 1)
 
     def test_status_alert_uses_match_status_topic(self):
