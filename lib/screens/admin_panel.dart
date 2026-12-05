@@ -1698,8 +1698,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   padding: const EdgeInsets.only(top: 4),
                   child: _buildServerRow(
                     entry.key.toString(),
-                    entry.value.toString(),
-                    Colors.redAccent,
+                    entry.value.toString() == 'SlowPhaseWarning'
+                        ? 'Slow phase warning'
+                        : entry.value.toString(),
+                    entry.value.toString() == 'SlowPhaseWarning'
+                        ? Colors.orangeAccent
+                        : Colors.redAccent,
                   ),
                 )),
           _buildServerRow('Cycle Interval', '${interval}s', Colors.white70),
