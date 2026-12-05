@@ -27,6 +27,28 @@ class WorkerPhaseResilienceTests(unittest.IsolatedAsyncioTestCase):
         main.WORKER_STATE.clear()
         main.WORKER_STATE.update(self.original_state)
 
+    def test_cycle_timing_diagnostic_detects_large_unaccounted_gap(self):
+        result = main.worker_cycle_timing_diagnostic(120000, 70000)
+        self.assertEqual(result["unaccounted_ms"], 50000)
+        self.assertEqual(result["threshold_ms"], 30000)
+        self.assertTrue(result["anomaly"])
+
+    def test_cycle_timing_diagnostic_ignores_normal_overhead(self):
+        result = main.worker_cycle_timing_diagnostic(120000, 100000)
+        self.assertEqual(result["unaccounted_ms"], 20000)
+        self.assertFalse(result["anomaly"])
+
+    async def test_phase_duration_accumulates_only_during_active_cycle(self):
+        main.WORKER_STATE["cycle_timing_active"] = True
+        with patch.object(main, "record_event"):
+            await main.run_worker_phase("cycle_phase_test", asyncio.sleep(0))
+        self.assertGreaterEqual(main.WORKER_STATE["cycle_phase_duration_ms"], 0)
+        accumulated = main.WORKER_STATE["cycle_phase_duration_ms"]
+        main.WORKER_STATE["cycle_timing_active"] = False
+        with patch.object(main, "record_event"):
+            await main.run_worker_phase("outside_cycle_test", asyncio.sleep(0))
+        self.assertEqual(main.WORKER_STATE["cycle_phase_duration_ms"], accumulated)
+
     async def test_failed_phase_returns_fallback_and_records_safe_error(self):
         async def fail():
             raise RuntimeError("private provider detail must not be exposed")
