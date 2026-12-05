@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .verifier import verify_with_provider
 from .ai_gateway import router as ai_router
@@ -307,15 +307,17 @@ def require_admin(authorization: str | None = Header(default=None)) -> None:
 class SafeInputModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    @field_validator("*", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def reject_control_characters(cls, value):
-        if isinstance(value, str) and any(
-            (ord(char) < 32 and char not in "\n\t") or ord(char) == 127
-            for char in value
-        ):
-            raise ValueError("Control characters are not allowed")
-        return value
+    def reject_control_characters(cls, values):
+        if isinstance(values, dict):
+            for value in values.values():
+                if isinstance(value, str) and any(
+                    (ord(char) < 32 and char not in "\n\t") or ord(char) == 127
+                    for char in value
+                ):
+                    raise ValueError("Control characters are not allowed")
+        return values
 
 
 class MatchInput(SafeInputModel):
