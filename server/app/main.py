@@ -20,7 +20,7 @@ from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .verifier import verify_with_provider
 from .ai_gateway import router as ai_router
@@ -283,47 +283,61 @@ def require_admin(authorization: str | None = Header(default=None)) -> None:
     require_owner_access(authorization)
 
 
-class MatchInput(BaseModel):
+class SafeInputModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def reject_control_characters(cls, value):
+        if isinstance(value, str) and any(
+            (ord(char) < 32 and char not in "\\n\\t") or ord(char) == 127
+            for char in value
+        ):
+            raise ValueError("Control characters are not allowed")
+        return value
+
+
+class MatchInput(SafeInputModel):
     id: str = Field(min_length=1, max_length=180)
     title: str = Field(min_length=1, max_length=240)
     sport: str = Field(default="", max_length=80)
     status: Literal["upcoming", "live", "finished"]
-    scheduled_at: str | None = None
-    finished_at: str | None = None
+    scheduled_at: str | None = Field(default=None, max_length=64)
+    finished_at: str | None = Field(default=None, max_length=64)
     stream_url: str = Field(default="", max_length=2048)
 
 
-class AnnouncementInput(BaseModel):
+class AnnouncementInput(SafeInputModel):
     text: str = Field(min_length=1, max_length=240)
     enabled: bool = True
     link_url: str = Field(default="", max_length=2048)
 
 
-class AppHealthEventInput(BaseModel):
+class AppHealthEventInput(SafeInputModel):
     event_type: Literal["app_start", "flutter_fatal", "platform_fatal"]
     error_code: str = Field(default="", max_length=80, pattern=r"^[a-zA-Z0-9_.-]*$")
     app_version: str = Field(default="", max_length=40, pattern=r"^[a-zA-Z0-9+._-]*$")
 
 
-class ViewerAnalyticsEventInput(BaseModel):
+class ViewerAnalyticsEventInput(SafeInputModel):
     event_name: Literal["app_open", "match_open", "player_open"]
     match_id: str | None = Field(default=None, min_length=1, max_length=180)
 
 
-class AppConfigInput(BaseModel):
+class AppConfigInput(SafeInputModel):
     app_name: str = Field(default="CRICFY TV", min_length=1, max_length=40)
     home_message: str = Field(default="", max_length=160)
     maintenance_enabled: bool = False
     maintenance_message: str = Field(default="", max_length=160)
 
 
-class VerificationInput(BaseModel):
+class VerificationInput(SafeInputModel):
     verified: bool
     source: str = Field(min_length=2, max_length=160)
     note: str = Field(default="", max_length=1000)
 
 
-class BotControlInput(BaseModel):
+class BotControlInput(SafeInputModel):
     action: Literal["start", "stop", "maintenance_on", "maintenance_off"]
 
 
@@ -1641,11 +1655,47 @@ app.include_router(ai_router)
 app.include_router(approvals_router)
 app.include_router(notifications_router)
 
+PUBLIC_INGESTION_LIMIT = max(10, min(int(os.getenv("CRICFY_PUBLIC_INGESTION_LIMIT_PER_MINUTE", "60")), 600))
+PUBLIC_INGESTION_WINDOW_SECONDS = 60
+MAX_API_BODY_BYTES = 64 * 1024
+_PUBLIC_INGESTION_WINDOWS: dict[tuple[str, str], list[float]] = {}
+
+
+def _public_ingestion_rate_limited(client_ip: str, path: str, now: float | None = None) -> tuple[bool, int]:
+    current = time.time() if now is None else now
+    key = (hashlib.sha256(client_ip.encode("utf-8", errors="ignore")).hexdigest(), path)
+    cutoff = current - PUBLIC_INGESTION_WINDOW_SECONDS
+    attempts = [stamp for stamp in _PUBLIC_INGESTION_WINDOWS.get(key, []) if stamp > cutoff]
+    if len(_PUBLIC_INGESTION_WINDOWS) > 10000:
+        for old_key in list(_PUBLIC_INGESTION_WINDOWS)[:5000]:
+            if not any(stamp > cutoff for stamp in _PUBLIC_INGESTION_WINDOWS[old_key]):
+                _PUBLIC_INGESTION_WINDOWS.pop(old_key, None)
+    if len(attempts) >= PUBLIC_INGESTION_LIMIT:
+        _PUBLIC_INGESTION_WINDOWS[key] = attempts
+        return True, max(1, int(attempts[0] + PUBLIC_INGESTION_WINDOW_SECONDS - current))
+    attempts.append(current)
+    _PUBLIC_INGESTION_WINDOWS[key] = attempts
+    return False, 0
+
+
 @app.middleware("http")
 async def security_headers_and_owner_rate_limit(request: Request, call_next):
     path = request.url.path
     client_ip = request.client.host if request.client else "unknown"
-    if path.startswith("/v1/"):
+    content_length = request.headers.get("content-length", "")
+    if path.startswith("/v1/") and content_length.isdigit() and int(content_length) > MAX_API_BODY_BYTES:
+        response = JSONResponse(status_code=413, content={"detail": "API request body exceeds the 64 KiB limit."})
+    elif path in {"/v1/analytics/events", "/v1/app-health/events"}:
+        limited, retry_after = _public_ingestion_rate_limited(client_ip, path)
+        if limited:
+            response = JSONResponse(
+                status_code=429,
+                content={"detail": "Public telemetry submission limit reached."},
+                headers={"Retry-After": str(retry_after)},
+            )
+        else:
+            response = await call_next(request)
+    elif path.startswith("/v1/"):
         status = owner_rate_limit_status(client_ip)
         if status["blocked"]:
             response = JSONResponse(
