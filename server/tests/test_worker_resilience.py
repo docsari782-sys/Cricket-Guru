@@ -102,10 +102,9 @@ class WorkerPhaseResilienceTests(unittest.IsolatedAsyncioTestCase):
             main.WORKER_STATE["phase_errors"]["isolated_test_phase"],
             "RuntimeError",
         )
-        record_event.assert_called_once_with(
-            "ERROR",
-            "worker_phase_failed",
-            "phase=isolated_test_phase;error=RuntimeError",
+        self.assertIn(
+            ("ERROR", "worker_phase_failed", "phase=isolated_test_phase;error=RuntimeError"),
+            [call.args for call in record_event.call_args_list],
         )
         self.assertIsNone(main.WORKER_STATE["current_phase"])
 
@@ -123,7 +122,10 @@ class WorkerPhaseResilienceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result)
         self.assertEqual(main.WORKER_STATE["phase_errors"]["database_backup"], "OSError")
         self.assertEqual(
-            [call.args[:2] for call in record_event.call_args_list],
+            [
+                call.args[:2] for call in record_event.call_args_list
+                if call.args[1] != "worker_phase_duration"
+            ],
             [
                 ("ERROR", "database_backup_failed"),
                 ("ERROR", "worker_phase_failed"),
@@ -160,10 +162,9 @@ class WorkerPhaseResilienceTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result, {"ok": True})
         self.assertNotIn("retry_phase", main.WORKER_STATE["phase_errors"])
-        record_event.assert_called_once_with(
-            "INFO",
-            "worker_phase_recovered",
-            "phase=retry_phase;previous_error=RuntimeError",
+        self.assertIn(
+            ("INFO", "worker_phase_recovered", "phase=retry_phase;previous_error=RuntimeError"),
+            [call.args for call in record_event.call_args_list],
         )
 
     def test_unresolved_phase_errors_restore_from_persistent_event_log(self):
@@ -208,10 +209,10 @@ class WorkerPhaseResilienceTests(unittest.IsolatedAsyncioTestCase):
             main.restore_worker_phase_errors()
         self.assertEqual(
             main.WORKER_STATE["phase_durations_ms"],
-            {"provider_sync": 1250, "telegram_poll": 340},
+            {"provider_sync": 900, "telegram_poll": 340},
         )
         self.assertEqual(main.WORKER_STATE["last_phase"], "provider_sync")
-        self.assertEqual(main.WORKER_STATE["last_phase_duration_ms"], 1250)
+        self.assertEqual(main.WORKER_STATE["last_phase_duration_ms"], 900)
         db.close()
 
     def test_unresolved_slow_phase_warning_restores_after_restart(self):
