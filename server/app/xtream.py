@@ -30,6 +30,7 @@ from .security import require_owner_access
 DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
 MAX_PROVIDER_RESPONSE_BYTES = 4 * 1024 * 1024
 PROXY_TOKEN_TTL_SECONDS = 10 * 60
+HLS_STABLE_RESOURCE_TTL_SECONDS = 7 * 24 * 60 * 60
 ALLOWED_PROXY_EXTENSIONS = {"ts", "mp4", "m3u8"}
 ALLOWED_STREAM_CONTENT_TYPES = {"video/mp2t", "video/mp4", "application/octet-stream", "video/mpeg", "audio/aac", "audio/mpeg", "video/iso.segment", "application/mp4", "text/plain"}
 class _PinnedPublicResolver(aiohttp.abc.AbstractResolver):
@@ -302,7 +303,13 @@ def _rewrite_hls_playlist(content: str, playlist_url: str, server_url: str, expi
             raise HTTPException(502, "Provider playlist contains an unsupported resource type.")
         token_ext = ext if ext in ALLOWED_PROXY_EXTENSIONS else "ts"
         resource = parsed.path + (("?" + parsed.query) if parsed.query else "")
-        token = _proxy_resource_token(resource, token_ext, expires_at)
+        # Playlist and encryption-key URLs are reused across many reloads;
+        # media segment capabilities remain short-lived.
+        if ext in {"m3u8", "key"}:
+            resource_expires_at = int(time.time()) + HLS_STABLE_RESOURCE_TTL_SECONDS
+        else:
+            resource_expires_at = min(expires_at, int(time.time()) + PROXY_TOKEN_TTL_SECONDS)
+        token = _proxy_resource_token(resource, token_ext, resource_expires_at)
         return "/v1/xtream/proxy/" + token
     output = []
     for line in content.splitlines():
