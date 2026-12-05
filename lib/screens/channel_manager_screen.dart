@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/match_model.dart';
 import '../services/channel_service.dart';
 import 'player_screen.dart';
+import 'xtream_manager_screen.dart';
 
 class ChannelManagerScreen extends StatefulWidget {
   final bool adminMode;
@@ -617,6 +618,16 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         title: Text(widget.adminMode ? 'Manage Country Channels' : 'Channel Directory',
             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
         actions: [
+          if (widget.adminMode)
+            IconButton(
+              tooltip: 'Xtream Provider',
+              onPressed: () async {
+                await Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => XtreamManagerScreen(adminToken: _adminToken),
+                ));
+              },
+              icon: const Icon(Icons.cloud_sync, color: Colors.orangeAccent),
+            ),
           IconButton(tooltip: 'Refresh', onPressed: _loading ? null : _refreshRemote, icon: const Icon(Icons.refresh)),
         ],
       ),
