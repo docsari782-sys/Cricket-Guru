@@ -841,7 +841,7 @@ def _oauth_base_url_status() -> dict:
     try:
         # Reject whitespace/control characters and URL delimiters that can make
         # a copied issuer ambiguous even when urlsplit accepts the string.
-        if any(ch.isspace() or ord(ch) < 32 for ch in configured) or "\\\\" in configured:
+        if any(ch.isspace() or ord(ch) < 32 for ch in configured) or chr(92) in configured:
             raise ValueError("non-canonical URL")
         parsed = urlsplit(configured)
         host = parsed.hostname
