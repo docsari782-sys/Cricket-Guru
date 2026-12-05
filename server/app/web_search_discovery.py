@@ -72,6 +72,8 @@ def _candidate_url(value: object) -> str | None:
     parsed = urlsplit(url)
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
         return None
+    if not parsed.path.lower().endswith((".m3u8", ".m3u", ".mpd")):
+        return None
     try:
         validate_public_url(url)
     except Exception:
@@ -84,7 +86,7 @@ async def _search_match(client: httpx.AsyncClient, api_key: str, match: dict) ->
     sport = str(match.get("sport") or "").strip()
     if not title:
         return []
-    query = f'"{title}" {sport} official live broadcast'.strip()
+    query = f'"{title}" {sport} official live stream M3U8 M3U'.strip()
     response = await client.get(
         BRAVE_SEARCH_URL,
         params={
