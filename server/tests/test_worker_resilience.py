@@ -1,4 +1,5 @@
 """Tests for resilient background worker phase execution."""
+import asyncio
 import copy
 import sqlite3
 import unittest
@@ -132,6 +133,60 @@ class WorkerPhaseResilienceTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(marked)
         self.assertNotIn("quick_phase", main.WORKER_STATE["phase_errors"])
         record_event.assert_not_called()
+
+
+    async def test_supervisor_restart_backoff_doubles_and_caps_at_sixty_seconds(self):
+        loop = asyncio.get_running_loop()
+        delays = []
+
+        async def worker_returns():
+            return None
+
+        async def stop_after_sixth_restart(delay):
+            delays.append(delay)
+            if len(delays) == 6:
+                raise asyncio.CancelledError
+
+        main.WORKER_STATE["restart_count"] = 0
+        with patch.object(main, "worker_loop", worker_returns), patch.object(
+            main.asyncio, "create_task", side_effect=lambda coro: loop.create_task(coro)
+        ), patch.object(main.asyncio, "sleep", side_effect=stop_after_sixth_restart), patch.object(
+            main, "record_event"
+        ) as record_event:
+            with self.assertRaises(asyncio.CancelledError):
+                await main.worker_supervisor()
+
+        self.assertEqual(delays, [5, 10, 20, 40, 60, 60])
+        self.assertEqual(main.WORKER_STATE["restart_count"], 6)
+        self.assertEqual(record_event.call_count, 6)
+        self.assertEqual(
+            record_event.call_args_list[0].args,
+            ("ERROR", "worker_supervisor_restart", "restart=1;backoff_seconds=5"),
+        )
+
+    async def test_supervisor_cancellation_stops_active_worker_task(self):
+        loop = asyncio.get_running_loop()
+        created_tasks = []
+
+        async def worker_waits():
+            await asyncio.Event().wait()
+
+        def create_worker_task(coro):
+            task = loop.create_task(coro)
+            created_tasks.append(task)
+            return task
+
+        with patch.object(main, "worker_loop", worker_waits), patch.object(
+            main.asyncio, "create_task", side_effect=create_worker_task
+        ):
+            supervisor = loop.create_task(main.worker_supervisor())
+            await asyncio.sleep(0)
+            self.assertEqual(len(created_tasks), 1)
+            supervisor.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await supervisor
+
+        self.assertTrue(created_tasks[0].cancelled())
 
     def test_phase_error_keeps_worker_health_degraded(self):
         main.WORKER_STATE["running"] = True
