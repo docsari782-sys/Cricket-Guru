@@ -22,7 +22,8 @@ from pydantic import BaseModel, Field
 from .verifier import verify_with_provider
 from .streams import router as streams_router, check_live_sources, check_stream_reliability_alerts
 from .channels import router as channels_router, check_channel_sources
-from .telegram import (router as telegram_router, telegram_status, poll_telegram_commands,\n                       create_admin_confirmation, consume_admin_confirmation,\n                       record_admin_audit, recent_admin_audit)
+from .telegram import (router as telegram_router, telegram_status, poll_telegram_commands,
+                       create_admin_confirmation, consume_admin_confirmation,\n                       record_admin_audit, recent_admin_audit)
 
 APP_STARTED = time.time()
 DB_PATH = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
@@ -260,27 +261,27 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
     command = parts[0].split("@", 1)[0].lower() if parts else ""
     if command in {"/start", "/help"}:
         return (
-            "CRICFY TV Admin Bot\\n"
-            "/status — Automation worker status\\n"
-            "/matches — Live and upcoming match summary\\n"
-            "/alerts — Open source reliability alerts\\n"
-            "/channels — Country channel health summary\\n"
-            "/check — Run live source and reliability checks now\\n"
-            "/bot_start or /bot_stop — Request automation control\\n"
-            "/maintenance_on or /maintenance_off — Request maintenance change\\n"
-            "/ack ALERT_ID — Request alert acknowledgement\\n"
-            "/confirm CODE — Confirm a pending admin action\\n"
+            "CRICFY TV Admin Bot\n"
+            "/status — Automation worker status\n"
+            "/matches — Live and upcoming match summary\n"
+            "/alerts — Open source reliability alerts\n"
+            "/channels — Country channel health summary\n"
+            "/check — Run live source and reliability checks now\n"
+            "/bot_start or /bot_stop — Request automation control\n"
+            "/maintenance_on or /maintenance_off — Request maintenance change\n"
+            "/ack ALERT_ID — Request alert acknowledgement\n"
+            "/confirm CODE — Confirm a pending admin action\n"
             "/audit — Recent Telegram admin actions"
         )
     if command == "/status":
         last = WORKER_STATE["last_cycle_at"] or "Not yet completed"
         return (
-            "CRICFY TV Server Status\\n"
-            f"Worker process: {'RUNNING' if WORKER_STATE['running'] else 'STOPPED'}\\n"
-            f"Automation: {'ENABLED' if get_setting('bot_enabled', '1') == '1' else 'STOPPED'}\\n"
-            f"Maintenance: {'ON' if get_setting('maintenance_mode', '0') == '1' else 'OFF'}\\n"
-            f"Completed cycles: {WORKER_STATE['cycle_count']}\\n"
-            f"Last cycle: {last}\\n"
+            "CRICFY TV Server Status\n"
+            f"Worker process: {'RUNNING' if WORKER_STATE['running'] else 'STOPPED'}\n"
+            f"Automation: {'ENABLED' if get_setting('bot_enabled', '1') == '1' else 'STOPPED'}\n"
+            f"Maintenance: {'ON' if get_setting('maintenance_mode', '0') == '1' else 'OFF'}\n"
+            f"Completed cycles: {WORKER_STATE['cycle_count']}\n"
+            f"Last cycle: {last}\n"
             f"Telegram alerts: {'CONFIGURED' if telegram_status()['configured'] and telegram_status()['enabled'] else 'NOT READY'}"
         )
     if command == "/matches":
@@ -302,7 +303,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                 lines.append(f"🕒 {row['title']} — {row['scheduled_at'] or 'Time TBA'}")
         if not live and not upcoming:
             lines.append("No live or upcoming matches are currently registered.")
-        return "\\n".join(lines)[:3800]
+        return "\n".join(lines)[:3800]
     if command == "/channels":
         try:
             from .channels import db_connect as channel_db_connect, ensure_schema as ensure_channel_schema
@@ -320,12 +321,12 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                 """).fetchall()
             counts = {row["health"]: row["channels"] for row in health}
             return (
-                "CRICFY TV Channel Health\\n"
-                f"Total channels: {totals['total'] or 0}\\n"
-                f"Enabled: {totals['enabled'] or 0} | Disabled: {totals['disabled'] or 0}\\n"
-                f"Healthy: {counts.get('healthy', 0)}\\n"
-                f"Degraded: {counts.get('degraded', 0)}\\n"
-                f"Unhealthy: {counts.get('unhealthy', 0)}\\n"
+                "CRICFY TV Channel Health\n"
+                f"Total channels: {totals['total'] or 0}\n"
+                f"Enabled: {totals['enabled'] or 0} | Disabled: {totals['disabled'] or 0}\n"
+                f"Healthy: {counts.get('healthy', 0)}\n"
+                f"Degraded: {counts.get('degraded', 0)}\n"
+                f"Unhealthy: {counts.get('unhealthy', 0)}\n"
                 f"Pending/unreported: {max(0, (totals['enabled'] or 0) - sum(counts.values()))}"
             )
         except sqlite3.Error:
@@ -344,7 +345,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             return "Reliability alert data is temporarily unavailable."
         if not rows:
             return "CRICFY TV: No open source reliability alerts."
-        return "\\n".join(
+        return "\n".join(
             [f"Open reliability alerts: {len(rows)}"] + [
                 f"{'🚨' if row['severity'] == 'critical' else '⚠️'} {row['severity'].upper()}: "
                 f"{row['title']} | Match {row['match_id']} | Source {row['source_id']}"
@@ -356,10 +357,10 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         await check_channel_sources()
         result = check_stream_reliability_alerts()
         return (
-            "CRICFY TV manual check completed.\\n"
-            f"Live match sources checked: {result.get('checked_sources', 0)}\\n"
-            "Country channel checks: completed\\n"
-            f"Alerts updated: {result.get('alerts_created_or_updated', 0)}\\n"
+            "CRICFY TV manual check completed.\n"
+            f"Live match sources checked: {result.get('checked_sources', 0)}\n"
+            "Country channel checks: completed\n"
+            f"Alerts updated: {result.get('alerts_created_or_updated', 0)}\n"
             f"Alerts resolved: {result.get('alerts_resolved', 0)}"
         )
     action_map = {
@@ -373,8 +374,8 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         code = create_admin_confirmation(telegram_user_id, action)
         record_admin_audit(telegram_user_id, action, "requested", "confirmation issued")
         return (
-            f"CONFIRMATION REQUIRED\\n{label}\\n"
-            f"Send /confirm {code} within 90 seconds.\\n"
+            f"CONFIRMATION REQUIRED\n{label}\n"
+            f"Send /confirm {code} within 90 seconds.\n"
             "This code is valid only for your Telegram User ID."
         )
     if command == "/ack":
@@ -426,7 +427,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             record_admin_audit(telegram_user_id, action, "rejected", "unknown action")
             return "Unknown pending action; no change was applied."
         record_admin_audit(telegram_user_id, action, "completed", result)
-        return f"CONFIRMED\\n{result}"
+        return f"CONFIRMED\n{result}"
     if command == "/audit":
         rows = recent_admin_audit(8)
         if not rows:
@@ -435,7 +436,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         for row in rows:
             stamp = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(row["created_at"]))
             lines.append(f"{stamp} | User {row['user_id']} | {row['action']} | {row['result']} | {row['details']}")
-        return "\\n".join(lines)[:3800]
+        return "\n".join(lines)[:3800]
     return "Unknown command. Send /help to see available commands."
 
 
