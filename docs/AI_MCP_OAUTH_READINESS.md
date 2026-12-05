@@ -58,3 +58,43 @@ The current server remains in the Zero-Cost manual-development phase. Its existi
 ## Owner-only readiness endpoint
 
 The Admin App/backend may read `GET /v1/ai/developer-access/oauth-readiness` with Owner authorization. It reports whether `CRICFY_PUBLIC_BASE_URL` is present and syntactically HTTPS, plus explicit implementation/deployment blockers. It always reports OAuth as not implemented, disabled, and not ready in the current release. This endpoint is a status report only: it does not create OAuth metadata, authorization, token, or discovery endpoints and never advertises a connection URL.
+
+
+## End-to-end completion boundary (2026-12-06)
+
+The repository-side readiness work is complete for the current deployment-independent phase:
+
+- Owner-authenticated readiness API: `GET /v1/ai/developer-access/oauth-readiness`.
+- The API fails closed as a status report: it never claims OAuth is implemented, enabled, or ready.
+- It checks only whether `CRICFY_PUBLIC_BASE_URL` is configured as an HTTPS URL; syntactic validity is not proof of DNS, TLS, or public reachability.
+- Admin Panel displays the status and blockers. The readiness request is optional so an older deployed backend without this endpoint does not prevent the rest of the Admin screen from loading.
+- Server tests cover Owner authorization, absent base URL, and non-HTTPS base URL.
+- Existing static AI Developer Bearer sessions remain a separate development runtime and must not be advertised as OAuth.
+
+### Explicitly not completed / cannot be completed from repository access alone
+
+The following require real Owner-controlled infrastructure or client details and must not be fabricated:
+
+1. A real public HTTPS origin, DNS, valid TLS certificate, and reachable backend deployment.
+2. A decision on the supported OAuth client integration. If the target ChatGPT client requires Dynamic Client Registration, its exact protocol and policy must be implemented; arbitrary client registration is not safe.
+3. The exact registered client/redirect URI(s), resource identifier, and issuer configuration.
+4. A secure Owner authentication/consent handoff for browser-based OAuth. The current Admin bearer token must never be placed in a URL or exposed to the browser redirect.
+5. Persistent production database, backup/restore, monitoring, rate limits, trusted proxy configuration, and security review.
+6. External OAuth/MCP interoperability testing against the actual client and plan.
+
+### Release acceptance checklist
+
+Do not set `oauth_enabled=true`, publish OAuth discovery metadata, or expose a Connect URL until all are true:
+
+- [ ] Public HTTPS origin is supplied by the Owner and verified from outside the deployment.
+- [ ] Authorization Server Metadata and Protected Resource Metadata return correct issuer/resource values.
+- [ ] Authorization Code + PKCE S256 is implemented; exact redirect URI, state, audience/resource, code expiry and one-time consumption are enforced.
+- [ ] Owner explicitly approves the temporary Full Project Access session; maximum lifetime is 60 minutes.
+- [ ] Access tokens are opaque, stored hashed, audience-bound, short-lived, and checked against live session status on every MCP request.
+- [ ] No refresh token is issued unless rotation, replay detection, and revocation are implemented and tested.
+- [ ] Owner revoke and Emergency Lock invalidate existing OAuth tokens immediately.
+- [ ] Rate limits, audit redaction, error handling, and protocol conformance tests pass.
+- [ ] Actual ChatGPT/client compatibility and external security review are confirmed.
+- [ ] Production deploy and rollback are verified by the Owner.
+
+Until those external prerequisites are supplied, the correct safe state remains **OAuth NOT IMPLEMENTED / NOT ENABLED / NOT READY**. This is an intentional fail-closed state, not a partially working login.
