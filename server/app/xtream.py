@@ -1,0 +1,264 @@
+"""Owner-managed Xtream-compatible provider connection and catalogue API.
+
+Credentials are encrypted at rest and never returned to the client. This module
+only reads provider account/catalogue metadata; stream import is intentionally
+handled separately so provider credentials are never embedded in viewer URLs.
+"""
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime, timezone
+from urllib.parse import urlsplit, urlunsplit
+
+import httpx
+from fastapi import APIRouter, Header, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from .channels import validate_public_url
+from .database import connect_sqlite
+from .provider_config import decrypt_provider_token, encrypt_provider_token
+from .security import require_owner_access
+
+DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
+MAX_PROVIDER_RESPONSE_BYTES = 4 * 1024 * 1024
+router = APIRouter()
+
+
+def db_connect():
+    return connect_sqlite(DB_PATH, timeout=20)
+
+
+def ensure_schema() -> None:
+    with db_connect() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS xtream_account (
+                id INTEGER PRIMARY KEY CHECK(id=1),
+                server_url TEXT NOT NULL,
+                credentials_enc TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+
+
+class XtreamAccountInput(BaseModel):
+    server_url: str = Field(min_length=8, max_length=2048)
+    username: str = Field(min_length=1, max_length=128)
+    password: str = Field(min_length=1, max_length=256)
+
+
+def _normalize_server_url(value: str) -> str:
+    raw = value.strip()
+    parsed = urlsplit(raw)
+    if parsed.scheme not in {"https", "http"} or not parsed.hostname:
+        raise HTTPException(422, "Provider URL must use HTTP or HTTPS.")
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise HTTPException(422, "Provider URL must not contain credentials, query parameters or fragments.")
+    if parsed.path not in {"", "/"}:
+        raise HTTPException(422, "Enter the provider base URL only, without an API path.")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise HTTPException(422, "Provider port is invalid.") from exc
+    if port is not None and not 1 <= port <= 65535:
+        raise HTTPException(422, "Provider port is invalid.")
+    normalized = urlunsplit((parsed.scheme.lower(), parsed.netloc.lower(), "", "", "")).rstrip("/")
+    validate_public_url(normalized)
+    return normalized
+
+
+def _load_account() -> dict | None:
+    ensure_schema()
+    with db_connect() as db:
+        row = db.execute(
+            "SELECT server_url,credentials_enc,updated_at FROM xtream_account WHERE id=1"
+        ).fetchone()
+    if row is None:
+        return None
+    try:
+        credentials = json.loads(decrypt_provider_token(row["credentials_enc"]))
+    except (RuntimeError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        raise HTTPException(503, "Stored provider credentials cannot be decrypted; reconfigure the account.") from exc
+    return {
+        "server_url": row["server_url"],
+        "username": credentials.get("username", ""),
+        "password": credentials.get("password", ""),
+        "updated_at": row["updated_at"],
+    }
+
+
+def account_status(authorization: str | None = None) -> dict:
+    require_owner_access(authorization)
+    account = _load_account()
+    if account is None:
+        return {"configured": False, "server_url": "", "username_hint": "", "updated_at": None}
+    username = account["username"]
+    return {
+        "configured": True,
+        "server_url": account["server_url"],
+        "username_hint": (username[:2] + "••••") if len(username) > 2 else "••••",
+        "updated_at": account["updated_at"],
+        "transport_security": "encrypted" if account["server_url"].startswith("https://") else "plaintext_warning",
+    }
+
+
+def save_account(payload: XtreamAccountInput, authorization: str | None = None) -> dict:
+    require_owner_access(authorization)
+    server_url = _normalize_server_url(payload.server_url)
+    credentials = json.dumps(
+        {"username": payload.username.strip(), "password": payload.password},
+        separators=(",", ":"),
+    )
+    encrypted = encrypt_provider_token(credentials)
+    updated_at = datetime.now(timezone.utc).isoformat()
+    ensure_schema()
+    with db_connect() as db:
+        db.execute(
+            "INSERT INTO xtream_account(id,server_url,credentials_enc,updated_at) VALUES(1,?,?,?) "
+            "ON CONFLICT(id) DO UPDATE SET server_url=excluded.server_url,"
+            "credentials_enc=excluded.credentials_enc,updated_at=excluded.updated_at",
+            (server_url, encrypted, updated_at),
+        )
+    return {"ok": True, "configured": True, "updated_at": updated_at}
+
+
+def delete_account(authorization: str | None = None) -> dict:
+    require_owner_access(authorization)
+    ensure_schema()
+    with db_connect() as db:
+        db.execute("DELETE FROM xtream_account WHERE id=1")
+    return {"ok": True, "configured": False}
+
+
+async def _provider_request(action: str | None = None, category_id: str | None = None) -> object:
+    account = _load_account()
+    if account is None:
+        raise HTTPException(409, "Configure an Xtream-compatible provider account first.")
+    params = {"username": account["username"], "password": account["password"]}
+    if action:
+        params["action"] = action
+    if category_id is not None:
+        if not category_id.isdigit() or len(category_id) > 20:
+            raise HTTPException(422, "Invalid provider category ID.")
+        params["category_id"] = category_id
+    endpoint = account["server_url"] + "/player_api.php"
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(10.0, connect=5.0),
+            follow_redirects=False,
+            trust_env=False,
+            headers={"Accept": "application/json", "User-Agent": "CRICFY-TV-Server/1.0"},
+        ) as client:
+            async with client.stream("GET", endpoint, params=params) as response:
+                if response.is_redirect:
+                    raise HTTPException(502, "Provider redirected the request; redirects are blocked for safety.")
+                if response.status_code in {401, 403}:
+                    raise HTTPException(401, "Provider rejected the configured credentials.")
+                if response.status_code != 200:
+                    raise HTTPException(502, f"Provider API returned HTTP {response.status_code}.")
+                chunks = bytearray()
+                async for chunk in response.aiter_bytes():
+                    chunks.extend(chunk)
+                    if len(chunks) > MAX_PROVIDER_RESPONSE_BYTES:
+                        raise HTTPException(502, "Provider response exceeded the 4 MiB safety limit.")
+    except HTTPException:
+        raise
+    except (httpx.TimeoutException, httpx.NetworkError) as exc:
+        raise HTTPException(502, "Provider connection failed or timed out.") from exc
+    try:
+        return json.loads(chunks.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(502, "Provider returned invalid JSON.") from exc
+
+
+def _account_summary(payload: object) -> dict:
+    if not isinstance(payload, dict):
+        raise HTTPException(502, "Provider returned an unexpected account response.")
+    user_info = payload.get("user_info")
+    if not isinstance(user_info, dict) or str(user_info.get("auth", "0")) != "1":
+        raise HTTPException(401, "Provider credentials are invalid or account access is disabled.")
+    expiry = user_info.get("exp_date")
+    expires_at = None
+    if expiry not in (None, "", "0"):
+        try:
+            expires_at = datetime.fromtimestamp(int(expiry), timezone.utc).isoformat()
+        except (ValueError, TypeError, OverflowError, OSError):
+            expires_at = None
+    return {
+        "authenticated": True,
+        "status": str(user_info.get("status", "unknown"))[:40],
+        "expires_at": expires_at,
+        "is_trial": str(user_info.get("is_trial", "0")) == "1",
+        "active_cons": str(user_info.get("active_cons", "0"))[:12],
+        "max_connections": str(user_info.get("max_connections", "0"))[:12],
+        "server_info": {
+            key: str((payload.get("server_info") or {}).get(key, ""))[:120]
+            for key in ("timezone", "server_protocol", "url", "port", "https_port")
+            if isinstance(payload.get("server_info"), dict) and (payload.get("server_info") or {}).get(key) is not None
+        },
+    }
+
+
+@router.get("/v1/xtream/account")
+def get_xtream_account(authorization: str | None = Header(default=None)):
+    return account_status(authorization)
+
+
+@router.put("/v1/xtream/account")
+def put_xtream_account(payload: XtreamAccountInput, authorization: str | None = Header(default=None)):
+    return save_account(payload, authorization)
+
+
+@router.delete("/v1/xtream/account")
+def remove_xtream_account(authorization: str | None = Header(default=None)):
+    return delete_account(authorization)
+
+
+@router.post("/v1/xtream/test")
+async def test_xtream_account(authorization: str | None = Header(default=None)):
+    require_owner_access(authorization)
+    return _account_summary(await _provider_request())
+
+
+@router.get("/v1/xtream/categories")
+async def list_xtream_categories(authorization: str | None = Header(default=None)):
+    require_owner_access(authorization)
+    payload = await _provider_request("get_live_categories")
+    if not isinstance(payload, list):
+        raise HTTPException(502, "Provider returned an invalid live-category list.")
+    categories = []
+    for item in payload[:2000]:
+        if not isinstance(item, dict):
+            continue
+        category_id = str(item.get("category_id", ""))
+        name = str(item.get("category_name", "")).strip()
+        if category_id.isdigit() and name:
+            categories.append({"category_id": category_id, "category_name": name[:120]})
+    return {"categories": categories, "count": len(categories)}
+
+
+@router.get("/v1/xtream/streams")
+async def list_xtream_streams(
+    category_id: str | None = Query(default=None, max_length=20),
+    authorization: str | None = Header(default=None),
+):
+    require_owner_access(authorization)
+    payload = await _provider_request("get_live_streams", category_id)
+    if not isinstance(payload, list):
+        raise HTTPException(502, "Provider returned an invalid live-channel list.")
+    streams = []
+    for item in payload[:5000]:
+        if not isinstance(item, dict):
+            continue
+        stream_id = str(item.get("stream_id", ""))
+        name = str(item.get("name", "")).strip()
+        if not stream_id.isdigit() or not name:
+            continue
+        streams.append({
+            "stream_id": stream_id,
+            "name": name[:160],
+            "category_id": str(item.get("category_id", ""))[:20],
+            "stream_type": str(item.get("container_extension", "ts"))[:8],
+            "logo": str(item.get("stream_icon", ""))[:2048],
+        })
+    return {"streams": streams, "count": len(streams)}
