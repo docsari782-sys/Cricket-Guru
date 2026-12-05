@@ -923,3 +923,10 @@ service-account private key in the APK, Git repository, or Codemagic app config.
 The server's Firebase project must match the Android Firebase project. Without
 both Android app configuration and backend Admin credentials, push delivery
 cannot be considered operational; inbox persistence continues to work.
+
+
+## Remote app configuration
+
+The mobile app reads the public, read-only `GET /v1/app-config` endpoint at startup. The Owner-only `PUT /v1/app-config` endpoint updates the app name, Home Screen message, and optional maintenance notice in the server settings database. Changes are picked up the next time the Home Screen loads the configuration; no APK reinstall is needed.
+
+The maintenance notice is informational only and does not block app access. When enabled, a non-empty maintenance message is required. The endpoint exposes only these allowlisted display settings and never returns admin credentials or other secrets. The Admin Panel's **Remote App Configuration** editor requires the Owner API token.
