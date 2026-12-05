@@ -21,6 +21,8 @@ from .media_probe import probe_http_media
 DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
 CHANNEL_PROBE_BATCH_SIZE = max(1, min(200, int(os.getenv("CRICFY_CHANNEL_PROBE_BATCH_SIZE", "40"))))
 ADMIN_TOKEN = os.getenv("CRICFY_ADMIN_TOKEN", "")
+from .security import require_owner_access
+
 router = APIRouter()
 
 
@@ -35,11 +37,7 @@ def now() -> str:
 
 
 def require_admin(authorization: str | None):
-    if not ADMIN_TOKEN:
-        raise HTTPException(503, "Server admin token is not configured")
-    supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
-    if not hmac.compare_digest(supplied, ADMIN_TOKEN):
-        raise HTTPException(401, "Unauthorized")
+    require_owner_access(authorization)
 
 
 def validate_public_url(value: str):
