@@ -642,6 +642,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     bool busy = true;
     bool enabled = false;
     Map<String, dynamic> lastSync = {};
+    bool providerEnabled = false;
     String? errorText;
     await showDialog<void>(
       context: context,
@@ -658,6 +659,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 lastSync = result['last_sync'] is Map
                     ? Map<String, dynamic>.from(result['last_sync'] as Map)
                     : <String, dynamic>{};
+                providerEnabled = result['provider_enabled'] == true;
                 busy = false;
                 errorText = null;
               });
@@ -687,10 +689,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  _buildServerRow('Provider configuration',
-                      lastSync['enabled'] == false && enabled
-                          ? 'Check provider configuration' : 'Shared Live Score Provider',
-                      Colors.white70),
+                  _buildServerRow('Shared Live Score Provider',
+                      providerEnabled ? 'Enabled' : 'Not enabled / configured',
+                      providerEnabled ? Colors.greenAccent : Colors.orangeAccent),
                   _buildServerRow('Last attempt',
                       (lastSync['last_attempt_at'] ?? 'Not yet run').toString(),
                       Colors.white70),
