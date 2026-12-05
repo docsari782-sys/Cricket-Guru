@@ -1592,6 +1592,29 @@ class StreamSourceService {
     body: {'backup_id': backupId},
   );
 
+  static Future<List<Map<String, dynamic>>> fetchOffsiteDatabaseBackups({
+    required String adminToken,
+    int limit = 50,
+  }) async {
+    final result = await _discoveryFeedRequest(
+      path: '/v1/admin/database/offsite-backups?limit=$limit',
+      adminToken: adminToken,
+    );
+    final raw = result['backups'];
+    if (raw is! List) throw const FormatException('Invalid off-site backup response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> verifyOffsiteDatabaseBackup({
+    required String adminToken,
+    required String backupId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/verify-offsite',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'backup_id': backupId},
+  );
+
   static Future<Map<String, dynamic>> fetchApiPerformance({
     required String adminToken,
   }) => _discoveryFeedRequest(
