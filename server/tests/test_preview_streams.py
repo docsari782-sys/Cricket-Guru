@@ -129,3 +129,29 @@ class PreviewStreamTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SourceHealthProbeLockTests(unittest.IsolatedAsyncioTestCase):
+    async def test_overlapping_health_checks_are_serialized(self):
+        active = 0
+        peak_active = 0
+        completed = []
+
+        async def operation(label):
+            nonlocal active, peak_active
+            active += 1
+            peak_active = max(peak_active, active)
+            await asyncio.sleep(0.01)
+            completed.append(label)
+            active -= 1
+            return label
+
+        first = asyncio.create_task(
+            streams.run_exclusive_source_health_check(lambda: operation("worker"))
+        )
+        second = asyncio.create_task(
+            streams.run_exclusive_source_health_check(lambda: operation("manual"))
+        )
+        self.assertEqual(await asyncio.gather(first, second), ["worker", "manual"])
+        self.assertEqual(peak_active, 1)
+        self.assertEqual(set(completed), {"worker", "manual"})
