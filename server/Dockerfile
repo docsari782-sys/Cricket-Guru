@@ -12,6 +12,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip install --upgrade pip setuptools wheel jaraco.context \
     && pip install -r requirements.txt \
+    && python -m pip install --upgrade 'setuptools>=78.1.1' \
+    && python -m pip check \
     && groupadd --system cricfy \
     && useradd --system --gid cricfy --home-dir /app cricfy \
     && mkdir -p /data /backups \
