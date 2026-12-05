@@ -580,12 +580,14 @@ def queue_daily_telegram_recovery_report(report_date: str | None = None) -> dict
         """, (start, end)).fetchone()
         alerts = db.execute("""
             SELECT
-              SUM(CASE WHEN status IN ('open','acknowledged') THEN 1 ELSE 0 END) AS open_count,
-              SUM(CASE WHEN status IN ('open','acknowledged') AND severity='critical' THEN 1 ELSE 0 END) AS critical_open,
-              SUM(CASE WHEN status='resolved' THEN 1 ELSE 0 END) AS resolved_count
+              SUM(CASE WHEN status IN ('open','acknowledged')
+                        AND created_at>=? AND created_at<? THEN 1 ELSE 0 END) AS open_count,
+              SUM(CASE WHEN status IN ('open','acknowledged') AND severity='critical'
+                        AND created_at>=? AND created_at<? THEN 1 ELSE 0 END) AS critical_open,
+              (SELECT COUNT(*) FROM stream_reliability_alerts
+               WHERE status='resolved' AND resolved_at>=? AND resolved_at<?) AS resolved_count
             FROM stream_reliability_alerts
-            WHERE created_at>=? AND created_at<?
-        """, (start, end)).fetchone()
+        """, (start, end, start, end, start, end)).fetchone()
         probe_recoveries = db.execute("""
             SELECT COUNT(*) AS n FROM stream_health_events
             WHERE previous_health IN ('degraded','unhealthy')
