@@ -356,13 +356,13 @@ def _proxy_request_headers(range_header: str | None, if_range: str | None) -> di
     import re
     headers = {}
     if range_header:
-        if len(range_header) > 128 or not range_header.startswith('bytes=') or any(char in range_header for char in '\\r\\n'):
+        if len(range_header) > 128 or not range_header.startswith('bytes=') or any(char in range_header for char in '\r\n'):
             raise HTTPException(416, 'Invalid byte range.')
         if ',' in range_header or not re.fullmatch(r'bytes=(?:[0-9]+-[0-9]*|-[0-9]+)', range_header):
             raise HTTPException(416, 'Only a single valid byte range is supported.')
         headers['Range'] = range_header
     if if_range:
-        if len(if_range) > 256 or any(char in if_range for char in '\\r\\n'):
+        if len(if_range) > 256 or any(char in if_range for char in '\r\n'):
             raise HTTPException(400, 'Invalid If-Range header.')
         headers['If-Range'] = if_range
     return headers
@@ -373,7 +373,7 @@ def _proxy_response_headers(source: httpx.Headers) -> dict[str, str]:
     result = {'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'}
     for name in allowed:
         value = source.get(name)
-        if value and len(value) <= 512 and '\\r' not in value and '\\n' not in value:
+        if value and len(value) <= 512 and '\r' not in value and '\n' not in value:
             result[name.title()] = value
     return result
 
