@@ -1025,7 +1025,7 @@ def viewer_streams(match_id: str):
         if match["status"] != "live":
             return {"match_id": match_id, "sources": []}
         ensure_feedback_schema(db)
-        feedback_cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+        feedback_cutoff = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
         rows = db.execute("""
             SELECT s.source_id,s.label,s.url,s.priority,s.health,s.checked_at,
                    s.quality_urls,s.consecutive_failures,
@@ -1268,7 +1268,7 @@ def match_stream_recommendations(
         """, (match_id,)).fetchall()
         history_index = historical_domain_index(db)
         candidates = [enrich_source(db, match_id, row, history_index) for row in rows]
-        feedback_cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+        feedback_cutoff = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
         for item in candidates:
             metrics = db.execute("""
                 SELECT
