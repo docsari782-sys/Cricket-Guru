@@ -76,10 +76,10 @@ workflows:
           ):
               source = path.read_text()
               if "com.google.gms.google-services" not in source:
-                  match = re.search(r"plugins\\s*\\{", source)
+                  match = re.search(r"plugins\s*\{", source)
                   if not match:
                       raise SystemExit("No plugins block found in " + str(path))
-                  source = source[:match.end()] + "\\n" + plugin_line + source[match.end():]
+                  source = source[:match.end()] + "\n" + plugin_line + source[match.end():]
                   path.write_text(source)
           print("Firebase Google Services Gradle plugin configured.")
           PY
