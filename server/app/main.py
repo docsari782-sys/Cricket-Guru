@@ -23,6 +23,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .database import connect_sqlite, enable_wal
 from .verifier import verify_with_provider
 from .ai_gateway import router as ai_router
 from .approvals import router as approvals_router
@@ -70,10 +71,7 @@ def utc_now() -> str:
 
 
 def connect() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(DB_PATH, timeout=20)
-    db.row_factory = sqlite3.Row
-    return db
+    return connect_sqlite(DB_PATH, timeout=20)
 
 
 
@@ -163,6 +161,7 @@ def maybe_create_daily_database_backup() -> dict | None:
 
 def initialize_database() -> None:
     with connect() as db:
+        enable_wal(db)
         db.executescript("""
         CREATE TABLE IF NOT EXISTS matches (
           id TEXT PRIMARY KEY,
