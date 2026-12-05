@@ -58,6 +58,60 @@ class StreamSourceService {
     }
   }
 
+  static Future<Map<String, dynamic>> fetchAppConfig() async {
+    final uri = _endpoint('/v1/app-config');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.getUrl(uri).timeout(const Duration(seconds: 6));
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(const Duration(seconds: 10));
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = body.isEmpty ? <String, dynamic>{} : jsonDecode(body);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception('App configuration request failed (${response.statusCode}).');
+      }
+      if (decoded is! Map<String, dynamic> ||
+          decoded['app_name'] is! String ||
+          decoded['home_message'] is! String ||
+          decoded['maintenance_enabled'] is! bool ||
+          decoded['maintenance_message'] is! String) {
+        throw const FormatException('Invalid app configuration response.');
+      }
+      return decoded;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<Map<String, dynamic>> updateAppConfig({
+    required String adminToken,
+    required String appName,
+    required String homeMessage,
+    required bool maintenanceEnabled,
+    required String maintenanceMessage,
+  }) async {
+    if (appName.trim().isEmpty || appName.trim().length > 40) {
+      throw ArgumentError.value(appName, 'appName', 'App name must be 1–40 characters.');
+    }
+    if (homeMessage.trim().length > 160 || maintenanceMessage.trim().length > 160) {
+      throw ArgumentError('App messages must be at most 160 characters.');
+    }
+    if (maintenanceEnabled && maintenanceMessage.trim().isEmpty) {
+      throw ArgumentError('Enter a maintenance message before enabling the notice.');
+    }
+    return _priorityProposalRequest(
+      _endpoint('/v1/app-config'),
+      adminToken,
+      method: 'PUT',
+      body: {
+        'app_name': appName.trim(),
+        'home_message': homeMessage.trim(),
+        'maintenance_enabled': maintenanceEnabled,
+        'maintenance_message': maintenanceMessage.trim(),
+      },
+    );
+  }
+
   static Future<Map<String, dynamic>> fetchAnnouncement() async {
     final uri = _endpoint('/v1/announcement');
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
