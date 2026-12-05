@@ -163,6 +163,8 @@ async def _verify_public_repository() -> str:
     if not repository:
         raise HTTPException(status_code=503, detail="Public GitHub repository integration is not configured")
     metadata = await _github_public_request("")
+    if not isinstance(metadata, dict):
+        raise HTTPException(status_code=502, detail="Unexpected GitHub repository metadata")
     if metadata.get("full_name", "").lower() != repository.lower() or metadata.get("private") is not False:
         raise HTTPException(status_code=403, detail="Only the explicitly configured public repository is permitted")
     if metadata.get("archived") is True or metadata.get("disabled") is True:
