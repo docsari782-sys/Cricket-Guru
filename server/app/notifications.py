@@ -7,7 +7,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from .security import require_owner_access
@@ -81,8 +81,9 @@ def send_topic_notification(title: str, body: str) -> str:
 
 
 @router.get("/v1/notifications")
-def list_notifications(limit: int = Query(default=50, ge=1, le=100)):
+def list_notifications(limit: int = 50):
     """Public broadcast inbox; contains no owner-only or per-user data."""
+    limit = min(max(int(limit), 1), 100)
     with _connect() as db:
         rows = db.execute(
             "SELECT id,title,body,created_at FROM viewer_notifications "
