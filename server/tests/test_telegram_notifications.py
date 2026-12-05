@@ -278,3 +278,42 @@ if __name__ == "__main__":
                                ("match_b","source_b","Pending","https://example.com/b.m3u8",20,0,1,"pending","2026-01-01"))
                 result=asyncio.run(main.handle_telegram_admin_command("/match_source_control match_b|source_b|approved|1","12345"))
                 self.assertIn("Cannot approve",result)
+
+    def test_telegram_match_recovery_report_is_exact_match_scoped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            dbpath=os.path.join(directory,"bot.sqlite3")
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(__import__("app.streams",fromlist=["DB_PATH"]),"DB_PATH",dbpath), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+                from app import streams
+                main.initialize_database()
+                with streams.db_connect() as db:
+                    streams.ensure_feedback_schema(db)
+                    db.execute("INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",("report_a","Report A","Cricket","live","2026-01-01"))
+                    db.execute("INSERT INTO stream_sources(match_id,source_id,label,url,priority,approved,enabled,health,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",("report_a","src_a","A","https://example.com/a.m3u8",1,1,1,"healthy","2026-01-01"))
+                    stamp=datetime.now(timezone.utc).isoformat()
+                    db.execute("INSERT INTO playback_runtime_events(match_id,source_id,event,detail_code,duration_ms,created_at) VALUES(?,?,?,?,?,?)",("report_a","src_a","source_switch_start","",120,stamp))
+                    db.execute("INSERT INTO playback_runtime_events(match_id,source_id,event,detail_code,duration_ms,created_at) VALUES(?,?,?,?,?,?)",("report_a","src_a","source_switch_success","",120,stamp))
+                    db.execute("INSERT INTO playback_feedback(match_id,source_id,event,error_code,duration_ms,created_at,source_host) VALUES(?,?,?,?,?,?,?)",("report_a","src_a","recovered","",120,stamp,"example.com"))
+                report=main.handle_telegram_admin_command("/match_recovery report_a 24","12345")
+                self.assertIn("1/1 successful",report)
+                self.assertIn("recovered 1",report)
+                self.assertNotIn("report_b",report)
+
+    def test_telegram_match_history_and_alerts_never_show_source_urls(self):
+        with tempfile.TemporaryDirectory() as directory:
+            dbpath=os.path.join(directory,"bot.sqlite3")
+            from app import streams
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(streams,"DB_PATH",dbpath), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+                main.initialize_database()
+                with streams.db_connect() as db:
+                    streams.ensure_feedback_schema(db)
+                    db.execute("INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",("report_c","Report C","Cricket","live","2026-01-01"))
+                    db.execute("INSERT INTO stream_sources(match_id,source_id,label,url,priority,approved,enabled,health,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",("report_c","src_c","C","https://secret.example/playlist.m3u8",1,1,1,"healthy","2026-01-01"))
+                    stamp=datetime.now(timezone.utc).isoformat()
+                    db.execute("INSERT INTO stream_health_events(match_id,source_id,previous_health,current_health,reason,checked_at) VALUES(?,?,?,?,?,?)",("report_c","src_c","degraded","healthy","probe recovered",stamp))
+                    db.execute("INSERT INTO stream_reliability_alerts(alert_id,dedupe_key,match_id,source_id,alert_type,severity,title,details_json,recommendations_json,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",("alert_c","dedupe_c","report_c","src_c","probe","warning","Source degraded",'{"reason":"timeout"}','[{"source_id":"backup_c"}]',"open",stamp,stamp))
+                history=main.handle_telegram_admin_command("/match_history report_c 10")
+                alerts=main.handle_telegram_admin_command("/match_alerts report_c")
+                self.assertIn("HEALTH degraded -> healthy",history)
+                self.assertIn("WARNING / open",alerts)
+                self.assertIn("backup_c",alerts)
+                self.assertNotIn("secret.example",history+alerts)
