@@ -2,7 +2,7 @@
 import json
 import os
 import unittest
-from unittest.mock import patch, AsyncMock
+from unittest.mock import patch
 
 from app import provider_feeds
 
@@ -31,9 +31,18 @@ https://1.1.1.1/other.m3u8
         self.assertEqual(parsed[0]["provider"], "provider-x")
 
     def test_feed_config_must_be_json_array(self):
-        with patch.dict(os.environ, {"CRICFY_DISCOVERY_FEEDS_JSON": '{"url":"https://1.1.1.1/feed.m3u'}):
-            with self.assertRaises(ValueError):
-                provider_feeds._configured_feeds()
+        import tempfile
+        from pathlib import Path
+        from app import main
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = str(Path(directory) / "invalid-config.sqlite3")
+            with patch.dict(os.environ, {
+                "CRICFY_DB_PATH": db_path,
+                "CRICFY_DISCOVERY_FEEDS_JSON": '{"url":"https://1.1.1.1/feed.m3u',
+            }):
+                with patch.object(main, "DB_PATH", Path(db_path)):
+                    with self.assertRaises(ValueError):
+                        provider_feeds._configured_feeds()
 
     def test_unconfigured_feeds_do_not_fetch(self):
         with patch.dict(os.environ, {"CRICFY_DISCOVERY_FEEDS_JSON": ""}, clear=False):
