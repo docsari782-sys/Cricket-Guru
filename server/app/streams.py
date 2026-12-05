@@ -373,6 +373,58 @@ def enrich_source(db, match_id: str, row, history_index=None):
     return item
 
 
+def purge_expired_operational_data(reference_time: datetime | None = None) -> dict:
+    """Keep match-linked operational history for at most 12 hours.
+
+    Persistent channel definitions and current channel health are deliberately
+    preserved; only channel transition history is time-limited.
+    """
+    current = reference_time or datetime.now(timezone.utc)
+    cutoff = (current - timedelta(hours=12)).isoformat()
+    deleted: dict[str, int] = {}
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        time_columns = {
+            "playback_feedback": "created_at",
+            "playback_runtime_events": "created_at",
+            "stream_simulation_runs": "created_at",
+            "stream_health_events": "checked_at",
+            "stream_priority_proposals": "created_at",
+            "telegram_notification_outbox": "created_at",
+            "telegram_recovery_outbox": "created_at",
+            "telegram_daily_reports": "created_at",
+        }
+        for table, column in time_columns.items():
+            cursor = db.execute(
+                f"DELETE FROM {table} WHERE {column} < ?", (cutoff,)
+            )
+            deleted[table] = max(0, cursor.rowcount)
+        # Resolved alerts are history; unresolved alerts remain actionable.
+        cursor = db.execute(
+            "DELETE FROM stream_reliability_alerts "
+            "WHERE status='resolved' AND COALESCE(resolved_at,updated_at,created_at) < ?",
+            (cutoff,),
+        )
+        deleted["stream_reliability_alerts"] = max(0, cursor.rowcount)
+        db.commit()
+
+    # Keep only current channel source state; discard old transition history.
+    try:
+        from .channels import ensure_schema as ensure_channel_schema
+        ensure_channel_schema()
+        with db_connect() as db:
+            cursor = db.execute(
+                "DELETE FROM channel_source_events WHERE created_at < ?", (cutoff,)
+            )
+            deleted["channel_source_events"] = max(0, cursor.rowcount)
+            db.commit()
+    except sqlite3.Error:
+        # A channel-history cleanup failure must be visible to the worker and
+        # retried on the next cycle, rather than silently ignored.
+        raise
+    return {"cutoff": cutoff, "deleted": deleted}
+
+
 def check_stream_reliability_alerts() -> dict:
     """Create or resolve advisory alerts from live source health and Player evidence."""
     stamp = now()
