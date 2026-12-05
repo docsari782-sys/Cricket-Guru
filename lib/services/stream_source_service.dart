@@ -873,6 +873,15 @@ class StreamSourceService {
     adminToken: adminToken, method: 'DELETE',
   );
 
+  static Future<Map<String, dynamic>> fetchMatchSourceReadiness({
+    required String adminToken,
+    required String matchId,
+    int target = 5,
+  }) => _discoveryFeedRequest(
+    path: '/v1/matches/${Uri.encodeComponent(matchId)}/source-readiness?target=$target',
+    adminToken: adminToken,
+  );
+
   static Future<List<Map<String, dynamic>>> fetchDiscoveredSources({
     required String adminToken,
     String status = 'pending',
