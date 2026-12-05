@@ -849,7 +849,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       await Future<void>.delayed(const Duration(milliseconds: 350));
       // A newer source/quality setup may have completed during this delay.
       // Never apply an old source's position to a different playback session.
-      if (!mounted || _isSwitching ||
+      if (!mounted || _isLiveNow || _isSwitching ||
           setupGeneration != _sourceSetupGeneration) return;
       await _controller.seekTo(position);
       if (setupGeneration == _sourceSetupGeneration) {
