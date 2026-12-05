@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import os
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 import uuid
 
 import httpx
@@ -70,7 +70,11 @@ def _candidate_url(value: object) -> str | None:
         return None
     url = value.strip()
     parsed = urlsplit(url)
-    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username
+            or parsed.password or parsed.fragment):
+        return None
+    sensitive = {"token", "key", "api_key", "apikey", "auth", "password", "signature", "sig"}
+    if any(key.lower() in sensitive for key, _ in parse_qsl(parsed.query, keep_blank_values=True)):
         return None
     if not parsed.path.lower().endswith((".m3u8", ".m3u", ".mpd")):
         return None
