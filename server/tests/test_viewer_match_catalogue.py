@@ -39,6 +39,30 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
         self.env.stop()
         self.temp.cleanup()
 
+    def test_admin_upsert_publishes_only_real_status_transitions(self):
+        with patch("app.notifications.publish_match_status_change", return_value={"published": True}) as publish:
+            main.upsert_match(main.MatchInput(
+                id="upcoming-1", title="Bangladesh vs India", sport="Cricket", status="live",
+                scheduled_at="2026-12-06T10:00:00+00:00",
+            ))
+            publish.assert_called_once()
+            args = publish.call_args.args
+            self.assertEqual(args[:4], ("upcoming-1", "Bangladesh vs India", "upcoming", "live"))
+            publish.reset_mock()
+            main.upsert_match(main.MatchInput(
+                id="upcoming-1", title="Bangladesh vs India", sport="Cricket", status="live",
+                scheduled_at="2026-12-06T10:00:00+00:00",
+            ))
+            publish.assert_not_called()
+
+    def test_admin_upsert_publishes_live_to_finished(self):
+        with patch("app.notifications.publish_match_status_change", return_value={"published": True}) as publish:
+            main.upsert_match(main.MatchInput(
+                id="live-1", title="Team A v Team B", sport="Football", status="finished",
+            ))
+        publish.assert_called_once()
+        self.assertEqual(publish.call_args.args[:4], ("live-1", "Team A v Team B", "live", "finished"))
+
     def test_public_catalogue_returns_all_statuses_without_stream_urls(self):
         result = main.viewer_matches()
         self.assertEqual({item["id"] for item in result["matches"]},
