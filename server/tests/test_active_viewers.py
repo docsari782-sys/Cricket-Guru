@@ -53,6 +53,27 @@ class ActiveViewerSessionTests(unittest.TestCase):
             main.viewer_session_heartbeat(payload)
         self.assertEqual(caught.exception.status_code, 404)
 
+    def test_session_endpoints_use_public_ingestion_rate_limit(self):
+        expected = {
+            "/v1/analytics/sessions/heartbeat",
+            "/v1/analytics/sessions/end",
+        }
+        self.assertTrue(expected.issubset(main.PUBLIC_INGESTION_PATHS))
+        with patch.object(main, "PUBLIC_INGESTION_LIMIT", 1):
+            main._PUBLIC_INGESTION_WINDOWS.clear()
+            for path in expected:
+                limited, retry_after = main._public_ingestion_rate_limited(
+                    "192.0.2.10", path, now=100.0
+                )
+                self.assertFalse(limited)
+                self.assertEqual(retry_after, 0)
+                limited, retry_after = main._public_ingestion_rate_limited(
+                    "192.0.2.10", path, now=101.0
+                )
+                self.assertTrue(limited)
+                self.assertGreaterEqual(retry_after, 1)
+        main._PUBLIC_INGESTION_WINDOWS.clear()
+
     def test_old_heartbeat_is_not_counted(self):
         payload = main.ViewerSessionInput(session_id="c" * 32, match_id="match-1")
         main.viewer_session_heartbeat(payload)
