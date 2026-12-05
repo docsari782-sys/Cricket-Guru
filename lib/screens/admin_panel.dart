@@ -2583,12 +2583,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       Text('Telegram configured: ${status!['telegram_configured'] == true ? 'Yes' : 'No'} • Enabled: ${status!['telegram_enabled'] == true ? 'Yes' : 'No'}',
                           style: const TextStyle(color: Colors.white60, fontSize: 11)),
                       const SizedBox(height: 10),
-                      const Text('Recent Slow Phase Alerts',
+                      const Text('Recent Worker Phase Alerts',
                           style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
                       if (alerts.isEmpty)
                         const Padding(
                           padding: EdgeInsets.symmetric(vertical: 8),
-                          child: Text('No worker slow-phase alerts found in the retained history.',
+                          child: Text('No worker phase alerts found in the retained history.',
                               style: TextStyle(color: Colors.white54, fontSize: 11)),
                         ),
                       ...alerts.map((item) {
@@ -2604,7 +2604,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('${item['phase'] ?? 'Unknown phase'} • ${state.toUpperCase()}',
+                              Text('${item['title'] ?? 'Worker Alert'} • ${item['phase'] ?? 'Unknown phase'} • ${state.toUpperCase()}',
                                   style: TextStyle(color: stateColor, fontWeight: FontWeight.bold, fontSize: 11)),
                               Text('Attempts: ${item['attempts'] ?? 0} • Created: ${_formatEventTime(item['created_at'])}',
                                   style: const TextStyle(color: Colors.white60, fontSize: 10)),
