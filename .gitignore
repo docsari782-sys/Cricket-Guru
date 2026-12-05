@@ -1,0 +1,43 @@
+# Private deployment configuration and secrets
+.env
+.env.*
+!.env.production.example
+
+# Local databases, backups and runtime data
+data/
+backups/
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-wal
+*.db-shm
+
+# Android signing material and Firebase service credentials
+*.jks
+*.keystore
+*.p12
+*.pfx
+android/key.properties
+**/google-services.json
+
+# Flutter / Dart generated files
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+build/
+**/build/
+obfuscation-symbols/
+
+# Python generated files and virtual environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Local editor / OS files
+.DS_Store
+.idea/
+.vscode/
