@@ -59,6 +59,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   final Set<String> _startedReported = <String>{};
   final Map<String, DateTime> _sourcePlaybackStartedAt = <String, DateTime>{};
   int _failoverCount = 0;
+  int _networkRetryAttempt = 0;
   bool _pendingRecoveryReport = false;
   bool _setupFailedDuringSwitch = false;
   int _sourceSetupGeneration = 0;
@@ -416,10 +417,14 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   void _scheduleNetworkRecovery() {
     if (!mounted || !_allSourcesFailed || !_isAppInForeground ||
         _networkRecoveryTimer != null) return;
-    // A single delayed retry avoids tight loops and gives a transient network
-    // outage time to recover before the player refreshes approved sources.
-    _reportRuntimeEvent('retry_scheduled', detailCode: 'retry_in_30s');
-    _networkRecoveryTimer = Timer(const Duration(seconds: 30), () {
+    // Back off repeated full-list retries during a prolonged outage:
+    // 30s, 60s, 120s, 240s, then at most 300s.
+    final delaySeconds = (30 * (1 << _networkRetryAttempt)).clamp(30, 300);
+    _reportRuntimeEvent(
+      'retry_scheduled',
+      detailCode: 'retry_in_${delaySeconds}s',
+    );
+    _networkRecoveryTimer = Timer(Duration(seconds: delaySeconds), () {
       _networkRecoveryTimer = null;
       if (!mounted || !_isAppInForeground || !_allSourcesFailed) return;
       if (_isSwitching || _isRecoveringFromStall ||
@@ -427,6 +432,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         _scheduleNetworkRecovery();
         return;
       }
+      _networkRetryAttempt = (_networkRetryAttempt + 1).clamp(0, 4);
       unawaited(_retryPlayback());
     });
   }
@@ -465,6 +471,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         ..clear()
         ..addAll(currentUrl == null ? const <String>[] : <String>[currentUrl]);
       _failoverCount = 0;
+      _networkRetryAttempt = 0;
     });
   }
 
@@ -884,7 +891,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   }
 
   Future<void> _retryPlayback() async {
-    if (_isSwitching || _isLoadingRemoteSourceRecords || !mounted) return;
+    if (_isSwitching || _isRecoveringFromStall ||
+        _isLoadingRemoteSourceRecords || !mounted) return;
     _cancelNetworkRecovery();
     setState(() {
       _allSourcesFailed = false;
