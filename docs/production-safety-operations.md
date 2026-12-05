@@ -43,7 +43,7 @@ Reject or keep disabled any source with unclear, expired, disputed, or unverifia
 
 - Optional worldwide match discovery uses the Brave Search API endpoint `https://api.search.brave.com/res/v1/web/search`.
 - Store `CRICFY_BRAVE_SEARCH_API_KEY` only in the private server secret manager/environment. Never put it in the APK, GitHub, logs, or chat.
-- The worker checks at most eight upcoming/live matches per scan and enforces a 15-minute scan interval.
+- The worker checks at most eight upcoming/live matches per scan, enforces a 15-minute global interval and a one-hour per-match interval, and stops at 120 API queries per UTC day.
 - Search results enter the existing Pending Discovery queue only. No candidate is registered, approved, enabled, or exposed to viewers automatically.
 - Only HTTPS direct playlist-manifest URLs ending in .m3u8, .m3u, or .mpd are admitted; credential-bearing URLs and ordinary web pages are rejected. A manifest URL is still an unverified candidate, not evidence of legal playback permission. Owner review and source-health checks remain required.
 - This feature remains inactive until a valid API key is provisioned. API plan limits, quota, and charges are controlled by the Brave account.
