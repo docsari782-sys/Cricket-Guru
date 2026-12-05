@@ -815,6 +815,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       await _loadRemoteSources();
     }
     if (!mounted) return;
+    setState(() => _isLoadingRemoteSources = false);
     if (_sources.isNotEmpty) {
       // Preview retries must reload approved preview feeds, not the live-only endpoint.
       // The same source-switch routine then tries each fresh candidate in priority order.
