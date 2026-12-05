@@ -796,12 +796,15 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   );
                   final summary = report['summary'] as Map;
                   final sources = report['sources'] as List;
+                  final hourly = report['hourly'] as List? ?? const [];
                   final lines = sources.take(20).map((item) {
                     if (item is! Map) return '';
                     final score = item['quality_score'] == null
                         ? 'quality score unavailable'
                         : 'quality ${item['quality_score']}/100';
-                    return '${item['label'] ?? item['source_id']} • ${item['health']} • $score'
+                    return '${item['label'] ?? item['source_id']} • ${item['health']} • $score • ${item['confidence']} confidence'
+                        '\n  Failure rate ${item['failure_rate_percent'] ?? '—'}%'
+                        ' • Viewer eligible: ${item['viewer_eligible'] == true ? 'Yes' : 'No'}'
                         '\n  Buffer ${item['runtime_buffering'] ?? 0}'
                         ' • Switch ${item['runtime_switch_started'] ?? 0}'
                         ' • Success ${item['runtime_switch_success'] ?? 0}'
@@ -811,8 +814,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         ' / failed ${item['feedback_failed'] ?? 0}'
                         ' / recovered ${item['feedback_recovered'] ?? 0}'
                         '\n  Avg switch setup ${item['average_switch_setup_ms'] ?? '—'} ms'
-                        ' • Viewer eligible: ${item['viewer_eligible'] == true ? 'Yes' : 'No'}';
+                        ' • Avg recovery ${item['average_recovery_duration_ms'] ?? '—'} ms';
                   }).where((line) => line.isNotEmpty).join('\n\n');
+                  final hourlyLines = hourly.reversed.take(12).map((item) {
+                    if (item is! Map) return '';
+                    return '${item['hour']} • Buffer ${item['buffering'] ?? 0}'
+                        ' • Switch ${item['switch_started'] ?? 0}'
+                        ' • Success ${item['switch_success'] ?? 0}'
+                        ' • Failed ${item['switch_failed'] ?? 0}'
+                        ' • Quality fallback ${item['quality_fallbacks'] ?? 0}';
+                  }).where((line) => line.isNotEmpty).join('\n');
                   setDialogState(() => resultText =
                       'MATCH RECOVERY QUALITY REPORT\n'
                       'Match: ${report['match_id']} • Window: ${report['window_hours']}h'
@@ -828,6 +839,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       '\nNetwork recovered: ${summary['network_recovered'] ?? 0}'
                       ' • Avg switch setup: ${summary['average_switch_setup_ms'] ?? '—'} ms'
                       '\n\nPER-SOURCE DETAILS\n$lines'
+                      '\n\nHOURLY ACTIVITY\n$hourlyLines'
                       '\n\nExact-match only. Quality scores are advisory; no source priority or health state was changed.');
                   _streamAdminToken = token.text.trim();
                 } catch (error) {
