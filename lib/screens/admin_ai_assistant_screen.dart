@@ -1,0 +1,332 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+
+class AdminAiAssistantScreen extends StatefulWidget {
+  const AdminAiAssistantScreen({super.key});
+
+  @override
+  State<AdminAiAssistantScreen> createState() => _AdminAiAssistantScreenState();
+}
+
+class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
+  static const String _baseUrl = String.fromEnvironment(
+    'CRICFY_API_BASE_URL',
+    defaultValue: '',
+  );
+  final _token = TextEditingController();
+  final _question = TextEditingController();
+  final _reason = TextEditingController();
+  final _confirmation = TextEditingController();
+  String _action = 'bot_start';
+  String _answer = '';
+  String? _error;
+  bool _busy = false;
+  List<Map<String, dynamic>> _requests = [];
+  Map<String, dynamic>? _proposal;
+
+  @override
+  void dispose() {
+    _token.dispose();
+    _question.dispose();
+    _reason.dispose();
+    _confirmation.dispose();
+    super.dispose();
+  }
+
+  Uri _uri(String path) {
+    if (_baseUrl.isEmpty) {
+      throw Exception('CRICFY_API_BASE_URL is not configured in the app build.');
+    }
+    final base = Uri.tryParse(_baseUrl);
+    if (base == null || !base.hasAuthority ||
+        (base.scheme != 'https' && base.scheme != 'http')) {
+      throw Exception('Invalid server API URL.');
+    }
+    return base.replace(path: '${base.path.replaceFirst(RegExp(r'/+$'), '')}$path');
+  }
+
+  Future<Map<String, dynamic>> _request(
+    String path, {
+    String method = 'GET',
+    Map<String, dynamic>? body,
+  }) async {
+    if (_token.text.trim().isEmpty) throw Exception('Owner token is required.');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    try {
+      final uri = _uri(path);
+      final request = method == 'POST'
+          ? await client.postUrl(uri).timeout(const Duration(seconds: 8))
+          : await client.getUrl(uri).timeout(const Duration(seconds: 8));
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${_token.text.trim()}');
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      if (body != null) {
+        request.headers.contentType = ContentType.json;
+        request.write(jsonEncode(body));
+      }
+      final response = await request.close().timeout(const Duration(seconds: 50));
+      final text = await response.transform(utf8.decoder).join();
+      final decoded = text.isEmpty ? <String, dynamic>{} : jsonDecode(text);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final detail = decoded is Map ? decoded['detail'] : null;
+        throw Exception(detail ?? 'Server request failed (${response.statusCode}).');
+      }
+      if (decoded is! Map<String, dynamic>) throw const FormatException('Invalid server response.');
+      return decoded;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<void> _run(Future<void> Function() task) async {
+    if (_busy) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      await task();
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _ask() => _run(() async {
+    if (_question.text.trim().isEmpty) return;
+    final result = await _request('/v1/ai/ask', method: 'POST',
+        body: {'message': _question.text.trim()});
+    if (!mounted) return;
+    setState(() => _answer = (result['answer'] ?? '').toString());
+  });
+
+  Future<void> _loadRequests() => _run(() async {
+    final result = await _request('/v1/ai/actions');
+    final raw = result['actions'];
+    if (!mounted) return;
+    setState(() => _requests = raw is List
+        ? raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+        : []);
+  });
+
+  Future<void> _propose() => _run(() async {
+    if (_reason.text.trim().length < 5) {
+      throw Exception('কারণ কমপক্ষে ৫ অক্ষরের লিখুন।');
+    }
+    final result = await _request('/v1/ai/actions/propose', method: 'POST',
+        body: {'action': _action, 'reason': _reason.text.trim()});
+    if (!mounted) return;
+    setState(() {
+      _proposal = result;
+      _confirmation.clear();
+    });
+    await _loadRequests();
+  });
+
+  Future<void> _approve(String id) => _run(() async {
+    final code = _confirmation.text.trim();
+    if (code.isEmpty) throw Exception('Confirmation Code লিখুন।');
+    await _request('/v1/ai/actions/$id/approve', method: 'POST',
+        body: {'confirmation': code});
+    if (!mounted) return;
+    setState(() { _proposal = null; _confirmation.clear(); });
+    await _loadRequests();
+  });
+
+  Future<void> _cancel(String id) => _run(() async {
+    await _request('/v1/ai/actions/$id/cancel', method: 'POST',
+        body: {'reason': 'Cancelled by Owner from Admin Panel'});
+    await _loadRequests();
+  });
+
+  Color _statusColor(String value) {
+    if (value == 'executed') return Colors.greenAccent;
+    if (value == 'pending') return Colors.orangeAccent;
+    if (value == 'expired' || value == 'cancelled') return Colors.white54;
+    return Colors.redAccent;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF0a0d14),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF1c222d),
+        title: const Text('AI Assistant & Approvals',
+            style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+        actions: [
+          IconButton(onPressed: _busy ? null : _loadRequests,
+              icon: const Icon(Icons.refresh, color: Colors.white)),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          _panel(
+            'Owner Server Connection',
+            Column(children: [
+              TextField(
+                controller: _token,
+                obscureText: true,
+                style: const TextStyle(color: Colors.white),
+                decoration: _decoration('Owner Bearer Token'),
+              ),
+              const SizedBox(height: 8),
+              const Text('টোকেন শুধু এই স্ক্রিনের মেমোরিতে থাকে; অ্যাপে বা সার্ভারে সংরক্ষণ করা হয় না।',
+                  style: TextStyle(color: Colors.white54, fontSize: 11)),
+              const SizedBox(height: 8),
+              _button('Load Approval Requests', Icons.sync, _loadRequests),
+            ]),
+          ),
+          const SizedBox(height: 14),
+          _panel(
+            'Read-only AI Assistant',
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              TextField(
+                controller: _question,
+                minLines: 2,
+                maxLines: 5,
+                style: const TextStyle(color: Colors.white),
+                decoration: _decoration('Ask about CRICFY TV operations...'),
+              ),
+              const SizedBox(height: 8),
+              _button('Ask AI', Icons.auto_awesome, _ask),
+              if (_answer.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                SelectableText(_answer, style: const TextStyle(color: Colors.white, height: 1.45)),
+              ],
+              const SizedBox(height: 8),
+              const Text('AI কেবল পরামর্শ দেয়। এটি নিজে কোনো সার্ভার অ্যাকশন চালাতে পারে না।',
+                  style: TextStyle(color: Colors.white54, fontSize: 11)),
+            ]),
+          ),
+          const SizedBox(height: 14),
+          _panel(
+            'Create Owner Approval Proposal',
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              DropdownButtonFormField<String>(
+                value: _action,
+                dropdownColor: const Color(0xFF1c222d),
+                style: const TextStyle(color: Colors.white),
+                decoration: _decoration('Allowed action'),
+                items: const [
+                  DropdownMenuItem(value: 'bot_start', child: Text('Start Automation Bot')),
+                  DropdownMenuItem(value: 'bot_stop', child: Text('Stop Automation Bot')),
+                  DropdownMenuItem(value: 'maintenance_on', child: Text('Enable Maintenance Mode')),
+                  DropdownMenuItem(value: 'maintenance_off', child: Text('Disable Maintenance Mode')),
+                ],
+                onChanged: _busy ? null : (v) { if (v != null) setState(() => _action = v); },
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _reason,
+                maxLength: 500,
+                minLines: 2,
+                maxLines: 3,
+                style: const TextStyle(color: Colors.white),
+                decoration: _decoration('কেন এই কাজটি করতে চান?'),
+              ),
+              _button('Create Proposal (No action yet)', Icons.pending_actions, _propose),
+              if (_proposal != null) ...[
+                const Divider(color: Colors.white24, height: 24),
+                Text('Pending: ${_proposal!['action']}', style: const TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold)),
+                Text('Request ID: ${_proposal!['action_id']}', style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                SelectableText('Confirmation: ${_proposal!['confirmation']}',
+                    style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+                Text('মেয়াদ: ${_proposal!['expires_in_seconds']} সেকেন্ড। কোডটি গোপন রাখুন।',
+                    style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                TextField(controller: _confirmation, obscureText: true,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: _decoration('Enter confirmation code to approve')),
+                const SizedBox(height: 8),
+                Row(children: [
+                  Expanded(child: _button('Approve & Execute', Icons.verified, () => _approve((_proposal!['action_id']).toString()))),
+                  const SizedBox(width: 8),
+                  Expanded(child: OutlinedButton(
+                    onPressed: _busy ? null : () => _cancel((_proposal!['action_id']).toString()),
+                    child: const Text('Cancel'),
+                  )),
+                ]),
+              ],
+            ]),
+          ),
+          const SizedBox(height: 14),
+          _panel(
+            'Approval History (12 hours)',
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (_requests.isEmpty)
+                const Text('কোনো approval request লোড হয়নি।', style: TextStyle(color: Colors.white54))
+              else
+                ..._requests.map((item) {
+                  final status = (item['status'] ?? 'unknown').toString();
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF10151e),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: _statusColor(status).withOpacity(0.35)),
+                    ),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        Expanded(child: Text((item['action'] ?? '').toString(),
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+                        Text(status.toUpperCase(), style: TextStyle(color: _statusColor(status), fontSize: 10)),
+                      ]),
+                      Text((item['reason'] ?? '').toString(),
+                          style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                      Text('ID: ${item['action_id']}', style: const TextStyle(color: Colors.white38, fontSize: 9)),
+                      if (status == 'pending')
+                        Align(alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: _busy ? null : () => _cancel(item['action_id'].toString()),
+                            child: const Text('Cancel request'),
+                          )),
+                    ]),
+                  );
+                }),
+            ]),
+          ),
+          if (_error != null) Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(_error!, style: const TextStyle(color: Colors.redAccent)),
+          ),
+          if (_busy) const Padding(
+            padding: EdgeInsets.all(12),
+            child: Center(child: CircularProgressIndicator(color: Colors.amber)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  InputDecoration _decoration(String label) => InputDecoration(
+    labelText: label,
+    labelStyle: const TextStyle(color: Colors.white54),
+    filled: true,
+    fillColor: const Color(0xFF10151e),
+    border: OutlineInputBorder(borderRadius: BorderRadius.circular(9)),
+  );
+
+  Widget _panel(String title, Widget child) => Container(
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: const Color(0xFF1c222d),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: Colors.white12),
+    ),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(title, style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 12),
+      child,
+    ]),
+  );
+
+  Widget _button(String label, IconData icon, VoidCallback action) =>
+      SizedBox(width: double.infinity, child: ElevatedButton.icon(
+        onPressed: _busy ? null : action,
+        icon: Icon(icon, color: Colors.black),
+        label: Text(label, style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+        style: ElevatedButton.styleFrom(backgroundColor: Colors.amber,
+            padding: const EdgeInsets.symmetric(vertical: 12)),
+      ));
+}
