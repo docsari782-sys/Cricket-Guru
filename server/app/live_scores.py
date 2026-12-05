@@ -90,13 +90,13 @@ def _normalized_team_name(value: Any) -> str:
 
 def _score_runs(value: Any) -> int | None:
     import re
-    match = re.match(r"^\\s*(\\d+)(?:\\s*/\\s*\\d+)?", str(value or ""))
+    match = re.match(r"^\s*(\d+)(?:\s*/\s*\d+)?", str(value or ""))
     return int(match.group(1)) if match else None
 
 
 def _overs_balls(value: Any) -> int | None:
     import re
-    match = re.match(r"^\\s*(\\d+)\\.(\\d+)\\s*$", str(value or ""))
+    match = re.match(r"^\s*(\d+)\.(\d+)\s*$", str(value or ""))
     if not match or int(match.group(2)) > 5:
         return None
     return int(match.group(1)) * 6 + int(match.group(2))
