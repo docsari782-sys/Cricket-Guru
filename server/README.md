@@ -799,3 +799,11 @@ and retries apply to fetching/parsing before any candidate submission. Manual
 Scan Now bypasses the interval but still uses the configured retry limit.
 Existing feeds migrate to a five-minute interval and one retry. Paused feeds
 remain excluded from scheduled scans.
+
+### Discovery feed health monitoring and automatic pause
+
+Each Owner-managed discovery feed now stores bounded health diagnostics: last scan status/time, last safe error code, and consecutive failed scans. Successful or partially successful scans reset the consecutive-failure counter. A blocked scan caused by missing server discovery configuration is recorded as `blocked` and does not count against the feed.
+
+Automatic pause is enabled by default and uses a default threshold of three consecutive failed scans. The Owner may configure the threshold from 1 to 10 or disable automatic pause. At the threshold, the feed is disabled and its `auto_paused_at` timestamp is recorded; the scheduler then excludes it. The system does not silently re-enable a failed feed. An Owner must explicitly switch it back on; doing so clears the failure counter and auto-pause marker.
+
+The feed list API exposes only bounded diagnostic fields and never includes additional request credentials. The Flutter Feed Manager displays health, last check, failure count, and auto-pause state. Feed scan history and health metadata remain separate: detailed run history continues to expire after 12 hours, while the current feed health summary is retained with the feed definition.
