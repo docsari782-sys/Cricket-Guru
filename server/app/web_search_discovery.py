@@ -19,6 +19,8 @@ BRAVE_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
 MAX_MATCHES_PER_SCAN = 8
 MAX_RESULTS_PER_MATCH = 8
 SCAN_INTERVAL_SECONDS = 900
+MATCH_RESCAN_INTERVAL_SECONDS = 3600
+MAX_DAILY_QUERIES = 120
 REQUEST_TIMEOUT = httpx.Timeout(8.0, connect=4.0)
 MAX_RESPONSE_BYTES = 512 * 1024
 
@@ -40,6 +42,18 @@ def _status(configured: bool, **values) -> dict:
     return result
 
 
+def _daily_usage() -> dict:
+    main = _main()
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    try:
+        saved = json.loads(main.get_setting("web_search_daily_usage", "{}") or "{}")
+        if not isinstance(saved, dict) or saved.get("day") != day:
+            saved = {"day": day, "queries": 0}
+    except Exception:
+        saved = {"day": day, "queries": 0}
+    return {"day": day, "queries": max(0, int(saved.get("queries", 0) or 0))}
+
+
 def web_search_discovery_status() -> dict:
     main = _main()
     configured = bool(os.getenv("CRICFY_BRAVE_SEARCH_API_KEY", "").strip())
@@ -53,6 +67,9 @@ def web_search_discovery_status() -> dict:
         "configured": configured,
         "provider": "Brave Search API",
         "scan_interval_seconds": SCAN_INTERVAL_SECONDS,
+        "match_rescan_interval_seconds": MATCH_RESCAN_INTERVAL_SECONDS,
+        "daily_query_count": _daily_usage()["queries"],
+        "daily_query_limit": MAX_DAILY_QUERIES,
         "last_attempt_at": saved.get("last_attempt_at"),
         "last_success_at": saved.get("last_success_at"),
         "matches_checked": int(saved.get("matches_checked", 0) or 0),
@@ -158,12 +175,40 @@ async def discover_web_candidates() -> dict:
     ensure_schema()
     upcoming_cutoff = (now + timedelta(hours=24)).isoformat()
     with db_connect() as db:
-        matches = db.execute(
+        candidate_rows = db.execute(
             "SELECT id,title,sport,status,scheduled_at FROM matches "
             "WHERE status='live' OR (status='upcoming' AND scheduled_at IS NOT NULL AND scheduled_at<=?) "
-            "ORDER BY CASE WHEN status='live' THEN 0 ELSE 1 END,scheduled_at ASC LIMIT ?",
-            (upcoming_cutoff, MAX_MATCHES_PER_SCAN),
+            "ORDER BY CASE WHEN status='live' THEN 0 ELSE 1 END,scheduled_at ASC LIMIT 50",
+            (upcoming_cutoff,),
         ).fetchall()
+    matches = []
+    for candidate in candidate_rows:
+        last_match_scan = main.get_setting(
+            "web_search_match_last_scan:" + str(candidate["id"]), ""
+        )
+        if last_match_scan:
+            try:
+                parsed_last = datetime.fromisoformat(last_match_scan.replace("Z", "+00:00"))
+                if parsed_last.tzinfo is None:
+                    parsed_last = parsed_last.replace(tzinfo=timezone.utc)
+                if (now - parsed_last).total_seconds() < MATCH_RESCAN_INTERVAL_SECONDS:
+                    continue
+            except Exception:
+                pass
+        matches.append(dict(candidate))
+        if len(matches) >= MAX_MATCHES_PER_SCAN:
+            break
+
+    usage = _daily_usage()
+    if usage["queries"] >= MAX_DAILY_QUERIES:
+        return {
+            "skipped": True,
+            "reason": "daily_query_budget_reached",
+            "daily_query_count": usage["queries"],
+            "daily_query_limit": MAX_DAILY_QUERIES,
+            "submitted": 0,
+            "matches_checked": 0,
+        }
 
     totals = {"matches_checked": 0, "results_seen": 0, "submitted": 0, "duplicates": 0, "rejected": 0}
     error_code = ""
@@ -175,9 +220,13 @@ async def discover_web_candidates() -> dict:
             follow_redirects=False,
             trust_env=False,
         ) as client:
-            for row in matches:
-                match = dict(row)
+            for match in matches:
+                if usage["queries"] >= MAX_DAILY_QUERIES:
+                    error_code = "daily_query_budget_reached"
+                    break
                 totals["matches_checked"] += 1
+                usage["queries"] += 1
+                main.set_setting("web_search_daily_usage", json.dumps(usage, separators=(",", ":")))
                 try:
                     results = await _search_match(client, api_key, match)
                 except RuntimeError as exc:
@@ -191,6 +240,10 @@ async def discover_web_candidates() -> dict:
                     error_code = "provider_request_failed"
                     continue
 
+                main.set_setting(
+                    "web_search_match_last_scan:" + str(match["id"]),
+                    started_at,
+                )
                 totals["results_seen"] += len(results)
                 for item in results[:MAX_RESULTS_PER_MATCH]:
                     if not isinstance(item, dict):
@@ -238,5 +291,7 @@ async def discover_web_candidates() -> dict:
         last_success_at=now.isoformat() if status in {"success", "partial"} else None,
         last_status=status,
         last_error_code=error_code,
+        daily_query_count=usage["queries"],
+        daily_query_limit=MAX_DAILY_QUERIES,
         **totals,
     )
