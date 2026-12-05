@@ -348,7 +348,7 @@ The authenticated endpoint `GET /v1/streams/recovery-performance?hours=24` aggre
 
 The report includes:
 - Buffering starts, source-switch attempts/successes/failures, source-switch success percentage, quality fallbacks, scheduled retries, exhausted retries, and reported network recoveries.
-- Average source-switch duration only when a client supplies a duration value; the current Player integration does not yet measure a reliable end-to-end switch duration, so this field may remain unavailable.
+- Average source-switch setup duration is measured from the start of a source setup attempt until the BetterPlayer setup call completes (or fails). It is not a first-decoded-frame or end-to-end visual interruption measurement.
 - Started/stalled/failed/recovered playback feedback totals.
 - Up to 50 match/source rows and up to 168 hourly buckets.
 
