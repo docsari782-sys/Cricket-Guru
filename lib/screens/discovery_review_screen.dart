@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import '../services/stream_source_service.dart';
 
 class DiscoveryReviewScreen extends StatefulWidget {
-  const DiscoveryReviewScreen({super.key});
+  final String adminToken;
+  const DiscoveryReviewScreen({super.key, this.adminToken = ''});
 
   @override
   State<DiscoveryReviewScreen> createState() => _DiscoveryReviewScreenState();
@@ -18,6 +19,17 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
   bool _busy = false;
   String? _error;
   String? _notice;
+
+  @override
+  void initState() {
+    super.initState();
+    _token.text = widget.adminToken;
+    if (_token.text.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _load();
+      });
+    }
+  }
 
   @override
   void dispose() {
