@@ -1162,3 +1162,10 @@ The Dockerfile uses a multi-stage build: Python and application dependencies are
 Newly uploaded encrypted objects include SHA-256 metadata for both ciphertext and the original SQLite snapshot. Upload is reported successful only after a remote HEAD request confirms the stored object size and required metadata. Production readiness compares the latest local snapshot's SHA-256 with the remote object's plaintext checksum metadata. During remote restore, the server verifies object identity, ciphertext checksum, Fernet authentication/decryption, plaintext checksum, and SQLite integrity before it creates the pre-restore safety snapshot and performs the restore.
 
 Backups uploaded before this checksum metadata was introduced will not pass the new readiness/restore metadata checks; create a fresh backup after deploying this version. SHA-256 metadata verification is an integrity signal, not a substitute for a full recovery drill or independent provider-side immutable retention.
+
+### Bucket versioning and lifecycle retention checks
+
+- Set `CRICFY_OFFSITE_RETENTION_DAYS` to the minimum number of days the bucket lifecycle must retain encrypted backup objects (default 90; accepted range 1-3650).
+- The production readiness report now independently checks S3 bucket versioning and an enabled lifecycle expiration rule applying to the encrypted backup prefix. A missing, disabled, too-short, or unsupported provider policy is reported as a warning/not-ready check.
+- Configure bucket versioning and lifecycle rules in the storage provider console before expecting these checks to pass. The application deliberately does not mutate bucket policies or delete remote objects; this avoids requiring broad storage-administration permissions on the runtime credentials.
+- For versioned buckets, configure noncurrent-version retention separately in the provider lifecycle policy. Validate provider-specific behavior and perform a restore drill before production.
