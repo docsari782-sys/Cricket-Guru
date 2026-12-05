@@ -267,8 +267,13 @@ def developer_access_status(authorization: str | None = Header(default=None)):
         "recent_audit": [dict(item) for item in audit],
         "maximum_duration_minutes": 60,
         "available_scopes": sorted(_grantable_scopes()),
-        "access_mode": "full_project_access",
+        "access_mode": (
+            "off" if not row else
+            "full_project_access" if set(json.loads(row["scopes_json"])) >= _grantable_scopes() else
+            "legacy_limited"
+        ),
         "full_access": bool(row and set(json.loads(row["scopes_json"])) >= _grantable_scopes()),
+        "emergency_lock": emergency_lock_status(),
         "credential_disclosed": False,
     }
 
