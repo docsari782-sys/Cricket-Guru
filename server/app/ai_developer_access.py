@@ -426,7 +426,9 @@ def require_ai_developer_scope(
         raise HTTPException(status_code=423, detail="Emergency Lock blocks AI Developer access")
     if required_scope not in _grantable_scopes():
         raise HTTPException(status_code=403, detail="Unknown AI Developer permission scope")
-    supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
+    if not isinstance(authorization, str) or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="AI Developer bearer credential required")
+    supplied = authorization[7:].strip()
     if not supplied or len(supplied) > 256:
         raise HTTPException(status_code=401, detail="AI Developer session required")
     digest = hashlib.sha256(supplied.encode("utf-8")).hexdigest()
