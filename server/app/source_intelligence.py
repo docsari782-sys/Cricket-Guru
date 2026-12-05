@@ -239,3 +239,50 @@ def match_quality_metrics(started: int, stalled: int, failed: int,
         "viewer_eligible": viewer_eligible,
         "rankable": rankable,
     }
+
+
+def predict_source_recovery(started: int, stalled: int, failed: int,
+                            recovered: int, probe_health: str,
+                            consecutive_failures: int = 0) -> dict:
+    """Heuristic recovery likelihood from exact-match evidence; never a guarantee."""
+    counts = {
+        "started": max(0, int(started or 0)),
+        "stalled": max(0, int(stalled or 0)),
+        "failed": max(0, int(failed or 0)),
+        "recovered": max(0, int(recovered or 0)),
+    }
+    samples = sum(counts.values())
+    negative = counts["stalled"] + counts["failed"]
+    recovery_events = counts["recovered"]
+    health = str(probe_health or "pending").lower()
+    failures_now = max(0, int(consecutive_failures or 0))
+
+    # Bayesian-style smoothing prevents tiny samples from producing extreme rates.
+    recovery_probability = round(
+        100.0 * (recovery_events + 2) / (recovery_events + negative + 4), 1
+    )
+    health_factor = {"healthy": 1.0, "degraded": 0.65, "pending": 0.45, "unhealthy": 0.0}.get(health, 0.35)
+    penalty = min(45, failures_now * 10)
+    prediction = round(max(0.0, min(100.0, recovery_probability * health_factor - penalty)))
+    confidence = "strong" if samples >= 20 else "developing" if samples >= 5 else "low"
+
+    if health == "unhealthy" or failures_now >= 3:
+        decision = "exclude_until_probe_recovers"
+    elif samples < 5:
+        decision = "insufficient_evidence_keep_priority"
+    elif health != "healthy":
+        decision = "recheck_before_failover"
+    elif prediction >= 70:
+        decision = "preferred_recovery_candidate"
+    elif prediction >= 45:
+        decision = "eligible_secondary_candidate"
+    else:
+        decision = "low_recovery_likelihood_keep_as_last_resort"
+
+    return {
+        "recovery_prediction_score": prediction if samples >= 5 else None,
+        "recovery_prediction_confidence": confidence,
+        "recovery_prediction_samples": samples,
+        "recovery_prediction_decision": decision,
+        "recovery_prediction_is_heuristic": True,
+    }
