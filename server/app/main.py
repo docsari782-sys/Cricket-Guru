@@ -379,10 +379,15 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                     "SUM(CASE WHEN health='unhealthy' THEN 1 ELSE 0 END) AS unhealthy "
                     "FROM stream_sources"
                 ).fetchone()
-                alert_count = db.execute(
+            from .streams import db_connect as stream_db_connect, ensure_feedback_schema
+            with stream_db_connect() as stream_db:
+                ensure_feedback_schema(stream_db)
+                alert_count = stream_db.execute(
                     "SELECT COUNT(*) AS n FROM stream_reliability_alerts WHERE status='open'"
                 ).fetchone()["n"]
-                pending_actions = db.execute(
+            from .approvals import _db as approvals_db
+            with approvals_db() as approval_db:
+                pending_actions = approval_db.execute(
                     "SELECT COUNT(*) AS n FROM ai_action_approvals WHERE status='pending' AND expires_at>?",
                     (time.time(),),
                 ).fetchone()["n"]
