@@ -472,6 +472,53 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         code=create_admin_confirmation(telegram_user_id,"match_source_add",payload)
         record_admin_audit(telegram_user_id,"match_source_add","requested",f"match_id={match_id};source_id={source_id};unapproved")
         return f"CONFIRMATION REQUIRED\\nAttach source {source_id} to exact match {match_id}. It will remain UNAPPROVED until separately reviewed.\\nSend /confirm {code} within 90 seconds."
+
+    if command == "/match_sources":
+        if len(parts)!=2:
+            return "Usage: /match_sources MATCH_ID"
+        match_id=parts[1].strip()
+        with connect() as db:
+            match=db.execute("SELECT id,title FROM matches WHERE id=?",(match_id,)).fetchone()
+            rows=db.execute("SELECT source_id,label,priority,approved,enabled,health,consecutive_failures,checked_at FROM stream_sources WHERE match_id=? ORDER BY priority,source_id LIMIT 30",(match_id,)).fetchall() if match else []
+        if not match:
+            return "Exact match ID not found."
+        if not rows:
+            return f"No sources registered for {match_id}."
+        lines=[f"Sources for {match['title']} ({match_id}):"]
+        for row in rows:
+            lines.append(f"{row['source_id']} | {row['label']} | priority {row['priority']} | {'approved' if row['approved'] else 'unapproved'} | {'enabled' if row['enabled'] else 'disabled'} | {row['health']} | failures {row['consecutive_failures']}")
+        return "\\n".join(lines)
+    if command == "/match_source_control":
+        if len(parts)<2:
+            return "Usage: /match_source_control MATCH_ID|SOURCE_ID|FIELD|VALUE (FIELD: approved,enabled,priority)"
+        fields=raw_text.strip().split(None,1)[1].split("|",3)
+        if len(fields)!=4:
+            return "Provide MATCH_ID|SOURCE_ID|FIELD|VALUE."
+        match_id,source_id,field,value=[v.strip() for v in fields]
+        if field not in {"approved","enabled","priority"}:
+            return "Only approved, enabled and priority can be changed."
+        if field in {"approved","enabled"} and value not in {"0","1"}:
+            return "For approved/enabled use 1 or 0."
+        if field=="priority":
+            try:
+                priority=int(value)
+                if not 1<=priority<=10000: raise ValueError()
+                value=str(priority)
+            except ValueError:
+                return "Priority must be an integer from 1 to 10000."
+        with connect() as db:
+            match=db.execute("SELECT id FROM matches WHERE id=?",(match_id,)).fetchone()
+            source=db.execute("SELECT source_id,approved,enabled,priority,health FROM stream_sources WHERE match_id=? AND source_id=?",(match_id,source_id)).fetchone() if match else None
+        if not match:
+            return "Exact match ID not found."
+        if not source:
+            return "Source not found under this exact match."
+        if field=="approved" and value=="1" and (not source["enabled"] or source["health"]!="healthy"):
+            return "Cannot approve: source must be enabled and probe-healthy first."
+        payload=json.dumps({"match_id":match_id,"source_id":source_id,"field":field,"value":int(value)},separators=(",",":"))
+        code=create_admin_confirmation(telegram_user_id,"match_source_control",payload)
+        record_admin_audit(telegram_user_id,"match_source_control","requested",f"match_id={match_id};source_id={source_id};field={field};value={value}")
+        return f"CONFIRMATION REQUIRED\\nChange {source_id} for exact match {match_id}: {field}={value}.\\nSend /confirm {code} within 90 seconds."
     if command == "/channel_add":
         from .channels import db_connect as channels_db_connect, ensure_schema as ensure_channel_schema
         ensure_channel_schema()
@@ -639,6 +686,25 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                     result = f"Channel {pending['payload']} {'enabled' if enabled else 'disabled'}."
                 else:
                     result = f"Channel {pending['payload']} no longer exists; no change applied."
+        elif action == "match_source_control":
+            try:
+                change=json.loads(pending["payload"])
+                field=change["field"]
+                if field not in {"approved","enabled","priority"}:
+                    raise ValueError("unsupported source field")
+                with connect() as db:
+                    source=db.execute("SELECT approved,enabled,health FROM stream_sources WHERE match_id=? AND source_id=?",
+                                      (change["match_id"],change["source_id"])).fetchone()
+                    if not source:
+                        raise ValueError("exact match source missing")
+                    if field=="approved" and change["value"]==1 and (not source["enabled"] or source["health"]!="healthy"):
+                        raise ValueError("source must be enabled and healthy before approval")
+                    db.execute(f"UPDATE stream_sources SET {field}=?,updated_at=? WHERE match_id=? AND source_id=?",
+                               (change["value"],utc_now(),change["match_id"],change["source_id"]))
+                result=f"Source {change['source_id']} for match {change['match_id']} updated: {field}={change['value']}."
+            except Exception:
+                record_admin_audit(telegram_user_id,action,"rejected","source control rejected; exact match/health validation failed")
+                return "Source control rejected; no change was applied. Verify exact match and source health."
         elif action == "match_add":
             try:
                 model=MatchInput(**json.loads(pending["payload"]))
