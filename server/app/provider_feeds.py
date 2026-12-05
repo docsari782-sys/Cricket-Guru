@@ -125,12 +125,16 @@ async def discover_from_configured_feeds() -> dict:
         for feed in feeds:
             checked += 1
             try:
-                response = await client.get(feed["url"])
-                response.raise_for_status()
-                content = response.content
-                if len(content) > MAX_FEED_BYTES:
-                    raise ValueError("feed_exceeds_2MiB")
-                body = content.decode("utf-8-sig")
+                async with client.stream("GET", feed["url"]) as response:
+                    response.raise_for_status()
+                    chunks = []
+                    total = 0
+                    async for chunk in response.aiter_bytes():
+                        total += len(chunk)
+                        if total > MAX_FEED_BYTES:
+                            raise ValueError("feed_exceeds_2MiB")
+                        chunks.append(chunk)
+                    body = b"".join(chunks).decode("utf-8-sig")
                 feed_type = feed["type"]
                 if feed_type == "auto":
                     feed_type = "m3u" if body.lstrip().startswith("#EXTM3U") else "json"
