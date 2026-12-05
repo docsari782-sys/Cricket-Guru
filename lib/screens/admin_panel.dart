@@ -644,6 +644,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final maintenanceMessage = TextEditingController();
     bool maintenanceEnabled = false;
     bool busy = true;
+    bool loadStarted = false;
     String? errorText;
 
     await showDialog<void>(
@@ -665,8 +666,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               setDialogState(() { busy = false; errorText = error.toString(); });
             }
           }
-          if (busy && errorText == null && appName.text == 'CRICFY TV' &&
-              homeMessage.text.isEmpty && maintenanceMessage.text.isEmpty) {
+          if (busy && !loadStarted && errorText == null) {
+            loadStarted = true;
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (dialogContext.mounted) load();
             });
