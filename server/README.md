@@ -874,3 +874,20 @@ Configure Firebase Admin credentials only in the private server environment:
 - Optional: `CRICFY_FIREBASE_PROJECT_ID`
 
 Never commit service-account credentials to GitHub or put them in the Android app. Messages are sent to the FCM topic `cricfy_tv_all`. Android app installations must be initialized with the matching Firebase project and subscribe to that topic before they can receive these messages. A successful API response confirms Firebase accepted the message; it does not prove that any device received or displayed it. Without server credentials the API returns HTTP 503 and does not report a successful send.
+
+
+### In-app broadcast Notification Center
+
+Owner sends through the existing Admin Panel notification composer and
+`POST /v1/notifications/send`. Each message is first persisted in the server
+SQLite database and then optionally delivered to the Firebase topic
+`cricfy_tv_all` when Firebase Admin credentials are configured. If Firebase
+is not configured, the message is still available in the in-app inbox and the
+API reports `push_delivery=inbox_only`; an FCM failure does not discard the
+stored inbox message.
+
+The public read-only `GET /v1/notifications?limit=50` endpoint returns only
+broadcast title, body, ID, and UTC creation timestamp. It exposes no Owner
+controls, device identifiers, stream URLs, or private user data. The Android
+Notification Center is opened from the Home Screen bell; read IDs are stored
+locally with SharedPreferences and are not synchronized between devices.
