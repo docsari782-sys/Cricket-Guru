@@ -81,6 +81,39 @@ class LiveScoreIngestionTests(unittest.TestCase):
         ]}
         self.assertEqual(compare_scorecard_consistency(previous, incoming), [])
 
+    def test_sync_publishes_only_when_scorecard_teams_change(self):
+        import asyncio
+        from app import live_scores
+
+        payload = self.payload()
+        class FakeResponse:
+            status_code = 200
+            content = b'{}'
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return payload
+
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def get(self, *args, **kwargs):
+                return FakeResponse()
+
+        with patch("app.live_scores.load_provider_config", return_value={
+            "url": "https://scores.example/api/live", "enabled": True, "token": "",
+        }), patch("app.live_scores.httpx.AsyncClient", return_value=FakeClient()), patch(
+            "app.notifications.publish_score_update", return_value={"published": True}
+        ) as publish:
+            first = asyncio.run(live_scores.sync_live_scores())
+            second = asyncio.run(live_scores.sync_live_scores())
+
+        self.assertEqual(first["score_alerts"], 1)
+        self.assertEqual(second["score_alerts"], 0)
+        publish.assert_called_once_with("live-1", "Bangladesh vs India", payload["teams"])
+
     def test_sync_holds_regressed_provider_score_and_records_quality_alert(self):
         import asyncio
         from app import live_scores
