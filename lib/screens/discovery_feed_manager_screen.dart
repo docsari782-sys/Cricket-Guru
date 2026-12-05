@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import '../services/stream_source_service.dart';
 
 class DiscoveryFeedManagerScreen extends StatefulWidget {
-  const DiscoveryFeedManagerScreen({super.key});
+  final String adminToken;
+  const DiscoveryFeedManagerScreen({super.key, this.adminToken = ''});
 
   @override
   State<DiscoveryFeedManagerScreen> createState() => _DiscoveryFeedManagerScreenState();
@@ -24,6 +25,17 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
   bool _busy = false;
   String? _error;
   String? _notice;
+
+  @override
+  void initState() {
+    super.initState();
+    _token.text = widget.adminToken;
+    if (_token.text.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _load();
+      });
+    }
+  }
 
   @override
   void dispose() {
