@@ -902,6 +902,15 @@ class StreamSourceService {
     method: 'POST',
   );
 
+  static Future<Map<String, dynamic>> scanDiscoveryFeedNow({
+    required String adminToken,
+    required String feedId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/discovery/feeds/admin/${Uri.encodeComponent(feedId)}/scan',
+    adminToken: adminToken,
+    method: 'POST',
+  );
+
   static Future<List<Map<String, dynamic>>> fetchDiscoveryFeedHistory({
     required String adminToken,
     String? feedId,
