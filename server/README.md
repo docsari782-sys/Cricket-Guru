@@ -185,6 +185,14 @@ The Main Admin Panel's Live Match Stream Sources section now lists up to 12 enab
 Server probe state and player feedback remain separate signals. The feedback score is diagnostic only; anonymous viewer reports do not automatically disable a source, change approval, or override the authoritative server probe. The dashboard refreshes through the existing authenticated health-summary request. This view is limited to the first 12 rows returned by the API and is not a complete historical event log; use the bounded failure-analytics report for longer-window aggregates.
 
 
+## Exact-match source recovery prediction and viewer failover order
+
+The viewer endpoint `GET /v1/matches/{match_id}/streams` now evaluates the last 24 hours of playback feedback for each enabled, approved, currently healthy and freshly probed source belonging to that exact match ID. The heuristic uses recovered versus failed/stalled events with smoothing, current probe health, and consecutive server-probe failures. It returns a recovery prediction score only after at least five exact-match feedback events; confidence is low (<5), developing (5–19), or strong (20+).
+
+Qualified predictions may order currently eligible sources ahead of lower-scoring eligible sources. When evidence is insufficient, existing Admin priority remains the ordering basis. Sources with an unhealthy probe or at least three consecutive probe failures are excluded from the viewer list until the server probe recovers. The player still performs its own runtime exception, buffering and playback-progress checks and can move to the next returned source.
+
+The authenticated `GET /v1/matches/{match_id}/streams/recommendations` endpoint includes the same recovery prediction and decision for Main Admin review. The Admin Panel's **Analyze Failover Order** view displays the score, confidence and recommended decision. This is a heuristic, not a statistical guarantee or an AI model; it does not alter stored priorities, approvals, enablement, source URLs or match mapping. Feedback is anonymous and may be noisy. Predictions are strictly scoped to the exact match/source IDs; historical hostname signals are not used to infer stream identity.
+
 ## Exact-match source quality comparison
 
 The authenticated endpoint `GET /v1/matches/{match_id}/streams/quality-comparison?hours=24` compares registered stream sources only within the exact requested match ID. The window can be set from 1 to 168 hours. It reports per-source Started, Stalled, Failed and Recovered feedback, failure rate, average recovery/failure duration, current server probe health, probe freshness and viewer eligibility.
