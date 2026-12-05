@@ -259,21 +259,21 @@ async def handle_telegram_admin_command(raw_text: str) -> str:
     command = raw_text.strip().split()[0].split("@", 1)[0].lower() if raw_text.strip() else ""
     if command in {"/start", "/help"}:
         return (
-            "CRICFY TV Admin Bot\\n"
-            "/status — Automation worker status\\n"
-            "/matches — Live and upcoming match summary\\n"
-            "/alerts — Open source reliability alerts\\n"
+            "CRICFY TV Admin Bot\n"
+            "/status — Automation worker status\n"
+            "/matches — Live and upcoming match summary\n"
+            "/alerts — Open source reliability alerts\n"
             "/check — Run live source and reliability checks now"
         )
     if command == "/status":
         last = WORKER_STATE["last_cycle_at"] or "Not yet completed"
         return (
-            "CRICFY TV Server Status\\n"
-            f"Worker: {'RUNNING' if WORKER_STATE['running'] else 'STOPPED'}\\n"
-            f"Bot enabled: {'YES' if get_setting('bot_enabled', '1') == '1' else 'NO'}\\n"
-            f"Maintenance: {'ON' if get_setting('maintenance_mode', '0') == '1' else 'OFF'}\\n"
-            f"Completed cycles: {WORKER_STATE['cycle_count']}\\n"
-            f"Last cycle: {last}\\n"
+            "CRICFY TV Server Status\n"
+            f"Worker: {'RUNNING' if WORKER_STATE['running'] else 'STOPPED'}\n"
+            f"Bot enabled: {'YES' if get_setting('bot_enabled', '1') == '1' else 'NO'}\n"
+            f"Maintenance: {'ON' if get_setting('maintenance_mode', '0') == '1' else 'OFF'}\n"
+            f"Completed cycles: {WORKER_STATE['cycle_count']}\n"
+            f"Last cycle: {last}\n"
             f"Telegram alerts: {'CONFIGURED' if telegram_status()['configured'] and telegram_status()['enabled'] else 'NOT READY'}"
         )
     if command == "/matches":
@@ -295,7 +295,7 @@ async def handle_telegram_admin_command(raw_text: str) -> str:
                 lines.append(f"🕒 {row['title']} — {row['scheduled_at'] or 'Time TBA'}")
         if not live and not upcoming:
             lines.append("No live or upcoming matches are currently registered.")
-        return "\\n".join(lines)[:3800]
+        return "\n".join(lines)[:3800]
     if command == "/alerts":
         try:
             from .streams import db_connect, ensure_feedback_schema
@@ -319,14 +319,14 @@ async def handle_telegram_admin_command(raw_text: str) -> str:
                 f"{row['severity'].upper()}: {row['title']} | "
                 f"Match {row['match_id']} | Source {row['source_id']}"
             )
-        return "\\n".join(lines)[:3800]
+        return "\n".join(lines)[:3800]
     if command == "/check":
         await check_live_sources()
         result = check_stream_reliability_alerts()
         return (
-            "CRICFY TV manual check completed.\\n"
-            f"Sources checked: {result.get('checked_sources', 0)}\\n"
-            f"Alerts updated: {result.get('alerts_created_or_updated', 0)}\\n"
+            "CRICFY TV manual check completed.\n"
+            f"Sources checked: {result.get('checked_sources', 0)}\n"
+            f"Alerts updated: {result.get('alerts_created_or_updated', 0)}\n"
             f"Alerts resolved: {result.get('alerts_resolved', 0)}"
         )
     return "Unknown command. Send /help to see available commands."
@@ -435,6 +435,7 @@ def bot_status():
         "seconds_since_last_cycle": seconds_since_last_cycle,
         "last_error": WORKER_STATE["last_error"],
         "telegram": telegram_status(),
+        "telegram_commands_processed": WORKER_STATE.get("telegram_commands_processed", 0),
         "matches": match_count,
         "finished_waiting_for_verification": pending,
         "recent_events": [dict(row) for row in recent_events],
