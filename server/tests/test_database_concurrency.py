@@ -1,9 +1,8 @@
 """Tests for SQLite connection lifecycle, WAL and concurrent readers."""
-import os
+import copy
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from app import main, streams, channels
 
@@ -11,6 +10,7 @@ from app import main, streams, channels
 class DatabaseConcurrencyTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
+        self.old_state = copy.deepcopy(main.WORKER_STATE)
         self.old_main_path = main.DB_PATH
         self.old_stream_path = streams.DB_PATH
         self.old_channel_path = channels.DB_PATH
@@ -21,6 +21,8 @@ class DatabaseConcurrencyTests(unittest.TestCase):
         main.initialize_database()
 
     def tearDown(self):
+        main.WORKER_STATE.clear()
+        main.WORKER_STATE.update(self.old_state)
         main.DB_PATH = self.old_main_path
         streams.DB_PATH = self.old_stream_path
         channels.DB_PATH = self.old_channel_path
