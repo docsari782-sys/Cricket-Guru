@@ -250,7 +250,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         _networkRecoveryTimer != null) return;
     // A single delayed retry avoids tight loops and gives a transient network
     // outage time to recover before the player refreshes approved sources.
-    _reportRuntimeEvent('retry_scheduled', detailCode: 'retry_in_30s');\n    _networkRecoveryTimer = Timer(const Duration(seconds: 30), () {
+    _reportRuntimeEvent('retry_scheduled', detailCode: 'retry_in_30s');
+    _networkRecoveryTimer = Timer(const Duration(seconds: 30), () {
       _networkRecoveryTimer = null;
       if (!mounted || !_isAppInForeground || !_allSourcesFailed) return;
       if (_isSwitching || _isRecoveringFromStall ||
@@ -471,6 +472,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         }
         _activePlaybackUrls[sourceUrl] = targetUrl;
         _pendingRecoveryReport = true;
+        _reportRuntimeEvent('quality_fallback', detailCode: targetLabel);
         _resetPlaybackWatchdog();
         if (mounted) setState(() => _allSourcesFailed = false);
         if (_pendingSeekPosition != null && !widget.match.isLive) {
@@ -639,6 +641,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (!_isAppInForeground) return;
     final type = event.betterPlayerEventType;
     if (type == BetterPlayerEventType.bufferingStart) {
+      _reportRuntimeEvent('buffering_start');
       // A long buffering episode is treated as a possible stalled source.
       _bufferingTimer?.cancel();
       _bufferingTimer = Timer(const Duration(seconds: 14), () {
@@ -649,7 +652,12 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     } else if (type == BetterPlayerEventType.bufferingEnd ||
         type == BetterPlayerEventType.play ||
         type == BetterPlayerEventType.initialized) {
+      if (type == BetterPlayerEventType.bufferingEnd) {
+        _reportRuntimeEvent('buffering_end');
+      }
       if (type == BetterPlayerEventType.play) {
+        if (_pendingRecoveryReport) _reportRuntimeEvent('network_recovered');
+        _reportRuntimeEvent('buffering_end');
         _cancelNetworkRecovery();
         _scheduleStablePlaybackReset();
         _reportCurrentSource('started');
@@ -769,6 +777,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       }
     }
     if (nextIndex >= _sources.length) {
+      _reportRuntimeEvent('retry_exhausted', detailCode: 'no_remaining_source');
       _isSwitching = false;
       if (mounted) setState(() => _allSourcesFailed = true);
       _scheduleNetworkRecovery();
@@ -786,6 +795,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
     // Advance before setup so an exception during setup cannot retry the
     // same source recursively.
+    final previousSourceUrl = _sourceIndex >= 0 && _sourceIndex < _sources.length
+        ? _sources[_sourceIndex] : '';
+    _reportRuntimeEvent('source_switch_start', sourceUrl: previousSourceUrl,
+        detailCode: 'source_change');
     _sourceIndex = nextIndex;
     _attemptedSources.add(_sources[nextIndex]);
     _pendingRecoveryReport = true;
@@ -799,8 +812,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       }
       _resetPlaybackWatchdog();
       _cancelNetworkRecovery();
+      _reportRuntimeEvent('source_switch_success');
       if (mounted) setState(() => _allSourcesFailed = false);
     } catch (_) {
+      _reportRuntimeEvent('source_switch_failure', detailCode: 'setup_failed');
       _isSwitching = false;
       await _switchToNextSource();
       return;
