@@ -311,3 +311,18 @@ python -m unittest discover -s tests -p 'test_player_server_recovery_integration
 The test module creates an isolated SQLite database and exercises the actual playback-feedback and viewer-source route functions. It checks that a Player-style failure report is stored against the exact match/source pair, unknown cross-match source IDs are rejected, exact-match feedback influences only that match's healthy-source ordering, and viewer telemetry does not mutate approval, enablement, stored priority, or probe health.
 
 These are server-side API contract tests. They do not execute Flutter/Dart code, emulate BetterPlayer decoder events, prove that a backup URL plays on a device, or measure a seamless switch. Complete end-to-end validation still requires Flutter tests or a device build plus controlled staging streams and network fault injection.
+
+
+## Local network fault-injection test harness
+
+The test-only helpers `tests/network_fault_server.py` and `tests/test_network_fault_injection.py` provide a deterministic HTTP server bound only to `127.0.0.1`. It exposes controlled fixtures for normal responses, delayed responses, HTTP 503, dropped connections, a small HLS manifest/segment pair, and a recovery response.
+
+Run from the `server` directory:
+
+```bash
+python -m unittest discover -s tests -p 'test_network_fault_injection.py' -v
+```
+
+The tests verify client-observable timeout, HTTP status, transport disconnect, and successful retry after a simulated fault. The server shuts down after each test context and does not contact any external provider or production stream. The fixture is deliberately separate from production `probe_http_media`, which rejects loopback/private destinations as an SSRF safeguard.
+
+This validates HTTP client/network fault behavior only. It does not run the Flutter BetterPlayer, trigger Android connectivity changes, measure playback continuity, or prove a seamless live-stream failover. Those require a staging APK and controlled, licensed test streams on a physical device.
