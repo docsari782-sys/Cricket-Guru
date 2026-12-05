@@ -1747,7 +1747,7 @@ async def check_match_streams_now(match_id: str, authorization: str | None = Hea
     semaphore = asyncio.Semaphore(4)
     async def check(row):
         async with semaphore:
-            ok, error = await probe_source(row["url"])
+            ok, error = await probe_source(row["url"], client)
             stamp = now()
             old_health = str(row["health"] or "pending")
             failures = 0 if ok else int(row["consecutive_failures"] or 0) + 1
@@ -1772,7 +1772,12 @@ async def check_match_streams_now(match_id: str, authorization: str | None = Hea
                     "previous_health": old_health, "last_error": error or None,
                     "consecutive_failures": failures, "checked_at": stamp}
 
-    results = await asyncio.gather(*(check(row) for row in rows), return_exceptions=True)
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(8.0, connect=4.0),
+        limits=httpx.Limits(max_connections=4, max_keepalive_connections=4),
+        follow_redirects=False,
+    ) as client:
+        results = await asyncio.gather(*(check(row) for row in rows), return_exceptions=True)
     sources = []
     for result in results:
         if isinstance(result, BaseException):
@@ -1976,15 +1981,17 @@ def stream_failure_analytics(
     }
 
 
-async def probe_source(url: str):
+async def probe_source(url: str, client: httpx.AsyncClient | None = None):
     try:
         validate_public_url(url)
+        if client is not None:
+            return await probe_http_media(client, url)
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(8.0, connect=4.0),
             limits=httpx.Limits(max_connections=8, max_keepalive_connections=4),
             follow_redirects=False,
-        ) as client:
-            return await probe_http_media(client, url)
+        ) as owned_client:
+            return await probe_http_media(owned_client, url)
     except Exception as exc:
         return False, type(exc).__name__
 
@@ -2047,4 +2054,9 @@ async def check_live_sources():
                     WHERE id NOT IN (SELECT id FROM stream_health_events ORDER BY id DESC LIMIT 5000)
                 """)
 
-    await asyncio.gather(*(check(row) for row in rows), return_exceptions=True)
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(8.0, connect=4.0),
+        limits=httpx.Limits(max_connections=8, max_keepalive_connections=8),
+        follow_redirects=False,
+    ) as client:
+        await asyncio.gather(*(check(row) for row in rows), return_exceptions=True)
