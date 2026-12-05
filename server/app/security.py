@@ -1,8 +1,10 @@
 """Central owner-only security controls for CRICFY TV."""
 from __future__ import annotations
 
+import hashlib
 import hmac
 import os
+import time
 import sqlite3
 from pathlib import Path
 
@@ -20,6 +22,53 @@ def _connect() -> sqlite3.Connection:
     db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     return db
 
+
+OWNER_FAILURE_LIMIT = max(3, min(int(os.getenv("CRICFY_OWNER_FAILURE_LIMIT", "8")), 30))
+OWNER_FAILURE_WINDOW_SECONDS = max(60, min(int(os.getenv("CRICFY_OWNER_FAILURE_WINDOW_SECONDS", "900")), 3600))
+OWNER_LOCKOUT_SECONDS = max(60, min(int(os.getenv("CRICFY_OWNER_LOCKOUT_SECONDS", "900")), 3600))
+
+def _client_key(client_ip: str) -> str:
+    # Store only a one-way digest; never persist raw client IP addresses.
+    return hashlib.sha256(client_ip.encode("utf-8", errors="ignore")).hexdigest()
+
+def _ensure_rate_limit_table(db: sqlite3.Connection) -> None:
+    db.execute("CREATE TABLE IF NOT EXISTS owner_auth_failures (client_key TEXT PRIMARY KEY, window_started REAL NOT NULL, attempts INTEGER NOT NULL, blocked_until REAL NOT NULL DEFAULT 0)")
+
+def owner_rate_limit_status(client_ip: str, now: float | None = None) -> dict:
+    current = time.time() if now is None else now
+    with _connect() as db:
+        _ensure_rate_limit_table(db)
+        row = db.execute("SELECT window_started,attempts,blocked_until FROM owner_auth_failures WHERE client_key=?", (_client_key(client_ip),)).fetchone()
+    if not row:
+        return {"blocked": False, "retry_after": 0, "attempts": 0}
+    window_started, attempts, blocked_until = row
+    if blocked_until > current:
+        return {"blocked": True, "retry_after": max(1, int(blocked_until-current)), "attempts": attempts}
+    if current-window_started >= OWNER_FAILURE_WINDOW_SECONDS:
+        return {"blocked": False, "retry_after": 0, "attempts": 0}
+    return {"blocked": False, "retry_after": 0, "attempts": attempts}
+
+def record_owner_auth_failure(client_ip: str, now: float | None = None) -> dict:
+    current = time.time() if now is None else now
+    key = _client_key(client_ip)
+    with _connect() as db:
+        _ensure_rate_limit_table(db)
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT window_started,attempts,blocked_until FROM owner_auth_failures WHERE client_key=?", (key,)).fetchone()
+        if not row or current-row[0] >= OWNER_FAILURE_WINDOW_SECONDS:
+            started, attempts, blocked_until = current, 0, 0.0
+        else:
+            started, attempts, blocked_until = row
+        attempts += 1
+        if attempts >= OWNER_FAILURE_LIMIT:
+            blocked_until = current + OWNER_LOCKOUT_SECONDS
+        db.execute("INSERT INTO owner_auth_failures(client_key,window_started,attempts,blocked_until) VALUES(?,?,?,?) ON CONFLICT(client_key) DO UPDATE SET window_started=excluded.window_started,attempts=excluded.attempts,blocked_until=excluded.blocked_until", (key, started, attempts, blocked_until))
+    return {"blocked": blocked_until > current, "retry_after": max(1, int(blocked_until-current)) if blocked_until > current else 0, "attempts": attempts}
+
+def clear_owner_auth_failures(client_ip: str) -> None:
+    with _connect() as db:
+        _ensure_rate_limit_table(db)
+        db.execute("DELETE FROM owner_auth_failures WHERE client_key=?", (_client_key(client_ip),))
 
 def owner_token() -> str:
     # CRICFY_OWNER_TOKEN is preferred; the legacy admin token remains a
