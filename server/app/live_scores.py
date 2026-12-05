@@ -84,6 +84,84 @@ def normalize_live_score_payload(payload: Any, expected_match_id: str) -> dict:
     }
 
 
+def _normalized_team_name(value: Any) -> str:
+    return " ".join(str(value or "").casefold().split())
+
+
+def _score_runs(value: Any) -> int | None:
+    import re
+    match = re.match(r"^\\s*(\\d+)(?:\\s*/\\s*\\d+)?", str(value or ""))
+    return int(match.group(1)) if match else None
+
+
+def _overs_balls(value: Any) -> int | None:
+    import re
+    match = re.match(r"^\\s*(\\d+)\\.(\\d+)\\s*$", str(value or ""))
+    if not match or int(match.group(2)) > 5:
+        return None
+    return int(match.group(1)) * 6 + int(match.group(2))
+
+
+def compare_scorecard_consistency(previous: dict, incoming: dict) -> list[str]:
+    """Return conservative anomaly flags; never infer or alter a score."""
+    old_teams = previous.get("teams") if isinstance(previous, dict) else []
+    new_teams = incoming.get("teams") if isinstance(incoming, dict) else []
+    if not isinstance(old_teams, list) or not isinstance(new_teams, list):
+        return []
+    if not old_teams or not new_teams:
+        return []
+    old_names = {_normalized_team_name(team.get("team_name")) for team in old_teams}
+    new_names = {_normalized_team_name(team.get("team_name")) for team in new_teams}
+    flags: list[str] = []
+    if old_names != new_names:
+        flags.append("team_identity_changed")
+        return flags
+    old_by_name = {_normalized_team_name(team.get("team_name")): team for team in old_teams}
+    for team in new_teams:
+        name = _normalized_team_name(team.get("team_name"))
+        old = old_by_name.get(name, {})
+        old_runs, new_runs = _score_runs(old.get("score")), _score_runs(team.get("score"))
+        if old_runs is not None and new_runs is not None and new_runs < old_runs:
+            flags.append("score_regressed")
+        old_overs, new_overs = _overs_balls(old.get("overs")), _overs_balls(team.get("overs"))
+        if old_overs is not None and new_overs is not None and new_overs < old_overs:
+            flags.append("overs_regressed")
+        old_wickets, new_wickets = old.get("wickets"), team.get("wickets")
+        if isinstance(old_wickets, int) and isinstance(new_wickets, int) and new_wickets < old_wickets:
+            flags.append("wickets_regressed")
+    return sorted(set(flags))
+
+
+def _record_scorecard_quality_event(
+    db_path: str, *, match_id: str, match_title: str, source: str, flags: list[str]
+) -> dict:
+    now = datetime.now(timezone.utc).isoformat()
+    with connect_sqlite(db_path, timeout=20) as db:
+        row = db.execute(
+            "SELECT value FROM settings WHERE key='live_score_provider_quality_status'"
+        ).fetchone()
+        try:
+            previous = json.loads(row["value"]) if row else {}
+        except (TypeError, ValueError):
+            previous = {}
+        events = list(previous.get("recent_mismatches", []))
+        events.append({
+            "at": now, "match_id": match_id[:120], "match_title": match_title[:160],
+            "provider_source": source[:160], "flags": sorted(set(flags))[:8],
+        })
+        status = {
+            "last_checked_at": now,
+            "mismatch_count": int(previous.get("mismatch_count", 0)) + 1,
+            "recent_mismatches": events[-20:],
+        }
+        db.execute(
+            "INSERT INTO settings(key,value) VALUES(?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            ("live_score_provider_quality_status", json.dumps(status, ensure_ascii=False, separators=(",", ":"))),
+        )
+    return status
+
+
 def store_live_scorecard(match_id: str, data: dict, db_path: str | None = None) -> bool:
     path = db_path or os.getenv("CRICFY_DB_PATH", DB_PATH)
     with connect_sqlite(path, timeout=20) as db:
@@ -200,7 +278,7 @@ async def sync_live_scores() -> dict:
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
-    updated = rejected = accepted = 0
+    updated = rejected = accepted = quality_warnings = 0
     failures: list[str] = []
     async with httpx.AsyncClient(timeout=httpx.Timeout(8.0), follow_redirects=False, trust_env=False) as client:
         for match in matches:
@@ -215,6 +293,23 @@ async def sync_live_scores() -> dict:
                     raise ValueError("provider_response_too_large")
                 data = normalize_live_score_payload(response.json(), match["id"])
                 accepted += 1
+                with connect_sqlite(path, timeout=20) as db:
+                    previous_row = db.execute(
+                        "SELECT teams_json FROM match_details WHERE match_id=?", (match["id"],)
+                    ).fetchone()
+                if previous_row is not None:
+                    try:
+                        previous_data = {"teams": json.loads(previous_row["teams_json"])}
+                    except (TypeError, ValueError):
+                        previous_data = {"teams": []}
+                    flags = compare_scorecard_consistency(previous_data, data)
+                    if flags:
+                        quality_warnings += 1
+                        _record_scorecard_quality_event(
+                            path, match_id=match["id"], match_title=match["title"],
+                            source=data["source"], flags=flags,
+                        )
+                        continue
                 if store_live_scorecard(match["id"], data, path):
                     updated += 1
             except (httpx.HTTPError, ValueError, TypeError) as exc:
@@ -227,7 +322,7 @@ async def sync_live_scores() -> dict:
                     failures.append("provider_network_error")
                 else:
                     failures.append(str(exc)[:100] or "provider_invalid_response")
-    health = "healthy" if accepted > 0 and rejected == 0 else (
+    health = "healthy" if accepted > 0 and rejected == 0 and quality_warnings == 0 else (
         "degraded" if accepted > 0 else "error"
     )
     _record_sync_status(
@@ -240,5 +335,6 @@ async def sync_live_scores() -> dict:
         "accepted": accepted,
         "updated": updated,
         "rejected": rejected,
+        "quality_warnings": quality_warnings,
         "health": health,
     }
