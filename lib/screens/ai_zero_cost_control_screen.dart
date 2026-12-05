@@ -98,7 +98,6 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
     if (_busy || _developerStatus?['session'] is! Map) return;
     const options = <String, String>{
       'diagnostics_read': 'Read sanitized diagnostics',
-      'repository_review': 'Repository review (not yet connected)',
       'change_proposals': 'Submit change proposals',
     };
     final session = _developerStatus!['session'] as Map;
@@ -117,9 +116,6 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
                 contentPadding: EdgeInsets.zero,
                 value: draft.contains(entry.key),
                 title: Text(entry.value, style: const TextStyle(fontSize: 13)),
-                subtitle: entry.key == 'repository_review'
-                    ? const Text('Unavailable until a repository connector is implemented.')
-                    : null,
                 onChanged: (checked) => setDialogState(() {
                   if (checked == true) {
                     draft.add(entry.key);
