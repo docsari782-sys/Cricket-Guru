@@ -589,6 +589,26 @@ The AI advisory gateway remains tool-free and cannot execute privileged actions.
 
 Every endpoint requires the Owner Bearer token and is blocked by Emergency Lock. The server validates the action against a fixed allowlist; arbitrary SQL, shell commands, URLs, credentials, stream changes, channel changes, deployments and data deletion are not accepted. Approval events are audited. Proposal metadata is retained for at most 12 hours. This is a server API foundation; no Flutter approval UI or live deployment is included yet.
 
+### Telegram AI and Owner-approved stream priority controls
+
+The single configured Telegram Owner can use these commands in the configured
+private/admin chat:
+
+- `/match_ai_analysis MATCH_ID` — run read-only AI analysis for that exact match.
+- `/match_priority_propose MATCH_ID|SOURCE_ID|PRIORITY` — create a five-minute,
+  one-time Owner approval proposal.
+- `/match_priority_approve ACTION_ID|CODE` — approve and execute the pending proposal.
+- `/match_priority_cancel ACTION_ID` — cancel a pending proposal.
+
+Telegram calls the same server-side Owner Approval service used by the Admin
+Dashboard; it does not maintain a separate priority-change mechanism. The
+worker must have `CRICFY_OWNER_TOKEN` (or the legacy `CRICFY_ADMIN_TOKEN`)
+configured, and Telegram polling requires `CRICFY_TELEGRAM_BOT_TOKEN`,
+`CRICFY_TELEGRAM_CHAT_ID`, and the numeric `CRICFY_TELEGRAM_OWNER_USER_ID`.
+The Telegram owner ID and chat ID are checked by the polling layer. Emergency
+Lock continues to block privileged Telegram commands. No credentials are sent
+to Telegram. AI analysis also requires the server-side `OPENAI_API_KEY`.
+
 ### Owner-approved stream priority changes
 
 The AI Dashboard can create a pending `stream_priority_set` proposal for a
