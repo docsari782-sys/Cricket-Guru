@@ -64,12 +64,14 @@ The first remote runtime endpoint is implemented in the existing access router:
 
 The runtime does not expose arbitrary shell, SQL, filesystem, GitHub, account-management, or deployment tools. Repository review is not yet connected to a Git provider and is not advertised as an available tool.
 
-### Connecting ChatGPT after deployment
+### Connecting an OpenAI model after deployment
 
-1. Deploy the FastAPI service behind a public HTTPS URL.
-2. In the CRICFY TV Owner panel, grant a temporary AI Developer session with the required scopes.
-3. Copy the one-time credential directly into the authenticated ChatGPT remote MCP connector configuration. Do not paste it into a normal chat, source code, APK, or issue.
-4. Configure the MCP server URL as `https://YOUR-HOST/v1/ai/developer-access/mcp` and use bearer-token authentication.
-5. Revoke the session in CRICFY TV when finished. The next MCP request will be denied.
+For an application using the OpenAI Responses API, configure the remote MCP tool with the deployed URL `https://YOUR-HOST/v1/ai/developer-access/mcp` and pass the Owner-issued temporary credential in the MCP tool's `authorization` field on every Responses API request. Never put it in the model prompt, source control, or an APK.
 
-The URL above is a template, not a live endpoint. A deployed public HTTPS host and an Owner-issued one-time credential are required before ChatGPT can connect. Do not configure a guessed URL or store the credential in this repository.
+### Connecting ChatGPT web
+
+ChatGPT's custom MCP app connection has separate product and authentication requirements. Current ChatGPT documentation lists custom MCP connections for Business and Enterprise/Edu workspaces; Pro access is limited to read/fetch. Authenticated custom apps use OAuth-based setup. This runtime currently accepts a dedicated Bearer credential and does not yet implement the OAuth 2.1 authorization-server flow required for a normal authenticated ChatGPT web app connection. Do not select "no authentication" for this protected endpoint or expose it without authentication.
+
+A ChatGPT web OAuth adapter and the Owner-facing connection workflow are a separate remaining implementation phase. The current account's Free plan also does not provide the documented custom MCP connection capability.
+
+The URL above is a template, not a live endpoint. A deployed public HTTPS host, supported ChatGPT plan/workspace, OAuth adapter (for ChatGPT web), and Owner-issued temporary credential are required before a direct ChatGPT web connection can be completed. Do not configure a guessed URL or store the credential in this repository.
