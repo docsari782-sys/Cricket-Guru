@@ -6,12 +6,16 @@ handled separately so provider credentials are never embedded in viewer URLs.
 """
 from __future__ import annotations
 
+import asyncio
+import ipaddress
 import json
 import os
+import socket
 import time
 from datetime import datetime, timezone
 from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
+import aiohttp
 import httpx
 from fastapi import APIRouter, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -28,6 +32,40 @@ MAX_PROVIDER_RESPONSE_BYTES = 4 * 1024 * 1024
 PROXY_TOKEN_TTL_SECONDS = 10 * 60
 ALLOWED_PROXY_EXTENSIONS = {"ts", "mp4", "m3u8"}
 ALLOWED_STREAM_CONTENT_TYPES = {"video/mp2t", "video/mp4", "application/octet-stream", "video/mpeg", "audio/aac", "audio/mpeg", "video/iso.segment", "application/mp4", "text/plain"}
+class _PinnedPublicResolver(aiohttp.abc.AbstractResolver):
+    async def resolve(self, host, port=0, family=socket.AF_UNSPEC):
+        loop = asyncio.get_running_loop()
+        try:
+            results = await loop.getaddrinfo(host, port, family=family, type=socket.SOCK_STREAM)
+        except OSError as exc:
+            raise OSError('Provider hostname could not be resolved safely.') from exc
+        addresses = []
+        seen = set()
+        for resolved_family, _socktype, proto, _canonname, sockaddr in results:
+            address = sockaddr[0]
+            try:
+                parsed = ipaddress.ip_address(address.split('%', 1)[0])
+            except ValueError as exc:
+                raise OSError('Provider DNS returned an invalid address.') from exc
+            if not parsed.is_global:
+                raise OSError('Provider DNS resolved to a private or reserved address.')
+            key = (resolved_family, address)
+            if key in seen:
+                continue
+            seen.add(key)
+            addresses.append({'hostname': host, 'host': address, 'port': port, 'family': resolved_family, 'proto': proto, 'flags': socket.AI_NUMERICHOST})
+        if not addresses:
+            raise OSError('Provider hostname returned no public addresses.')
+        return addresses
+
+    async def close(self):
+        return None
+
+
+def _pinned_session(timeout, headers=None):
+    connector = aiohttp.TCPConnector(resolver=_PinnedPublicResolver(), use_dns_cache=False)
+    return aiohttp.ClientSession(connector=connector, timeout=timeout, trust_env=False, auto_decompress=False, headers=headers or {})
+
 router = APIRouter()
 
 
@@ -142,44 +180,37 @@ def delete_account(authorization: str | None = None) -> dict:
 async def _provider_request(action: str | None = None, category_id: str | None = None) -> object:
     account = _load_account()
     if account is None:
-        raise HTTPException(409, "Configure an Xtream-compatible provider account first.")
-    params = {"username": account["username"], "password": account["password"]}
+        raise HTTPException(409, 'Configure an Xtream-compatible provider account first.')
+    params = {'username': account['username'], 'password': account['password']}
     if action:
-        params["action"] = action
+        params['action'] = action
     if category_id is not None:
         if not category_id.isdigit() or len(category_id) > 20:
-            raise HTTPException(422, "Invalid provider category ID.")
-        params["category_id"] = category_id
-    # Re-resolve and reject private/reserved addresses immediately before outbound access.
-    validate_public_url(account["server_url"])
-    endpoint = account["server_url"] + "/player_api.php"
+            raise HTTPException(422, 'Invalid provider category ID.')
+        params['category_id'] = category_id
+    endpoint = account['server_url'] + '/player_api.php'
     try:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(10.0, connect=5.0),
-            follow_redirects=False,
-            trust_env=False,
-            headers={"Accept": "application/json", "User-Agent": "CRICFY-TV-Server/1.0"},
-        ) as client:
-            async with client.stream("GET", endpoint, params=params) as response:
-                if response.is_redirect:
-                    raise HTTPException(502, "Provider redirected the request; redirects are blocked for safety.")
-                if response.status_code in {401, 403}:
-                    raise HTTPException(401, "Provider rejected the configured credentials.")
-                if response.status_code != 200:
-                    raise HTTPException(502, f"Provider API returned HTTP {response.status_code}.")
+        async with _pinned_session(aiohttp.ClientTimeout(total=10.0, connect=5.0), {'Accept': 'application/json', 'User-Agent': 'CRICFY-TV-Server/1.0'}) as client:
+            async with client.get(endpoint, params=params, allow_redirects=False) as response:
+                if 300 <= response.status < 400:
+                    raise HTTPException(502, 'Provider redirected the request; redirects are blocked for safety.')
+                if response.status in {401, 403}:
+                    raise HTTPException(401, 'Provider rejected the configured credentials.')
+                if response.status != 200:
+                    raise HTTPException(502, f'Provider API returned HTTP {response.status}.')
                 chunks = bytearray()
-                async for chunk in response.aiter_bytes():
+                async for chunk in response.content.iter_chunked(65536):
                     chunks.extend(chunk)
                     if len(chunks) > MAX_PROVIDER_RESPONSE_BYTES:
-                        raise HTTPException(502, "Provider response exceeded the 4 MiB safety limit.")
+                        raise HTTPException(502, 'Provider response exceeded the 4 MiB safety limit.')
     except HTTPException:
         raise
-    except (httpx.TimeoutException, httpx.NetworkError) as exc:
-        raise HTTPException(502, "Provider connection failed or timed out.") from exc
+    except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
+        raise HTTPException(502, 'Provider connection failed or DNS validation blocked the request.') from exc
     try:
-        return json.loads(chunks.decode("utf-8"))
+        return json.loads(chunks.decode('utf-8'))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise HTTPException(502, "Provider returned invalid JSON.") from exc
+        raise HTTPException(502, 'Provider returned invalid JSON.') from exc
 
 
 def create_proxy_token(stream_id: str, extension: str) -> str:
@@ -380,63 +411,64 @@ def _proxy_response_headers(source: httpx.Headers) -> dict[str, str]:
     return result
 
 @router.get("/v1/xtream/proxy/{token}")
-async def proxy_xtream_stream(
-    token: str,
-    range_header: str | None = Header(default=None, alias='Range'),
-    if_range: str | None = Header(default=None, alias='If-Range'),
-):
+async def proxy_xtream_stream(token: str, range_header: str | None = Header(default=None, alias='Range'), if_range: str | None = Header(default=None, alias='If-Range')):
     claims = read_proxy_token(token)
     account = _load_account()
     if account is None:
-        raise HTTPException(404, "Stream is unavailable.")
-    server_url = account["server_url"]
-    validate_public_url(server_url)
-    resource_path = claims["resource_path"]
+        raise HTTPException(404, 'Stream is unavailable.')
+    server_url = account['server_url']
+    resource_path = claims['resource_path']
     prefix = f"/live/{quote(account['username'], safe='')}/{quote(account['password'], safe='')}/"
-    if not resource_path.startswith(prefix) or ".." in resource_path.split("/") or not resource_path.startswith("/"):
-        raise HTTPException(404, "Stream resource is invalid.")
+    if not resource_path.startswith(prefix) or '..' in resource_path.split('/') or not resource_path.startswith('/') or '\\' in resource_path:
+        raise HTTPException(404, 'Stream resource is invalid.')
     upstream_url = server_url + resource_path
-    client = httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=5.0, read=None), follow_redirects=False, trust_env=False, headers={"User-Agent": "CRICFY-TV-Stream-Proxy/1.0"})
+    request_headers = _proxy_request_headers(range_header, if_range)
+    client = _pinned_session(aiohttp.ClientTimeout(total=None, connect=5.0, sock_connect=5.0, sock_read=None), {'User-Agent': 'CRICFY-TV-Stream-Proxy/1.0'})
     try:
-        request_headers = _proxy_request_headers(range_header, if_range)
-        upstream = await client.send(client.build_request("GET", upstream_url, headers=request_headers), stream=True)
-        if upstream.is_redirect:
-            await upstream.aclose()
-            raise HTTPException(502, "Provider stream redirect was blocked.")
-        if upstream.status_code not in {200, 206}:
-            raise HTTPException(502, f"Provider stream returned HTTP {upstream.status_code}.")
-        content_type = upstream.headers.get("content-type", "").split(";", 1)[0].lower()
-        is_hls = claims["extension"] == "m3u8" or content_type in {"application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl"}
+        upstream = await client.get(upstream_url, headers=request_headers, allow_redirects=False)
+        if 300 <= upstream.status < 400:
+            upstream.release()
+            await client.close()
+            raise HTTPException(502, 'Provider stream redirect was blocked.')
+        if upstream.status not in {200, 206}:
+            status = upstream.status
+            upstream.release()
+            await client.close()
+            raise HTTPException(502, f'Provider stream returned HTTP {status}.')
+        content_type = upstream.headers.get('Content-Type', '').split(';', 1)[0].lower()
+        is_hls = claims['extension'] == 'm3u8' or content_type in {'application/vnd.apple.mpegurl', 'application/x-mpegurl', 'audio/mpegurl'}
         if is_hls:
             data = bytearray()
-            async for chunk in upstream.aiter_bytes(65536):
+            async for chunk in upstream.content.iter_chunked(65536):
                 data.extend(chunk)
                 if len(data) > 2 * 1024 * 1024:
-                    raise HTTPException(502, "Provider HLS playlist exceeded the 2 MiB safety limit.")
-            text = data.decode("utf-8-sig")
-            if not text.lstrip().startswith("#EXTM3U"):
-                raise HTTPException(502, "Provider returned an invalid HLS playlist.")
-            rewritten = _rewrite_hls_playlist(text, upstream_url, server_url, int(claims["expires_at"]))
-            await upstream.aclose()
-            await client.aclose()
-            return StreamingResponse(iter([rewritten]), media_type="application/vnd.apple.mpegurl", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+                    raise HTTPException(502, 'Provider HLS playlist exceeded the 2 MiB safety limit.')
+            playlist = data.decode('utf-8-sig')
+            if not playlist.lstrip().startswith('#EXTM3U'):
+                raise HTTPException(502, 'Provider returned an invalid HLS playlist.')
+            rewritten = _rewrite_hls_playlist(playlist, upstream_url, server_url, int(claims['expires_at']))
+            upstream.release()
+            await client.close()
+            return StreamingResponse(iter([rewritten]), media_type='application/vnd.apple.mpegurl', headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
         if content_type and content_type not in ALLOWED_STREAM_CONTENT_TYPES:
-            raise HTTPException(502, "Provider returned an unsupported stream content type.")
+            upstream.release()
+            await client.close()
+            raise HTTPException(502, 'Provider returned an unsupported stream content type.')
     except HTTPException:
-        await client.aclose()
+        await client.close()
         raise
-    except (httpx.TimeoutException, httpx.NetworkError, UnicodeDecodeError) as exc:
-        await client.aclose()
-        raise HTTPException(502, "Provider stream connection failed or returned invalid text.") from exc
+    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, UnicodeDecodeError) as exc:
+        await client.close()
+        raise HTTPException(502, 'Provider stream connection failed, DNS validation failed, or returned invalid text.') from exc
     async def relay():
         try:
-            async for chunk in upstream.aiter_bytes(65536):
+            async for chunk in upstream.content.iter_chunked(65536):
                 yield chunk
         finally:
-            await upstream.aclose()
-            await client.aclose()
+            upstream.release()
+            await client.close()
     headers = _proxy_response_headers(upstream.headers)
-    return StreamingResponse(relay(), status_code=upstream.status_code, media_type=content_type or "application/octet-stream", headers=headers)
+    return StreamingResponse(relay(), status_code=upstream.status, media_type=content_type or 'application/octet-stream', headers=headers)
 
 def _account_summary(payload: object) -> dict:
     if not isinstance(payload, dict):
