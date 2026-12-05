@@ -191,7 +191,7 @@ def publish_match_schedule_change(
     ).hexdigest()
     title = f"Schedule Changed: {str(match_title)[:90]}"
     body = (
-        f"Previous kickoff (UTC): {previous_value}. New kickoff (UTC): {new_value}. "
+        f"Previous kickoff: {previous_value}. New kickoff: {new_value}. "
         "Open CRICFY TV for the latest schedule."
     )
     return _publish_event(event_key, title, body)
