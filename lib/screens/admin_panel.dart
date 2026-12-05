@@ -2105,6 +2105,154 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     token.dispose();
   }
 
+  Future<void> _showViewerAnalytics() async {
+    if (_streamAdminToken.isEmpty) {
+      _showSnackBar('Connect to the server before viewing analytics.', Colors.orange);
+      return;
+    }
+    int hours = 24;
+    bool busy = false;
+    String? errorText;
+    Map<String, dynamic>? report;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final events = report?['by_event'] is List
+              ? report!['by_event'] as List : const <dynamic>[];
+          final matches = report?['top_matches'] is List
+              ? report!['top_matches'] as List : const <dynamic>[];
+          final hourly = report?['hourly'] is List
+              ? report!['hourly'] as List : const <dynamic>[];
+          Future<void> load() async {
+            setDialogState(() { busy = true; errorText = null; });
+            try {
+              final data = await StreamSourceService.fetchViewerAnalytics(
+                adminToken: _streamAdminToken, hours: hours,
+              );
+              setDialogState(() { report = data; busy = false; });
+            } catch (error) {
+              setDialogState(() { errorText = error.toString(); busy = false; });
+            }
+          }
+          Widget metric(String label, Object? value) => Expanded(
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFF10151e),
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: Colors.white12),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('$value', style: const TextStyle(
+                  color: Colors.amber, fontSize: 22, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 3),
+                Text(label, style: const TextStyle(color: Colors.white60, fontSize: 11)),
+              ]),
+            ),
+          );
+          if (report == null && !busy && errorText == null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (dialogContext.mounted) load();
+            });
+          }
+          return AlertDialog(
+            backgroundColor: const Color(0xFF1c222d),
+            title: const Text('Viewer Analytics', style: TextStyle(color: Colors.amber)),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  DropdownButtonFormField<int>(
+                    value: hours,
+                    dropdownColor: const Color(0xFF252d3a),
+                    decoration: const InputDecoration(
+                      labelText: 'Reporting period',
+                      labelStyle: TextStyle(color: Colors.white70),
+                    ),
+                    style: const TextStyle(color: Colors.white),
+                    items: const [
+                      DropdownMenuItem(value: 1, child: Text('Last 1 hour')),
+                      DropdownMenuItem(value: 24, child: Text('Last 24 hours')),
+                      DropdownMenuItem(value: 168, child: Text('Last 7 days')),
+                      DropdownMenuItem(value: 720, child: Text('Last 30 days')),
+                    ],
+                    onChanged: busy ? null : (value) {
+                      if (value == null) return;
+                      setDialogState(() { hours = value; report = null; });
+                      load();
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  if (report != null) ...[
+                    Row(children: [
+                      metric('Total events', report!['total_events']),
+                      const SizedBox(width: 8),
+                      metric('Match opens', events.where((e) =>
+                        e is Map && e['event_name'] == 'match_open')
+                        .fold<int>(0, (sum, e) => sum + ((e['count'] as int?) ?? 0))),
+                    ]),
+                    const SizedBox(height: 12),
+                    const Text('Event breakdown',
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                    for (final item in events)
+                      if (item is Map)
+                        ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('${item['event_name']}',
+                            style: const TextStyle(color: Colors.white70)),
+                          trailing: Text('${item['count']}',
+                            style: const TextStyle(color: Colors.amber)),
+                        ),
+                    const Divider(color: Colors.white24),
+                    const Text('Most opened matches',
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                    if (matches.isEmpty)
+                      const Text('No match activity yet.',
+                        style: TextStyle(color: Colors.white54))
+                    else
+                      for (final item in matches)
+                        if (item is Map)
+                          ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text('${item['title'] ?? item['match_id']}',
+                              style: const TextStyle(color: Colors.white70)),
+                            trailing: Text('${item['count']}',
+                              style: const TextStyle(color: Colors.amber)),
+                          ),
+                    const Divider(color: Colors.white24),
+                    Text('Hourly activity: ${hourly.length} time buckets',
+                      style: const TextStyle(color: Colors.white70)),
+                    const SizedBox(height: 6),
+                    Text('Privacy: no account, device ID, IP address or stream URL is stored.',
+                      style: const TextStyle(color: Colors.greenAccent, fontSize: 11)),
+                  ] else if (busy)
+                    const Center(child: Padding(
+                      padding: EdgeInsets.all(20),
+                      child: CircularProgressIndicator(color: Colors.amber)))
+                  else if (errorText != null)
+                    Text(errorText!, style: const TextStyle(color: Colors.redAccent)),
+                ]),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: busy ? null : load,
+                child: const Text('Refresh'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _showStreamFailureAnalytics() async {
     final token = TextEditingController(text: _streamAdminToken);
     int hours = 12;
@@ -2673,6 +2821,19 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.deepPurpleAccent,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                ),
+              ),
+            ),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: _showViewerAnalytics,
+                icon: const Icon(Icons.people_alt, color: Colors.black),
+                label: const Text('Viewer Analytics',
+                  style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.cyanAccent,
                   padding: const EdgeInsets.symmetric(vertical: 13),
                 ),
               ),
