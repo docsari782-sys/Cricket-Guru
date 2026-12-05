@@ -19,8 +19,10 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
   final _question = TextEditingController();
   final _reason = TextEditingController();
   final _confirmation = TextEditingController();
+  final _matchId = TextEditingController();
   String _action = 'bot_start';
   String _answer = '';
+  String _streamAnalysis = '';
   String? _error;
   bool _busy = false;
   List<Map<String, dynamic>> _requests = [];
@@ -33,6 +35,7 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
     _question.dispose();
     _reason.dispose();
     _confirmation.dispose();
+    _matchId.dispose();
     super.dispose();
   }
 
@@ -98,6 +101,15 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
         body: {'message': _question.text.trim()});
     if (!mounted) return;
     setState(() => _answer = (result['answer'] ?? '').toString());
+  });
+
+  Future<void> _analyzeStreams() => _run(() async {
+    final id = _matchId.text.trim();
+    if (id.isEmpty) throw Exception('যে ম্যাচ বিশ্লেষণ করতে চান তার Match ID লিখুন।');
+    final result = await _request('/v1/ai/stream-analysis', method: 'POST',
+        body: {'match_id': id});
+    if (!mounted) return;
+    setState(() => _streamAnalysis = (result['analysis'] ?? '').toString());
   });
 
   Future<void> _refreshRequests() async {
@@ -255,6 +267,27 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
               ],
               const SizedBox(height: 8),
               const Text('AI কেবল পরামর্শ দেয়। এটি নিজে কোনো সার্ভার অ্যাকশন চালাতে পারে না।',
+                  style: TextStyle(color: Colors.white54, fontSize: 11)),
+            ]),
+          ),
+          const SizedBox(height: 14),
+          _panel(
+            'AI Stream Failure Analysis (Exact Match Only)',
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              TextField(
+                controller: _matchId,
+                style: const TextStyle(color: Colors.white),
+                decoration: _decoration('Exact Match ID'),
+              ),
+              const SizedBox(height: 8),
+              _button('Analyze Backup Sources', Icons.travel_explore, _analyzeStreams),
+              if (_streamAnalysis.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                SelectableText(_streamAnalysis,
+                    style: const TextStyle(color: Colors.white, height: 1.45)),
+              ],
+              const SizedBox(height: 6),
+              const Text('AI কেবল এই Match ID-এর অনুমোদিত ও সক্রিয় source-এর স্বাস্থ্য এবং গত ১২ ঘণ্টার recovery evidence বিশ্লেষণ করে। এটি URL দেখায় না, অন্য ম্যাচের source নেয় না এবং priority/approval পরিবর্তন করে না।',
                   style: TextStyle(color: Colors.white54, fontSize: 11)),
             ]),
           ),
