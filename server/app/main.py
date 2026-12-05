@@ -13,7 +13,7 @@ import os
 import sqlite3
 import time
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -523,7 +523,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                   f"Viewer feedback: started {n(feedback,'started')}, stalled {n(feedback,'stalled')}, failed {n(feedback,'failed')}, recovered {n(feedback,'recovered')}"]
         lines.extend([f"Alerts {row['severity']} / {row['status']}: {row['n']}" for row in alerts])
         lines.append("Note: telemetry is best-effort; switch time is setup time, not measured visual interruption.")
-        return "\\n".join(lines)[:3900]
+        return chr(10).join(lines)[:3900]
     if command == "/match_history":
         if len(parts) not in {2,3}:
             return "Usage: /match_history MATCH_ID [LIMIT 1-30]"
@@ -551,7 +551,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         lines=[f"Recent source history: {match['title']} ({match_id})"]
         lines.extend([f"{at} | {detail}" for at,detail in rows[:limit]])
         if not rows: lines.append("No health transitions, Player runtime events or reliability alerts recorded.")
-        return "\\n".join(lines)[:3900]
+        return chr(10).join(lines)[:3900]
     if command == "/match_alerts":
         if len(parts)!=2:
             return "Usage: /match_alerts MATCH_ID"
@@ -578,7 +578,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             except Exception:
                 pass
         if not rows: lines.append("No reliability alerts recorded for this match.")
-        return "\\n".join(lines)[:3900]
+        return chr(10).join(lines)[:3900]
     if command == "/match_sources":
         if len(parts)!=2:
             return "Usage: /match_sources MATCH_ID"
