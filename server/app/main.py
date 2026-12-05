@@ -473,6 +473,112 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         record_admin_audit(telegram_user_id,"match_source_add","requested",f"match_id={match_id};source_id={source_id};unapproved")
         return f"CONFIRMATION REQUIRED\\nAttach source {source_id} to exact match {match_id}. It will remain UNAPPROVED until separately reviewed.\\nSend /confirm {code} within 90 seconds."
 
+
+    if command == "/match_recovery":
+        if len(parts) not in {2,3}:
+            return "Usage: /match_recovery MATCH_ID [HOURS 1-168]"
+        match_id=parts[1].strip()
+        try:
+            hours=int(parts[2]) if len(parts)==3 else 24
+            if not 1<=hours<=168: raise ValueError()
+        except ValueError:
+            return "Hours must be an integer from 1 to 168."
+        from .streams import db_connect as stream_db_connect, ensure_feedback_schema
+        cutoff=(datetime.now(timezone.utc)-timedelta(hours=hours)).isoformat()
+        with stream_db_connect() as db:
+            ensure_feedback_schema(db)
+            match=db.execute("SELECT id,title,status FROM matches WHERE id=?",(match_id,)).fetchone()
+            if not match:
+                return "Exact match ID not found."
+            source_count=db.execute("SELECT COUNT(*) AS n FROM stream_sources WHERE match_id=?",(match_id,)).fetchone()["n"]
+            health=db.execute("SELECT health,COUNT(*) AS n FROM stream_sources WHERE match_id=? GROUP BY health",(match_id,)).fetchall()
+            runtime=db.execute("""SELECT
+                COUNT(*) AS total,
+                SUM(CASE WHEN event='buffering_start' THEN 1 ELSE 0 END) AS buffering,
+                SUM(CASE WHEN event='source_switch_start' THEN 1 ELSE 0 END) AS switch_started,
+                SUM(CASE WHEN event='source_switch_success' THEN 1 ELSE 0 END) AS switch_success,
+                SUM(CASE WHEN event='source_switch_failure' THEN 1 ELSE 0 END) AS switch_failed,
+                SUM(CASE WHEN event='quality_fallback' THEN 1 ELSE 0 END) AS quality_fallbacks,
+                SUM(CASE WHEN event='retry_exhausted' THEN 1 ELSE 0 END) AS exhausted,
+                SUM(CASE WHEN event='network_recovered' THEN 1 ELSE 0 END) AS recovered
+                FROM playback_runtime_events WHERE match_id=? AND created_at>=?""",(match_id,cutoff)).fetchone()
+            feedback=db.execute("""SELECT
+                COUNT(*) AS total,
+                SUM(CASE WHEN event='started' THEN 1 ELSE 0 END) AS started,
+                SUM(CASE WHEN event='stalled' THEN 1 ELSE 0 END) AS stalled,
+                SUM(CASE WHEN event='failed' THEN 1 ELSE 0 END) AS failed,
+                SUM(CASE WHEN event='recovered' THEN 1 ELSE 0 END) AS recovered
+                FROM playback_feedback WHERE match_id=? AND created_at>=?""",(match_id,cutoff)).fetchone()
+            alerts=db.execute("SELECT severity,status,COUNT(*) AS n FROM stream_reliability_alerts WHERE match_id=? AND created_at>=? GROUP BY severity,status",(match_id,cutoff)).fetchall()
+        n=lambda row,key:int(row[key] or 0)
+        started=n(runtime,"switch_started");success=n(runtime,"switch_success")
+        rate=(success*100.0/started) if started else None
+        lines=[f"Recovery report: {match['title']} ({match_id})",f"Status: {match['status']} | Window: {hours}h",
+               f"Registered sources: {source_count}"]
+        lines.extend([f"Health {row['health']}: {row['n']}" for row in health])
+        lines += [f"Player events: {n(runtime,'total')} | Buffering: {n(runtime,'buffering')}",
+                  f"Source switches: {success}/{started} successful"+(f" ({rate:.0f}%)" if rate is not None else " (no samples)"),
+                  f"Switch setup failures: {n(runtime,'switch_failed')} | Quality fallbacks: {n(runtime,'quality_fallbacks')}",
+                  f"Retry exhausted: {n(runtime,'exhausted')} | Network recovered events: {n(runtime,'recovered')}",
+                  f"Viewer feedback: started {n(feedback,'started')}, stalled {n(feedback,'stalled')}, failed {n(feedback,'failed')}, recovered {n(feedback,'recovered')}"]
+        lines.extend([f"Alerts {row['severity']} / {row['status']}: {row['n']}" for row in alerts])
+        lines.append("Note: telemetry is best-effort; switch time is setup time, not measured visual interruption.")
+        return "\\n".join(lines)[:3900]
+    if command == "/match_history":
+        if len(parts) not in {2,3}:
+            return "Usage: /match_history MATCH_ID [LIMIT 1-30]"
+        match_id=parts[1].strip()
+        try:
+            limit=int(parts[2]) if len(parts)==3 else 15
+            if not 1<=limit<=30: raise ValueError()
+        except ValueError:
+            return "Limit must be an integer from 1 to 30."
+        from .streams import db_connect as stream_db_connect, ensure_feedback_schema
+        with stream_db_connect() as db:
+            ensure_feedback_schema(db)
+            match=db.execute("SELECT title FROM matches WHERE id=?",(match_id,)).fetchone()
+            if not match:
+                return "Exact match ID not found."
+            rows=[]
+            for row in db.execute("SELECT previous_health,current_health,reason,checked_at AS at FROM stream_health_events WHERE match_id=? ORDER BY id DESC LIMIT ?",(match_id,limit)).fetchall():
+                rows.append((row["at"],f"HEALTH {row['previous_health']} -> {row['current_health']} | {row['reason'] or 'no detail'}"))
+            for row in db.execute("SELECT source_id,event,detail_code,duration_ms,created_at AS at FROM playback_runtime_events WHERE match_id=? ORDER BY id DESC LIMIT ?",(match_id,limit)).fetchall():
+                detail=f"source={row['source_id']} {row['event']}"+(f" ({row['detail_code']})" if row["detail_code"] else "")+(f" {row['duration_ms']}ms" if row["duration_ms"] is not None else "")
+                rows.append((row["at"],detail))
+            for row in db.execute("SELECT source_id,severity,status,title,updated_at AS at FROM stream_reliability_alerts WHERE match_id=? ORDER BY updated_at DESC LIMIT ?",(match_id,limit)).fetchall():
+                rows.append((row["at"],f"ALERT {row['severity']} {row['status']} source={row['source_id']} | {row['title']}"))
+        rows.sort(key=lambda item:item[0] or "",reverse=True)
+        lines=[f"Recent source history: {match['title']} ({match_id})"]
+        lines.extend([f"{at} | {detail}" for at,detail in rows[:limit]])
+        if not rows: lines.append("No health transitions, Player runtime events or reliability alerts recorded.")
+        return "\\n".join(lines)[:3900]
+    if command == "/match_alerts":
+        if len(parts)!=2:
+            return "Usage: /match_alerts MATCH_ID"
+        match_id=parts[1].strip()
+        from .streams import db_connect as stream_db_connect, ensure_feedback_schema
+        with stream_db_connect() as db:
+            ensure_feedback_schema(db)
+            match=db.execute("SELECT title FROM matches WHERE id=?",(match_id,)).fetchone()
+            if not match:
+                return "Exact match ID not found."
+            rows=db.execute("""SELECT alert_id,source_id,severity,status,title,details_json,recommendations_json,created_at,updated_at
+                FROM stream_reliability_alerts WHERE match_id=? ORDER BY
+                CASE status WHEN 'open' THEN 0 WHEN 'acknowledged' THEN 1 ELSE 2 END,
+                CASE severity WHEN 'critical' THEN 0 ELSE 1 END,updated_at DESC LIMIT 20""",(match_id,)).fetchall()
+        lines=[f"Reliability alerts: {match['title']} ({match_id})"]
+        for row in rows:
+            lines.append(f"{row['severity'].upper()} / {row['status']} | source {row['source_id']} | {row['title']}")
+            try:
+                detail=json.loads(row["details_json"] or "{}")
+                if detail.get("reason"): lines.append(f"  Reason: {str(detail['reason'])[:180]}")
+                recs=json.loads(row["recommendations_json"] or "[]")
+                if recs:
+                    lines.append("  Same-match backups: "+", ".join(str(x.get("source_id",x.get("label","backup"))) for x in recs[:4]))
+            except Exception:
+                pass
+        if not rows: lines.append("No reliability alerts recorded for this match.")
+        return "\\n".join(lines)[:3900]
     if command == "/match_sources":
         if len(parts)!=2:
             return "Usage: /match_sources MATCH_ID"
