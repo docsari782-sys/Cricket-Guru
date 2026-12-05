@@ -129,3 +129,21 @@ A bounded read-only GitHub integration is implemented for one explicitly configu
 The Owner must first deploy the backend. The default CRICFY TV public repository is already allowlisted; the Owner may override or disable it through the server environment. Once the backend is deployed, the Owner can grant or add the `repository_review` scope for a temporary AI session. Removing the scope or revoking the session blocks subsequent tool calls immediately.
 
 The initial integration intentionally supports public repositories only. Private repository access would require a separate Owner-configured GitHub App or fine-grained token with read-only Contents/Metadata permissions, secure secret storage, installation/repository allowlisting, token rotation, and additional security review. It is not enabled in this Zero-Cost phase.
+
+## Repository Review Findings and Owner Review
+
+When the temporary session has the `repository_review` scope, the MCP runtime exposes `submit_repository_finding`. The AI may submit an advisory report tied to a normalized file path in the single configured public repository.
+
+Each finding is bounded and validated:
+- Severity: `info`, `low`, `medium`, `high`, or `critical`.
+- Category: security, bug, reliability, performance, maintainability, or other.
+- Title, description, and recommendation have strict length limits.
+- Optional line range and Git blob SHA are recorded for context.
+- At most 100 pending findings can be queued.
+- The report is stored as untrusted AI-generated content; it is not proof that a vulnerability exists.
+
+Owner-only endpoints:
+- `GET /v1/ai/developer-access/findings` lists up to 100 findings.
+- `POST /v1/ai/developer-access/findings/{finding_id}/review` records one of `acknowledged`, `resolved`, or `dismissed` with an Owner reason.
+
+The Admin Panel displays severity, file path, line range, category, description, recommendation, and review status. Owner actions require confirmation. Findings and review actions are audited. No finding action edits repository content, opens a pull request, executes code, or deploys software. Treat AI findings as leads that require human verification.
