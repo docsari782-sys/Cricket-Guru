@@ -878,7 +878,13 @@ async def ai_developer_mcp_runtime(request: Request):
             else:
                 return JSONResponse(_mcp_jsonrpc(request_id, error={"code": -32602, "message": "Unknown tool"}))
         except HTTPException as exc:
-            return JSONResponse(_mcp_jsonrpc(request_id, error={"code": -32001, "message": str(exc.detail)}))
+            # MCP tools/call reports tool-level authorization failures in the
+            # standard result envelope; JSON-RPC errors are reserved for
+            # protocol/method failures.
+            return JSONResponse(_mcp_jsonrpc(request_id, result={
+                "content": [{"type": "text", "text": str(exc.detail)[:300]}],
+                "isError": True,
+            }))
         except (ValueError, TypeError) as exc:
             return JSONResponse(_mcp_jsonrpc(request_id, result={
                 "content": [{"type": "text", "text": str(exc)[:300]}],
