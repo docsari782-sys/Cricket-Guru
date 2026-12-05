@@ -65,3 +65,5 @@ Built with Flutter.
 
 
 - Server stream health checks now probe an exact duplicate URL once per match in both scheduled worker checks and the Owner's manual recheck. Each registered source ID still receives its own health state, consecutive-failure count, health history and recovery notification; URLs shared across different matches remain separate probe groups.
+
+- Scheduled stream health checks, Telegram `/check`, and Admin manual stream rechecks now share a process-local async lock. Concurrent entry points wait their turn instead of probing the same feed at the same time; exact duplicate URLs are still grouped within each check cycle. This protects one server process and is not a distributed lock across multiple server instances.
