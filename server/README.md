@@ -588,3 +588,24 @@ The AI advisory gateway remains tool-free and cannot execute privileged actions.
 - `POST /v1/ai/actions/{action_id}/cancel` cancels a pending proposal.
 
 Every endpoint requires the Owner Bearer token and is blocked by Emergency Lock. The server validates the action against a fixed allowlist; arbitrary SQL, shell commands, URLs, credentials, stream changes, channel changes, deployments and data deletion are not accepted. Approval events are audited. Proposal metadata is retained for at most 12 hours. This is a server API foundation; no Flutter approval UI or live deployment is included yet.
+
+## AI stream failure analysis (read-only)
+
+The Owner-only `POST /v1/ai/stream-analysis` endpoint accepts one exact
+`match_id`, then combines the existing server-side failover recommendation
+and 12-hour source-quality evidence for that same match. Only sanitized source
+IDs, labels, approval/enabled flags, health states, and aggregate diagnostics
+are sent to the configured OpenAI Responses API; stream URLs, request headers,
+and credentials are excluded.
+
+The AI is instructed to rank only supplied source IDs, explain stale or missing
+evidence, and never invent a source or recommend a different match. The endpoint
+is advisory: it does not change source approval, enabled state, priority,
+match mappings, or player behavior. The existing Player remains responsible
+for actual failover. Owner authentication, Emergency Lock, rate limiting,
+`store=false`, and 12-hour metadata audit retention apply.
+
+Admin Panel: AI Assistant & Approvals -> AI Stream Failure Analysis -> enter
+the exact Match ID -> Analyze Backup Sources. Requires the server deployment,
+Owner token, configured OpenAI API key, and app build with the API base URL.
+
