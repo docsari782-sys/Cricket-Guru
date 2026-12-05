@@ -454,3 +454,13 @@ Stopping Automation Bot or enabling Maintenance Mode pauses automation, match-so
 - All three operations require the requesting Telegram Admin's one-time 90-second `/confirm CODE`. Match IDs are never inferred from team names.
 - A Telegram-added source is inserted as `approved=0`, `health='pending'` and is not eligible for viewers until a separate authorized Admin approval and a successful health probe. Adding a URL does not assert that it belongs to the match or is licensed; an Admin must verify match identity and rights before approval.
 - Source URLs remain server-side in the pending confirmation record until it expires; Telegram replies and audit details do not echo URLs or credentials.
+
+
+## Telegram match source approval and priority controls
+
+- `/match_sources MATCH_ID` lists up to 30 source records for that exact match, showing IDs, labels, priority, approval, enabled state, health and failure count. It never prints stream URLs or HTTP headers.
+- `/match_source_control MATCH_ID|SOURCE_ID|FIELD|VALUE` changes one field. Supported fields: `approved`, `enabled`, `priority`. Use `1/0` for approval and enabled; priority is 1–10000.
+- Every source change requires a one-time 90-second confirmation from the same allowlisted Telegram user.
+- All lookups and writes use the composite exact key `(match_id, source_id)`; a source ID under another match cannot be controlled accidentally.
+- Approval is rejected unless the source is currently enabled and the server probe health is `healthy`. A newly registered Telegram source remains unapproved/pending until the server health worker verifies it. This check is repeated at confirmation time.
+- These commands do not change source URLs, headers or match identity, and do not bypass the separate Admin Panel review workflow. Health state is controlled by the server probe, not by Telegram commands.
