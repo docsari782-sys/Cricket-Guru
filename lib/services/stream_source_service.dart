@@ -26,6 +26,38 @@ class StreamSourceService {
     );
   }
 
+  static Future<List<Map<String, dynamic>>> fetchNotifications({int limit = 50}) async {
+    if (limit < 1 || limit > 100) {
+      throw ArgumentError.value(limit, 'limit', 'Must be between 1 and 100.');
+    }
+    final uri = _endpoint('/v1/notifications?limit=$limit');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.getUrl(uri).timeout(const Duration(seconds: 6));
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(const Duration(seconds: 10));
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = body.isEmpty ? <String, dynamic>{} : jsonDecode(body);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception('Notification request failed (${response.statusCode}).');
+      }
+      if (decoded is! Map<String, dynamic> || decoded['notifications'] is! List) {
+        throw const FormatException('Invalid notifications response.');
+      }
+      return (decoded['notifications'] as List).map((item) {
+        if (item is! Map) throw const FormatException('Invalid notification item.');
+        final record = Map<String, dynamic>.from(item);
+        if (record['id'] is! int || record['title'] is! String ||
+            record['body'] is! String || record['created_at'] is! String) {
+          throw const FormatException('Invalid notification fields.');
+        }
+        return record;
+      }).toList(growable: false);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   static Future<Map<String, dynamic>> fetchAnnouncement() async {
     final uri = _endpoint('/v1/announcement');
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
