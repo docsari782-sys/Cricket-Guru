@@ -9,7 +9,7 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
 from app import main
-from app.live_scores import normalize_live_score_payload, store_live_scorecard
+from app.live_scores import _record_sync_status, normalize_live_score_payload, store_live_scorecard
 from app.provider_config import load_provider_config
 
 
@@ -123,6 +123,48 @@ class LiveScoreIngestionTests(unittest.TestCase):
                 },
             )
             self.assertEqual(missing_key.status_code, 503)
+
+    def test_provider_sync_status_keeps_last_success_and_bounded_failure_history(self):
+        first = _record_sync_status(
+            self.db_path, health="healthy", checked=2, accepted=2, updated=1,
+        )
+        self.assertIsNotNone(first["last_success_at"])
+        second = _record_sync_status(
+            self.db_path, health="degraded", checked=2, accepted=1,
+            updated=0, rejected=1, failures=["provider_timeout"],
+        )
+        self.assertEqual(second["last_success_at"], first["last_success_at"])
+        self.assertEqual(second["recent_failures"][-1]["reason"], "provider_timeout")
+        for index in range(12):
+            _record_sync_status(
+                self.db_path, health="error", failures=[f"failure_{index}"],
+            )
+        with main.connect() as db:
+            stored = db.execute(
+                "SELECT value FROM settings WHERE key='live_score_provider_sync_status'"
+            ).fetchone()["value"]
+        import json
+        history = json.loads(stored)["recent_failures"]
+        self.assertEqual(len(history), 10)
+        self.assertEqual(history[-1]["reason"], "failure_11")
+
+    def test_owner_provider_config_endpoint_returns_sync_status_without_secret(self):
+        key = Fernet.generate_key().decode("ascii")
+        _record_sync_status(
+            self.db_path, health="healthy", checked=1, accepted=1, updated=1,
+        )
+        client = TestClient(main.app)
+        with patch.dict(os.environ, {
+            "CRICFY_OWNER_TOKEN": "owner-secret",
+            "CRICFY_CONFIG_ENCRYPTION_KEY": key,
+        }):
+            response = client.get(
+                "/v1/admin/live-score-provider",
+                headers={"Authorization": "Bearer owner-secret"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["sync_status"]["health"], "healthy")
+        self.assertNotIn("access_token", response.json())
 
     def test_persists_only_live_match_and_skips_unchanged_scorecard(self):
         data = normalize_live_score_payload(self.payload(), "live-1")
