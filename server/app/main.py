@@ -3350,6 +3350,33 @@ def admin_restore_offsite_database_backup(payload: dict):
     return result
 
 
+@app.post("/v1/admin/database/verify-local",
+          dependencies=[Depends(require_admin)])
+def admin_verify_local_database_backup(payload: dict):
+    backup_id = payload.get("backup_id", "") if isinstance(payload, dict) else ""
+    try:
+        snapshot = inspect_database_backup_snapshot(str(backup_id))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Backup not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid backup file") from exc
+    except (OSError, sqlite3.Error) as exc:
+        raise HTTPException(status_code=422, detail="Backup inspection failed") from exc
+    passed = snapshot["integrity"] == "ok" and snapshot["schema_valid"]
+    record_event("INFO" if passed else "WARNING", "local_backup_verified",
+                 f"backup={snapshot['backup_id']};passed={passed}")
+    return {
+        "backup_id": snapshot["backup_id"],
+        "status": "verified" if passed else "failed",
+        "integrity": snapshot["integrity"],
+        "schema_valid": snapshot["schema_valid"],
+        "missing_tables": snapshot["missing_tables"],
+        "table_count": snapshot["table_count"],
+        "live_database_changed": False,
+        "checked_at": utc_now(),
+    }
+
+
 @app.post("/v1/admin/database/restore-preflight",
           dependencies=[Depends(require_admin)])
 def admin_database_restore_preflight(payload: dict):
