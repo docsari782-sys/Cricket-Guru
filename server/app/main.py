@@ -1231,6 +1231,22 @@ async def worker_loop() -> None:
                 if get_setting("bot_enabled", "1") == "1" and get_setting("maintenance_mode", "0") != "1":
                     started = time.monotonic()
                     WORKER_STATE["cycle_started_at"] = utc_now()
+                    # Fetch only Owner-configured public M3U/JSON sports feeds.
+                    # Candidates enter the pending queue; none become player-eligible.
+                    try:
+                        from .provider_feeds import discover_from_configured_feeds
+                        discovery_result = await discover_from_configured_feeds()
+                        if discovery_result.get("submitted") or discovery_result.get("rejected"):
+                            record_event(
+                                "INFO", "configured_source_discovery_cycle",
+                                "feeds={};submitted={};rejected={}".format(
+                                    discovery_result.get("feeds_checked", 0),
+                                    discovery_result.get("submitted", 0),
+                                    discovery_result.get("rejected", 0),
+                                ),
+                            )
+                    except Exception:
+                        logger.exception("Configured sports feed discovery failed")
                     await check_live_sources()
                     await check_stream_reliability_alerts()
                     await check_channel_sources()
