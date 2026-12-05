@@ -836,3 +836,23 @@ pretend it can discover or approve new sources before kickoff. Feed discovery,
 candidate review, registration, health verification, and explicit Owner approval
 remain separate steps. Production alerts require an always-on deployed server
 and configured Telegram credentials.
+
+
+### Scheduled trusted verification of finished matches
+
+The trusted-provider verification function is now connected to the existing
+24/7 Automation Bot worker. The worker invokes it during enabled automation
+cycles; its existing `VERIFIER_CHECK_INTERVAL_SECONDS` and per-match
+`verification_checked_at` fields continue to throttle repeat requests.
+
+Only records already marked `finished` are sent to the configured trusted
+provider. A response is accepted only when it explicitly confirms the exact
+Match ID, a `finished` status, `verified=true`, and a valid provider name.
+A missing provider, network error, mismatched Match ID, or unconfirmed status
+never marks the match verified. Verification failures are logged and do not
+prevent the remaining stream-health and channel monitoring tasks from running.
+
+Configure `CRICFY_VERIFIER_URL` (and optional `CRICFY_VERIFIER_TOKEN`) on the
+server to enable provider checks. This connects the existing verification
+feature to the worker; it does not create a new results provider or infer match
+results from the scheduled kickoff time.
