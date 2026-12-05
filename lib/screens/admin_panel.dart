@@ -1103,6 +1103,114 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     disableSourceId.dispose();
   }
 
+  Future<void> _showTelegramSettings() async {
+    final token = TextEditingController(text: _streamAdminToken);
+    bool busy = false;
+    String statusText = 'Load server Telegram configuration to begin.';
+    bool configured = false;
+    bool enabled = false;
+
+    Future<void> refresh(StateSetter setDialogState) async {
+      if (token.text.trim().isEmpty) {
+        setDialogState(() => statusText = 'Admin API Token is required.');
+        return;
+      }
+      setDialogState(() { busy = true; statusText = 'Checking server Telegram configuration...'; });
+      try {
+        final result = await StreamSourceService.fetchTelegramStatus(
+          adminToken: token.text.trim(),
+        );
+        configured = result['configured'] == true;
+        enabled = result['enabled'] == true;
+        _streamAdminToken = token.text.trim();
+        setDialogState(() => statusText =
+            'Configured: ${configured ? 'Yes' : 'No'}'
+            '\\nEnabled: ${enabled ? 'Yes' : 'No'}'
+            '\\nBot token present: ${result['token_present'] == true ? 'Yes' : 'No'}'
+            '\\nChat ID present: ${result['chat_id_present'] == true ? 'Yes' : 'No'}'
+            '\\n\\nSecrets are kept on the server and are never displayed here.');
+      } catch (error) {
+        setDialogState(() => statusText = error.toString());
+      } finally {
+        setDialogState(() => busy = false);
+      }
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xFF1c222d),
+          title: const Text('Telegram Bot Integration',
+              style: TextStyle(color: Colors.white)),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _streamField(token, 'Admin API Token', obscure: true),
+                  const SizedBox(height: 12),
+                  Text(statusText,
+                      style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Server environment variables required:\\n'
+                    'CRICFY_TELEGRAM_BOT_TOKEN\\n'
+                    'CRICFY_TELEGRAM_CHAT_ID\\n'
+                    'CRICFY_TELEGRAM_ENABLED=1',
+                    style: TextStyle(color: Colors.cyanAccent, fontSize: 11),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Do not paste the Bot Token into the app or commit it to GitHub. '
+                    'Set it privately in the server environment.',
+                    style: TextStyle(color: Colors.orangeAccent, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => refresh(setDialogState),
+              child: const Text('Check Configuration'),
+            ),
+            ElevatedButton(
+              onPressed: busy ? null : () async {
+                if (token.text.trim().isEmpty) {
+                  setDialogState(() => statusText = 'Admin API Token is required.');
+                  return;
+                }
+                setDialogState(() { busy = true; statusText = 'Sending Telegram test message...'; });
+                try {
+                  final result = await StreamSourceService.sendTelegramTest(
+                    adminToken: token.text.trim(),
+                  );
+                  setDialogState(() => statusText =
+                      result['sent'] == true
+                          ? 'Test message sent successfully. Message ID: ${result['message_id'] ?? '—'}'
+                          : 'Telegram test message was not confirmed.');
+                } catch (error) {
+                  setDialogState(() => statusText = error.toString());
+                } finally {
+                  setDialogState(() => busy = false);
+                }
+              },
+              child: Text(busy ? 'Please wait...' : 'Send Test Message'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      ),
+    );
+    token.dispose();
+  }
+
   Future<void> _showReliabilityAlerts() async {
     final token = TextEditingController(text: _streamAdminToken);
     bool busy = false;
@@ -1900,6 +2008,20 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.amber,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: _showTelegramSettings,
+                      icon: const Icon(Icons.send, color: Colors.black),
+                      label: const Text('Telegram Bot Setup & Test',
+                          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.lightBlueAccent,
                         padding: const EdgeInsets.symmetric(vertical: 13),
                       ),
                     ),
