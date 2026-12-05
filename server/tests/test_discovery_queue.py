@@ -186,5 +186,62 @@ class DiscoveryQueueTests(unittest.TestCase):
 
 
 
+
+    def test_source_readiness_requires_five_fresh_approved_sources(self):
+        from datetime import datetime, timezone
+        stamp = datetime.now(timezone.utc).isoformat()
+        with main.connect() as db:
+            for index in range(4):
+                db.execute("""
+                    INSERT INTO stream_sources
+                      (match_id,source_id,label,url,priority,approved,enabled,health,
+                       consecutive_failures,checked_at,updated_at)
+                    VALUES(?,?,?,?,?,1,1,'healthy',0,?,?)
+                """, ("live-1", f"ready-{index}", f"Ready {index}",
+                      f"https://1.1.1.{index + 1}/live.m3u8", index + 1, stamp, stamp))
+        result = discovery.match_source_readiness(
+            "live-1", target=5, authorization="Bearer owner-secret")
+        self.assertEqual(result["ready_sources"], 4)
+        self.assertEqual(result["missing_sources"], 1)
+        self.assertFalse(result["ready"])
+        self.assertEqual(result["target_sources"], 5)
+
+    def test_source_readiness_excludes_pending_unapproved_and_stale_sources(self):
+        from datetime import datetime, timedelta, timezone
+        fresh = datetime.now(timezone.utc).isoformat()
+        stale = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+        with main.connect() as db:
+            for index in range(5):
+                db.execute("""
+                    INSERT INTO stream_sources
+                      (match_id,source_id,label,url,priority,approved,enabled,health,
+                       consecutive_failures,checked_at,updated_at)
+                    VALUES(?,?,?,?,?,?,?,?,0,?,?)
+                """, ("live-1", f"candidate-{index}", f"Candidate {index}",
+                      f"https://1.1.1.{index + 1}/live.m3u8", index + 1,
+                      0 if index == 0 else 1, 1, "healthy",
+                      stale if index == 1 else fresh, fresh))
+        discovery.submit_discovered_source(
+            discovery.DiscoveredSourceInput(
+                match_id="live-1", label="Pending review",
+                url="https://1.1.1.9/pending.m3u8"),
+            authorization="Bearer agent-secret")
+        result = discovery.match_source_readiness(
+            "live-1", authorization="Bearer owner-secret")
+        self.assertEqual(result["ready_sources"], 3)
+        self.assertEqual(result["missing_sources"], 2)
+        self.assertEqual(result["pending_review_candidates"], 1)
+        self.assertFalse(result["pending_candidates_count_toward_target"])
+
+    def test_source_readiness_rejects_invalid_target_and_unknown_match(self):
+        with self.assertRaises(HTTPException) as invalid:
+            discovery.match_source_readiness(
+                "live-1", target=0, authorization="Bearer owner-secret")
+        self.assertEqual(invalid.exception.status_code, 422)
+        with self.assertRaises(HTTPException) as missing:
+            discovery.match_source_readiness(
+                "unknown", authorization="Bearer owner-secret")
+        self.assertEqual(missing.exception.status_code, 404)
+
 if __name__ == "__main__":
     unittest.main()
