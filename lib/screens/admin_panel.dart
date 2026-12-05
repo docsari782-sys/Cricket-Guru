@@ -792,7 +792,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   final report = await StreamSourceService.fetchMatchRecoveryQualityReport(
                     matchId: matchId.text.trim(),
                     adminToken: token.text.trim(),
-                    hours: 24,
+                    hours: 12,
                   );
                   final summary = report['summary'] as Map;
                   final sources = report['sources'] as List;
@@ -861,7 +861,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   final report = await StreamSourceService.fetchMatchQualityComparison(
                     matchId: matchId.text.trim(),
                     adminToken: token.text.trim(),
-                    hours: 24,
+                    hours: 12,
                   );
                   final items = report['sources'] as List? ?? const [];
                   final lines = items.take(20).map((item) {
@@ -1478,7 +1478,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   Future<void> _showRecoveryPerformance() async {
     final token = TextEditingController(text: _streamAdminToken);
-    int hours = 24;
+    int hours = 12;
     bool busy = false;
     String? errorText;
     Map<String, dynamic>? report;
@@ -1535,12 +1535,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         labelText: 'Report window',
                         labelStyle: TextStyle(color: Colors.white70),
                       ),
-                      items: const [1, 6, 12, 24, 48, 72, 168]
+                      items: const [1, 3, 6, 12]
                           .map((value) => DropdownMenuItem(
                                 value: value, child: Text('$value hours')))
                           .toList(),
                       onChanged: busy ? null : (value) =>
-                          setDialogState(() => hours = value ?? 24),
+                          setDialogState(() => hours = value ?? 12),
                     ),
                     const SizedBox(height: 12),
                     if (errorText != null)
@@ -1651,7 +1651,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   Future<void> _showStreamFailureAnalytics() async {
     final token = TextEditingController(text: _streamAdminToken);
-    int hours = 24;
+    int hours = 12;
     bool busy = false;
     String? errorText;
     Map<String, dynamic>? report;
@@ -1712,7 +1712,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         labelText: 'Report window',
                         labelStyle: TextStyle(color: Colors.white70),
                       ),
-                      items: const [1, 6, 12, 24, 48, 72, 168]
+                      items: const [1, 3, 6, 12]
                           .map((value) => DropdownMenuItem(
                                 value: value,
                                 child: Text('$value hours'),
@@ -1720,7 +1720,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           .toList(),
                       onChanged: busy
                           ? null
-                          : (value) => setDialogState(() => hours = value ?? 24),
+                          : (value) => setDialogState(() => hours = value ?? 12),
                     ),
                     const SizedBox(height: 12),
                     if (errorText != null)
