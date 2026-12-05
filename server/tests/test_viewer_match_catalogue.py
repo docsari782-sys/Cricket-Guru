@@ -72,6 +72,11 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
         self.assertEqual(result["pagination"]["limit"], 200)
         self.assertEqual(result["pagination"]["offset"], 0)
 
+    def test_catalogue_stops_pagination_at_maximum_offset(self):
+        result = main.viewer_matches(limit=1, offset=5000)
+        self.assertEqual(result["pagination"]["offset"], 5000)
+        self.assertFalse(result["pagination"]["has_more"])
+
     def test_catalogue_cache_is_reused_and_can_be_invalidated(self):
         first = main.viewer_matches()
         with main.connect() as db:
