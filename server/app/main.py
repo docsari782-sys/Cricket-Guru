@@ -860,13 +860,23 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                 return "Priority must be an integer from 1 to 10000."
         with connect() as db:
             match=db.execute("SELECT id FROM matches WHERE id=?",(match_id,)).fetchone()
-            source=db.execute("SELECT source_id,approved,enabled,priority,health FROM stream_sources WHERE match_id=? AND source_id=?",(match_id,source_id)).fetchone() if match else None
+            source=db.execute("SELECT source_id,approved,enabled,priority,health,checked_at FROM stream_sources WHERE match_id=? AND source_id=?",(match_id,source_id)).fetchone() if match else None
         if not match:
             return "Exact match ID not found."
         if not source:
             return "Source not found under this exact match."
-        if field=="approved" and value=="1" and (not source["enabled"] or source["health"]!="healthy"):
-            return "Cannot approve: source must be enabled and probe-healthy first."
+        if field=="approved" and value=="1":
+            if not source["enabled"] or source["health"]!="healthy":
+                return "Cannot approve: source must be enabled and probe-healthy first."
+            try:
+                checked_at=datetime.fromisoformat(source["checked_at"])
+                if checked_at.tzinfo is None:
+                    checked_at=checked_at.replace(tzinfo=timezone.utc)
+                age=(datetime.now(timezone.utc)-checked_at.astimezone(timezone.utc)).total_seconds()
+            except (TypeError,ValueError):
+                age=999999
+            if age<0 or age>180:
+                return "Cannot approve: health check is missing or older than 180 seconds. Run /match_check first."
         payload=json.dumps({"match_id":match_id,"source_id":source_id,"field":field,"value":int(value)},separators=(",",":"))
         code=create_admin_confirmation(telegram_user_id,"match_source_control",payload)
         record_admin_audit(telegram_user_id,"match_source_control","requested",f"match_id={match_id};source_id={source_id};field={field};value={value}")
@@ -1045,12 +1055,22 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                 if field not in {"approved","enabled","priority"}:
                     raise ValueError("unsupported source field")
                 with connect() as db:
-                    source=db.execute("SELECT approved,enabled,health FROM stream_sources WHERE match_id=? AND source_id=?",
+                    source=db.execute("SELECT approved,enabled,health,checked_at FROM stream_sources WHERE match_id=? AND source_id=?",
                                       (change["match_id"],change["source_id"])).fetchone()
                     if not source:
                         raise ValueError("exact match source missing")
-                    if field=="approved" and change["value"]==1 and (not source["enabled"] or source["health"]!="healthy"):
-                        raise ValueError("source must be enabled and healthy before approval")
+                    if field=="approved" and change["value"]==1:
+                        if not source["enabled"] or source["health"]!="healthy":
+                            raise ValueError("source must be enabled and healthy before approval")
+                        try:
+                            checked_at=datetime.fromisoformat(source["checked_at"])
+                            if checked_at.tzinfo is None:
+                                checked_at=checked_at.replace(tzinfo=timezone.utc)
+                            age=(datetime.now(timezone.utc)-checked_at.astimezone(timezone.utc)).total_seconds()
+                        except (TypeError,ValueError):
+                            age=999999
+                        if age<0 or age>180:
+                            raise ValueError("source health evidence is stale")
                     db.execute(f"UPDATE stream_sources SET {field}=?,updated_at=? WHERE match_id=? AND source_id=?",
                                (change["value"],utc_now(),change["match_id"],change["source_id"]))
                 result=f"Source {change['source_id']} for match {change['match_id']} updated: {field}={change['value']}."
