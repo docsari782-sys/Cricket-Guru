@@ -290,6 +290,15 @@ def initialize_database() -> None:
           ON viewer_analytics(created_at);
         CREATE INDEX IF NOT EXISTS idx_viewer_analytics_match
           ON viewer_analytics(match_id,created_at);
+        CREATE TABLE IF NOT EXISTS viewer_sessions (
+          session_hash TEXT PRIMARY KEY,
+          match_id TEXT,
+          last_seen_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_viewer_sessions_last_seen
+          ON viewer_sessions(last_seen_at);
+        CREATE INDEX IF NOT EXISTS idx_viewer_sessions_match_seen
+          ON viewer_sessions(match_id,last_seen_at);
         CREATE TABLE IF NOT EXISTS app_health_events (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           event_type TEXT NOT NULL CHECK(event_type IN ('app_start','flutter_fatal','platform_fatal')),
@@ -413,6 +422,11 @@ class AppHealthEventInput(SafeInputModel):
 
 class ViewerAnalyticsEventInput(SafeInputModel):
     event_name: Literal["app_open", "match_open", "player_open"]
+    match_id: str | None = Field(default=None, min_length=1, max_length=180)
+
+
+class ViewerSessionInput(SafeInputModel):
+    session_id: str = Field(min_length=32, max_length=64, pattern=r"^[a-f0-9]{32,64}$")
     match_id: str | None = Field(default=None, min_length=1, max_length=180)
 
 
@@ -3361,6 +3375,64 @@ def record_viewer_analytics(payload: ViewerAnalyticsEventInput):
     return {"ok": True}
 
 
+def _active_viewer_counts(match_id: str | None = None) -> dict:
+    now = datetime.now(timezone.utc)
+    cutoff = (now - timedelta(seconds=90)).isoformat()
+    stale_cutoff = (now - timedelta(days=1)).isoformat()
+    with connect() as db:
+        db.execute("DELETE FROM viewer_sessions WHERE last_seen_at < ?", (stale_cutoff,))
+        total = db.execute(
+            "SELECT COUNT(*) AS count FROM viewer_sessions WHERE last_seen_at>=?",
+            (cutoff,),
+        ).fetchone()["count"]
+        match_count = None
+        if match_id is not None:
+            match_count = db.execute(
+                "SELECT COUNT(*) AS count FROM viewer_sessions WHERE last_seen_at>=? AND match_id=?",
+                (cutoff, match_id),
+            ).fetchone()["count"]
+    return {
+        "active_viewers": int(total),
+        "active_match_viewers": int(match_count) if match_count is not None else None,
+        "active_window_seconds": 90,
+        "as_of": now.isoformat(),
+    }
+
+
+@app.post("/v1/analytics/sessions/heartbeat")
+def viewer_session_heartbeat(payload: ViewerSessionInput):
+    """Track an anonymous active playback session; only a one-way hash is stored."""
+    if payload.match_id is not None:
+        with connect() as db:
+            exists = db.execute("SELECT 1 FROM matches WHERE id=?", (payload.match_id,)).fetchone()
+            if not exists:
+                raise HTTPException(status_code=404, detail="Match not found")
+    session_hash = hashlib.sha256(payload.session_id.encode("ascii")).hexdigest()
+    seen_at = utc_now()
+    with connect() as db:
+        db.execute(
+            "INSERT INTO viewer_sessions(session_hash,match_id,last_seen_at) VALUES(?,?,?) "
+            "ON CONFLICT(session_hash) DO UPDATE SET match_id=excluded.match_id,last_seen_at=excluded.last_seen_at",
+            (session_hash, payload.match_id, seen_at),
+        )
+    return {"ok": True, "active_window_seconds": 90}
+
+
+@app.post("/v1/analytics/sessions/end")
+def viewer_session_end(payload: ViewerSessionInput):
+    session_hash = hashlib.sha256(payload.session_id.encode("ascii")).hexdigest()
+    with connect() as db:
+        db.execute("DELETE FROM viewer_sessions WHERE session_hash=?", (session_hash,))
+    return {"ok": True}
+
+
+@app.get("/v1/analytics/active")
+def active_viewer_count(match_id: str | None = None):
+    if match_id is not None and (not match_id.strip() or len(match_id) > 180):
+        raise HTTPException(status_code=422, detail="Invalid match_id")
+    return _active_viewer_counts(match_id)
+
+
 @app.post("/v1/app-health/events")
 def record_app_health_event(payload: AppHealthEventInput):
     """Store coarse stability signals only; never accept stack traces or user data."""
@@ -3431,13 +3503,24 @@ def viewer_analytics_summary(hours: int = 24):
             "FROM viewer_analytics WHERE created_at>=? "
             "GROUP BY hour ORDER BY hour", (cutoff,)
         ).fetchall()
+    active = _active_viewer_counts()
+    with connect() as db:
+        active_by_match = db.execute(
+            "SELECT s.match_id,m.title,COUNT(*) AS count "
+            "FROM viewer_sessions s LEFT JOIN matches m ON m.id=s.match_id "
+            "WHERE s.last_seen_at>=? AND s.match_id IS NOT NULL "
+            "GROUP BY s.match_id,m.title ORDER BY count DESC LIMIT 10",
+            ((datetime.now(timezone.utc) - timedelta(seconds=90)).isoformat(),),
+        ).fetchall()
     return {
         "hours": hours,
         "total_events": total,
+        "active_viewers": active["active_viewers"],
+        "active_by_match": [dict(row) for row in active_by_match],
         "by_event": [dict(row) for row in by_event],
         "top_matches": [dict(row) for row in top_matches],
         "hourly": [dict(row) for row in hourly],
-        "privacy": "Aggregated event counts only; no account, device, IP, or stream URL is stored.",
+        "privacy": "Aggregated event counts plus one-way hashes of random playback session tokens; no account, hardware identifier, IP, or stream URL is stored.",
     }
 
 
