@@ -1161,9 +1161,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           Padding(
             padding: const EdgeInsets.only(right: 15.0),
             child: Row(
-              children: const [
-                Icon(Icons.remove_red_eye, color: Colors.cyan, size: 16),
-                SizedBox(width: 4),
+              children: [
+                const Icon(Icons.remove_red_eye, color: Colors.cyan, size: 16),
+                const SizedBox(width: 4),
                 Text(
                   _activeViewerCount == null ? '—' : _activeViewerCount.toString(),
                   style: const TextStyle(color: Colors.white, fontSize: 13),
