@@ -74,6 +74,91 @@ def connect() -> sqlite3.Connection:
     return db
 
 
+
+def backup_directory() -> Path:
+    configured = os.getenv("CRICFY_BACKUP_DIR", "").strip()
+    return Path(configured) if configured else DB_PATH.parent / "backups"
+
+
+def _sqlite_integrity(path: Path) -> str:
+    with sqlite3.connect(path, timeout=30) as db:
+        rows = db.execute("PRAGMA integrity_check").fetchall()
+    return "ok" if rows and all(row[0] == "ok" for row in rows) else "; ".join(str(row[0]) for row in rows[:5])
+
+
+def create_database_backup(retain: int = 14) -> dict:
+    """Create and verify a consistent SQLite snapshot using SQLite's backup API."""
+    if not DB_PATH.exists():
+        raise FileNotFoundError("Database file does not exist")
+    directory = backup_directory()
+    directory.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    destination = directory / f"cricfy-{stamp}.sqlite3"
+    temporary = destination.with_suffix(".sqlite3.tmp")
+    try:
+        with connect() as source, sqlite3.connect(temporary, timeout=30) as target:
+            source.backup(target)
+        integrity = _sqlite_integrity(temporary)
+        if integrity != "ok":
+            raise sqlite3.DatabaseError("Backup integrity check failed")
+        os.replace(temporary, destination)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+    backups = sorted(directory.glob("cricfy-*.sqlite3"), key=lambda item: item.stat().st_mtime, reverse=True)
+    for stale in backups[max(1, min(retain, 60)):]:
+        stale.unlink(missing_ok=True)
+    return {
+        "backup_id": destination.name,
+        "size_bytes": destination.stat().st_size,
+        "integrity": "ok",
+        "created_at": utc_now(),
+        "retained": min(len(backups), max(1, min(retain, 60))),
+    }
+
+
+def list_database_backups(limit: int = 20) -> dict:
+    directory = backup_directory()
+    directory.mkdir(parents=True, exist_ok=True)
+    files = sorted(directory.glob("cricfy-*.sqlite3"), key=lambda item: item.stat().st_mtime, reverse=True)
+    items = []
+    for item in files[:max(1, min(limit, 50))]:
+        items.append({
+            "backup_id": item.name,
+            "size_bytes": item.stat().st_size,
+            "modified_at": datetime.fromtimestamp(item.stat().st_mtime, timezone.utc).isoformat(),
+        })
+    return {"backups": items, "count": len(files)}
+
+
+def restore_database_backup(backup_id: str) -> dict:
+    """Restore only a verified backup; preserve a pre-restore safety snapshot first."""
+    if not backup_id or Path(backup_id).name != backup_id or not backup_id.startswith("cricfy-") or not backup_id.endswith(".sqlite3"):
+        raise ValueError("Invalid backup identifier")
+    source_path = backup_directory() / backup_id
+    if not source_path.is_file():
+        raise FileNotFoundError("Backup not found")
+    if _sqlite_integrity(source_path) != "ok":
+        raise sqlite3.DatabaseError("Selected backup failed integrity check")
+    safety = create_database_backup()
+    with sqlite3.connect(source_path, timeout=30) as source, connect() as target:
+        source.backup(target)
+    if _sqlite_integrity(DB_PATH) != "ok":
+        raise sqlite3.DatabaseError("Restored database failed integrity check")
+    return {"ok": True, "restored_backup_id": backup_id, "pre_restore_backup_id": safety["backup_id"]}
+
+
+def maybe_create_daily_database_backup() -> dict | None:
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    if get_setting("last_automatic_backup_day", "") == day:
+        return None
+    result = create_database_backup()
+    set_setting("last_automatic_backup_day", day)
+    record_event("INFO", "database_backup_created",
+                 f"id={result['backup_id']};size_bytes={result['size_bytes']}")
+    return result
+
+
 def initialize_database() -> None:
     with connect() as db:
         db.executescript("""
@@ -1440,6 +1525,11 @@ async def worker_loop() -> None:
                                  f"cycle={WORKER_STATE['cycle_count']};duration_ms={WORKER_STATE['last_cycle_duration_ms']}")
                 else:
                     WORKER_STATE["cycle_started_at"] = None
+                try:
+                    maybe_create_daily_database_backup()
+                except Exception:
+                    logger.exception("Automatic daily database backup failed")
+                    record_event("ERROR", "database_backup_failed", "Automatic daily backup failed")
                 # Daily reporting is independent of the Automation Bot toggle, but still
                 # requires this server worker process to be running.
                 readiness_delivery = dispatch_pre_match_readiness_alerts()
@@ -1573,6 +1663,39 @@ def deactivate_emergency_lock(authorization: str | None = Header(default=None)):
     set_emergency_lock(False)
     record_event("WARNING", "emergency_lock_deactivated", "Owner deactivated global privileged-operation lock")
     return {"ok": True, "emergency_lock": False}
+
+
+@app.get("/v1/admin/database/backups", dependencies=[Depends(require_admin)])
+def admin_database_backups(limit: int = 20):
+    return list_database_backups(limit)
+
+
+@app.post("/v1/admin/database/backups", dependencies=[Depends(require_admin)])
+def admin_create_database_backup():
+    try:
+        result = create_database_backup()
+    except (OSError, sqlite3.Error) as exc:
+        logger.exception("Manual database backup failed")
+        raise HTTPException(status_code=500, detail="Database backup failed") from exc
+    record_event("INFO", "database_backup_created", f"id={result['backup_id']};manual=true")
+    return result
+
+
+@app.post("/v1/admin/database/restore", dependencies=[Depends(require_admin)])
+def admin_restore_database_backup(payload: dict):
+    backup_id = payload.get("backup_id", "") if isinstance(payload, dict) else ""
+    try:
+        result = restore_database_backup(str(backup_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid backup identifier") from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Backup not found") from exc
+    except (OSError, sqlite3.Error) as exc:
+        logger.exception("Database restore failed")
+        raise HTTPException(status_code=500, detail="Database restore failed") from exc
+    record_event("WARNING", "database_backup_restored",
+                 f"backup={result['restored_backup_id']};safety={result['pre_restore_backup_id']}")
+    return result
 
 
 @app.get("/health")
