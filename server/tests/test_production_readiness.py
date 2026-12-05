@@ -50,6 +50,37 @@ class ProductionReadinessTests(unittest.TestCase):
         check = next(item for item in report["checks"] if item["name"] == "owner_credential")
         self.assertEqual(check["status"], "needs_attention")
 
+    def test_redis_not_configured_reports_single_process_mode(self):
+        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "r" * 40, "CRICFY_REDIS_URL": ""}):
+            report = main.production_readiness_report()
+        check = next(item for item in report["checks"] if item["name"] == "redis_coordination")
+        self.assertEqual(check["status"], "ready")
+        self.assertIn("single-process", check["detail"])
+
+    def test_configured_redis_must_respond_to_ping(self):
+        class FakeRedis:
+            def ping(self):
+                return True
+            def close(self):
+                self.closed = True
+
+        fake = FakeRedis()
+        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "r" * 40, "CRICFY_REDIS_URL": "redis://private:6379/0"}):
+            with patch("redis.Redis.from_url", return_value=fake) as factory:
+                report = main.production_readiness_report()
+        check = next(item for item in report["checks"] if item["name"] == "redis_coordination")
+        self.assertEqual(check["status"], "ready")
+        factory.assert_called_once()
+        self.assertTrue(fake.closed)
+
+    def test_configured_unreachable_redis_is_not_ready(self):
+        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "r" * 40, "CRICFY_REDIS_URL": "redis://unavailable:6379/0"}):
+            with patch("redis.Redis.from_url", side_effect=OSError("offline")):
+                report = main.production_readiness_report()
+        check = next(item for item in report["checks"] if item["name"] == "redis_coordination")
+        self.assertEqual(check["status"], "needs_attention")
+        self.assertNotIn("unavailable", str(check))
+
     def test_corrupt_database_is_not_ready(self):
         self.db.write_bytes(b"not sqlite")
         with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "z" * 40}):
