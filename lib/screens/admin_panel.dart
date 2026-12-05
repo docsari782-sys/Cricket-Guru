@@ -420,6 +420,109 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     }
   }
 
+  Future<void> _setMaintenanceMode(bool enabled) async {
+    if (_streamAdminToken.isEmpty) {
+      _showSnackBar('Connect to the server before changing Maintenance Mode.', Colors.orange);
+      return;
+    }
+    if (_botControlBusy) return;
+    setState(() => _botControlBusy = true);
+    try {
+      await StreamSourceService.controlBot(
+        adminToken: _streamAdminToken,
+        action: enabled ? 'maintenance_on' : 'maintenance_off',
+      );
+      await _refreshServerHealth();
+      if (mounted) {
+        _showSnackBar(
+          enabled ? 'Maintenance Mode enabled on server.' : 'Maintenance Mode disabled on server.',
+          enabled ? Colors.orange : Colors.green,
+        );
+      }
+    } catch (error) {
+      if (mounted) _showSnackBar('Maintenance Mode update failed: $error', Colors.red);
+    } finally {
+      if (mounted) setState(() => _botControlBusy = false);
+    }
+  }
+
+  Future<void> _showServerActivityLog() async {
+    if (_streamAdminToken.isEmpty) {
+      _showSnackBar('Connect to the server first.', Colors.orange);
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF1c222d),
+        title: const Text('Server Activity & Error Log',
+            style: TextStyle(color: Colors.amber)),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: FutureBuilder<Map<String, dynamic>>(
+            future: StreamSourceService.fetchServerEvents(
+              adminToken: _streamAdminToken,
+              limit: 100,
+            ),
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const SizedBox(
+                  height: 100,
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+              if (snapshot.hasError) {
+                return Text('Could not load server log: ${snapshot.error}',
+                    style: const TextStyle(color: Colors.redAccent));
+              }
+              final events = snapshot.data?['events'];
+              if (events is! List || events.isEmpty) {
+                return const Text('No server events recorded.',
+                    style: TextStyle(color: Colors.white70));
+              }
+              return SizedBox(
+                height: 420,
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: events.length,
+                  separatorBuilder: (_, __) =>
+                      const Divider(color: Colors.white12),
+                  itemBuilder: (context, index) {
+                    final item = events[index];
+                    if (item is! Map) return const SizedBox.shrink();
+                    final level = (item['level'] ?? 'INFO').toString();
+                    final color = level == 'ERROR' || level == 'CRITICAL'
+                        ? Colors.redAccent
+                        : level == 'WARNING' ? Colors.orangeAccent : Colors.greenAccent;
+                    return ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        '${item['event'] ?? 'Event'} • $level',
+                        style: TextStyle(color: color, fontSize: 12,
+                            fontWeight: FontWeight.bold),
+                      ),
+                      subtitle: Text(
+                        '${item['created_at'] ?? ''}\\n${item['details'] ?? ''}',
+                        style: const TextStyle(color: Colors.white70, fontSize: 10),
+                      ),
+                    );
+                  },
+                ),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   String _formatEventTime(Object? value) {
     if (value == null) return '—';
     final parsed = DateTime.tryParse(value.toString());
@@ -1891,7 +1994,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.white),
-            onPressed: () => _showSnackBar("Refreshing System Stats...", Colors.green),
+            onPressed: _healthBusy ? null : _refreshServerHealth,
           ),
         ],
       ),
@@ -2038,6 +2141,15 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   const SizedBox(height: 12),
                   _buildWorkerActivity(),
                   const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _streamAdminToken.isEmpty ? null : _showServerActivityLog,
+                      icon: const Icon(Icons.receipt_long, color: Colors.amber),
+                      label: const Text('View Full Server Activity Log',
+                          style: TextStyle(color: Colors.amber)),
+                    ),
+                  ),
                   if (_botStatus == null)
                     const Text('Bot telemetry requires a valid Admin API Token and a running server.',
                         style: TextStyle(color: Colors.white38, fontSize: 10)),
@@ -2364,10 +2476,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       Switch(
                         value: isMaintenanceMode,
                         activeColor: Colors.orangeAccent,
-                        onChanged: (value) {
-                          setState(() => isMaintenanceMode = value);
-                          _showSnackBar(value ? "App is under Maintenance" : "App is Live Now", value ? Colors.orangeAccent : Colors.green);
-                        },
+                        onChanged: (_botControlBusy || _botStatus == null)
+                            ? null
+                            : _setMaintenanceMode,
                       ),
                     ],
                   ),
