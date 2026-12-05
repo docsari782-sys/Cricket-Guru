@@ -659,9 +659,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 _streamField(body, 'Message (max 500)', maxLines: 4),
                 const SizedBox(height: 10),
                 const Text(
-                  'Delivery uses Firebase Cloud Messaging topic: cricfy_tv_all. '
-                  'Firebase Admin credentials must be configured on the server, '
-                  'and app installations must subscribe to this topic.',
+                  'The message is saved to the in-app Notification Center. '
+                  'Firebase push is sent only when server credentials and app topic '
+                  'subscription are configured.',
                   style: TextStyle(color: Colors.white54, fontSize: 11),
                 ),
                 if (resultText != null) ...[
@@ -682,17 +682,21 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   setDialogState(() => resultText = 'Enter both title and message.');
                   return;
                 }
-                setDialogState(() { busy = true; resultText = 'Sending through Firebase...'; });
+                setDialogState(() { busy = true; resultText = 'Saving notification...'; });
                 try {
                   final result = await StreamSourceService.sendPushNotification(
                     adminToken: _streamAdminToken,
                     title: title.text,
                     body: body.text,
                   );
+                  final delivery = result['push_delivery']?.toString() ?? 'unknown';
+                  final detail = delivery == 'sent_to_fcm'
+                      ? 'Saved to inbox; Firebase accepted the push. ID: ${result['message_id'] ?? '—'}'
+                      : delivery == 'inbox_only'
+                          ? 'Saved to the in-app inbox. Firebase push is not configured.'
+                          : 'Saved to inbox, but Firebase push failed: ${result['delivery_error'] ?? 'unknown error'}';
                   setDialogState(() => resultText =
-                      result['ok'] == true
-                          ? 'Firebase accepted the message. ID: ${result['message_id'] ?? '—'}'
-                          : 'Firebase did not confirm delivery.');
+                      result['ok'] == true ? detail : 'Notification was not saved.');
                 } catch (error) {
                   setDialogState(() => resultText = 'Send failed: $error');
                 } finally {
