@@ -33,7 +33,7 @@ GITHUB_API = "https://api.github.com"
 
 
 def _db() -> sqlite3.Connection:
-    path = Path(os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru_bot.sqlite3"))
+    path = Path(os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3"))
     db = connect_sqlite(path, timeout=10, isolation_level=None)
     db.execute("""
         CREATE TABLE IF NOT EXISTS ai_developer_sessions (
