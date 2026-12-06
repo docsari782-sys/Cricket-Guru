@@ -1,6 +1,6 @@
 # Cricket Guru app separation
 
-Cricket Guru is a new, independent product identity built by preserving the existing CRICFY Viewer and Admin app behavior and UI. The source code is reused as the baseline; the Android identities, Firebase project configuration, backend origin, database, and signing identities are separate.
+Cricket Guru is a new, independent product identity built by preserving the existing CRICKET_GURU Viewer and Admin app behavior and UI. The source code is reused as the baseline; the Android identities, Firebase project configuration, backend origin, database, and signing identities are separate.
 
 ## Viewer application
 
@@ -22,15 +22,15 @@ Cricket Guru is a new, independent product identity built by preserving the exis
 
 ## Independent services
 
-Both apps connect to the Cricket Guru backend, not the legacy CRICFY production backend. Configure `CRICKET_GURU_API_BASE_URL` in Codemagic for both workflows and use a dedicated Cricket Guru deployment with its own database and server secrets. Do not point this variable at the old CRICFY API.
+Both apps connect to the Cricket Guru backend, not the previous app production backend. Configure `CRICKET_GURU_API_BASE_URL` in Codemagic for both workflows and use a dedicated Cricket Guru deployment with its own database and server secrets. Do not point this variable at the old CRICKET_GURU API.
 
-Create a separate Firebase project for Cricket Guru and register both Android package IDs in that project. Supply the matching Android `google-services.json` for each app separately. Do not reuse the old CRICFY Firebase configuration.
+Create a separate Firebase project for Cricket Guru and register both Android package IDs in that project. Supply the matching Android `google-services.json` for each app separately. Do not reuse the old CRICKET_GURU Firebase configuration.
 
 ## Signing and installation safety
 
 Generate two new Android release keystores, one for Viewer and one for Admin. Upload them to Codemagic under the exact references above and keep encrypted offline backups of each keystore, alias, and passwords. Never commit signing material to Git or paste passwords into chat.
 
-These new package IDs and signing certificates identify new Android apps. They install separately from legacy CRICFY and do not replace or update it. Do not uninstall the old app to install Cricket Guru.
+These new package IDs and signing certificates identify new Android apps. They install separately from previous app and do not replace or update it. Do not uninstall the old app to install Cricket Guru.
 
 ## Content and behavior preservation
 
@@ -46,6 +46,6 @@ Do not publish or distribute a production build until:
 - The dedicated Cricket Guru backend is deployed over HTTPS with a separate database and secrets.
 - A separate Firebase project has both package IDs registered and both app configs validated.
 - Both new release keystores are configured and their SHA-256 fingerprints recorded privately.
-- Viewer and Admin release builds pass CI and install alongside the old CRICFY apps.
+- Viewer and Admin release builds pass CI and install alongside the previous apps.
 - Remote content updates work without reinstalling the APK.
 - Cold-start, playback, notifications (if enabled), and Admin authentication are tested on real devices.
