@@ -14,14 +14,14 @@ services:
       - --requirepass
       - ${REDIS_PASSWORD:?Set a URL-safe REDIS_PASSWORD in the private .env file}
     volumes:
-      - cricfy_redis_data:/data
+      - cricket_guru_redis_data:/data
     healthcheck:
       test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
-      - cricfy_internal
+      - cricket_guru_internal
 
   api:
     build:
@@ -40,7 +40,7 @@ services:
     environment:
       CRICFY_ADMIN_TOKEN: ${CRICFY_ADMIN_TOKEN:?Set CRICFY_ADMIN_TOKEN in the private .env file}
       CRICFY_CONFIG_ENCRYPTION_KEY: ${CRICFY_CONFIG_ENCRYPTION_KEY:?Set CRICFY_CONFIG_ENCRYPTION_KEY in the private .env file}
-      CRICFY_DB_PATH: /data/cricfy_bot.sqlite3
+      CRICFY_DB_PATH: /data/cricket_guru.sqlite3
       CRICFY_PUBLIC_BASE_URL: ${CRICFY_PUBLIC_BASE_URL:-}
       CRICFY_BACKUP_DIR: /backups
       CRICFY_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
@@ -75,8 +75,8 @@ services:
       redis:
         condition: service_healthy
     volumes:
-      - cricfy_database:/data
-      - cricfy_backups:/backups
+      - cricket_guru_database:/data
+      - cricket_guru_backups:/backups
     ports:
       - "127.0.0.1:${CRICFY_API_PORT:-8080}:8080"
     healthcheck:
@@ -86,13 +86,13 @@ services:
       start_period: 20s
       retries: 3
     networks:
-      - cricfy_internal
+      - cricket_guru_internal
 
 volumes:
-  cricfy_database:
-  cricfy_backups:
-  cricfy_redis_data:
+  cricket_guru_database:
+  cricket_guru_backups:
+  cricket_guru_redis_data:
 
 networks:
-  cricfy_internal:
+  cricket_guru_internal:
     driver: bridge
