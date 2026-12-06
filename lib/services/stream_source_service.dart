@@ -7,7 +7,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 /// Read-only viewer access and authenticated admin access to per-match sources.
 class StreamSourceService {
   static const String _baseUrl = String.fromEnvironment(
-    'CRICFY_API_BASE_URL',
+    'CRICKET_GURU_API_BASE_URL',
     defaultValue: '',
   );
 
