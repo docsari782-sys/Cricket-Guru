@@ -1,6 +1,6 @@
-# CRICFY TV
+# Cricket Guru
 
-Live Sports Streaming Application
+Live Sports Streaming Application — Cricket Guru
 
 Built with Flutter.
 
