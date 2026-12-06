@@ -96,54 +96,42 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _syncMatchUpdates() async {
-    if (!mounted || _isSyncingMatchUpdates || matches.isEmpty ||
-        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+    if (!mounted || _isSyncingMatchUpdates || _isLoadingMatches ||
+        matches.isEmpty ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
     _isSyncingMatchUpdates = true;
-    // A small overlap avoids missing updates at a poll boundary; IDs and timestamps
-    // make applying the same update more than once harmless.
-    final cursor = _matchUpdatesCursor;
-    final pollStartedAt = DateTime.now().toUtc();
+    // Refresh every page already loaded, rather than applying update-only
+    // records. The updates endpoint cannot represent deletions, so a removed
+    // finished match would otherwise remain in this in-memory catalogue.
+    final targetCount = matches.length;
     try {
-      final updates = <Map<String, dynamic>>[];
+      final refreshed = <MatchModel>[];
       var offset = 0;
       var hasMore = true;
-      while (hasMore && offset <= 5000) {
-        final page = await StreamSourceService.fetchMatchUpdates(
-          since: cursor, limit: 200, offset: offset,
+      while (hasMore && refreshed.length < targetCount && offset <= 5000) {
+        final page = await StreamSourceService.fetchMatchPage(
+          limit: _matchPageSize,
+          offset: offset,
         );
-        updates.addAll(page['matches'] as List<Map<String, dynamic>>);
-        hasMore = page['has_more'] == true;
-        offset += (page['matches'] as List).length;
-        if ((page['matches'] as List).isEmpty) break;
+        final records = page['matches'] as List<Map<String, dynamic>>;
+        refreshed.addAll(records.map(_matchFromServer));
+        offset += records.length;
+        hasMore = page['has_more'] == true && records.isNotEmpty;
+        if (records.isEmpty) break;
       }
-      if (!hasMore) _matchUpdatesCursor = pollStartedAt;
-      if (!mounted || updates.isEmpty) return;
-      final existing = {for (final match in matches) match.id: match};
-      final replacements = <String, MatchModel>{};
-      for (final record in updates) {
-        final updated = _matchFromServer(record);
-        final current = existing[updated.id];
-        if (current == null || current.time != updated.time ||
-            current.isLive != updated.isLive || current.isFinished != updated.isFinished ||
-            current.title != updated.title || current.sport != updated.sport ||
-            current.scheduledAt != updated.scheduledAt || current.finishedAt != updated.finishedAt) {
-          replacements[updated.id] = updated;
-        }
-      }
-      if (replacements.isNotEmpty && mounted) {
-        setState(() {
-          for (final entry in replacements.entries) {
-            final index = matches.indexWhere((item) => item.id == entry.key);
-            if (index >= 0) {
-              matches[index] = entry.value;
-            } else {
-              matches.insert(0, entry.value);
-            }
-          }
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        matches
+          ..clear()
+          ..addAll(refreshed);
+        _matchOffset = refreshed.length;
+        _hasMoreMatches = hasMore;
+        _loadMoreError = null;
+      });
     } catch (_) {
-      // Live updates are best-effort; keep the last successful catalogue visible.
+      // Keep the last successful catalogue if a refresh temporarily fails.
     } finally {
       _isSyncingMatchUpdates = false;
     }
