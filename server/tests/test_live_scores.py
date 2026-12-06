@@ -20,8 +20,8 @@ from app.provider_config import load_provider_config
 class LiveScoreIngestionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.db_path = os.path.join(self.temp.name, "cricfy.sqlite3")
-        self.env = patch.dict(os.environ, {"CRICFY_DB_PATH": self.db_path}, clear=True)
+        self.db_path = os.path.join(self.temp.name, "cricket_guru.sqlite3")
+        self.env = patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": self.db_path}, clear=True)
         self.env.start()
         self.firebase_verifier = patch.object(
             security, "verify_firebase_id_token", return_value={"uid": "test-owner"}
@@ -199,8 +199,8 @@ class LiveScoreIngestionTests(unittest.TestCase):
         key = Fernet.generate_key().decode("ascii")
         client = TestClient(main.app)
         with patch.dict(os.environ, {
-            "CRICFY_OWNER_TOKEN": "owner-secret",
-            "CRICFY_CONFIG_ENCRYPTION_KEY": key,
+            "CRICKET_GURU_OWNER_TOKEN": "owner-secret",
+            "CRICKET_GURU_CONFIG_ENCRYPTION_KEY": key,
         }):
             denied = client.get("/v1/admin/live-score-provider")
             self.assertEqual(denied.status_code, 401)
@@ -227,7 +227,7 @@ class LiveScoreIngestionTests(unittest.TestCase):
 
     def test_provider_configuration_rejects_non_https_and_missing_encryption_key(self):
         client = TestClient(main.app)
-        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "owner-secret"}, clear=True):
+        with patch.dict(os.environ, {"CRICKET_GURU_OWNER_TOKEN": "owner-secret"}, clear=True):
             invalid = client.put(
                 "/v1/admin/live-score-provider",
                 headers={"Authorization": "Bearer owner-secret"},
@@ -276,8 +276,8 @@ class LiveScoreIngestionTests(unittest.TestCase):
         )
         client = TestClient(main.app)
         with patch.dict(os.environ, {
-            "CRICFY_OWNER_TOKEN": "owner-secret",
-            "CRICFY_CONFIG_ENCRYPTION_KEY": key,
+            "CRICKET_GURU_OWNER_TOKEN": "owner-secret",
+            "CRICKET_GURU_CONFIG_ENCRYPTION_KEY": key,
         }):
             response = client.get(
                 "/v1/admin/live-score-provider",
@@ -309,7 +309,7 @@ class LiveScoreIngestionTests(unittest.TestCase):
                 return FakeResponse()
 
         client = TestClient(main.app)
-        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "owner-secret"}):
+        with patch.dict(os.environ, {"CRICKET_GURU_OWNER_TOKEN": "owner-secret"}):
             with patch("app.main.httpx.AsyncClient", return_value=FakeClient()):
                 response = client.post(
                     "/v1/admin/live-score-provider/test",
@@ -327,7 +327,7 @@ class LiveScoreIngestionTests(unittest.TestCase):
 
     def test_provider_connection_test_requires_owner_and_live_match(self):
         client = TestClient(main.app)
-        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "owner-secret"}):
+        with patch.dict(os.environ, {"CRICKET_GURU_OWNER_TOKEN": "owner-secret"}):
             denied = client.post(
                 "/v1/admin/live-score-provider/test",
                 json={"endpoint_url": "https://scores.example/api/live"},
@@ -344,7 +344,7 @@ class LiveScoreIngestionTests(unittest.TestCase):
 
     def test_provider_connection_test_rejects_non_https_endpoint(self):
         client = TestClient(main.app)
-        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "owner-secret"}):
+        with patch.dict(os.environ, {"CRICKET_GURU_OWNER_TOKEN": "owner-secret"}):
             response = client.post(
                 "/v1/admin/live-score-provider/test",
                 headers={"Authorization": "Bearer owner-secret"},
