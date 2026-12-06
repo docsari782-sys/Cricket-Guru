@@ -31,8 +31,8 @@ from .source_intelligence import (
     simulate_failover_decision,
 )
 
-DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
-ADMIN_TOKEN = os.getenv("CRICFY_ADMIN_TOKEN", "")
+DB_PATH = os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3")
+ADMIN_TOKEN = os.getenv("CRICKET_GURU_ADMIN_TOKEN", "")
 from .security import require_owner_access
 
 router = APIRouter()
@@ -608,7 +608,7 @@ def queue_daily_telegram_recovery_report(report_date: str | None = None) -> dict
     """Queue one report for the trailing 12-hour window; never query older history."""
     current = datetime.now(timezone.utc)
     try:
-        report_hour = int(os.getenv("CRICFY_TELEGRAM_DAILY_REPORT_UTC_HOUR", "9"))
+        report_hour = int(os.getenv("CRICKET_GURU_TELEGRAM_DAILY_REPORT_UTC_HOUR", "9"))
     except ValueError:
         report_hour = 9
     report_hour = min(max(report_hour, 0), 23)
@@ -2215,12 +2215,12 @@ async def _check_live_sources_unlocked():
         await asyncio.gather(*(check(group) for group in grouped.values()), return_exceptions=True)
 
 
-# Local serialization is always retained. When CRICFY_REDIS_URL is configured,
+# Local serialization is always retained. When CRICKET_GURU_REDIS_URL is configured,
 # a renewable Redis lease additionally coordinates every server process sharing
 # that Redis deployment. Redis failures fail closed rather than silently falling
 # back to a process-local lock while multi-instance mode was explicitly enabled.
 _source_health_check_lock = asyncio.Lock()
-_SOURCE_HEALTH_REDIS_LOCK_KEY = "cricfy:locks:stream-health-probe"
+_SOURCE_HEALTH_REDIS_LOCK_KEY = "cricket_guru:locks:stream-health-probe"
 _SOURCE_HEALTH_REDIS_LEASE_SECONDS = 90
 _SOURCE_HEALTH_REDIS_RENEW_SECONDS = 25
 
@@ -2290,7 +2290,7 @@ async def _run_with_redis_source_health_lock(operation, redis_url: str):
 
 async def run_exclusive_source_health_check(operation):
     async with _source_health_check_lock:
-        redis_url = os.getenv("CRICFY_REDIS_URL", "").strip()
+        redis_url = os.getenv("CRICKET_GURU_REDIS_URL", "").strip()
         if redis_url:
             return await _run_with_redis_source_health_lock(operation, redis_url)
         return await operation()
