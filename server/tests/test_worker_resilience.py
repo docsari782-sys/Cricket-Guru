@@ -37,7 +37,7 @@ class WorkerPhaseResilienceTests(unittest.IsolatedAsyncioTestCase):
             dbpath = os.path.join(directory, "worker-alerts.sqlite3")
             with patch.object(main, "DB_PATH", Path(dbpath)), patch.object(
                 streams, "DB_PATH", dbpath
-            ), patch.dict(os.environ, {"CRICFY_DB_PATH": dbpath}, clear=True), patch.object(
+            ), patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": dbpath}, clear=True), patch.object(
                 main, "record_event"
             ):
                 main.initialize_database()
@@ -62,7 +62,7 @@ class WorkerPhaseResilienceTests(unittest.IsolatedAsyncioTestCase):
             dbpath = os.path.join(directory, "worker-failure-alerts.sqlite3")
             with patch.object(main, "DB_PATH", Path(dbpath)), patch.object(
                 streams, "DB_PATH", dbpath
-            ), patch.dict(os.environ, {"CRICFY_DB_PATH": dbpath}, clear=True), patch.object(
+            ), patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": dbpath}, clear=True), patch.object(
                 main, "record_event"
             ):
                 main.initialize_database()
@@ -109,7 +109,7 @@ class WorkerPhaseResilienceTests(unittest.IsolatedAsyncioTestCase):
             dbpath = os.path.join(directory, "worker-recovery-alerts.sqlite3")
             with patch.object(main, "DB_PATH", Path(dbpath)), patch.object(
                 streams, "DB_PATH", dbpath
-            ), patch.dict(os.environ, {"CRICFY_DB_PATH": dbpath}, clear=True), patch.object(
+            ), patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": dbpath}, clear=True), patch.object(
                 main, "record_event"
             ):
                 main.initialize_database()
