@@ -3,7 +3,7 @@ import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter/foundation.dart';
 
 /// Firebase Remote Config is a fallback only. The Owner-managed server
-/// configuration remains authoritative whenever the CRICFY API is reachable.
+/// configuration remains authoritative whenever the CRICKET_GURU API is reachable.
 class RemoteAppConfigService {
   RemoteAppConfigService._();
 
@@ -34,10 +34,10 @@ class RemoteAppConfigService {
       await remoteConfig.fetchAndActivate();
       _remoteConfig = remoteConfig;
       _initialized = true;
-      debugPrint('CRICFY Firebase Remote Config initialized.');
+      debugPrint('CRICKET_GURU Firebase Remote Config initialized.');
     } catch (error) {
       // Missing Firebase project config must never prevent app startup.
-      debugPrint('CRICFY Remote Config unavailable; server config remains primary: $error');
+      debugPrint('CRICKET_GURU Remote Config unavailable; server config remains primary: $error');
     }
   }
 
@@ -48,7 +48,7 @@ class RemoteAppConfigService {
     final homeMessage = remoteConfig.getString('home_message');
     final maintenanceMessage = remoteConfig.getString('maintenance_message');
     return {
-      'app_name': appName.isEmpty || appName == 'CRICFY TV' ? 'Cricket Guru' : appName,
+      'app_name': appName.isEmpty || appName == 'CRICKET_GURU TV' ? 'Cricket Guru' : appName,
       'home_message': homeMessage,
       'maintenance_enabled': remoteConfig.getBool('maintenance_enabled'),
       'maintenance_message': maintenanceMessage,
