@@ -46,8 +46,8 @@ class WebSearchDiscoveryTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.db_path = str(Path(self.temp.name) / "web-search.sqlite3")
         self.env = patch.dict(os.environ, {
-            "CRICFY_DB_PATH": self.db_path,
-            "CRICFY_BRAVE_SEARCH_API_KEY": "test-search-key",
+            "CRICKET_GURU_DB_PATH": self.db_path,
+            "CRICKET_GURU_BRAVE_SEARCH_API_KEY": "test-search-key",
         }, clear=True)
         self.env.start()
         self.db_patch = patch.object(main, "DB_PATH", Path(self.db_path))
@@ -107,7 +107,7 @@ class WebSearchDiscoveryTests(unittest.TestCase):
         self.assertEqual(fake_client.calls, [])
 
     def test_search_is_disabled_without_server_secret(self):
-        with patch.dict(os.environ, {"CRICFY_BRAVE_SEARCH_API_KEY": ""}, clear=False):
+        with patch.dict(os.environ, {"CRICKET_GURU_BRAVE_SEARCH_API_KEY": ""}, clear=False):
             result = asyncio.run(web_search_discovery.discover_web_candidates())
         self.assertTrue(result["skipped"])
         self.assertEqual(result["reason"], "api_key_missing")
