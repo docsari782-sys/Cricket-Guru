@@ -14,7 +14,7 @@ class AiZeroCostControlScreen extends StatefulWidget {
 
 class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
   static const String _baseUrl = String.fromEnvironment(
-    'CRICFY_API_BASE_URL',
+    'CRICKET_GURU_API_BASE_URL',
     defaultValue: '',
   );
   Map<String, dynamic>? _aiStatus;
@@ -27,7 +27,7 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
 
   Uri _uri(String path) {
     if (_baseUrl.isEmpty) {
-      throw Exception('CRICFY_API_BASE_URL is not configured in this app build.');
+      throw Exception('CRICKET_GURU_API_BASE_URL is not configured in this app build.');
     }
     final base = Uri.tryParse(_baseUrl);
     if (base == null || !base.hasAuthority ||
@@ -166,7 +166,7 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFF0a0d14),
       appBar: AppBar(
-        title: const Text('CRICFY AI • Zero-Cost Control'),
+        title: const Text('CRICKET_GURU AI • Zero-Cost Control'),
         backgroundColor: const Color(0xFF1c222d),
         actions: [IconButton(onPressed: _busy ? null : _refresh, icon: const Icon(Icons.refresh))],
       ),
@@ -200,7 +200,7 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
               ],
               const SizedBox(height: 8),
               const Text(
-                'একটি Owner grant-এই সংযুক্ত CRICFY TV project-এর সব বাস্তবায়িত developer tools চালু হবে—প্রতিটি permission আলাদা করে বাছাই করতে হবে না। Session সর্বোচ্চ ৬০ মিনিট; Owner যেকোনো সময় revoke করতে পারবেন। Runtime/connector ও deployed HTTPS backend এখনো যুক্ত না থাকায় এখানে নতুন grant চালু করা হয়নি।',
+                'একটি Owner grant-এই সংযুক্ত Cricket Guru project-এর সব বাস্তবায়িত developer tools চালু হবে—প্রতিটি permission আলাদা করে বাছাই করতে হবে না। Session সর্বোচ্চ ৬০ মিনিট; Owner যেকোনো সময় revoke করতে পারবেন। Runtime/connector ও deployed HTTPS backend এখনো যুক্ত না থাকায় এখানে নতুন grant চালু করা হয়নি।',
                 style: TextStyle(color: Colors.white70, fontSize: 12),
               ),
               if (accessEnabled) ...[
@@ -370,7 +370,7 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
           method: 'POST',
           body: {
             'decision': decision,
-            'reason': 'Owner $decision from CRICFY TV Admin Panel',
+            'reason': 'Owner $decision from Cricket Guru Admin Panel',
           });
       await _refreshAfterAction();
       if (mounted) _message('Repository finding status updated: $decision');
