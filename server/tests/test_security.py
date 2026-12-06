@@ -19,19 +19,39 @@ class OwnerSecurityTests(unittest.TestCase):
             "CRICFY_DB_PATH": self.db_path,
             "CRICFY_OWNER_TOKEN": "owner-secret",
             "CRICFY_ADMIN_TOKEN": "legacy-secret",
+            "CRICFY_OWNER_FIREBASE_UID": "owner-uid",
         }, clear=False)
         self.env.start()
+        self.firebase_context = security.firebase_id_token_context.set("unit-test-firebase-id-token")
+        self.firebase_verifier = patch.object(
+            security, "verify_firebase_id_token", return_value={"uid": "owner-uid"}
+        )
+        self.firebase_verifier.start()
         security.set_emergency_lock(False)
 
     def tearDown(self):
+        self.firebase_verifier.stop()
+        security.firebase_id_token_context.reset(self.firebase_context)
         self.env.stop()
         self.temp.cleanup()
 
     def test_only_owner_credential_is_accepted(self):
         security.verify_owner("Bearer owner-secret")
+        security.verify_firebase_id_token.assert_called_with("unit-test-firebase-id-token")
         with self.assertRaises(HTTPException) as caught:
             security.verify_owner("Bearer legacy-secret")
         self.assertEqual(caught.exception.status_code, 401)
+
+    def test_missing_firebase_id_token_is_rejected(self):
+        with self.assertRaises(HTTPException) as caught:
+            security.verify_firebase_id_token(None)
+        self.assertEqual(caught.exception.status_code, 401)
+
+    def test_missing_owner_firebase_uid_fails_closed(self):
+        with patch.dict(os.environ, {"CRICFY_OWNER_FIREBASE_UID": ""}):
+            with self.assertRaises(HTTPException) as caught:
+                security.verify_firebase_id_token("unit-test-firebase-id-token")
+        self.assertEqual(caught.exception.status_code, 503)
 
     def test_emergency_lock_blocks_privileged_operations(self):
         security.require_owner_access("Bearer owner-secret")
