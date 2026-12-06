@@ -37,7 +37,7 @@ from .provider_config import encrypt_provider_token, load_provider_config
 from .ai_gateway import router as ai_router
 from .ai_developer_access import router as ai_developer_access_router
 from .approvals import router as approvals_router
-from .security import (verify_owner, require_owner_access, emergency_lock_status, set_emergency_lock, owner_rate_limit_status, record_owner_auth_failure, clear_owner_auth_failures)
+from .security import (firebase_id_token_context, verify_owner, require_owner_access, emergency_lock_status, set_emergency_lock, owner_rate_limit_status, record_owner_auth_failure, clear_owner_auth_failures)
 from .streams import (
     router as streams_router,
     check_live_sources,
@@ -3021,6 +3021,7 @@ def _record_api_metric(route: str, status_code: int, duration_ms: float) -> None
 
 @app.middleware("http")
 async def security_headers_and_owner_rate_limit(request: Request, call_next):
+    firebase_context = firebase_id_token_context.set(request.headers.get("x-firebase-id-token"))
     started = time.perf_counter()
     path = request.url.path
     route = _api_metric_route(path)
@@ -3091,6 +3092,7 @@ async def security_headers_and_owner_rate_limit(request: Request, call_next):
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     if path.startswith("/v1/admin/") or path.startswith("/v1/security/"):
         response.headers["Cache-Control"] = "no-store"
+    firebase_id_token_context.reset(firebase_context)
     return response
 
 
