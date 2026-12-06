@@ -7,13 +7,13 @@ from .database import connect_sqlite
 
 
 def _fernet() -> Fernet:
-    key = os.getenv("CRICFY_CONFIG_ENCRYPTION_KEY", "").strip()
+    key = os.getenv("CRICKET_GURU_CONFIG_ENCRYPTION_KEY", "").strip()
     if not key:
-        raise RuntimeError("CRICFY_CONFIG_ENCRYPTION_KEY is not configured")
+        raise RuntimeError("CRICKET_GURU_CONFIG_ENCRYPTION_KEY is not configured")
     try:
         return Fernet(key.encode("ascii"))
     except (ValueError, UnicodeEncodeError) as exc:
-        raise RuntimeError("CRICFY_CONFIG_ENCRYPTION_KEY must be a valid Fernet key") from exc
+        raise RuntimeError("CRICKET_GURU_CONFIG_ENCRYPTION_KEY must be a valid Fernet key") from exc
 
 
 def encrypt_provider_token(token: str) -> str:
