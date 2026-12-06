@@ -54,7 +54,7 @@ def apply_status_transition(match_id: str, expected_status: str, transition: dic
         return False
     if expected_status == "live" and transition["status"] != "finished":
         return False
-    path = db_path or os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
+    path = db_path or os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3")
     now = datetime.now(timezone.utc).isoformat()
     with connect_sqlite(path, timeout=20) as db:
         if transition["status"] == "finished":
@@ -92,14 +92,14 @@ def _match_title(path: str, match_id: str) -> str:
 
 async def _sync_match_statuses() -> dict:
     """Poll exact upcoming/live matches when Owner enables it in Admin Panel."""
-    path = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
+    path = os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3")
     with connect_sqlite(path, timeout=20) as db:
         row = db.execute(
             "SELECT value FROM settings WHERE key='match_status_automation_enabled'"
         ).fetchone()
     if not row or row["value"] != "1":
         return {"enabled": False, "checked": 0, "changed": 0, "rejected": 0}
-    path = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
+    path = os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3")
     try:
         config = load_provider_config(path)
     except RuntimeError:
@@ -157,7 +157,7 @@ async def sync_match_statuses() -> dict:
     import json
 
     result = await _sync_match_statuses()
-    path = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
+    path = os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3")
     record = {
         **result,
         "last_attempt_at": datetime.now(timezone.utc).isoformat(),
