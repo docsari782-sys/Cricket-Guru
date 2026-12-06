@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
 from app import main, security
 
@@ -41,6 +42,27 @@ class OwnerSecurityTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as caught:
             security.verify_owner("Bearer legacy-secret")
         self.assertEqual(caught.exception.status_code, 401)
+
+    def test_http_owner_endpoint_rejects_missing_firebase_header(self):
+        self.firebase_verifier.stop()
+        with TestClient(main.app) as client:
+            response = client.get(
+                "/v1/security/status",
+                headers={"Authorization": "Bearer owner-secret"},
+            )
+        self.assertEqual(response.status_code, 401)
+
+    def test_http_owner_endpoint_accepts_verified_firebase_and_owner_tokens(self):
+        with patch.object(security, "verify_firebase_id_token", return_value={"uid": "owner-uid"}):
+            with TestClient(main.app) as client:
+                response = client.get(
+                    "/v1/security/status",
+                    headers={
+                        "Authorization": "Bearer owner-secret",
+                        "X-Firebase-ID-Token": "valid-test-token",
+                    },
+                )
+        self.assertEqual(response.status_code, 200)
 
     def test_missing_firebase_id_token_is_rejected(self):
         self.firebase_verifier.stop()
