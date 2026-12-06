@@ -46,7 +46,7 @@ from .streams import (
     dispatch_pending_telegram_daily_reports,
     dispatch_pending_telegram_notifications,
 )
-from .channels import router as channels_router, check_channel_sources
+from .channels import router as channels_router, check_channel_sources, ensure_schema as ensure_channel_schema
 from .xtream import router as xtream_router
 from .discovery import router as discovery_router
 from .provider_feeds import router as provider_feeds_router
@@ -810,6 +810,10 @@ def initialize_database() -> None:
             ON pre_match_readiness_alerts(scheduled_at,next_attempt_at)
             WHERE alert_queued=1 AND sent_at IS NULL
         """)
+
+    # Retention cleanup queries channel_source_events, so initialize the channel
+    # tables against the same database before the worker supervisor starts.
+    ensure_channel_schema(DB_PATH)
 
 
 def purge_expired_viewer_telemetry(now: datetime | None = None, retention_days: int = 90) -> dict:
