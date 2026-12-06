@@ -13,15 +13,15 @@ Built with Flutter.
 - The Worker resumes shared outbox delivery on its normal cycle, including when sports automation is stopped or maintenance mode is enabled. A best-effort background delivery task also retries the specific alert while the process remains running.
 - Owner-only `GET /v1/telegram/notification-outbox?limit=50` exposes recent Worker Failure, Slow Phase, and Recovery alert status, attempts, next retry, sent time, and sanitized delivery error. It does not return raw payloads or credentials.
 - The main Flutter Admin Panel includes **Worker Alert Delivery History** beside Worker Activity. The view uses the existing 12-hour outbox retention policy; it does not create a separate history store.
-- This is repository-level functionality. For Docker Compose deployment, set `CRICFY_TELEGRAM_ENABLED=1`, `CRICFY_TELEGRAM_BOT_TOKEN`, `CRICFY_TELEGRAM_CHAT_ID`, and `CRICFY_TELEGRAM_OWNER_USER_ID` in the private host-side `.env` file. Compose passes these variables into the API container; `.env.production.example` keeps Telegram disabled and secrets blank by default.
+- This is repository-level functionality. For Docker Compose deployment, set `CRICKET_GURU_TELEGRAM_ENABLED=1`, `CRICKET_GURU_TELEGRAM_BOT_TOKEN`, `CRICKET_GURU_TELEGRAM_CHAT_ID`, and `CRICKET_GURU_TELEGRAM_OWNER_USER_ID` in the private host-side `.env` file. Compose passes these variables into the API container; `.env.production.example` keeps Telegram disabled and secrets blank by default.
 - Never commit the private `.env` file or put Bot Token/Owner identifiers in Flutter or public configuration. Actual delivery still requires a deployed server, valid credentials, and successful Telegram connectivity.
 
 ## Viewer notification preferences
 
 - The Flutter Notification Center exposes a Notification Settings screen.
 - Preferences are stored locally on each device with SharedPreferences; each category is independently enabled by default.
-- Firebase Messaging subscribes the device to category topics and unsubscribes disabled categories. The legacy `cricfy_tv_all` topic is unsubscribed during initialization.
-- Topic routing: `cricfy_tv_general` (owner broadcast), `cricfy_tv_score_updates`, `cricfy_tv_match_status`, `cricfy_tv_schedule_changes`, and `cricfy_tv_kickoff_reminders`.
+- Firebase Messaging subscribes the device to category topics and unsubscribes disabled categories. The legacy `cricket_guru_tv_all` topic is unsubscribed during initialization.
+- Topic routing: `cricket_guru_tv_general` (owner broadcast), `cricket_guru_tv_score_updates`, `cricket_guru_tv_match_status`, `cricket_guru_tv_schedule_changes`, and `cricket_guru_tv_kickoff_reminders`.
 - Preferences affect push delivery only. The shared in-app broadcast inbox remains global and may show alerts regardless of push preferences.
 - Firebase/Android configuration and notification permission are required for push topic delivery. If Firebase is unavailable, the preference remains saved locally and topic synchronization is retried at the next app initialization.
 - These are device-level preferences, not a cross-device account profile.
@@ -82,9 +82,9 @@ Built with Flutter.
 
 ## Stream health coordination and multi-instance deployment
 
-Stream health checks share one coordination entry point. A process-local async lock serializes scheduled, Telegram and Admin checks inside one process. If `CRICFY_REDIS_URL` is configured, the same entry point also acquires the shared Redis lease lock (`cricfy:locks:stream-health-probe`, 90-second lease, renewal every 25 seconds) so independent server instances coordinate their health probes. Redis connection, acquisition or renewal failures fail closed rather than silently falling back to a local-only lock. Without Redis, only single-process serialization is available; do not horizontally scale the health-check worker.
+Stream health checks share one coordination entry point. A process-local async lock serializes scheduled, Telegram and Admin checks inside one process. If `CRICKET_GURU_REDIS_URL` is configured, the same entry point also acquires the shared Redis lease lock (`cricket_guru:locks:stream-health-probe`, 90-second lease, renewal every 25 seconds) so independent server instances coordinate their health probes. Redis connection, acquisition or renewal failures fail closed rather than silently falling back to a local-only lock. Without Redis, only single-process serialization is available; do not horizontally scale the health-check worker.
 
-The Owner-only `GET /v1/admin/production-readiness` preflight now checks Redis with a bounded PING when `CRICFY_REDIS_URL` is configured. If Redis is absent, it reports single-process mode as informational; if configured but unreachable, it reports a readiness issue. This is an application-level connectivity check, not proof of failover resilience or cross-host correctness. Use the optional `CRICFY_TEST_REDIS_URL` test setting with a dedicated non-production Redis database to run the real two-client contention integration test. SQLite WAL databases should remain on storage that supports SQLite locking; do not treat a network-mounted SQLite file as a general multi-host database.
+The Owner-only `GET /v1/admin/production-readiness` preflight now checks Redis with a bounded PING when `CRICKET_GURU_REDIS_URL` is configured. If Redis is absent, it reports single-process mode as informational; if configured but unreachable, it reports a readiness issue. This is an application-level connectivity check, not proof of failover resilience or cross-host correctness. Use the optional `CRICKET_GURU_TEST_REDIS_URL` test setting with a dedicated non-production Redis database to run the real two-client contention integration test. SQLite WAL databases should remain on storage that supports SQLite locking; do not treat a network-mounted SQLite file as a general multi-host database.
 
 ## Production Safety Operations
 
@@ -94,7 +94,7 @@ The production safety runbook documents Owner security, legal stream-source appr
 ## Broad web-search match discovery
 
 - The server can optionally search the worldwide web through the Brave Search API for exact upcoming/live match titles.
-- Configure `CRICFY_BRAVE_SEARCH_API_KEY` only in the private server environment/secret manager. The key is never sent to Flutter or stored in the repository.
+- Configure `CRICKET_GURU_BRAVE_SEARCH_API_KEY` only in the private server environment/secret manager. The key is never sent to Flutter or stored in the repository.
 - Searches run at most once every 15 minutes, recheck each match no more than hourly, cover up to eight matches per scan, and stop at 120 API queries per UTC day.
 - Results are stored only in the existing Owner Pending Discovery queue. They are not automatically registered, approved, enabled, or shown to viewers.
 - The Main Admin Panel includes **Internet-wide Search Status**. If the key is missing, this feature remains disabled; configured M3U/JSON feed discovery continues independently.
