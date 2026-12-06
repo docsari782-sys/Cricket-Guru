@@ -112,7 +112,7 @@ class PushNotificationService {
   }
 
   static void _showForegroundMessage(RemoteMessage message) {
-    final title = message.notification?.title ?? 'CRICFY TV';
+    final title = message.notification?.title ?? 'Cricket Guru';
     final body = message.notification?.body ?? 'You have a new notification.';
     cricfyMessengerKey.currentState?.showSnackBar(
       SnackBar(
