@@ -12,8 +12,8 @@ from app import main
 class PreMatchReadinessTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.db_path = os.path.join(self.temp.name, "cricfy.sqlite3")
-        self.env = patch.dict(os.environ, {"CRICFY_DB_PATH": self.db_path}, clear=True)
+        self.db_path = os.path.join(self.temp.name, "cricket_guru.sqlite3")
+        self.env = patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": self.db_path}, clear=True)
         self.env.start()
         main.DB_PATH = Path(self.db_path)
         main.initialize_database()
