@@ -27,7 +27,7 @@ from .database import connect_sqlite
 from .provider_config import decrypt_provider_token, encrypt_provider_token
 from .security import require_owner_access
 
-DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
+DB_PATH = os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3")
 MAX_PROVIDER_RESPONSE_BYTES = 4 * 1024 * 1024
 PROXY_TOKEN_TTL_SECONDS = 10 * 60
 HLS_STABLE_RESOURCE_TTL_SECONDS = 7 * 24 * 60 * 60
@@ -193,7 +193,7 @@ async def _provider_request(action: str | None = None, category_id: str | None =
         params['category_id'] = category_id
     endpoint = account['server_url'] + '/player_api.php'
     try:
-        async with _pinned_session(aiohttp.ClientTimeout(total=10.0, connect=5.0), {'Accept': 'application/json', 'User-Agent': 'CRICFY-TV-Server/1.0'}) as client:
+        async with _pinned_session(aiohttp.ClientTimeout(total=10.0, connect=5.0), {'Accept': 'application/json', 'User-Agent': 'CRICKET_GURU-TV-Server/1.0'}) as client:
             async with client.get(endpoint, params=params, allow_redirects=False) as response:
                 if 300 <= response.status < 400:
                     raise HTTPException(502, 'Provider redirected the request; redirects are blocked for safety.')
@@ -457,7 +457,7 @@ async def proxy_xtream_stream(token: str, range_header: str | None = Header(defa
         raise HTTPException(416, 'Byte ranges are not supported for encryption keys.')
     upstream_url = server_url + resource_path
     request_headers = _proxy_request_headers(range_header, if_range)
-    client = _pinned_session(aiohttp.ClientTimeout(total=None, connect=5.0, sock_connect=5.0, sock_read=STREAM_IDLE_TIMEOUT_SECONDS), {'User-Agent': 'CRICFY-TV-Stream-Proxy/1.0'})
+    client = _pinned_session(aiohttp.ClientTimeout(total=None, connect=5.0, sock_connect=5.0, sock_read=STREAM_IDLE_TIMEOUT_SECONDS), {'User-Agent': 'CRICKET_GURU-TV-Stream-Proxy/1.0'})
     try:
         upstream = await client.get(upstream_url, headers=request_headers, allow_redirects=False)
         if 300 <= upstream.status < 400:
