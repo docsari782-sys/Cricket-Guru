@@ -46,7 +46,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String _category = 'All Sports';
   String _searchText = '';
   bool _favoritesOnly = false;
-  static const String _favoritesStorageKey = 'cricfy_tv_favorite_match_ids_v1';
+  static const String _favoritesStorageKey = 'cricket_guru_tv_favorite_match_ids_v1';
 
   final List<MatchModel> matches = [];
 
