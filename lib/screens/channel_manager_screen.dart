@@ -21,7 +21,7 @@ class ChannelManagerScreen extends StatefulWidget {
 }
 
 class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
-  static const _favoritesKey = 'cricfy_tv_channel_favorites_v1';
+  static const _favoritesKey = 'cricket_guru_tv_channel_favorites_v1';
   final List<Map<String, String>> _channels = [];
   final Set<String> _favorites = {};
   final Map<String, Map<String, dynamic>> _healthByChannel = {};
