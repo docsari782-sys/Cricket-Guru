@@ -1111,7 +1111,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       _showSnackBar('Connect to the server before editing app configuration.', Colors.orange);
       return;
     }
-    final appName = TextEditingController(text: 'CRICFY TV');
+    final appName = TextEditingController(text: 'Cricket Guru');
     final homeMessage = TextEditingController();
     final maintenanceMessage = TextEditingController();
     bool maintenanceEnabled = false;
