@@ -12,6 +12,10 @@ on:
       - ".github/workflows/build-android-apks.yml"
       - ".github/workflows/build-android-release-tests.yml"
 
+concurrency:
+  group: cricket-guru-release-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
