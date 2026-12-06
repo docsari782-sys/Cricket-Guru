@@ -1,4 +1,4 @@
-"""Server-side Telegram notifications for CRICFY TV.
+"""Server-side Telegram notifications for Cricket Guru.
 
 Secrets are read only from environment variables and are never returned by APIs.
 """
@@ -22,33 +22,33 @@ router = APIRouter()
 
 def telegram_configured() -> bool:
     return bool(
-        os.getenv("CRICFY_TELEGRAM_BOT_TOKEN", "").strip()
-        and os.getenv("CRICFY_TELEGRAM_CHAT_ID", "").strip()
+        os.getenv("CRICKET_GURU_TELEGRAM_BOT_TOKEN", "").strip()
+        and os.getenv("CRICKET_GURU_TELEGRAM_CHAT_ID", "").strip()
     )
 
 
 def telegram_status() -> dict[str, Any]:
     return {
         "configured": telegram_configured(),
-        "enabled": os.getenv("CRICFY_TELEGRAM_ENABLED", "1").strip().lower()
+        "enabled": os.getenv("CRICKET_GURU_TELEGRAM_ENABLED", "1").strip().lower()
             in {"1", "true", "yes", "on"},
-        "token_present": bool(os.getenv("CRICFY_TELEGRAM_BOT_TOKEN", "").strip()),
-        "chat_id_present": bool(os.getenv("CRICFY_TELEGRAM_CHAT_ID", "").strip()),
+        "token_present": bool(os.getenv("CRICKET_GURU_TELEGRAM_BOT_TOKEN", "").strip()),
+        "chat_id_present": bool(os.getenv("CRICKET_GURU_TELEGRAM_CHAT_ID", "").strip()),
         "commands_enabled": telegram_configured()
-            and os.getenv("CRICFY_TELEGRAM_ENABLED", "1").strip().lower() in {"1", "true", "yes", "on"}
+            and os.getenv("CRICKET_GURU_TELEGRAM_ENABLED", "1").strip().lower() in {"1", "true", "yes", "on"}
             and bool(_allowed_user_ids()),
         "allowed_users_count": len(_allowed_user_ids()),
     }
 
 
 def _allowed_user_ids() -> set[str]:
-    # CRICFY TV has one Telegram Owner, not a shared administrator allowlist.
-    owner_id = os.getenv("CRICFY_TELEGRAM_OWNER_USER_ID", "").strip()
+    # Cricket Guru has one Telegram Owner, not a shared administrator allowlist.
+    owner_id = os.getenv("CRICKET_GURU_TELEGRAM_OWNER_USER_ID", "").strip()
     return {owner_id} if owner_id.isdigit() else set()
 
 
 def _telegram_db():
-    path = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
+    path = Path(os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru_bot.sqlite3"))
     db = connect_sqlite(path, timeout=10)
     db.execute("""
         CREATE TABLE IF NOT EXISTS telegram_processed_updates (
@@ -154,9 +154,9 @@ async def poll_telegram_commands(
     limit: int = 20,
 ) -> dict[str, Any]:
     """Poll only the configured destination chat and explicitly allowed Telegram user IDs."""
-    token = os.getenv("CRICFY_TELEGRAM_BOT_TOKEN", "").strip()
-    configured_chat = os.getenv("CRICFY_TELEGRAM_CHAT_ID", "").strip()
-    enabled = os.getenv("CRICFY_TELEGRAM_ENABLED", "1").strip().lower() in {
+    token = os.getenv("CRICKET_GURU_TELEGRAM_BOT_TOKEN", "").strip()
+    configured_chat = os.getenv("CRICKET_GURU_TELEGRAM_CHAT_ID", "").strip()
+    enabled = os.getenv("CRICKET_GURU_TELEGRAM_ENABLED", "1").strip().lower() in {
         "1", "true", "yes", "on",
     }
     allowed_users = _allowed_user_ids()
@@ -216,7 +216,7 @@ async def poll_telegram_commands(
                                 permitted = False
                                 remaining = max(1, int(cooldown - (current_time - last_run)))
                         if emergency_lock_status() and command not in {"/status", "/help", "/start"}:
-                            response_text = "⛔ CRICFY TV Emergency Lock is active. Privileged Telegram commands are blocked; use the authenticated Owner security endpoint to unlock."
+                            response_text = "⛔ Cricket Guru Emergency Lock is active. Privileged Telegram commands are blocked; use the authenticated Owner security endpoint to unlock."
                         else:
                             response_text = (await handler(command_text[:200], user_id) if permitted
                                              else f"Command rate limit: wait {remaining}s before using {command}.")
@@ -251,9 +251,9 @@ async def poll_telegram_commands(
 
 
 def send_telegram_message(text: str) -> dict[str, Any]:
-    token = os.getenv("CRICFY_TELEGRAM_BOT_TOKEN", "").strip()
-    chat_id = os.getenv("CRICFY_TELEGRAM_CHAT_ID", "").strip()
-    enabled = os.getenv("CRICFY_TELEGRAM_ENABLED", "1").strip().lower() in {
+    token = os.getenv("CRICKET_GURU_TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.getenv("CRICKET_GURU_TELEGRAM_CHAT_ID", "").strip()
+    enabled = os.getenv("CRICKET_GURU_TELEGRAM_ENABLED", "1").strip().lower() in {
         "1", "true", "yes", "on",
     }
     if not enabled:
@@ -299,7 +299,7 @@ def build_reliability_alert_message(alert: dict[str, Any]) -> str:
                 lines.append(f"• {label} — same-match healthy backup")
     backup_text = "\n".join(lines) if lines else "No currently verified same-match backup."
     return (
-        f"🚨 <b>CRICFY TV — {severity}</b>\n"
+        f"🚨 <b>Cricket Guru — {severity}</b>\n"
         f"<b>{title}</b>\n"
         f"Match: <code>{match_id}</code>\n"
         f"Source: <code>{source_id}</code>\n"
@@ -316,7 +316,7 @@ def build_daily_recovery_report_message(report: dict[str, Any]) -> str:
     alerts = report.get("alerts") if isinstance(report.get("alerts"), dict) else {}
     sources = report.get("top_sources") if isinstance(report.get("top_sources"), list) else []
     lines = [
-        f"📊 <b>CRICFY TV — DAILY RECOVERY REPORT</b>",
+        f"📊 <b>Cricket Guru — DAILY RECOVERY REPORT</b>",
         f"<b>UTC date:</b> {report_date}",
         "",
         "<b>Player recovery</b>",
@@ -373,7 +373,7 @@ def send_telegram_test(authorization: str | None = Header(default=None)):
     if not telegram_configured():
         raise HTTPException(status_code=409, detail="Telegram bot token and chat ID are not configured")
     result = send_telegram_message(
-        "✅ <b>CRICFY TV Telegram connection test</b>\n"
+        "✅ <b>Cricket Guru Telegram connection test</b>\n"
         "Server-side alert notifications are configured."
     )
     if not result.get("sent"):
@@ -391,10 +391,10 @@ def build_recovery_notification_message(event: dict[str, Any]) -> str:
     title = html.escape(str(event.get("title", "Stream source recovery"))[:180])
     details = html.escape(str(event.get("details", ""))[:700])
     if event_type == "probe_recovered":
-        heading = "✅ <b>CRICFY TV — SOURCE RECOVERED</b>"
+        heading = "✅ <b>Cricket Guru — SOURCE RECOVERED</b>"
         state = "Server media probe changed this source from degraded/unhealthy to healthy."
     else:
-        heading = "🔁 <b>CRICFY TV — BACKUP SWITCH SUCCESS</b>"
+        heading = "🔁 <b>Cricket Guru — BACKUP SWITCH SUCCESS</b>"
         state = "Player reported that playback setup succeeded after switching to this source."
     return (
         f"{heading}\n"
