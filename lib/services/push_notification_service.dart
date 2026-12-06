@@ -9,16 +9,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../screens/notification_center_screen.dart';
 import 'remote_app_config_service.dart';
 
-final GlobalKey<NavigatorState> cricfyNavigatorKey = GlobalKey<NavigatorState>();
-final GlobalKey<ScaffoldMessengerState> cricfyMessengerKey =
+final GlobalKey<NavigatorState> cricket_guruNavigatorKey = GlobalKey<NavigatorState>();
+final GlobalKey<ScaffoldMessengerState> cricket_guruMessengerKey =
     GlobalKey<ScaffoldMessengerState>();
 
 @pragma('vm:entry-point')
-Future<void> cricfyFirebaseBackgroundHandler(RemoteMessage message) async {
+Future<void> cricket_guruFirebaseBackgroundHandler(RemoteMessage message) async {
   try {
     await Firebase.initializeApp();
   } catch (error) {
-    debugPrint('CRICFY background Firebase initialization unavailable: $error');
+    debugPrint('CRICKET_GURU background Firebase initialization unavailable: $error');
   }
 }
 
@@ -27,11 +27,11 @@ class PushNotificationService {
 
   static bool _initialized = false;
   static const Map<String, String> _topics = {
-    'general': 'cricfy_tv_general',
-    'score_updates': 'cricfy_tv_score_updates',
-    'match_status': 'cricfy_tv_match_status',
-    'schedule_changes': 'cricfy_tv_schedule_changes',
-    'kickoff_reminders': 'cricfy_tv_kickoff_reminders',
+    'general': 'cricket_guru_tv_general',
+    'score_updates': 'cricket_guru_tv_score_updates',
+    'match_status': 'cricket_guru_tv_match_status',
+    'schedule_changes': 'cricket_guru_tv_schedule_changes',
+    'kickoff_reminders': 'cricket_guru_tv_kickoff_reminders',
   };
   static const Map<String, String> preferenceLabels = {
     'general': 'General announcements',
@@ -40,7 +40,7 @@ class PushNotificationService {
     'schedule_changes': 'Schedule change alerts',
     'kickoff_reminders': 'Kickoff reminders (30 and 5 minutes)',
   };
-  static const String _preferencePrefix = 'cricfy_tv_push_preference_';
+  static const String _preferencePrefix = 'cricket_guru_tv_push_preference_';
 
   static Future<Map<String, bool>> loadPreferences() async {
     final prefs = await SharedPreferences.getInstance();
@@ -64,7 +64,7 @@ class PushNotificationService {
         await messaging.unsubscribeFromTopic(topic);
       }
     } catch (error) {
-      debugPrint('CRICFY notification preference saved locally; topic sync pending: $error');
+      debugPrint('CRICKET_GURU notification preference saved locally; topic sync pending: $error');
     }
   }
 
@@ -73,7 +73,7 @@ class PushNotificationService {
     try {
       await Firebase.initializeApp();
       await RemoteAppConfigService.initialize();
-      FirebaseMessaging.onBackgroundMessage(cricfyFirebaseBackgroundHandler);
+      FirebaseMessaging.onBackgroundMessage(cricket_guruFirebaseBackgroundHandler);
       final messaging = FirebaseMessaging.instance;
       final settings = await messaging.requestPermission(
         alert: true,
@@ -82,12 +82,12 @@ class PushNotificationService {
         provisional: false,
       );
       if (settings.authorizationStatus == AuthorizationStatus.denied) {
-        debugPrint('CRICFY notifications permission was denied by the user.');
+        debugPrint('CRICKET_GURU notifications permission was denied by the user.');
         _initialized = true;
         return;
       }
 
-      await messaging.unsubscribeFromTopic('cricfy_tv_all');
+      await messaging.unsubscribeFromTopic('cricket_guru_tv_all');
       final preferences = await loadPreferences();
       for (final entry in _topics.entries) {
         if (entry.key == 'general' && preferences[entry.key] == true) {
@@ -103,10 +103,10 @@ class PushNotificationService {
       final initialMessage = await messaging.getInitialMessage();
       if (initialMessage != null) _openInbox();
       _initialized = true;
-      debugPrint('CRICFY Firebase Messaging initialized with saved notification preferences.');
+      debugPrint('CRICKET_GURU Firebase Messaging initialized with saved notification preferences.');
     } catch (error, stackTrace) {
       // Firebase is optional until the Firebase Android app config is supplied.
-      debugPrint('CRICFY Firebase Messaging is not configured: $error');
+      debugPrint('CRICKET_GURU Firebase Messaging is not configured: $error');
       debugPrintStack(stackTrace: stackTrace);
     }
   }
@@ -114,7 +114,7 @@ class PushNotificationService {
   static void _showForegroundMessage(RemoteMessage message) {
     final title = message.notification?.title ?? 'Cricket Guru';
     final body = message.notification?.body ?? 'You have a new notification.';
-    cricfyMessengerKey.currentState?.showSnackBar(
+    cricket_guruMessengerKey.currentState?.showSnackBar(
       SnackBar(
         content: Text('$title\n$body'),
         duration: const Duration(seconds: 5),
@@ -127,7 +127,7 @@ class PushNotificationService {
   }
 
   static void _openInbox() {
-    final navigator = cricfyNavigatorKey.currentState;
+    final navigator = cricket_guruNavigatorKey.currentState;
     if (navigator == null) return;
     navigator.push(
       MaterialPageRoute<void>(
