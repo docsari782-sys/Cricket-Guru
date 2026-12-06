@@ -7,6 +7,7 @@ import ipaddress
 import json
 import os
 import socket
+from pathlib import Path
 import sqlite3
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
@@ -27,8 +28,8 @@ from .security import require_owner_access
 router = APIRouter()
 
 
-def db_connect():
-    return connect_sqlite(DB_PATH, timeout=20)
+def db_connect(path: str | Path | None = None):
+    return connect_sqlite(path or DB_PATH, timeout=20)
 
 
 def now() -> str:
@@ -117,8 +118,8 @@ def validate_source_headers(source_headers: dict[str, dict[str, str]], urls: lis
     return clean
 
 
-def ensure_schema():
-    with db_connect() as db:
+def ensure_schema(path: str | Path | None = None):
+    with db_connect(path) as db:
         db.execute("""
           CREATE TABLE IF NOT EXISTS channels (
             channel_id TEXT PRIMARY KEY,

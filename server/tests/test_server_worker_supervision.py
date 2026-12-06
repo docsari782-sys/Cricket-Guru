@@ -24,7 +24,10 @@ class ServerWorkerSupervisionTests(unittest.TestCase):
             "running": False, "cycle_count": 0, "cycle_started_at": None,
             "last_cycle_at": None, "last_cycle_duration_ms": None,
             "last_error": None, "heartbeat_at": None, "started_at": None,
-            "restart_count": 0,
+            "restart_count": 0, "current_phase": None, "last_phase": None,
+            "last_phase_duration_ms": None, "phase_durations_ms": {},
+            "phase_errors": {}, "last_cycle_phase_duration_ms": None,
+            "last_cycle_unaccounted_ms": None, "last_cycle_timing_anomaly": False,
         })
         main.initialize_database()
 

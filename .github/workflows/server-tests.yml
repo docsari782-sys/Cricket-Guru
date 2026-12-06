@@ -119,44 +119,46 @@ jobs:
           else:
               raise SystemExit("Protected admin endpoint accepted a request without credentials.")
 
-          request = urllib.request.Request(
+          # A static Owner bearer token alone must not unlock protected routes:
+          # production admin requests also require a verified Firebase ID token.
+          bearer_only = urllib.request.Request(
               protected_url,
               headers={"Authorization": "Bearer " + token},
           )
-          with urllib.request.urlopen(request, timeout=10) as response:
-              readiness = json.load(response)
-
-          if not isinstance(readiness.get("checks"), list) or not readiness["checks"]:
-              raise SystemExit("Authenticated production-readiness endpoint returned no checks.")
-
-          # Verify the background worker completes a real cycle, not merely starts.
-          status_url = base + "/v1/bot/status"
-          deadline = time.monotonic() + 45
-          bot_status = None
-          while time.monotonic() < deadline:
-              status_request = urllib.request.Request(
-                  status_url,
-                  headers={"Authorization": "Bearer " + token},
+          try:
+              urllib.request.urlopen(bearer_only, timeout=5)
+          except urllib.error.HTTPError as error:
+              if error.code != 401:
+                  raise SystemExit(
+                      f"Expected Firebase-protected 401 for bearer-only request, got {error.code}."
+                  )
+          else:
+              raise SystemExit(
+                  "Protected admin endpoint accepted an Owner bearer token without Firebase ID token."
               )
-              with urllib.request.urlopen(status_request, timeout=10) as response:
-                  bot_status = json.load(response)
-              if int(bot_status.get("cycle_count", 0)) >= 1:
+
+          # Verify the worker reaches a healthy heartbeat without bypassing auth.
+          deadline = time.monotonic() + 60
+          latest_health = health
+          while time.monotonic() < deadline:
+              with urllib.request.urlopen(base + "/health", timeout=5) as response:
+                  latest_health = json.load(response)
+              if (
+                  latest_health.get("worker_health") == "healthy"
+                  and int(latest_health.get("worker_cycle_count", 0)) >= 1
+              ):
                   break
               time.sleep(2)
 
-          if not isinstance(bot_status, dict) or int(bot_status.get("cycle_count", 0)) < 1:
+          if (
+              latest_health.get("worker_health") != "healthy"
+              or int(latest_health.get("worker_cycle_count", 0)) < 1
+          ):
               raise SystemExit(
-                  "Background worker did not complete its first cycle: "
-                  + repr({
-                      "phase": (bot_status or {}).get("worker_phase"),
-                      "last_error": (bot_status or {}).get("last_error"),
-                      "phase_errors": (bot_status or {}).get("worker_health", {}).get("phase_errors"),
-                  })
+                  "Background worker did not complete a healthy first cycle: " + repr(latest_health)
               )
-          if bot_status.get("last_error"):
-              raise SystemExit("Worker completed a cycle with a recorded error.")
 
-          print("Container startup, public health, admin auth, readiness, and first worker cycle passed.")
+          print("Container startup, public health, Firebase-required admin auth, and worker health passed.")
           PY
 
           if docker logs "$container_name" 2>&1 | grep -q "Automation cycle failed"; then
