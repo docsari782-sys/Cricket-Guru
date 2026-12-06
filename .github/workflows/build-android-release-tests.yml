@@ -139,7 +139,7 @@ jobs:
 
       - name: Build Viewer release APKs split by ABI
         run: |
-          flutter build apk --release --split-per-abi --target lib/main.dart --dart-define=CRICFY_API_BASE_URL="$CRICKET_GURU_API_BASE_URL"
+          flutter build apk --release --split-per-abi --target lib/main.dart --dart-define=CRICKET_GURU_API_BASE_URL="$CRICKET_GURU_API_BASE_URL"
           mkdir -p artifacts
           for apk in build/app/outputs/flutter-apk/app-*-release.apk; do cp "$apk" "artifacts/viewer-$(basename "$apk")"; done
 
@@ -177,7 +177,7 @@ jobs:
 
       - name: Build Admin release APKs split by ABI
         run: |
-          flutter build apk --release --split-per-abi --target lib/main_admin.dart --dart-define=CRICFY_API_BASE_URL="$CRICKET_GURU_API_BASE_URL"
+          flutter build apk --release --split-per-abi --target lib/main_admin.dart --dart-define=CRICKET_GURU_API_BASE_URL="$CRICKET_GURU_API_BASE_URL"
           for apk in build/app/outputs/flutter-apk/app-*-release.apk; do cp "$apk" "artifacts/admin-$(basename "$apk")"; done
 
       - name: Verify APK package IDs and report per-ABI sizes
