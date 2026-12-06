@@ -180,7 +180,7 @@ jobs:
           set -e
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           for apk in artifacts/*.apk; do
-            package="$("$AAPT" dump badging "$apk" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")"
+            package="$("$AAPT" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
             case "$apk" in
               viewer-*) expected="com.cricketguru.tv" ;;
               admin-*) expected="com.cricketguru.tv.admin" ;;
@@ -190,7 +190,7 @@ jobs:
               echo "Package mismatch in $apk: expected $expected, got $package"
               exit 1
             fi
-            printf '%s | %s | %s\\n' "$apk" "$package" "$(du -h "$apk" | cut -f1)"
+            printf '%s | %s | %s\n' "$apk" "$package" "$(du -h "$apk" | cut -f1)"
           done
 
       - name: Upload installable release test APKs
