@@ -1,6 +1,6 @@
 workflows:
   cricfy-tv-android:
-    name: CRICFY TV Android APK
+    name: Cricket Guru Android APK
     max_build_duration: 60
     environment:
       flutter: stable
@@ -16,7 +16,31 @@ workflows:
           if [ ! -d android ]; then
             flutter create --platforms=android --no-pub .
           fi
+      - name: Set Admin launcher label
+        script: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          source = manifest.read_text()
+          updated, count = re.subn(r'android:label="[^"]+"', 'android:label="Cricket Guru Admin"', source, count=1)
+          if count != 1:
+              raise SystemExit("Could not set Admin launcher label")
+          manifest.write_text(updated)
+          PY
           rm -f test/widget_test.dart
+      - name: Set Viewer launcher label
+        script: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          source = manifest.read_text()
+          updated, count = re.subn(r'android:label="[^"]+"', 'android:label="Cricket Guru"', source, count=1)
+          if count != 1:
+              raise SystemExit("Could not set Viewer launcher label")
+          manifest.write_text(updated)
+          PY
       - name: Configure and validate existing Viewer application ID
         script: |
           set -e
@@ -347,7 +371,7 @@ workflows:
       - build/app/outputs/flutter-apk/*.apk
 
   cricfy-tv-admin-android:
-    name: CRICFY TV Admin Android APK
+    name: Cricket Guru Admin Android APK
     max_build_duration: 60
     environment:
       flutter: stable
