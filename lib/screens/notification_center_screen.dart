@@ -15,7 +15,7 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
   static const Color _background = Color(0xFF080B11);
   static const Color _panel = Color(0xFF151B26);
   static const Color _orange = Color(0xFFFF6B00);
-  static const String _readKey = 'cricfy_tv_read_notification_ids_v1';
+  static const String _readKey = 'cricket_guru_tv_read_notification_ids_v1';
 
   bool _loading = true;
   String? _error;
