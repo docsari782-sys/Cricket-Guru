@@ -1,0 +1,34 @@
+# Temporary Cricket Guru test deployment on Render Free.
+# Single Docker Web Service; no Redis, paid database, persistent disk, or paid resources.
+services:
+  - type: web
+    name: cricket-guru-api
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: setup/cricket-guru-independent-app
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: CRICFY_DB_PATH
+        value: /data/cricket_guru.sqlite3
+      - key: CRICFY_BACKUP_DIR
+        value: /backups
+      - key: CRICFY_FIREBASE_PROJECT_ID
+        value: cricket-guru-4e7f6
+      - key: CRICFY_TELEGRAM_ENABLED
+        value: "0"
+      - key: CRICFY_WORKER_INTERVAL_SECONDS
+        value: "60"
+      - key: CRICFY_ADMIN_TOKEN
+        sync: false
+      - key: CRICFY_CONFIG_ENCRYPTION_KEY
+        sync: false
+      - key: CRICFY_OWNER_FIREBASE_UID
+        sync: false
+      - key: CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: CRICFY_PUBLIC_BASE_URL
+        sync: false
