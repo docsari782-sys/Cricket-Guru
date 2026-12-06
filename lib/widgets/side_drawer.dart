@@ -17,7 +17,7 @@ class SideDrawer extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                Text('CRICFY TV', style: TextStyle(color: Color(0xFFff6b00), fontSize: 24, fontWeight: FontWeight.bold)),
+                Text('Cricket Guru', style: TextStyle(color: Color(0xFFff6b00), fontSize: 24, fontWeight: FontWeight.bold)),
                 Text('Live Sports • HD Streaming', style: TextStyle(color: Colors.grey, fontSize: 12)),
               ],
             ),
