@@ -38,7 +38,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String _announcementText = '';
   String _announcementLink = '';
   bool _announcementEnabled = false;
-  String _appName = 'CRICFY TV';
+  String _appName = 'Cricket Guru';
   String _homeMessage = '';
   bool _maintenanceEnabled = false;
   String _maintenanceMessage = '';
@@ -238,7 +238,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       setState(() {
         _appName = (data['app_name'] as String).trim().isEmpty
-            ? 'CRICFY TV' : (data['app_name'] as String).trim();
+            ? 'Cricket Guru' : (data['app_name'] as String).trim();
         _homeMessage = data['home_message'] as String;
         _maintenanceEnabled = data['maintenance_enabled'] == true;
         _maintenanceMessage = data['maintenance_message'] as String;
@@ -249,7 +249,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (fallback == null || !mounted) return;
       setState(() {
         _appName = (fallback['app_name'] as String?)?.trim().isNotEmpty == true
-            ? (fallback['app_name'] as String).trim() : 'CRICFY TV';
+            ? (fallback['app_name'] as String).trim() : 'Cricket Guru';
         _homeMessage = fallback['home_message'] as String? ?? '';
         _maintenanceEnabled = fallback['maintenance_enabled'] == true;
         _maintenanceMessage = fallback['maintenance_message'] as String? ?? '';
