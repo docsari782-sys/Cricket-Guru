@@ -14,11 +14,11 @@ class DatabaseBackupTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.old_db_path = main.DB_PATH
-        self.db_path = self.root / "data" / "cricfy.sqlite3"
+        self.db_path = self.root / "data" / "cricket_guru.sqlite3"
         self.backup_path = self.root / "backups"
         self.backup_path.mkdir(parents=True, exist_ok=True)
         self.env = patch.dict(os.environ, {
-            "CRICFY_BACKUP_DIR": str(self.backup_path),
+            "CRICKET_GURU_BACKUP_DIR": str(self.backup_path),
         })
         self.env.start()
         main.DB_PATH = self.db_path
@@ -57,7 +57,7 @@ class DatabaseBackupTests(unittest.TestCase):
                 "SELECT id FROM matches WHERE id='live-only'").fetchone())
 
     def test_local_backup_verification_rejects_missing_core_schema(self):
-        incomplete = self.backup_path / "cricfy-incomplete-verify.sqlite3"
+        incomplete = self.backup_path / "cricket_guru-incomplete-verify.sqlite3"
         with sqlite3.connect(incomplete) as db:
             db.execute("CREATE TABLE unrelated(id INTEGER PRIMARY KEY)")
         snapshot = main.inspect_database_backup_snapshot(incomplete.name)
@@ -82,14 +82,14 @@ class DatabaseBackupTests(unittest.TestCase):
             main.restore_database_backup("../outside.sqlite3")
 
     def test_restore_rejects_corrupt_backup(self):
-        corrupt = self.backup_path / "cricfy-corrupt.sqlite3"
+        corrupt = self.backup_path / "cricket_guru-corrupt.sqlite3"
         corrupt.parent.mkdir(parents=True, exist_ok=True)
         corrupt.write_bytes(b"not a sqlite database")
         with self.assertRaises(Exception):
             main.restore_database_backup(corrupt.name)
 
     def test_restore_rejects_integrity_valid_database_without_core_schema(self):
-        incomplete = self.backup_path / "cricfy-incomplete.sqlite3"
+        incomplete = self.backup_path / "cricket_guru-incomplete.sqlite3"
         with sqlite3.connect(incomplete) as db:
             db.execute("CREATE TABLE unrelated(id INTEGER PRIMARY KEY)")
         self.assertEqual(main._sqlite_integrity(incomplete), "ok")
@@ -98,7 +98,7 @@ class DatabaseBackupTests(unittest.TestCase):
 
     def test_restore_rejects_symbolic_link_backup(self):
         valid = main.create_database_backup()
-        linked = self.backup_path / "cricfy-linked.sqlite3"
+        linked = self.backup_path / "cricket_guru-linked.sqlite3"
         try:
             linked.symlink_to(self.backup_path / valid["backup_id"])
         except (NotImplementedError, OSError):
@@ -110,12 +110,12 @@ class DatabaseBackupTests(unittest.TestCase):
         valid = main.create_database_backup()
         external = self.root / "outside.sqlite3"
         external.write_bytes((self.backup_path / valid["backup_id"]).read_bytes())
-        linked = self.backup_path / "cricfy-external.sqlite3"
+        linked = self.backup_path / "cricket_guru-external.sqlite3"
         try:
             linked.symlink_to(external)
         except (NotImplementedError, OSError):
             self.skipTest("Symbolic links are unavailable in this environment")
-        directory_entry = self.backup_path / "cricfy-directory.sqlite3"
+        directory_entry = self.backup_path / "cricket_guru-directory.sqlite3"
         directory_entry.mkdir()
         result = main.list_database_backups()
         ids = [item["backup_id"] for item in result["backups"]]
@@ -123,7 +123,7 @@ class DatabaseBackupTests(unittest.TestCase):
         self.assertEqual(result["count"], 1)
 
     def test_offsite_upload_rejects_oversized_backup_before_reading(self):
-        oversized = self.backup_path / "cricfy-oversized.sqlite3"
+        oversized = self.backup_path / "cricket_guru-oversized.sqlite3"
         with oversized.open("wb") as handle:
             handle.truncate(main.MAX_OFFSITE_BACKUP_BYTES + 1)
         with patch.object(
