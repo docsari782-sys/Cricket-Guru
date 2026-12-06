@@ -6,9 +6,13 @@ import hmac
 import os
 import time
 import sqlite3
+from contextvars import ContextVar
 from pathlib import Path
 
 from fastapi import HTTPException
+
+# Set by the HTTP middleware for the lifetime of each request.
+firebase_id_token_context: ContextVar[str | None] = ContextVar("cricfy_firebase_id_token", default=None)
 
 from .database import connect_sqlite
 
@@ -77,7 +81,42 @@ def owner_token() -> str:
     return os.getenv("CRICFY_OWNER_TOKEN", "").strip() or os.getenv("CRICFY_ADMIN_TOKEN", "").strip()
 
 
+def verify_firebase_id_token(token: str | None) -> dict:
+    """Verify a Firebase ID token and restrict it to the configured owner UID."""
+    expected_uid = os.getenv("CRICFY_OWNER_FIREBASE_UID", "").strip()
+    if not expected_uid:
+        raise HTTPException(status_code=503, detail="Owner Firebase UID is not configured")
+    if not token or len(token) > 8192:
+        raise HTTPException(status_code=401, detail="Firebase authentication required")
+
+    try:
+        import firebase_admin
+        from firebase_admin import auth
+        try:
+            firebase_admin.get_app()
+        except ValueError:
+            firebase_admin.initialize_app()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Firebase Admin verifier is unavailable") from exc
+
+    try:
+        decoded = auth.verify_id_token(token, check_revoked=True)
+    except Exception as exc:
+        # Invalid, expired, revoked, or disabled-user tokens are authentication failures.
+        name = type(exc).__name__
+        if name in {"InvalidIdTokenError", "ExpiredIdTokenError", "RevokedIdTokenError", "UserDisabledError", "UserNotFoundError", "InvalidArgumentError"}:
+            raise HTTPException(status_code=401, detail="Firebase ID token is invalid or expired") from exc
+        raise HTTPException(status_code=503, detail="Firebase token verification is temporarily unavailable") from exc
+
+    if not isinstance(decoded, dict) or not decoded.get("uid"):
+        raise HTTPException(status_code=401, detail="Firebase ID token is invalid")
+    if not hmac.compare_digest(str(decoded["uid"]), expected_uid):
+        raise HTTPException(status_code=403, detail="This Firebase account is not the configured owner")
+    return decoded
+
+
 def verify_owner(authorization: str | None) -> None:
+    verify_firebase_id_token(firebase_id_token_context.get())
     expected = owner_token()
     supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
     if not expected:
