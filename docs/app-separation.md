@@ -1,41 +1,47 @@
-# CRICFY TV app separation
+# Cricket Guru app separation
 
-The repository builds two Android applications from the same Flutter codebase and uses the same CRICFY backend.
+Cricket Guru is a new, independent product identity built by preserving the existing CRICFY Viewer and Admin app behavior and UI. The source code is reused as the baseline; the Android identities, Firebase project configuration, backend origin, database, and signing identities are separate.
 
 ## Viewer application
 
 - Entry point: `lib/main.dart`
-- Codemagic workflow: `cricfy-tv-android`
-- Verified existing Android application ID from the previously built Viewer APK: `com.example.cricfy_tv`. Although it uses the generic `com.example` prefix, preserve it exactly for upgrade compatibility; do not rename it.
-- The public Player screen does not expose the Owner login entry point.
+- Android application ID: `com.cricketguru.tv`
+- Launcher label: Cricket Guru
+- Opens directly to Home; no Viewer sign-in, sign-up, registration, or password screen.
+- Codemagic keystore reference: `cricket_guru_viewer_release_keystore`
+- Firebase config variable: `CRICKET_GURU_VIEWER_GOOGLE_SERVICES_JSON` or `CRICKET_GURU_VIEWER_GOOGLE_SERVICES_JSON_BASE64`
 
-## Owner administration application
+## Admin application
 
 - Entry point: `lib/main_admin.dart`
-- Codemagic workflow: `cricfy-tv-admin-android`
-- Android application ID: `com.cricfy.tv.admin`
-- Starts at the Owner Login screen and opens the existing Main Admin Panel after server-side Owner authentication.
+- Android application ID: `com.cricketguru.tv.admin`
+- Launcher label: Cricket Guru Admin
+- Starts at the existing Admin authentication screen.
+- Codemagic keystore reference: `cricket_guru_admin_release_keystore`
+- Firebase config variable: `CRICKET_GURU_ADMIN_GOOGLE_SERVICES_JSON` or `CRICKET_GURU_ADMIN_GOOGLE_SERVICES_JSON_BASE64`
 
-## Shared architecture
+## Independent services
 
-Both APKs use the same API base URL and backend services. Match, channel, stream-source, automation, and analytics data remain server-side and shared. The Admin APK does not create a second backend or database.
+Both apps connect to the Cricket Guru backend, not the legacy CRICFY production backend. Configure `CRICKET_GURU_API_BASE_URL` in Codemagic for both workflows and use a dedicated Cricket Guru deployment with its own database and server secrets. Do not point this variable at the old CRICFY API.
 
-## Build and configuration notes
+Create a separate Firebase project for Cricket Guru and register both Android package IDs in that project. Supply the matching Android `google-services.json` for each app separately. Do not reuse the old CRICFY Firebase configuration.
 
-- Select the required workflow in Codemagic; the Admin workflow builds with `-t lib/main_admin.dart`.
-- Set `CRICFY_API_BASE_URL` in the Codemagic environment for both workflows. The build now fails early if it is missing; configure the production HTTPS API base URL before starting a build.
-- The Admin app uses a distinct Android application ID so it can be installed alongside the Viewer app.
-- The Viewer Codemagic workflow now sets `CRICFY_USER_APPLICATION_ID=com.example.cricfy_tv` from the APK identity already inspected. The workflow applies and validates this exact value and refuses to reuse the Admin ID. Despite the generic-looking prefix, do not replace it with a cleaner ID: Android upgrade compatibility depends on preserving the original application ID.
-- Firebase Android configuration for the Admin package must be registered separately before enabling Firebase services in that APK. Do not reuse the Viewer `google-services.json`. Supply the Admin package's JSON using `CRICFY_ADMIN_GOOGLE_SERVICES_JSON` or `CRICFY_ADMIN_GOOGLE_SERVICES_JSON_BASE64`; the Viewer workflow uses `CRICFY_GOOGLE_SERVICES_JSON` or `CRICFY_GOOGLE_SERVICES_JSON_BASE64`.
-- Each workflow now expects a separate Codemagic Android keystore reference: `cricfy_tv_user_release_keystore` for Viewer and `cricfy_tv_admin_release_keystore` for Admin. Upload each keystore under Codemagic Team settings → codemagic.yaml settings → Code signing identities → Android keystores, and use the exact reference name.
-- Codemagic injects the keystore values as `CM_KEYSTORE_PATH`, `CM_KEYSTORE_PASSWORD`, `CM_KEY_ALIAS`, and `CM_KEY_PASSWORD`; the workflow connects them to the generated Gradle release signing configuration and stops if any value is missing.
-- The Viewer signing identity is intentionally being reset. In Codemagic, replace the keystore currently attached to the exact reference `cricfy_tv_user_release_keystore` with a newly generated Android release keystore; keep the reference name unchanged so the workflow continues to resolve it. Do not reuse the previous Viewer keystore or its fingerprint. The Admin keystore reference `cricfy_tv_admin_release_keystore` remains separate and is not changed by this reset.
-- This new Viewer certificate cannot update an app installed with the previous signing certificate. Before installing the first APK built with the new key, uninstall the old Viewer app; this removes its local app data, so back up anything important first. Keep the application ID `com.example.cricfy_tv` unchanged. The workflow reports the new certificate SHA-256 fingerprint for secure record-keeping and no longer checks the old APK fingerprint or requires `CRICFY_EXPECTED_VIEWER_CERT_SHA256`.
-- Keystore replacement and reference management are account-owner actions in Codemagic and cannot be completed from this repository. Keep encrypted offline backups of the new keystore and its passwords/alias. Never commit keystores, passwords, or key properties to Git.
-- The Admin workflow prints its certificate fingerprint for record-keeping.
-- No production APK is claimed until Codemagic successfully builds each workflow and both APKs are installed and tested on Android.
+## Signing and installation safety
 
+Generate two new Android release keystores, one for Viewer and one for Admin. Upload them to Codemagic under the exact references above and keep encrypted offline backups of each keystore, alias, and passwords. Never commit signing material to Git or paste passwords into chat.
 
-## Existing Viewer signing-key compatibility
+These new package IDs and signing certificates identify new Android apps. They install separately from legacy CRICFY and do not replace or update it. Do not uninstall the old app to install Cricket Guru.
 
-The Viewer application ID remains `com.example.cricfy_tv`, but the release signing certificate is deliberately being replaced. Android will reject the new APK as an in-place update over an installation signed with the old key. Uninstall the old Viewer app before installing the new release, accepting that local app data will be erased. Codemagic must have the new keystore attached to `cricfy_tv_user_release_keystore`; the workflow reports its SHA-256 fingerprint but does not compare it with the old certificate.
+## Content and behavior preservation
+
+Keep the legacy app's UI, navigation, player/streaming behavior, matches, channels, categories, favorites, announcements, and Admin capabilities unchanged unless a compatibility fix is required and explicitly reviewed. Viewer access remains login-free; only the separate Admin app uses authorized authentication.
+
+## Go-live gates
+
+Do not publish or distribute a production build until:
+- The dedicated Cricket Guru backend is deployed over HTTPS with a separate database and secrets.
+- A separate Firebase project has both package IDs registered and both app configs validated.
+- Both new release keystores are configured and their SHA-256 fingerprints recorded privately.
+- Viewer and Admin release builds pass CI and install alongside the old CRICFY apps.
+- Remote content updates work without reinstalling the APK.
+- Cold-start, playback, notifications (if enabled), and Admin authentication are tested on real devices.
