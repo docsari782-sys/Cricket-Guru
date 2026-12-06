@@ -30,7 +30,7 @@ class AIActionIntentRequest(BaseModel):
 
 
 def _db():
-    path = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
+    path = Path(os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru_bot.sqlite3"))
     db = connect_sqlite(path, timeout=10)
     db.execute("""
         CREATE TABLE IF NOT EXISTS ai_gateway_audit (
@@ -44,13 +44,13 @@ def _db():
 
 def _enabled() -> bool:
     """Paid provider calls are OFF unless the Owner explicitly opts in."""
-    enabled = os.getenv("CRICFY_AI_PAID_API_ENABLED", "false").strip().lower()
+    enabled = os.getenv("CRICKET_GURU_AI_PAID_API_ENABLED", "false").strip().lower()
     return enabled in {"1", "true", "yes", "on"} and bool(os.getenv("OPENAI_API_KEY", "").strip())
 
 
 def _model() -> str:
     # Keep the model configurable so deployments can select an enabled model.
-    return os.getenv("CRICFY_OPENAI_MODEL", "gpt-6.2-astra").strip() or "gpt-6.2-astra"
+    return os.getenv("CRICKET_GURU_OPENAI_MODEL", "gpt-6.2-astra").strip() or "gpt-6.2-astra"
 
 
 def _record(request_id: str, outcome: str) -> None:
@@ -66,7 +66,7 @@ def _record(request_id: str, outcome: str) -> None:
 
 def _reserve_request(request_id: str) -> None:
     now = time.time()
-    limit = max(1, min(int(os.getenv("CRICFY_AI_REQUESTS_PER_MINUTE", "10")), 30))
+    limit = max(1, min(int(os.getenv("CRICKET_GURU_AI_REQUESTS_PER_MINUTE", "10")), 30))
     with _db() as db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("DELETE FROM ai_gateway_audit WHERE created_at < ?", (now - 12 * 60 * 60,))
@@ -126,7 +126,7 @@ async def propose_operation(body: AIActionIntentRequest, authorization: str | No
     request_id = str(uuid.uuid4())
     _reserve_request(request_id)
     instructions = (
-        "You are CRICFY TV's command interpreter. Convert the Owner request into exactly one structured proposal. "
+        "You are Cricket Guru's command interpreter. Convert the Owner request into exactly one structured proposal. "
         "Supported actions only: bot_start, bot_stop, maintenance_on, maintenance_off, stream_priority_set, "
         "stream_source_approve, stream_source_enable, stream_source_disable, match_status_set, match_schedule_set, "
         "discovery_accept, discovery_reject, discovery_register. "
@@ -189,7 +189,7 @@ async def propose_operation(body: AIActionIntentRequest, authorization: str | No
             target_priority=plan.get("target_priority"),
             target_value=plan.get("target_value"),
             discovery_id=plan.get("discovery_id"),
-            reason=str(plan.get("reason") or "Owner-requested operation interpreted by CRICFY TV AI")[:500],
+            reason=str(plan.get("reason") or "Owner-requested operation interpreted by Cricket Guru AI")[:500],
         )
         queued = propose_action(proposal, authorization)
     except (ValueError, TypeError) as exc:
@@ -222,7 +222,7 @@ async def ask_ai(
     request_id = str(uuid.uuid4())
     _reserve_request(request_id)
     instructions = (
-        "You are the read-only CRICFY TV operations assistant. "
+        "You are the read-only Cricket Guru operations assistant. "
         "Give concise, evidence-aware technical advice. "
         "You have no tools and cannot inspect live server state or perform actions. "
         "Never claim that you changed settings, controlled Telegram, modified matches, "
@@ -340,7 +340,7 @@ async def analyze_match_streams(
     request_id = str(uuid.uuid4())
     _reserve_request(request_id)
     instructions = (
-        "You are CRICFY TV's read-only stream reliability analyst. "
+        "You are Cricket Guru's read-only stream reliability analyst. "
         "Analyze only the supplied candidates for this exact match_id. "
         "Never suggest a source from another match, invent URLs, or claim a stream was tested or switched. "
         "Prioritize approved, enabled, viewer-eligible sources with healthy and recent evidence. "
