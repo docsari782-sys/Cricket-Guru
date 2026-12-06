@@ -1,4 +1,4 @@
-# CRICFY TV Production Deployment Checklist
+# Cricket Guru Production Deployment Checklist
 
 This runbook is for the first production deployment of the shared API used by the
 separate Viewer and Admin Android apps. It does not assume a hosting provider.
@@ -105,22 +105,19 @@ Run those end-to-end checks separately.
 
 Only after the API is deployed and reachable over HTTPS:
 
-- Set `CRICFY_API_BASE_URL` in the matching Codemagic workflow to the HTTPS
+- Set `CRICKET_GURU_API_BASE_URL` in the matching Codemagic workflow to the HTTPS
   API origin (no endpoint path and no trailing slash).
 - Configure Firebase Android files separately for the Viewer and Admin app
   only if push notifications are being enabled.
-- Keep the Viewer and Admin signing identities separate.
+- Keep the new Cricket Guru Viewer and Admin signing identities separate from each other and from legacy CRICFY.
 - Build both workflows and install/test each APK on a real Android device.
 
-The Viewer application ID remains `com.example.cricfy_tv`; the Admin
-application ID remains `com.cricfy.tv.admin`. The Viewer signing identity was
-intentionally rotated while retaining the same package ID. Existing installs
-signed with the old Viewer key must be uninstalled before installing the new
-Viewer APK; local app data on that installation will be lost.
+The Viewer application ID remains `com.cricketguru.tv`; the Admin
+application ID remains `com.cricfy.tv.admin`. Cricket Guru uses new package IDs and new signing identities, so it installs alongside legacy CRICFY without replacing it.
 
 ## 7. Go-live acceptance
 
-Do not mark CRICFY TV production-ready until all of the following are verified:
+Do not mark Cricket Guru production-ready until all of the following are verified:
 
 - Public API is reachable only through HTTPS and the host survives a restart.
 - Worker heartbeat remains healthy after restart.
