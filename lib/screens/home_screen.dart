@@ -35,7 +35,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final ScrollController _matchScrollController = ScrollController();
   Timer? _matchUpdateTimer;
   bool _isSyncingMatchUpdates = false;
-  DateTime _matchUpdatesCursor = DateTime.now().toUtc().subtract(const Duration(minutes: 2));
   String _announcementText = '';
   String _announcementLink = '';
   bool _announcementEnabled = false;
