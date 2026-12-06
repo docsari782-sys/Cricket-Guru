@@ -13,11 +13,11 @@ from app import discovery, main
 class TelegramDiscoveryCommandTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.database = os.path.join(self.temp.name, "cricfy.sqlite3")
+        self.database = os.path.join(self.temp.name, "cricket_guru.sqlite3")
         self.env = patch.dict(os.environ, {
-            "CRICFY_DB_PATH": self.database,
-            "CRICFY_OWNER_TOKEN": "owner-secret",
-            "CRICFY_DISCOVERY_TOKEN": "agent-secret",
+            "CRICKET_GURU_DB_PATH": self.database,
+            "CRICKET_GURU_OWNER_TOKEN": "owner-secret",
+            "CRICKET_GURU_DISCOVERY_TOKEN": "agent-secret",
         }, clear=True)
         self.env.start()
         main.DB_PATH = Path(self.database)
