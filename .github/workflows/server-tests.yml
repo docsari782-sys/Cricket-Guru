@@ -1,4 +1,4 @@
-name: CRICFY TV Server Tests
+name: Cricket Guru Server Tests
 
 on:
   push:
@@ -61,13 +61,13 @@ jobs:
 
       - name: Build production server image
         run: |
-          docker build --pull --file server/Dockerfile --tag cricfy-tv-server:ci .
+          docker build --pull --file server/Dockerfile --tag cricket_guru-tv-server:ci .
 
       - name: Run production container smoke and authentication tests
         shell: bash
         run: |
           set -euo pipefail
-          container_name="cricfy-tv-smoke-${GITHUB_RUN_ID}"
+          container_name="cricket_guru-tv-smoke-${GITHUB_RUN_ID}"
           cleanup() {
             docker logs "$container_name" || true
             docker rm --force "$container_name" >/dev/null 2>&1 || true
@@ -79,12 +79,12 @@ jobs:
             --publish 127.0.0.1:18080:8080 \
             --read-only \
             --tmpfs /tmp:rw,noexec,nosuid,size=64m \
-            --env CRICFY_ADMIN_TOKEN=ci-smoke-owner-token-0123456789abcdef \
-            --env CRICFY_CONFIG_ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \
-            --env CRICFY_DB_PATH=/tmp/cricfy-smoke.sqlite3 \
-            --env CRICFY_BACKUP_DIR=/tmp/cricfy-smoke-backups \
-            --env CRICFY_WORKER_INTERVAL_SECONDS=60 \
-            cricfy-tv-server:ci
+            --env CRICKET_GURU_ADMIN_TOKEN=ci-smoke-owner-token-0123456789abcdef \
+            --env CRICKET_GURU_CONFIG_ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \
+            --env CRICKET_GURU_DB_PATH=/tmp/cricket_guru-smoke.sqlite3 \
+            --env CRICKET_GURU_BACKUP_DIR=/tmp/cricket_guru-smoke-backups \
+            --env CRICKET_GURU_WORKER_INTERVAL_SECONDS=60 \
+            cricket_guru-tv-server:ci
 
           python - <<'PY'
           import json
@@ -107,7 +107,7 @@ jobs:
 
           if not isinstance(health, dict):
               raise SystemExit("Container did not become healthy within 60 seconds.")
-          if health.get("service") != "cricfy-tv-automation":
+          if health.get("service") != "cricket_guru-tv-automation":
               raise SystemExit(f"Unexpected health response: {health!r}")
 
           protected_url = base + "/v1/admin/production-readiness"
@@ -169,7 +169,7 @@ jobs:
       - name: Scan production OS packages and save detailed vulnerability report
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: cricfy-tv-server:ci
+          image-ref: cricket_guru-tv-server:ci
           format: json
           output: trivy-results.json
           exit-code: "0"
