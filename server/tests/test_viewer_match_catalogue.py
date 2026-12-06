@@ -284,7 +284,7 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
 
     def test_app_config_defaults_are_safe(self):
         self.assertEqual(main.public_app_config(), {
-            "app_name": "CRICFY TV",
+            "app_name": "Cricket Guru",
             "home_message": "",
             "maintenance_enabled": False,
             "maintenance_message": "",
