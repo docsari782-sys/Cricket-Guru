@@ -13,9 +13,11 @@ Future<void> main() async {
   imageCache.maximumSize = 80;
   imageCache.maximumSizeBytes = 32 * 1024 * 1024;
 
-  await CrashReportingService.initialize();
   runApp(const CricfyApp());
-  unawaited(PushNotificationService.initialize());
+  // Show the first Flutter frame before optional Firebase/network setup.
+  // Keep Firebase initialization sequential to avoid duplicate default-app races.
+  unawaited(CrashReportingService.initialize().then((_) =>
+      PushNotificationService.initialize()));
 }
 
 class CricfyApp extends StatelessWidget {
