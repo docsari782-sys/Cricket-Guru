@@ -29,7 +29,7 @@ workflows:
           application_id = os.environ["CRICFY_USER_APPLICATION_ID"].strip()
           if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", application_id):
               raise SystemExit("CRICFY_USER_APPLICATION_ID is not a valid Android application ID")
-          if application_id == "com.cricfy.tv.admin":
+          if application_id == "com.cric.tv.admin":
               raise SystemExit("Viewer and Admin application IDs must be different")
 
           candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
@@ -374,10 +374,10 @@ workflows:
           source = build_file.read_text()
           if build_file.suffix == ".kts":
               source, sdk_count = re.subn(r"compileSdk\s*=\s*(?:flutter\.compileSdkVersion|\d+)", "compileSdk = 36", source, count=1)
-              source, app_count = re.subn(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.cricfy.tv.admin"', source, count=1)
+              source, app_count = re.subn(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.cric.tv.admin"', source, count=1)
           else:
               source, sdk_count = re.subn(r"compileSdkVersion\s+(?:flutter\.compileSdkVersion|\d+)", "compileSdkVersion 36", source, count=1)
-              source, app_count = re.subn(r'applicationId\s+"[^"]+"', 'applicationId "com.cricfy.tv.admin"', source, count=1)
+              source, app_count = re.subn(r'applicationId\s+"[^"]+"', 'applicationId "com.cric.tv.admin"', source, count=1)
           if not sdk_count or not app_count:
               raise SystemExit("Could not safely configure compileSdk/applicationId")
           build_file.write_text(source)
@@ -395,7 +395,7 @@ workflows:
                   raise SystemExit("AndroidManifest.xml has no manifest opening tag")
               content = content[:match.end()] + "\n" + "\n".join(missing) + content[match.end():]
               manifest.write_text(content)
-          print("Admin package: com.cricfy.tv.admin")
+          print("Admin package: com.cric.tv.admin")
           PY
       - name: Configure Admin Firebase Android app when Admin Codemagic config is supplied
         script: |
@@ -429,10 +429,12 @@ workflows:
                       raise SystemExit("No plugins block found in " + str(path))
                   source = source[:match.end()] + "\n" + plugin_line + source[match.end():]
                   path.write_text(source)
-          print("Configured Firebase plugins for Admin package com.cricfy.tv.admin.")
+          print("Configured Firebase plugins for Admin package com.cric.tv.admin.")
           PY
           else
-            echo "Admin Firebase config not supplied; Admin APK will run without Firebase push/crash reporting."
+            echo "ERROR: Admin Firebase config is required for Firebase Owner Login."
+            echo "Add CRICFY_ADMIN_GOOGLE_SERVICES_JSON or CRICFY_ADMIN_GOOGLE_SERVICES_JSON_BASE64 to the Codemagic environment."
+            exit 1
           fi
       - name: Install Flutter dependencies
         script: flutter pub get
