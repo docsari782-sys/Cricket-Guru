@@ -56,7 +56,7 @@ def _daily_usage() -> dict:
 
 def web_search_discovery_status() -> dict:
     main = _main()
-    configured = bool(os.getenv("CRICFY_BRAVE_SEARCH_API_KEY", "").strip())
+    configured = bool(os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip())
     try:
         saved = json.loads(main.get_setting("web_search_discovery_status", "{}") or "{}")
         if not isinstance(saved, dict):
@@ -139,7 +139,7 @@ async def _search_match(client: httpx.AsyncClient, api_key: str, match: dict) ->
 async def discover_web_candidates() -> dict:
     """Search the web every 15 minutes and add safe candidates to Pending review."""
     main = _main()
-    api_key = os.getenv("CRICFY_BRAVE_SEARCH_API_KEY", "").strip()
+    api_key = os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip()
     if not api_key:
         return {
             "configured": False,
