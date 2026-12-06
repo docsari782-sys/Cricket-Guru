@@ -1,4 +1,4 @@
-# CRICFY TV — OAuth 2.1 / MCP Connection Readiness
+# Cricket Guru — OAuth 2.1 / MCP Connection Readiness
 
 Status: design and deployment prerequisites only. OAuth endpoints are **not implemented or advertised** by the current server.
 
@@ -10,7 +10,7 @@ There is no deployed public HTTPS backend, no verified canonical API origin, and
 
 ## Target flow
 
-1. Owner opens the CRICFY TV Admin App and explicitly starts **Full Project Access** for a connected AI client.
+1. Owner opens the Cricket Guru Admin App and explicitly starts **Full Project Access** for a connected AI client.
 2. The client starts an OAuth Authorization Code flow with PKCE S256 and a cryptographically random `state`.
 3. The authorization server validates the exact registered `redirect_uri`, client, response type, PKCE challenge/method, and requested MCP resource. Wildcard redirects and plain PKCE are prohibited.
 4. The Owner authenticates through a dedicated HTTPS authorization/consent page and explicitly approves the temporary project session and its expiry (maximum 60 minutes). The flow must not silently inherit an Admin token or approve access merely because the Owner is signed in.
@@ -24,7 +24,7 @@ There is no deployed public HTTPS backend, no verified canonical API origin, and
 - OAuth Authorization Server Metadata (RFC 8414) at the issuer's well-known metadata path.
 - Protected Resource Metadata (RFC 9728) for the MCP resource, advertising the correct authorization server.
 - Authorization Code grant with PKCE S256 (RFC 7636); no implicit grant and no password grant.
-- Resource/audience binding (RFC 8707) so an access token minted for CRICFY MCP cannot be replayed at another API.
+- Resource/audience binding (RFC 8707) so an access token minted for CRICKET_GURU MCP cannot be replayed at another API.
 - Token endpoint with strict client, redirect URI, code, verifier, expiry, and single-use checks.
 - MCP endpoint accepts only the OAuth token once OAuth is enabled; do not leave a weaker static-token fallback on the public production endpoint.
 - HTTPS only; exact configured issuer/origin; no forwarded-host trust unless the trusted proxy chain is explicitly configured.
@@ -44,7 +44,7 @@ There is no deployed public HTTPS backend, no verified canonical API origin, and
 ## Deployment gates before enabling OAuth
 
 - Owner supplies/chooses a real production host and deploys the backend behind valid TLS.
-- Set and validate a canonical `CRICFY_PUBLIC_BASE_URL`; reject non-HTTPS values and host/path ambiguity in production.
+- Set and validate a canonical `CRICKET_GURU_PUBLIC_BASE_URL`; reject non-HTTPS values and host/path ambiguity in production.
 - Configure trusted proxy behavior, persistent database storage, backups, and monitoring.
 - Confirm the actual ChatGPT plan/client supports custom MCP connections and the required OAuth flow. Do not assume ChatGPT Free mobile supports custom MCP.
 - Complete protocol conformance tests, replay/PKCE/redirect/audience tests, revoke/expiry/Emergency Lock tests, rate-limit tests, and an external security review.
@@ -57,7 +57,7 @@ The current server remains in the Zero-Cost manual-development phase. Its existi
 
 ## Owner-only readiness endpoint
 
-The Admin App/backend may read `GET /v1/ai/developer-access/oauth-readiness` with Owner authorization. It reports whether `CRICFY_PUBLIC_BASE_URL` is present and syntactically HTTPS, plus explicit implementation/deployment blockers. It always reports OAuth as not implemented, disabled, and not ready in the current release. This endpoint is a status report only: it does not create OAuth metadata, authorization, token, or discovery endpoints and never advertises a connection URL.
+The Admin App/backend may read `GET /v1/ai/developer-access/oauth-readiness` with Owner authorization. It reports whether `CRICKET_GURU_PUBLIC_BASE_URL` is present and syntactically HTTPS, plus explicit implementation/deployment blockers. It always reports OAuth as not implemented, disabled, and not ready in the current release. This endpoint is a status report only: it does not create OAuth metadata, authorization, token, or discovery endpoints and never advertises a connection URL.
 
 
 ## End-to-end completion boundary (2026-12-06)
@@ -66,7 +66,7 @@ The repository-side readiness work is complete for the current deployment-indepe
 
 - Owner-authenticated readiness API: `GET /v1/ai/developer-access/oauth-readiness`.
 - The API fails closed as a status report: it never claims OAuth is implemented, enabled, or ready.
-- It checks only whether `CRICFY_PUBLIC_BASE_URL` is configured as an HTTPS URL; syntactic validity is not proof of DNS, TLS, or public reachability.
+- It checks only whether `CRICKET_GURU_PUBLIC_BASE_URL` is configured as an HTTPS URL; syntactic validity is not proof of DNS, TLS, or public reachability.
 - Admin Panel displays the status and blockers. The readiness request is optional so an older deployed backend without this endpoint does not prevent the rest of the Admin screen from loading.
 - Server tests cover Owner authorization, absent base URL, and non-HTTPS base URL.
 - Existing static AI Developer Bearer sessions remain a separate development runtime and must not be advertised as OAuth.
