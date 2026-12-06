@@ -13,7 +13,7 @@ class AdminAiAssistantScreen extends StatefulWidget {
 
 class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
   static const String _baseUrl = String.fromEnvironment(
-    'CRICFY_API_BASE_URL',
+    'CRICKET_GURU_API_BASE_URL',
     defaultValue: '',
   );
   final _token = TextEditingController();
@@ -50,7 +50,7 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
 
   Uri _uri(String path) {
     if (_baseUrl.isEmpty) {
-      throw Exception('CRICFY_API_BASE_URL is not configured in the app build.');
+      throw Exception('CRICKET_GURU_API_BASE_URL is not configured in the app build.');
     }
     final base = Uri.tryParse(_baseUrl);
     if (base == null || !base.hasAuthority ||
@@ -305,7 +305,7 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
                 minLines: 2,
                 maxLines: 5,
                 style: const TextStyle(color: Colors.white),
-                decoration: _decoration('Ask about CRICFY TV operations...'),
+                decoration: _decoration('Ask about Cricket Guru operations...'),
               ),
               const SizedBox(height: 8),
               _button('Ask AI', Icons.auto_awesome, _ask),
