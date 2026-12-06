@@ -104,7 +104,7 @@ class RevokeRequest(BaseModel):
 
 def _configured_public_repository() -> str | None:
     """Return a strictly validated owner/repo allowlist entry, or None."""
-    value = os.getenv("CRICKET_GURU_AI_GITHUB_PUBLIC_REPOSITORY", "docsari782-sys/cricket_guru_tv").strip()
+    value = os.getenv("CRICKET_GURU_AI_GITHUB_PUBLIC_REPOSITORY", "docsari782-sys/cricfy_tv").strip()
     if not value:
         return None
     parts = value.split("/")
