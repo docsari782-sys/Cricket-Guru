@@ -15,7 +15,7 @@ class PreviewStreamTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.path = os.path.join(self.temp.name, "preview.sqlite3")
-        self.env = patch.dict(os.environ, {"CRICFY_DB_PATH": self.path}, clear=True)
+        self.env = patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": self.path}, clear=True)
         self.env.start()
         main.DB_PATH = Path(self.path)
         streams.DB_PATH = self.path
@@ -197,7 +197,7 @@ class DistributedSourceHealthProbeLockTests(unittest.IsolatedAsyncioTestCase):
             calls.append("ran")
             return "ok"
 
-        with patch.dict(os.environ, {"CRICFY_REDIS_URL": "redis://localhost:6379/0"}):
+        with patch.dict(os.environ, {"CRICKET_GURU_REDIS_URL": "redis://localhost:6379/0"}):
             with patch("redis.asyncio.Redis.from_url", return_value=fake_redis) as factory:
                 result = await streams.run_exclusive_source_health_check(operation)
 
@@ -208,7 +208,7 @@ class DistributedSourceHealthProbeLockTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(fake_redis.closed)
         self.assertEqual(
             fake_redis.lock_args,
-            ("cricfy:locks:stream-health-probe", 90, 120),
+            ("cricket_guru:locks:stream-health-probe", 90, 120),
         )
         factory.assert_called_once()
 
@@ -221,7 +221,7 @@ class DistributedSourceHealthProbeLockTests(unittest.IsolatedAsyncioTestCase):
             calls.append("ran")
             return "unsafe-local-fallback"
 
-        with patch.dict(os.environ, {"CRICFY_REDIS_URL": "redis://unavailable:6379/0"}):
+        with patch.dict(os.environ, {"CRICKET_GURU_REDIS_URL": "redis://unavailable:6379/0"}):
             with patch("redis.asyncio.Redis.from_url", side_effect=OSError("unavailable")):
                 with self.assertRaises(OSError):
                     await streams.run_exclusive_source_health_check(operation)
@@ -283,12 +283,12 @@ class DistributedSourceHealthProbeLockTests(unittest.IsolatedAsyncioTestCase):
 
 
 @unittest.skipUnless(
-    os.getenv("CRICFY_TEST_REDIS_URL"),
-    "Set CRICFY_TEST_REDIS_URL to run real shared-Redis lock contention test",
+    os.getenv("CRICKET_GURU_TEST_REDIS_URL"),
+    "Set CRICKET_GURU_TEST_REDIS_URL to run real shared-Redis lock contention test",
 )
 class RedisSourceHealthLockIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_independent_redis_clients_never_run_probes_concurrently(self):
-        redis_url = os.environ["CRICFY_TEST_REDIS_URL"]
+        redis_url = os.environ["CRICKET_GURU_TEST_REDIS_URL"]
         active = 0
         peak_active = 0
 
