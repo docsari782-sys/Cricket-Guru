@@ -23,7 +23,7 @@ class StreamSourceService {
     if (firebaseIdToken == null || firebaseIdToken.isEmpty) {
       throw StateError('Firebase ID token is unavailable. Please sign in again.');
     }
-    await _setAdminHeaders(request, adminToken);
+    request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
     request.headers.set('X-Firebase-ID-Token', firebaseIdToken);
   }
 
@@ -721,7 +721,7 @@ class StreamSourceService {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
     try {
       final request = await client.getUrl(uri).timeout(const Duration(seconds: 5));
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      await _setAdminHeaders(request, adminToken);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final response = await request.close().timeout(const Duration(seconds: 7));
       final body = await response.transform(utf8.decoder).join();
@@ -760,7 +760,7 @@ class StreamSourceService {
       final request = sourceId == null
           ? await client.getUrl(uri).timeout(const Duration(seconds: 6))
           : await client.postUrl(uri).timeout(const Duration(seconds: 6));
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      await _setAdminHeaders(request, adminToken);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       if (sourceId != null) {
         request.headers.contentType = ContentType.json;
@@ -794,7 +794,7 @@ class StreamSourceService {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final request = await client.getUrl(uri).timeout(const Duration(seconds: 6));
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      await _setAdminHeaders(request, adminToken);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final response = await request.close().timeout(const Duration(seconds: 12));
       final body = await response.transform(utf8.decoder).join();
@@ -819,7 +819,7 @@ class StreamSourceService {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final request = await client.postUrl(uri).timeout(const Duration(seconds: 6));
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      await _setAdminHeaders(request, adminToken);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final response = await request.close().timeout(const Duration(seconds: 20));
       final body = await response.transform(utf8.decoder).join();
@@ -893,7 +893,7 @@ class StreamSourceService {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final request = await client.getUrl(uri).timeout(const Duration(seconds: 6));
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      await _setAdminHeaders(request, adminToken);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final response = await request.close().timeout(const Duration(seconds: 10));
       final body = await response.transform(utf8.decoder).join();
@@ -922,7 +922,7 @@ class StreamSourceService {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final request = await client.postUrl(uri).timeout(const Duration(seconds: 6));
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      await _setAdminHeaders(request, adminToken);
       request.headers.contentType = ContentType.json;
       request.write(jsonEncode({'action': action}));
       final response = await request.close().timeout(const Duration(seconds: 10));
@@ -966,7 +966,7 @@ class StreamSourceService {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final request = await client.getUrl(uri).timeout(const Duration(seconds: 6));
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      await _setAdminHeaders(request, adminToken);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final response = await request.close().timeout(const Duration(seconds: 10));
       final body = await response.transform(utf8.decoder).join();
@@ -995,7 +995,7 @@ class StreamSourceService {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final request = await client.getUrl(uri).timeout(const Duration(seconds: 6));
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      await _setAdminHeaders(request, adminToken);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final response = await request.close().timeout(const Duration(seconds: 10));
       final body = await response.transform(utf8.decoder).join();
@@ -1025,7 +1025,7 @@ class StreamSourceService {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final request = await client.getUrl(uri).timeout(const Duration(seconds: 6));
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      await _setAdminHeaders(request, adminToken);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final response = await request.close().timeout(const Duration(seconds: 10));
       final body = await response.transform(utf8.decoder).join();
@@ -1053,7 +1053,7 @@ class StreamSourceService {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final request = await client.getUrl(uri).timeout(const Duration(seconds: 6));
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      await _setAdminHeaders(request, adminToken);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final response = await request.close().timeout(const Duration(seconds: 20));
       final body = await response.transform(utf8.decoder).join();
@@ -1085,7 +1085,7 @@ class StreamSourceService {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final request = await client.getUrl(uri).timeout(const Duration(seconds: 6));
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      await _setAdminHeaders(request, adminToken);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final response = await request.close().timeout(const Duration(seconds: 10));
       final body = await response.transform(utf8.decoder).join();
@@ -1121,7 +1121,7 @@ class StreamSourceService {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final request = await client.getUrl(uri).timeout(const Duration(seconds: 6));
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      await _setAdminHeaders(request, adminToken);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final response = await request.close().timeout(const Duration(seconds: 20));
       final body = await response.transform(utf8.decoder).join();
@@ -1301,7 +1301,7 @@ class StreamSourceService {
           : method == 'PUT'
               ? await client.putUrl(uri).timeout(const Duration(seconds: 6))
               : await client.getUrl(uri).timeout(const Duration(seconds: 6));
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      await _setAdminHeaders(request, adminToken);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       if (body != null) {
         request.headers.contentType = ContentType.json;
@@ -1341,7 +1341,7 @@ class StreamSourceService {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final request = await client.postUrl(uri).timeout(const Duration(seconds: 6));
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      await _setAdminHeaders(request, adminToken);
       request.headers.contentType = ContentType.json;
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       request.write(jsonEncode({'scenario': scenario}));
@@ -1374,7 +1374,7 @@ class StreamSourceService {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final request = await client.postUrl(uri).timeout(const Duration(seconds: 6));
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      await _setAdminHeaders(request, adminToken);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final response = await request.close().timeout(const Duration(seconds: 45));
       final body = await response.transform(utf8.decoder).join();
@@ -1406,7 +1406,7 @@ class StreamSourceService {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final request = await client.patchUrl(uri).timeout(const Duration(seconds: 6));
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      await _setAdminHeaders(request, adminToken);
       request.headers.contentType = ContentType.json;
       request.write(jsonEncode({
         if (enabled != null) 'enabled': enabled,
@@ -1442,7 +1442,7 @@ class StreamSourceService {
           default: return client.getUrl(uri);
         }
       })().timeout(const Duration(seconds: 6));
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
+      await _setAdminHeaders(request, adminToken);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       if (body != null) {
         request.headers.contentType = ContentType.json;
