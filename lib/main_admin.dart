@@ -16,7 +16,7 @@ class CricfyAdminApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'CRICFY TV Admin',
+      title: 'Cricket Guru Admin',
       theme: ThemeData(
         brightness: Brightness.dark,
         scaffoldBackgroundColor: const Color(0xFF10141d),
