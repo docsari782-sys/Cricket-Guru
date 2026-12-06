@@ -37,15 +37,15 @@ https://1.1.1.1/other.m3u8
         with tempfile.TemporaryDirectory() as directory:
             db_path = str(Path(directory) / "invalid-config.sqlite3")
             with patch.dict(os.environ, {
-                "CRICFY_DB_PATH": db_path,
-                "CRICFY_DISCOVERY_FEEDS_JSON": '{"url":"https://1.1.1.1/feed.m3u',
+                "CRICKET_GURU_DB_PATH": db_path,
+                "CRICKET_GURU_DISCOVERY_FEEDS_JSON": '{"url":"https://1.1.1.1/feed.m3u',
             }):
                 with patch.object(main, "DB_PATH", Path(db_path)):
                     with self.assertRaises(ValueError):
                         provider_feeds._configured_feeds()
 
     def test_unconfigured_feeds_do_not_fetch(self):
-        with patch.dict(os.environ, {"CRICFY_DISCOVERY_FEEDS_JSON": ""}, clear=False):
+        with patch.dict(os.environ, {"CRICKET_GURU_DISCOVERY_FEEDS_JSON": ""}, clear=False):
             import asyncio
             result = asyncio.run(provider_feeds.discover_from_configured_feeds())
         self.assertFalse(result["configured"])
@@ -58,7 +58,7 @@ https://1.1.1.1/other.m3u8
         from app import main
         with tempfile.TemporaryDirectory() as directory:
             db_path = str(Path(directory) / "feeds.sqlite3")
-            with patch.dict(os.environ, {"CRICFY_DB_PATH": db_path, "CRICFY_OWNER_TOKEN": "owner-secret"}):
+            with patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": db_path, "CRICKET_GURU_OWNER_TOKEN": "owner-secret"}):
                 with patch.object(main, "DB_PATH", Path(db_path)):
                     created = provider_feeds.create_discovery_feed(
                         provider_feeds.DiscoveryFeedInput(
@@ -99,7 +99,7 @@ https://1.1.1.1/other.m3u8
         from app import main
         with tempfile.TemporaryDirectory() as directory:
             db_path = str(Path(directory) / "feed-history.sqlite3")
-            with patch.dict(os.environ, {"CRICFY_DB_PATH": db_path, "CRICFY_OWNER_TOKEN": "owner-secret"}):
+            with patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": db_path, "CRICKET_GURU_OWNER_TOKEN": "owner-secret"}):
                 with patch.object(main, "DB_PATH", Path(db_path)):
                     created = provider_feeds.create_discovery_feed(
                         provider_feeds.DiscoveryFeedInput(
@@ -140,7 +140,7 @@ https://1.1.1.1/other.m3u8
         from app import main
         with tempfile.TemporaryDirectory() as directory:
             db_path = str(Path(directory) / "old-feed-history.sqlite3")
-            with patch.dict(os.environ, {"CRICFY_DB_PATH": db_path, "CRICFY_OWNER_TOKEN": "owner-secret"}):
+            with patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": db_path, "CRICKET_GURU_OWNER_TOKEN": "owner-secret"}):
                 with patch.object(main, "DB_PATH", Path(db_path)):
                     provider_feeds.ensure_feed_schema()
                     old = (datetime.now(timezone.utc) - timedelta(hours=13)).isoformat()
@@ -172,7 +172,7 @@ https://1.1.1.1/other.m3u8
         from app import main
         with tempfile.TemporaryDirectory() as directory:
             db_path = str(Path(directory) / "manual-scan.sqlite3")
-            with patch.dict(os.environ, {"CRICFY_DB_PATH": db_path, "CRICFY_OWNER_TOKEN": "owner-secret"}):
+            with patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": db_path, "CRICKET_GURU_OWNER_TOKEN": "owner-secret"}):
                 with patch.object(main, "DB_PATH", Path(db_path)):
                     with self.assertRaises(HTTPException) as missing:
                         asyncio.run(provider_feeds.scan_discovery_feed_now(
@@ -196,8 +196,8 @@ https://1.1.1.1/other.m3u8
         with tempfile.TemporaryDirectory() as directory:
             db_path = str(Path(directory) / "manual-blocked.sqlite3")
             with patch.dict(os.environ, {
-                "CRICFY_DB_PATH": db_path, "CRICFY_OWNER_TOKEN": "owner-secret",
-                "CRICFY_DISCOVERY_TOKEN": "",
+                "CRICKET_GURU_DB_PATH": db_path, "CRICKET_GURU_OWNER_TOKEN": "owner-secret",
+                "CRICKET_GURU_DISCOVERY_TOKEN": "",
             }):
                 with patch.object(main, "DB_PATH", Path(db_path)):
                     created = provider_feeds.create_discovery_feed(
@@ -221,7 +221,7 @@ https://1.1.1.1/other.m3u8
         from app import main
         with tempfile.TemporaryDirectory() as directory:
             db_path = str(Path(directory) / "feed-schedule.sqlite3")
-            with patch.dict(os.environ, {"CRICFY_DB_PATH": db_path, "CRICFY_OWNER_TOKEN": "owner-secret"}):
+            with patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": db_path, "CRICKET_GURU_OWNER_TOKEN": "owner-secret"}):
                 with patch.object(main, "DB_PATH", Path(db_path)):
                     created = provider_feeds.create_discovery_feed(
                         provider_feeds.DiscoveryFeedInput(
@@ -245,7 +245,7 @@ https://1.1.1.1/other.m3u8
         from app import main
         with tempfile.TemporaryDirectory() as directory:
             db_path = str(Path(directory) / "feed-due.sqlite3")
-            with patch.dict(os.environ, {"CRICFY_DB_PATH": db_path, "CRICFY_OWNER_TOKEN": "owner-secret"}):
+            with patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": db_path, "CRICKET_GURU_OWNER_TOKEN": "owner-secret"}):
                 with patch.object(main, "DB_PATH", Path(db_path)):
                     created = provider_feeds.create_discovery_feed(
                         provider_feeds.DiscoveryFeedInput(
@@ -279,7 +279,7 @@ https://1.1.1.1/other.m3u8
         from app import main
         with tempfile.TemporaryDirectory() as directory:
             db_path = Path(directory) / "auto-pause.sqlite3"
-            with patch.dict(os.environ, {"CRICFY_DB_PATH": str(db_path), "CRICFY_OWNER_TOKEN": "owner-secret"}):
+            with patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": str(db_path), "CRICKET_GURU_OWNER_TOKEN": "owner-secret"}):
                 with patch.object(main, "DB_PATH", db_path):
                     created = provider_feeds.create_discovery_feed(
                         provider_feeds.DiscoveryFeedInput(
@@ -303,7 +303,7 @@ https://1.1.1.1/other.m3u8
         from app import main
         with tempfile.TemporaryDirectory() as directory:
             db_path = Path(directory) / "health-reset.sqlite3"
-            with patch.dict(os.environ, {"CRICFY_DB_PATH": str(db_path), "CRICFY_OWNER_TOKEN": "owner-secret"}):
+            with patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": str(db_path), "CRICKET_GURU_OWNER_TOKEN": "owner-secret"}):
                 with patch.object(main, "DB_PATH", db_path):
                     created = provider_feeds.create_discovery_feed(
                         provider_feeds.DiscoveryFeedInput(
@@ -332,7 +332,7 @@ https://1.1.1.1/other.m3u8
         from app import main
         with tempfile.TemporaryDirectory() as directory:
             db_path = Path(directory) / "reenable.sqlite3"
-            with patch.dict(os.environ, {"CRICFY_DB_PATH": str(db_path), "CRICFY_OWNER_TOKEN": "owner-secret"}):
+            with patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": str(db_path), "CRICKET_GURU_OWNER_TOKEN": "owner-secret"}):
                 with patch.object(main, "DB_PATH", db_path):
                     created = provider_feeds.create_discovery_feed(
                         provider_feeds.DiscoveryFeedInput(
