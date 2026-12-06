@@ -43,17 +43,17 @@ RUN apt-get update \
         libuuid1 \
         zlib1g \
     && rm -rf /var/lib/apt/lists/* \
-    && groupadd --system cricfy \
-    && useradd --system --gid cricfy --home-dir /app cricfy \
+    && groupadd --system cricket_guru \
+    && useradd --system --gid cricket_guru --home-dir /app cricket_guru \
     && mkdir -p /data /backups \
-    && chown -R cricfy:cricfy /app /data /backups
+    && chown -R cricket_guru:cricket_guru /app /data /backups
 
 COPY --from=python-runtime /usr/local /usr/local
-COPY --from=python-runtime --chown=cricfy:cricfy /app/app ./app
+COPY --from=python-runtime --chown=cricket_guru:cricket_guru /app/app ./app
 RUN find /usr/local /usr/lib -iname '*setuptools*' -exec rm -rf {} + \
     && test -z "$(find /usr/local /usr/lib -iname '*setuptools*' -print -quit)"
 
-USER cricfy
+USER cricket_guru
 
 EXPOSE 8080
 
