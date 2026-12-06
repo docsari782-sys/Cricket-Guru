@@ -25,7 +25,7 @@ class CricfyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'CRICFY TV',
+      title: 'Cricket Guru',
       navigatorKey: cricfyNavigatorKey,
       scaffoldMessengerKey: cricfyMessengerKey,
       theme: ThemeData(
