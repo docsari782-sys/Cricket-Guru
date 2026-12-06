@@ -18,8 +18,8 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
         os.close(handle)
         self.old_db_path = streams.DB_PATH
         self.old_admin_token = streams.ADMIN_TOKEN
-        self.old_env_admin_token = os.environ.get("CRICFY_ADMIN_TOKEN")
-        os.environ["CRICFY_ADMIN_TOKEN"] = "integration-test-token"
+        self.old_env_admin_token = os.environ.get("CRICKET_GURU_ADMIN_TOKEN")
+        os.environ["CRICKET_GURU_ADMIN_TOKEN"] = "integration-test-token"
         streams.DB_PATH = self.db_path
         streams.ADMIN_TOKEN = "integration-test-token"
         with streams.db_connect() as db:
@@ -69,9 +69,9 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
         streams.DB_PATH = self.old_db_path
         streams.ADMIN_TOKEN = self.old_admin_token
         if self.old_env_admin_token is None:
-            os.environ.pop("CRICFY_ADMIN_TOKEN", None)
+            os.environ.pop("CRICKET_GURU_ADMIN_TOKEN", None)
         else:
-            os.environ["CRICFY_ADMIN_TOKEN"] = self.old_env_admin_token
+            os.environ["CRICKET_GURU_ADMIN_TOKEN"] = self.old_env_admin_token
         try:
             os.remove(self.db_path)
         except FileNotFoundError:
@@ -306,9 +306,9 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
 
     def test_reliability_alert_is_queued_until_telegram_is_configured(self):
         with patch.dict(os.environ, {
-            "CRICFY_TELEGRAM_BOT_TOKEN": "",
-            "CRICFY_TELEGRAM_CHAT_ID": "",
-            "CRICFY_TELEGRAM_ENABLED": "1",
+            "CRICKET_GURU_TELEGRAM_BOT_TOKEN": "",
+            "CRICKET_GURU_TELEGRAM_CHAT_ID": "",
+            "CRICKET_GURU_TELEGRAM_ENABLED": "1",
         }):
             with streams.db_connect() as db:
                 db.execute("""
