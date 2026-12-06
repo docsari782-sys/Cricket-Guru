@@ -126,7 +126,7 @@ The current Admin screen intentionally does not issue a grant yet: no deployed b
 
 A bounded read-only GitHub integration is implemented for one explicitly configured public repository.
 
-- The default allowlist is `docsari782-sys/cricket_guru_tv`, the confirmed public Cricket Guru repository. To change it, set `CRICKET_GURU_AI_GITHUB_PUBLIC_REPOSITORY=owner/repository`; set it to an empty value to disable Repository Review. This is a repository identifier, not a credential.
+- The default allowlist is `docsari782-sys/cricfy_tv`, the confirmed public Cricket Guru repository. To change it, set `CRICKET_GURU_AI_GITHUB_PUBLIC_REPOSITORY=owner/repository`; set it to an empty value to disable Repository Review. This is a repository identifier, not a credential.
 - No GitHub token, PAT, GitHub App installation, paid API, or write permission is used. The integration uses GitHub's unauthenticated public REST endpoints.
 - The backend verifies that the configured repository matches the API response, is public, and is not archived or disabled before reading.
 - Only the single configured repository is reachable. The runtime does not accept an owner/repository value from the AI tool arguments.
