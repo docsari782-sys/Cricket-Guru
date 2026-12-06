@@ -18,12 +18,12 @@ async def verify_with_provider(
     sport: str,
     finished_at: str | None,
 ) -> dict[str, Any]:
-    url = os.getenv("CRICFY_VERIFIER_URL", "").strip()
+    url = os.getenv("CRICKET_GURU_VERIFIER_URL", "").strip()
     if not url:
         return {"verified": False, "reason": "verifier_not_configured"}
 
     headers = {"Accept": "application/json"}
-    token = os.getenv("CRICFY_VERIFIER_TOKEN", "").strip()
+    token = os.getenv("CRICKET_GURU_VERIFIER_TOKEN", "").strip()
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
