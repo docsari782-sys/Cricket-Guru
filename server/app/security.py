@@ -84,11 +84,11 @@ def owner_token() -> str:
 
 def verify_firebase_id_token(token: str | None) -> dict:
     """Verify a Firebase ID token and restrict it to the configured owner UID."""
+    if not token or len(token) > 8192:
+        raise HTTPException(status_code=401, detail="Firebase authentication required")
     expected_uid = os.getenv("CRICFY_OWNER_FIREBASE_UID", "").strip()
     if not expected_uid:
         raise HTTPException(status_code=503, detail="Owner Firebase UID is not configured")
-    if not token or len(token) > 8192:
-        raise HTTPException(status_code=401, detail="Firebase authentication required")
 
     try:
         import firebase_admin
