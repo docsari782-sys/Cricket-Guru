@@ -1,8 +1,10 @@
 """Central owner-only security controls for CRICFY TV."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
+import json
 import os
 import time
 import sqlite3
@@ -96,7 +98,33 @@ def verify_firebase_id_token(token: str | None) -> dict:
         try:
             firebase_admin.get_app()
         except ValueError:
-            firebase_admin.initialize_app()
+            # Prefer an explicitly supplied Cricket Guru service-account secret.
+            # Raw JSON and base64-encoded JSON are supported; never write the
+            # credential to disk or log its contents.
+            service_account_json = os.getenv("CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+            service_account_b64 = os.getenv("CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON_BASE64", "").strip()
+            if service_account_json and service_account_b64:
+                raise ValueError("Configure only one Firebase service-account secret format")
+            credential_data = None
+            if service_account_b64:
+                try:
+                    credential_data = json.loads(base64.b64decode(service_account_b64, validate=True))
+                except Exception as exc:
+                    raise ValueError("Firebase service-account base64 JSON is invalid") from exc
+            elif service_account_json:
+                try:
+                    credential_data = json.loads(service_account_json)
+                except json.JSONDecodeError as exc:
+                    raise ValueError("Firebase service-account JSON is invalid") from exc
+            if credential_data is not None:
+                if not isinstance(credential_data, dict) or credential_data.get("type") != "service_account":
+                    raise ValueError("Firebase credential must be a service-account JSON object")
+                from firebase_admin import credentials
+                firebase_admin.initialize_app(credentials.Certificate(credential_data))
+            else:
+                # Retain Application Default Credentials for managed runtimes
+                # that provide them without an explicit secret.
+                firebase_admin.initialize_app()
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Firebase Admin verifier is unavailable") from exc
 
