@@ -179,7 +179,7 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
       if (!mounted) return;
       final count = (result['imported'] as num?)?.toInt() ?? 0;
       setState(() {
-        _status = '$count channels imported into the CRICFY TV server directory.';
+        _status = '$count channels imported into the Cricket Guru server directory.';
         _selectedStreamIds.clear();
       });
     } catch (error) {
@@ -194,7 +194,7 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Remove provider account?'),
-        content: const Text('The encrypted provider credentials will be deleted from the CRICFY TV server.'),
+        content: const Text('The encrypted provider credentials will be deleted from the Cricket Guru server.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Remove')),
