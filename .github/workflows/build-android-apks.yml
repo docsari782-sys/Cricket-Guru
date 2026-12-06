@@ -1,4 +1,4 @@
-name: Build Cricket Guru Android APKs
+name: Build Cricket Guru Android Test APKs
 
 on:
   workflow_dispatch:
@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   build-android:
-    name: Build Viewer and Admin debug APKs
+    name: Build Viewer Release Test APKs and Admin Debug APK
     runs-on: ubuntu-latest
     env:
       CRICFY_API_BASE_URL: https://cricfy-tv.onrender.com
@@ -113,11 +113,17 @@ jobs:
           print("Android app and better_player_enhanced configured for SDK 36")
           PY
 
-      - name: Build Viewer debug APK
+      - name: Build Viewer release APKs split by Android ABI (test signing only)
         run: |
-          flutter build apk --debug --target lib/main.dart --dart-define=CRICFY_API_BASE_URL="$CRICFY_API_BASE_URL"
-          mkdir -p artifacts
-          cp build/app/outputs/flutter-apk/app-debug.apk artifacts/cricfy-tv-viewer-debug.apk
+          set -e
+          flutter build apk --release --split-per-abi --target lib/main.dart --dart-define=CRICFY_API_BASE_URL="$CRICFY_API_BASE_URL"
+          mkdir -p artifacts/viewer-release
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk artifacts/viewer-release/
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk artifacts/viewer-release/
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk artifacts/viewer-release/
+          echo "Viewer Release APK sizes (bytes):"
+          stat -c '%n %s' artifacts/viewer-release/*.apk
+          echo "TEST BUILD ONLY: this workflow does not use the previous production signing key."
 
       - name: Set Admin application ID
         run: |
@@ -154,13 +160,21 @@ jobs:
       - name: Build Admin debug APK
         run: |
           flutter build apk --debug --target lib/main_admin.dart --dart-define=CRICFY_API_BASE_URL="$CRICFY_API_BASE_URL"
-          cp build/app/outputs/flutter-apk/app-debug.apk artifacts/cricfy-tv-admin-debug.apk
+          mkdir -p artifacts/admin
+          cp build/app/outputs/flutter-apk/app-debug.apk artifacts/admin/cricfy-tv-admin-debug.apk
 
-      - name: Upload installable debug APKs
+      - name: Upload Viewer Release test APKs (not signed with production key)
         uses: actions/upload-artifact@v4
         with:
-          name: cricfy-tv-android-debug-apks
-          path: |
-            artifacts/*.apk
+          name: cricket-guru-viewer-release-test-apks
+          path: artifacts/viewer-release/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Admin debug APK separately
+        uses: actions/upload-artifact@v4
+        with:
+          name: cricket-guru-admin-debug-apk
+          path: artifacts/admin/*.apk
           if-no-files-found: error
           retention-days: 14
