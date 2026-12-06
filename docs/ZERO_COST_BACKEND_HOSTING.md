@@ -1,4 +1,4 @@
-# CRICFY TV — Zero-Cost Backend Hosting Assessment
+# Cricket Guru — Zero-Cost Backend Hosting Assessment
 
 Status: assessment only. No hosting account, VM, DNS record, TLS certificate, or production service has been created.
 
@@ -66,7 +66,7 @@ If any condition fails, keep the backend undeployed rather than silently switchi
 - Install Docker Engine and Compose from official sources; patch the OS.
 - Generate unique random Admin/Owner, Redis, and Fernet encryption secrets on the host.
 - Store the private `.env` file only on the host with restrictive permissions.
-- Set `CRICFY_PUBLIC_BASE_URL` only after a real DNS name and valid HTTPS endpoint exist.
+- Set `CRICKET_GURU_PUBLIC_BASE_URL` only after a real DNS name and valid HTTPS endpoint exist.
 - Configure TLS termination and trusted proxy behavior before enabling any OAuth flow.
 - Verify persistent database/backup volumes, restore procedure, monitoring, and external health checks.
 - Keep AI Developer access OFF until OAuth/client handoff and production security tests are complete.
