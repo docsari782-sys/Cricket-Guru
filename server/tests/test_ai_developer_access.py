@@ -16,8 +16,8 @@ class AIDeveloperAccessTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.env = patch.dict(os.environ, {
-            "CRICFY_DB_PATH": str(Path(self.temp.name) / "developer.sqlite3"),
-            "CRICFY_OWNER_TOKEN": "owner-test-secret",
+            "CRICKET_GURU_DB_PATH": str(Path(self.temp.name) / "developer.sqlite3"),
+            "CRICKET_GURU_OWNER_TOKEN": "owner-test-secret",
         }, clear=False)
         self.env.start()
         security.set_emergency_lock(False)
