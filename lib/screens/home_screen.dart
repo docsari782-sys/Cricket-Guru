@@ -97,7 +97,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _syncMatchUpdates() async {
     if (!mounted || _isSyncingMatchUpdates || _isLoadingMatches ||
-        matches.isEmpty ||
+        _isLoadingMoreMatches ||
         WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
       return;
     }
@@ -110,7 +110,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final refreshed = <MatchModel>[];
       var offset = 0;
       var hasMore = true;
-      while (hasMore && refreshed.length < targetCount && offset <= 5000) {
+      while (hasMore && (refreshed.isEmpty || refreshed.length < targetCount) && offset <= 5000) {
         final page = await StreamSourceService.fetchMatchPage(
           limit: _matchPageSize,
           offset: offset,
