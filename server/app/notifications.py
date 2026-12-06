@@ -23,7 +23,7 @@ class PushNotificationInput(BaseModel):
 
 
 def _connect() -> sqlite3.Connection:
-    path = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
+    path = Path(os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3"))
     db = connect_sqlite(path, timeout=20)
     db.execute("""
         CREATE TABLE IF NOT EXISTS viewer_notifications (
@@ -47,8 +47,8 @@ def _connect() -> sqlite3.Connection:
 
 def firebase_configured() -> bool:
     return bool(
-        os.getenv("CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
-        or os.getenv("CRICFY_FIREBASE_SERVICE_ACCOUNT_PATH", "").strip()
+        os.getenv("CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+        or os.getenv("CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_PATH", "").strip()
     )
 
 
@@ -59,8 +59,8 @@ def _firebase_messaging():
     try:
         app = firebase_admin.get_app()
     except ValueError:
-        raw = os.getenv("CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
-        path = os.getenv("CRICFY_FIREBASE_SERVICE_ACCOUNT_PATH", "").strip()
+        raw = os.getenv("CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+        path = os.getenv("CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_PATH", "").strip()
         if raw:
             try:
                 service_account = json.loads(raw)
@@ -74,7 +74,7 @@ def _firebase_messaging():
             credential = credentials.Certificate(str(service_path))
         else:
             raise RuntimeError("Firebase Admin credentials are not configured")
-        project_id = os.getenv("CRICFY_FIREBASE_PROJECT_ID", "").strip()
+        project_id = os.getenv("CRICKET_GURU_FIREBASE_PROJECT_ID", "").strip()
         options = {"projectId": project_id} if project_id else None
         app = firebase_admin.initialize_app(credential, options)
     return messaging, app
@@ -97,11 +97,11 @@ def publish_match_status_change(
     messages = {
         ("upcoming", "live"): (
             f"MATCH LIVE: {str(match_title)[:90]}",
-            "The match has started. Open CRICFY TV to follow the live match.",
+            "The match has started. Open Cricket Guru to follow the live match.",
         ),
         ("live", "finished"): (
             f"MATCH FINISHED: {str(match_title)[:90]}",
-            "The match is finished. Open CRICFY TV to view the match details.",
+            "The match is finished. Open Cricket Guru to view the match details.",
         ),
     }
     message = messages.get((previous_status, new_status))
@@ -192,7 +192,7 @@ def publish_match_schedule_change(
     title = f"Schedule Changed: {str(match_title)[:90]}"
     body = (
         f"Previous kickoff: {previous_value}. New kickoff: {new_value}. "
-        "Open CRICFY TV for the latest schedule."
+        "Open Cricket Guru for the latest schedule."
     )
     return _publish_event(event_key, title, body, "cricket_guru_schedule_changes")
 
@@ -223,7 +223,7 @@ def publish_kickoff_reminder(
         f"kickoff:{match_id[:120]}:{kickoff.astimezone(timezone.utc).isoformat()}:{minutes_before}".encode("utf-8")
     ).hexdigest()
     title = f"Kickoff in {minutes_before} minutes: {str(match_title)[:80]}"
-    body = f"{str(match_title)[:180]} is scheduled to start in {minutes_before} minutes. Open CRICFY TV for match details."
+    body = f"{str(match_title)[:180]} is scheduled to start in {minutes_before} minutes. Open Cricket Guru for match details."
     return _publish_event(event_key, title, body, "cricket_guru_kickoff_reminders")
 
 
