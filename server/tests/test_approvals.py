@@ -12,8 +12,8 @@ class ApprovalTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.env = patch.dict(os.environ, {
-            "CRICFY_DB_PATH": str(Path(self.temp.name) / "approval.sqlite3"),
-            "CRICFY_OWNER_TOKEN": "owner-approval-secret",
+            "CRICKET_GURU_DB_PATH": str(Path(self.temp.name) / "approval.sqlite3"),
+            "CRICKET_GURU_OWNER_TOKEN": "owner-approval-secret",
         }, clear=False)
         self.env.start()
         security.set_emergency_lock(False)
@@ -280,7 +280,7 @@ class ApprovalTests(unittest.TestCase):
         from app import discovery, main
         previous_db_path = main.DB_PATH
         self.addCleanup(setattr, main, "DB_PATH", previous_db_path)
-        main.DB_PATH = Path(os.environ["CRICFY_DB_PATH"])
+        main.DB_PATH = Path(os.environ["CRICKET_GURU_DB_PATH"])
         discovery.ensure_schema()
         discovery_id = "a" * 32
         with approvals._db() as db:
