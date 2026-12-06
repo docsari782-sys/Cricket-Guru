@@ -9,7 +9,7 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
-from app import main
+from app import main, security
 from app.live_scores import (
     _record_sync_status, compare_scorecard_consistency, normalize_live_score_payload,
     store_live_scorecard,
@@ -23,6 +23,10 @@ class LiveScoreIngestionTests(unittest.TestCase):
         self.db_path = os.path.join(self.temp.name, "cricfy.sqlite3")
         self.env = patch.dict(os.environ, {"CRICFY_DB_PATH": self.db_path}, clear=True)
         self.env.start()
+        self.firebase_verifier = patch.object(
+            security, "verify_firebase_id_token", return_value={"uid": "test-owner"}
+        )
+        self.firebase_verifier.start()
         main.DB_PATH = Path(self.db_path)
         main.initialize_database()
         with main.connect() as db:
@@ -36,6 +40,7 @@ class LiveScoreIngestionTests(unittest.TestCase):
             )
 
     def tearDown(self):
+        self.firebase_verifier.stop()
         self.env.stop()
         self.temp.cleanup()
 
