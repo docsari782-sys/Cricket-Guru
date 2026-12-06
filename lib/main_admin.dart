@@ -1,4 +1,3 @@
-import 'dart:async';
 // Dedicated Owner-only APK entrypoint; the public app uses lib/main.dart.
 import 'package:flutter/material.dart';
 import 'services/crash_reporting_service.dart';
@@ -6,9 +5,8 @@ import 'screens/admin_login_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await CrashReportingService.initialize();
   runApp(const CricfyAdminApp());
-  // Optional telemetry must not delay the Admin login screen's first frame.
-  unawaited(CrashReportingService.initialize());
 }
 
 class CricfyAdminApp extends StatelessWidget {
