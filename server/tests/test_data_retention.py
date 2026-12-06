@@ -1,4 +1,4 @@
-"""Tests for CRICFY TV's 12-hour live-sports data retention policy."""
+"""Tests for Cricket Guru's 12-hour live-sports data retention policy."""
 import asyncio
 from datetime import datetime, timedelta, timezone
 import os
@@ -18,8 +18,8 @@ class TwelveHourRetentionTests(unittest.TestCase):
         self.streams_path = streams.DB_PATH
         self.channels_path = channels.DB_PATH
         self.admin_token = streams.ADMIN_TOKEN
-        self.old_env_admin_token = os.environ.get("CRICFY_ADMIN_TOKEN")
-        os.environ["CRICFY_ADMIN_TOKEN"] = "retention-test-token"
+        self.old_env_admin_token = os.environ.get("CRICKET_GURU_ADMIN_TOKEN")
+        os.environ["CRICKET_GURU_ADMIN_TOKEN"] = "retention-test-token"
         streams.ADMIN_TOKEN = "retention-test-token"
         main.DB_PATH = Path(self.database)
         streams.DB_PATH = self.database
