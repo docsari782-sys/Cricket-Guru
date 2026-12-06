@@ -14,20 +14,20 @@ Future<void> main() async {
   imageCache.maximumSizeBytes = 32 * 1024 * 1024;
 
   await CrashReportingService.initialize();
-  runApp(const CricfyApp());
+  runApp(const CricketGuruApp());
   unawaited(PushNotificationService.initialize());
 }
 
-class CricfyApp extends StatelessWidget {
-  const CricfyApp({super.key});
+class CricketGuruApp extends StatelessWidget {
+  const CricketGuruApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Cricket Guru',
-      navigatorKey: cricfyNavigatorKey,
-      scaffoldMessengerKey: cricfyMessengerKey,
+      navigatorKey: cricketGuruNavigatorKey,
+      scaffoldMessengerKey: cricketGuruMessengerKey,
       theme: ThemeData(
         brightness: Brightness.dark,
         scaffoldBackgroundColor: const Color(0xFF10141d),
