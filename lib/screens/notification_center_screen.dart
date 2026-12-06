@@ -117,7 +117,7 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
                         Center(child: Text('No notifications yet',
                             style: TextStyle(color: Colors.white70, fontSize: 16))),
                         SizedBox(height: 6),
-                        Center(child: Text('New updates from CRICFY TV will appear here.',
+                        Center(child: Text('New updates from Cricket Guru will appear here.',
                             style: TextStyle(color: Colors.white38))),
                       ])
                     : ListView(
