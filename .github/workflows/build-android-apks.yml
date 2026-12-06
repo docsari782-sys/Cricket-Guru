@@ -59,13 +59,13 @@ jobs:
               raise SystemExit("Android app Gradle build file was not generated")
           source = build_file.read_text()
           if build_file.suffix == ".kts":
-              source, count = re.subn(r"compileSdk\\s*=\\s*flutter\\.compileSdkVersion", "compileSdk = 36", source, count=1)
+              source, count = re.subn(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 36", source, count=1)
               if count == 0:
-                  source, count = re.subn(r"compileSdk\\s*=\\s*\\d+", "compileSdk = 36", source, count=1)
+                  source, count = re.subn(r"compileSdk\s*=\s*\d+", "compileSdk = 36", source, count=1)
           else:
-              source, count = re.subn(r"compileSdkVersion\\s+flutter\\.compileSdkVersion", "compileSdkVersion 36", source, count=1)
+              source, count = re.subn(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 36", source, count=1)
               if count == 0:
-                  source, count = re.subn(r"compileSdkVersion\\s+\\d+", "compileSdkVersion 36", source, count=1)
+                  source, count = re.subn(r"compileSdkVersion\s+\d+", "compileSdkVersion 36", source, count=1)
           if count == 0:
               raise SystemExit("Could not set app compileSdk to 36")
           build_file.write_text(source)
@@ -80,9 +80,9 @@ jobs:
                   if not gradle_file.exists():
                       continue
                   plugin_source = gradle_file.read_text()
-                  updated, matches = re.subn(r"compileSdkVersion\\s+(?:flutter\\.compileSdkVersion|\\d+)", "compileSdkVersion 36", plugin_source)
+                  updated, matches = re.subn(r"compileSdkVersion\s+(?:flutter\.compileSdkVersion|\d+)", "compileSdkVersion 36", plugin_source)
                   if matches == 0:
-                      updated, matches = re.subn(r"compileSdk\\s*=\\s*(?:flutter\\.compileSdkVersion|\\d+)", "compileSdk = 36", plugin_source)
+                      updated, matches = re.subn(r"compileSdk\s*=\s*(?:flutter\.compileSdkVersion|\d+)", "compileSdk = 36", plugin_source)
                   if matches:
                       gradle_file.write_text(updated)
                       changed.append(str(gradle_file))
@@ -108,9 +108,9 @@ jobs:
               raise SystemExit("Android app Gradle build file not found")
           source = build_file.read_text()
           if build_file.suffix == ".kts":
-              updated, count = re.subn(r'applicationId\\s*=\\s*"[^"]+"', 'applicationId = "com.cric.tv.admin"', source, count=1)
+              updated, count = re.subn(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.cric.tv.admin"', source, count=1)
           else:
-              updated, count = re.subn(r'applicationId\\s+"[^"]+"', 'applicationId "com.cric.tv.admin"', source, count=1)
+              updated, count = re.subn(r'applicationId\s+"[^"]+"', 'applicationId "com.cric.tv.admin"', source, count=1)
           if count != 1:
               raise SystemExit("Could not set Admin application ID")
           build_file.write_text(updated)
