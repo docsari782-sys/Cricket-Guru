@@ -80,7 +80,7 @@ class DiscoveryReviewInput(BaseModel):
 
 
 def _require_discovery_agent(authorization: str | None) -> None:
-    expected = os.getenv("CRICFY_DISCOVERY_TOKEN", "").strip()
+    expected = os.getenv("CRICKET_GURU_DISCOVERY_TOKEN", "").strip()
     supplied = (authorization or "").strip()
     if not expected or not supplied.startswith("Bearer "):
         raise HTTPException(503 if not expected else 401, "Discovery agent authentication unavailable")
