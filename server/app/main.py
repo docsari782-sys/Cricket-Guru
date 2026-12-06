@@ -3684,6 +3684,9 @@ def health():
         "service": "cricfy-tv-automation",
         "status": "ok" if worker["health"] in {"healthy", "degraded"} else "degraded",
         "worker_health": worker["health"],
+        # A cycle counter lets external smoke checks distinguish a live process
+        # from a worker that has only emitted its startup heartbeat.
+        "worker_cycle_count": int(WORKER_STATE.get("cycle_count", 0)),
         "bot_enabled": get_setting("bot_enabled", "1") == "1",
         "maintenance_mode": get_setting("maintenance_mode", "0") == "1",
         "uptime_seconds": int(time.time() - APP_STARTED),
