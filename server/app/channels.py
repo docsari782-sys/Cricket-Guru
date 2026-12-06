@@ -20,9 +20,9 @@ from pydantic import BaseModel, Field
 from .database import connect_sqlite
 from .media_probe import probe_http_media
 
-DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
-CHANNEL_PROBE_BATCH_SIZE = max(1, min(200, int(os.getenv("CRICFY_CHANNEL_PROBE_BATCH_SIZE", "40"))))
-ADMIN_TOKEN = os.getenv("CRICFY_ADMIN_TOKEN", "")
+DB_PATH = os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3")
+CHANNEL_PROBE_BATCH_SIZE = max(1, min(200, int(os.getenv("CRICKET_GURU_CHANNEL_PROBE_BATCH_SIZE", "40"))))
+ADMIN_TOKEN = os.getenv("CRICKET_GURU_ADMIN_TOKEN", "")
 from .security import require_owner_access
 
 router = APIRouter()
