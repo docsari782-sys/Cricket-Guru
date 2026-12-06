@@ -63,14 +63,14 @@ from .telegram import (
 )
 
 APP_STARTED = time.time()
-DB_PATH = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
-ADMIN_TOKEN = os.getenv("CRICFY_ADMIN_TOKEN", "")
-WORKER_INTERVAL = max(15, int(os.getenv("CRICFY_WORKER_INTERVAL_SECONDS", "60")))
-WORKER_PHASE_SLOW_SECONDS = max(30, min(int(os.getenv("CRICFY_WORKER_PHASE_SLOW_SECONDS", "600")), 3600))
+DB_PATH = Path(os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3"))
+ADMIN_TOKEN = os.getenv("CRICKET_GURU_ADMIN_TOKEN", "")
+WORKER_INTERVAL = max(15, int(os.getenv("CRICKET_GURU_WORKER_INTERVAL_SECONDS", "60")))
+WORKER_PHASE_SLOW_SECONDS = max(30, min(int(os.getenv("CRICKET_GURU_WORKER_PHASE_SLOW_SECONDS", "600")), 3600))
 VERIFY_MAX_AGE_SECONDS = 6 * 60 * 60
 MAX_OFFSITE_BACKUP_BYTES = 512 * 1024 * 1024
-VERIFIER_CHECK_INTERVAL_SECONDS = max(60, int(os.getenv("CRICFY_VERIFIER_CHECK_INTERVAL_SECONDS", "300")))
-logger = logging.getLogger("cricfy.bot")
+VERIFIER_CHECK_INTERVAL_SECONDS = max(60, int(os.getenv("CRICKET_GURU_VERIFIER_CHECK_INTERVAL_SECONDS", "300")))
+logger = logging.getLogger("cricket_guru.bot")
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 
 WORKER_STATE = {
@@ -121,7 +121,7 @@ def connect() -> sqlite3.Connection:
 
 
 def backup_directory() -> Path:
-    configured = os.getenv("CRICFY_BACKUP_DIR", "").strip()
+    configured = os.getenv("CRICKET_GURU_BACKUP_DIR", "").strip()
     return Path(configured) if configured else DB_PATH.parent / "backups"
 
 
@@ -134,12 +134,12 @@ def _sqlite_integrity(path: Path) -> str:
 def offsite_backup_configuration() -> tuple[dict | None, str]:
     """Return validated S3-compatible backup settings without exposing secrets."""
     names = {
-        "bucket": os.getenv("CRICFY_OFFSITE_BUCKET", "").strip(),
-        "region": os.getenv("CRICFY_OFFSITE_REGION", "").strip() or "auto",
-        "access_key": os.getenv("CRICFY_OFFSITE_ACCESS_KEY", "").strip(),
-        "secret_key": os.getenv("CRICFY_OFFSITE_SECRET_KEY", "").strip(),
-        "encryption_key": os.getenv("CRICFY_OFFSITE_ENCRYPTION_KEY", "").strip(),
-        "endpoint": os.getenv("CRICFY_OFFSITE_ENDPOINT", "").strip(),
+        "bucket": os.getenv("CRICKET_GURU_OFFSITE_BUCKET", "").strip(),
+        "region": os.getenv("CRICKET_GURU_OFFSITE_REGION", "").strip() or "auto",
+        "access_key": os.getenv("CRICKET_GURU_OFFSITE_ACCESS_KEY", "").strip(),
+        "secret_key": os.getenv("CRICKET_GURU_OFFSITE_SECRET_KEY", "").strip(),
+        "encryption_key": os.getenv("CRICKET_GURU_OFFSITE_ENCRYPTION_KEY", "").strip(),
+        "endpoint": os.getenv("CRICKET_GURU_OFFSITE_ENDPOINT", "").strip(),
     }
     configured = any(names.values())
     if not configured:
@@ -191,7 +191,7 @@ def upload_encrypted_offsite_backup(path: Path) -> dict:
         raise ValueError("Encrypted off-site backup exceeds the permitted storage limit")
     ciphertext_sha256 = hashlib.sha256(encrypted).hexdigest()
     plaintext_sha256 = hashlib.sha256(plaintext).hexdigest()
-    object_key = "cricfy-encrypted-backups/" + path.name + ".fernet"
+    object_key = "cricket_guru-encrypted-backups/" + path.name + ".fernet"
     client = _offsite_s3_client(settings)
     client.put_object(
         Bucket=settings["bucket"],
@@ -224,7 +224,7 @@ def upload_encrypted_offsite_backup(path: Path) -> dict:
 def offsite_bucket_retention_report() -> dict:
     settings, detail = offsite_backup_configuration()
     try:
-        required_days = max(1, min(int(os.getenv("CRICFY_OFFSITE_RETENTION_DAYS", "90")), 3650))
+        required_days = max(1, min(int(os.getenv("CRICKET_GURU_OFFSITE_RETENTION_DAYS", "90")), 3650))
     except (TypeError, ValueError):
         required_days = 90
     if settings is None:
@@ -254,7 +254,7 @@ def offsite_bucket_retention_report() -> dict:
                 continue
             rule_filter = rule.get("Filter", {})
             prefix = rule_filter.get("Prefix", rule.get("Prefix", ""))
-            if prefix != "cricfy-encrypted-backups/":
+            if prefix != "cricket_guru-encrypted-backups/":
                 continue
             expiration = rule.get("Expiration", {})
             days = expiration.get("Days")
@@ -270,7 +270,7 @@ def offsite_bucket_retention_report() -> dict:
             + str(required_days) + " days."
             if report["ready"] else
             "Bucket policy needs attention: enable versioning and configure an active lifecycle expiration rule "
-            "for cricfy-encrypted-backups/ with at least " + str(required_days) + " days retention."
+            "for cricket_guru-encrypted-backups/ with at least " + str(required_days) + " days retention."
         )
     except Exception as exc:
         report["ready"] = False
@@ -284,11 +284,11 @@ def offsite_backup_readiness() -> tuple[bool, str]:
     if settings is None:
         return False, detail
     directory = backup_directory()
-    backups = sorted(directory.glob("cricfy-*.sqlite3"),
+    backups = sorted(directory.glob("cricket_guru-*.sqlite3"),
                      key=lambda item: item.stat().st_mtime, reverse=True) if directory.exists() else []
     if not backups:
         return False, "Off-site backup is configured, but no local backup exists to verify."
-    key = "cricfy-encrypted-backups/" + backups[0].name + ".fernet"
+    key = "cricket_guru-encrypted-backups/" + backups[0].name + ".fernet"
     try:
         remote = _offsite_s3_client(settings).head_object(Bucket=settings["bucket"], Key=key)
         local_sha256 = hashlib.sha256(backups[0].read_bytes()).hexdigest()
@@ -309,13 +309,13 @@ def list_encrypted_offsite_backups(limit: int = 50) -> dict:
         raise RuntimeError(detail)
     response = _offsite_s3_client(settings).list_objects_v2(
         Bucket=settings["bucket"],
-        Prefix="cricfy-encrypted-backups/",
+        Prefix="cricket_guru-encrypted-backups/",
         MaxKeys=max(1, min(int(limit), 100)),
     )
     items = []
     for item in response.get("Contents", []):
         key = str(item.get("Key", ""))
-        match = re.fullmatch(r"cricfy-encrypted-backups/(cricfy-[A-Za-z0-9T._-]+\.sqlite3)\.fernet", key)
+        match = re.fullmatch(r"cricket_guru-encrypted-backups/(cricket_guru-[A-Za-z0-9T._-]+\.sqlite3)\.fernet", key)
         if not match:
             continue
         items.append({
@@ -330,12 +330,12 @@ def list_encrypted_offsite_backups(limit: int = 50) -> dict:
 
 def verify_encrypted_offsite_backup(backup_id: str) -> dict:
     """Download and validate a remote backup without importing or modifying the live database."""
-    if not backup_id or not re.fullmatch(r"cricfy-[A-Za-z0-9T._-]+\.sqlite3", backup_id):
+    if not backup_id or not re.fullmatch(r"cricket_guru-[A-Za-z0-9T._-]+\.sqlite3", backup_id):
         raise ValueError("Invalid off-site backup identifier")
     settings, detail = offsite_backup_configuration()
     if settings is None:
         raise RuntimeError(detail)
-    object_key = "cricfy-encrypted-backups/" + backup_id + ".fernet"
+    object_key = "cricket_guru-encrypted-backups/" + backup_id + ".fernet"
     client = _offsite_s3_client(settings)
     head = client.head_object(Bucket=settings["bucket"], Key=object_key)
     encrypted_size = int(head.get("ContentLength", 0))
@@ -358,7 +358,7 @@ def verify_encrypted_offsite_backup(backup_id: str) -> dict:
     plaintext_sha = hashlib.sha256(plaintext).hexdigest()
     if metadata.get("plaintext_sha256") != plaintext_sha:
         raise sqlite3.DatabaseError("Decrypted off-site backup checksum verification failed")
-    with tempfile.TemporaryDirectory(prefix="cricfy-backup-drill-") as temp_dir:
+    with tempfile.TemporaryDirectory(prefix="cricket_guru-backup-drill-") as temp_dir:
         probe = Path(temp_dir) / "recovery-check.sqlite3"
         probe.write_bytes(plaintext)
         os.chmod(probe, 0o600)
@@ -436,12 +436,12 @@ def queue_backup_failure_alert(backup_id: str, error_type: str, stage: str) -> s
 
 
 def restore_encrypted_offsite_backup(backup_id: str) -> dict:
-    if not backup_id or not re.fullmatch(r"cricfy-[A-Za-z0-9T._-]+\.sqlite3", backup_id):
+    if not backup_id or not re.fullmatch(r"cricket_guru-[A-Za-z0-9T._-]+\.sqlite3", backup_id):
         raise ValueError("Invalid off-site backup identifier")
     settings, detail = offsite_backup_configuration()
     if settings is None:
         raise RuntimeError(detail)
-    object_key = "cricfy-encrypted-backups/" + backup_id + ".fernet"
+    object_key = "cricket_guru-encrypted-backups/" + backup_id + ".fernet"
     client = _offsite_s3_client(settings)
     metadata = client.head_object(Bucket=settings["bucket"], Key=object_key)
     encrypted_size = int(metadata.get("ContentLength", 0))
@@ -490,7 +490,7 @@ def local_database_backup_files(directory: Path) -> list[Path]:
     """Return only regular, non-symlink snapshots inside the backup directory."""
     candidates: list[tuple[float, Path]] = []
     try:
-        entries = directory.glob("cricfy-*.sqlite3")
+        entries = directory.glob("cricket_guru-*.sqlite3")
         for item in entries:
             try:
                 metadata = item.stat(follow_symlinks=False)
@@ -513,7 +513,7 @@ def create_database_backup(retain: int = 14) -> dict:
     directory = backup_directory()
     directory.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    destination = directory / f"cricfy-{stamp}.sqlite3"
+    destination = directory / f"cricket_guru-{stamp}.sqlite3"
     temporary = destination.with_suffix(".sqlite3.tmp")
     try:
         with closing(connect()) as source, closing(sqlite3.connect(temporary, timeout=30)) as target:
@@ -568,7 +568,7 @@ def list_database_backups(limit: int = 20) -> dict:
 def inspect_database_backup_snapshot(backup_id: str) -> dict:
     """Validate backup identity, storage boundary, SQLite integrity, and core schema."""
     if (not backup_id or Path(backup_id).name != backup_id
-            or not backup_id.startswith("cricfy-") or not backup_id.endswith(".sqlite3")):
+            or not backup_id.startswith("cricket_guru-") or not backup_id.endswith(".sqlite3")):
         raise ValueError("Invalid backup identifier")
     directory = backup_directory().resolve()
     source_path = directory / backup_id
@@ -1200,7 +1200,7 @@ async def automation_cycle() -> None:
 
 def _telegram_owner_authorization() -> str | None:
     """Use the server-held Owner credential for internal reuse of Owner-protected services."""
-    token = (os.getenv("CRICFY_OWNER_TOKEN") or os.getenv("CRICFY_ADMIN_TOKEN") or "").strip()
+    token = (os.getenv("CRICKET_GURU_OWNER_TOKEN") or os.getenv("CRICKET_GURU_ADMIN_TOKEN") or "").strip()
     return f"Bearer {token}" if token else None
 
 
@@ -2707,7 +2707,7 @@ async def run_database_backup_phase():
 
 
 async def worker_loop() -> None:
-    logger.info("CRICFY automation worker started")
+    logger.info("CRICKET_GURU automation worker started")
     WORKER_STATE["running"] = True
     WORKER_STATE["started_at"] = utc_now()
     WORKER_STATE["heartbeat_at"] = utc_now()
@@ -2946,7 +2946,7 @@ app.include_router(ai_developer_access_router)
 app.include_router(approvals_router)
 app.include_router(notifications_router)
 
-PUBLIC_INGESTION_LIMIT = max(10, min(int(os.getenv("CRICFY_PUBLIC_INGESTION_LIMIT_PER_MINUTE", "60")), 600))
+PUBLIC_INGESTION_LIMIT = max(10, min(int(os.getenv("CRICKET_GURU_PUBLIC_INGESTION_LIMIT_PER_MINUTE", "60")), 600))
 PUBLIC_INGESTION_WINDOW_SECONDS = 60
 PUBLIC_INGESTION_PATHS = {
     "/v1/analytics/events",
@@ -2959,8 +2959,8 @@ API_METRICS_MAX_ROUTES = 50
 API_METRICS: dict[str, dict[str, float | int]] = {}
 API_IN_FLIGHT: dict[str, int] = {}
 API_EXPENSIVE_LIMITS = {
-    "/v1/matches/{match_id}/streams/check-now": max(1, min(int(os.getenv("CRICFY_API_STREAM_CHECK_CONCURRENCY", "2")), 8)),
-    "/v1/matches/{match_id}/verify-now": max(1, min(int(os.getenv("CRICFY_API_VERIFY_CONCURRENCY", "3")), 12)),
+    "/v1/matches/{match_id}/streams/check-now": max(1, min(int(os.getenv("CRICKET_GURU_API_STREAM_CHECK_CONCURRENCY", "2")), 8)),
+    "/v1/matches/{match_id}/verify-now": max(1, min(int(os.getenv("CRICKET_GURU_API_VERIFY_CONCURRENCY", "3")), 12)),
 }
 _PUBLIC_INGESTION_WINDOWS: dict[tuple[str, str], list[float]] = {}
 
@@ -3165,7 +3165,7 @@ def admin_database_backup_health():
     try:
         backup_dir.mkdir(parents=True, exist_ok=True)
         local_files = sorted(
-            backup_dir.glob("cricfy-*.sqlite3"),
+            backup_dir.glob("cricket_guru-*.sqlite3"),
             key=lambda item: item.stat().st_mtime,
             reverse=True,
         )
@@ -3434,7 +3434,7 @@ def admin_verify_local_database_backup(payload: dict):
 def admin_database_restore_preflight(payload: dict):
     backup_id = payload.get("backup_id", "") if isinstance(payload, dict) else ""
     if (not backup_id or Path(str(backup_id)).name != str(backup_id)
-            or not str(backup_id).startswith("cricfy-")
+            or not str(backup_id).startswith("cricket_guru-")
             or not str(backup_id).endswith(".sqlite3")):
         raise HTTPException(status_code=422, detail="Invalid backup identifier")
     checks: list[dict] = []
@@ -3519,12 +3519,12 @@ def production_readiness_report() -> dict:
         checks.append({"name": name, "status": "ready" if ok else "needs_attention",
                        "severity": severity, "detail": detail})
 
-    owner_secret = os.getenv("CRICFY_OWNER_TOKEN", "").strip() or os.getenv("CRICFY_ADMIN_TOKEN", "").strip()
+    owner_secret = os.getenv("CRICKET_GURU_OWNER_TOKEN", "").strip() or os.getenv("CRICKET_GURU_ADMIN_TOKEN", "").strip()
     add("owner_credential", len(owner_secret) >= 32,
         "Owner credential is configured with at least 32 characters." if len(owner_secret) >= 32
-        else "Set CRICFY_OWNER_TOKEN to a random secret of at least 32 characters.")
+        else "Set CRICKET_GURU_OWNER_TOKEN to a random secret of at least 32 characters.")
 
-    encryption_key = os.getenv("CRICFY_CONFIG_ENCRYPTION_KEY", "").strip()
+    encryption_key = os.getenv("CRICKET_GURU_CONFIG_ENCRYPTION_KEY", "").strip()
     encryption_key_ready = False
     try:
         Fernet(encryption_key.encode("ascii"))
@@ -3533,7 +3533,7 @@ def production_readiness_report() -> dict:
         pass
     add("provider_encryption_key", encryption_key_ready,
         "Server-side provider encryption key is a valid Fernet key." if encryption_key_ready
-        else "Set CRICFY_CONFIG_ENCRYPTION_KEY to a valid Fernet key; encrypted provider credentials cannot be used without it.")
+        else "Set CRICKET_GURU_CONFIG_ENCRYPTION_KEY to a valid Fernet key; encrypted provider credentials cannot be used without it.")
 
     db_ok = DB_PATH.is_file()
     db_detail = "Database file exists."
@@ -3551,7 +3551,7 @@ def production_readiness_report() -> dict:
     backup_writable = False
     try:
         backup_dir.mkdir(parents=True, exist_ok=True)
-        probe = backup_dir / ".cricfy-write-check"
+        probe = backup_dir / ".cricket_guru-write-check"
         probe.write_text("ok", encoding="utf-8")
         probe.unlink()
         backup_writable = True
@@ -3559,9 +3559,9 @@ def production_readiness_report() -> dict:
         backup_writable = False
     add("backup_storage", backup_writable,
         "Backup directory is writable: " + str(backup_dir) if backup_writable
-        else "Backup directory is not writable; configure persistent CRICFY_BACKUP_DIR.")
+        else "Backup directory is not writable; configure persistent CRICKET_GURU_BACKUP_DIR.")
 
-    redis_url = os.getenv("CRICFY_REDIS_URL", "").strip()
+    redis_url = os.getenv("CRICKET_GURU_REDIS_URL", "").strip()
     if redis_url:
         redis_ready = False
         redis_client = None
@@ -3593,11 +3593,11 @@ def production_readiness_report() -> dict:
         add(
             "redis_coordination",
             True,
-            "Redis is not configured; process-local locking supports single-process mode only. Configure CRICFY_REDIS_URL before multi-instance deployment.",
+            "Redis is not configured; process-local locking supports single-process mode only. Configure CRICKET_GURU_REDIS_URL before multi-instance deployment.",
             "info",
         )
 
-    backups = sorted(backup_dir.glob("cricfy-*.sqlite3"), key=lambda item: item.stat().st_mtime, reverse=True) if backup_dir.exists() else []
+    backups = sorted(backup_dir.glob("cricket_guru-*.sqlite3"), key=lambda item: item.stat().st_mtime, reverse=True) if backup_dir.exists() else []
     latest_age_hours = None
     if backups:
         latest_age_hours = max(0, int((time.time() - backups[0].stat().st_mtime) / 3600))
@@ -3681,7 +3681,7 @@ def admin_production_readiness():
 def health():
     worker = worker_health_snapshot()
     return {
-        "service": "cricfy-tv-automation",
+        "service": "cricket_guru-tv-automation",
         "status": "ok" if worker["health"] in {"healthy", "degraded"} else "degraded",
         "worker_health": worker["health"],
         # A cycle counter lets external smoke checks distinguish a live process
@@ -3802,7 +3802,7 @@ def public_app_config():
     stored_app_name = settings.get("app_name", "Cricket Guru")
     return {
         "app_name": (
-            "Cricket Guru" if stored_app_name.strip().casefold() in {"", "cricfy tv"}
+            "Cricket Guru" if stored_app_name.strip().casefold() in {"", "cricket_guru tv"}
             else stored_app_name
         ),
         "home_message": settings.get("home_message", ""),
@@ -3904,7 +3904,7 @@ def update_match_status_automation(payload: MatchStatusAutomationInput):
 def get_live_score_provider_config():
     try:
         config = load_provider_config(str(DB_PATH))
-        encryption_ready = bool(os.getenv("CRICFY_CONFIG_ENCRYPTION_KEY", "").strip())
+        encryption_ready = bool(os.getenv("CRICKET_GURU_CONFIG_ENCRYPTION_KEY", "").strip())
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     with connect() as db:
