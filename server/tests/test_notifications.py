@@ -14,10 +14,10 @@ class NotificationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.env = patch.dict(os.environ, {
-            "CRICFY_DB_PATH": str(Path(self.temp.name) / "notifications.sqlite3"),
-            "CRICFY_OWNER_TOKEN": "owner-secret",
-            "CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON": "",
-            "CRICFY_FIREBASE_SERVICE_ACCOUNT_PATH": "",
+            "CRICKET_GURU_DB_PATH": str(Path(self.temp.name) / "notifications.sqlite3"),
+            "CRICKET_GURU_OWNER_TOKEN": "owner-secret",
+            "CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_JSON": "",
+            "CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_PATH": "",
         }, clear=False)
         self.env.start()
         security.set_emergency_lock(False)
@@ -47,11 +47,11 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(feed["notifications"][0]["body"], "Watch now")
 
     def test_send_uses_fcm_topic_and_also_persists(self):
-        os.environ["CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON"] = '{"project_id":"test"}'
+        os.environ["CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_JSON"] = '{"project_id":"test"}'
         payload = notifications.PushNotificationInput(title="Match live", body="Watch now")
         with patch.object(notifications, "send_topic_notification", return_value="projects/test/messages/1") as sender:
             result = notifications.send_notification(payload, "Bearer owner-secret")
-        sender.assert_called_once_with("Match live", "Watch now", "cricfy_tv_general")
+        sender.assert_called_once_with("Match live", "Watch now", "cricket_guru_general")
         self.assertEqual(result["push_delivery"], "sent_to_fcm")
         self.assertEqual(result["message_id"], "projects/test/messages/1")
         self.assertEqual(len(notifications.list_notifications()["notifications"]), 1)
@@ -158,31 +158,31 @@ class NotificationTests(unittest.TestCase):
         self.assertIn("Bangladesh: 100/2 (12.0 ov)", feed["notifications"][0]["body"])
 
     def test_score_update_sends_fcm_when_configured(self):
-        os.environ["CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON"] = '{"project_id":"test"}'
+        os.environ["CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_JSON"] = '{"project_id":"test"}'
         teams = [{"team_name": "Bangladesh", "score": "101/2", "overs": "12.1"}]
         with patch.object(notifications, "send_topic_notification", return_value="projects/test/messages/2") as sender:
             result = notifications.publish_score_update("match-2", "Bangladesh vs India", teams)
         sender.assert_called_once_with(
-            "Score Update: Bangladesh vs India", "Bangladesh: 101/2 (12.1 ov)", "cricfy_tv_score_updates"
+            "Score Update: Bangladesh vs India", "Bangladesh: 101/2 (12.1 ov)", "cricket_guru_score_updates"
         )
         self.assertEqual(result["push_delivery"], "sent_to_fcm")
         self.assertEqual(len(notifications.list_notifications()["notifications"]), 1)
 
     def test_status_alert_uses_match_status_topic(self):
-        os.environ["CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON"] = '{"project_id":"test"}'
+        os.environ["CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_JSON"] = '{"project_id":"test"}'
         with patch.object(notifications, "send_topic_notification", return_value="projects/test/messages/3") as sender:
             result = notifications.publish_match_status_change(
                 "match-topic", "Team A vs Team B", "upcoming", "live", "2026-12-05T12:00:00+00:00"
             )
         sender.assert_called_once_with(
             "MATCH LIVE: Team A vs Team B",
-            "The match has started. Open CRICFY TV to follow the live match.",
-            "cricfy_tv_match_status",
+            "The match has started. Open Cricket Guru to follow the live match.",
+            "cricket_guru_match_status",
         )
         self.assertEqual(result["push_delivery"], "sent_to_fcm")
 
     def test_schedule_and_kickoff_alerts_use_their_own_topics(self):
-        os.environ["CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON"] = '{"project_id":"test"}'
+        os.environ["CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_JSON"] = '{"project_id":"test"}'
         with patch.object(notifications, "send_topic_notification", return_value="message") as sender:
             schedule = notifications.publish_match_schedule_change(
                 "m-schedule-topic", "Match", "2026-12-06T10:00:00+00:00", "2026-12-06T11:00:00+00:00"
@@ -193,8 +193,8 @@ class NotificationTests(unittest.TestCase):
             )
         self.assertTrue(schedule["published"])
         self.assertTrue(kickoff["published"])
-        self.assertEqual(sender.call_args_list[0].args[2], "cricfy_tv_schedule_changes")
-        self.assertEqual(sender.call_args_list[1].args[2], "cricfy_tv_kickoff_reminders")
+        self.assertEqual(sender.call_args_list[0].args[2], "cricket_guru_schedule_changes")
+        self.assertEqual(sender.call_args_list[1].args[2], "cricket_guru_kickoff_reminders")
 
     def test_public_feed_clamps_limit(self):
         for title in ("One", "Two"):
