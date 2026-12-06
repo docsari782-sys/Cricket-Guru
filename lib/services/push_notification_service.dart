@@ -9,8 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../screens/notification_center_screen.dart';
 import 'remote_app_config_service.dart';
 
-final GlobalKey<NavigatorState> cricket_guruNavigatorKey = GlobalKey<NavigatorState>();
-final GlobalKey<ScaffoldMessengerState> cricket_guruMessengerKey =
+final GlobalKey<NavigatorState> cricketGuruNavigatorKey = GlobalKey<NavigatorState>();
+final GlobalKey<ScaffoldMessengerState> cricketGuruMessengerKey =
     GlobalKey<ScaffoldMessengerState>();
 
 @pragma('vm:entry-point')
@@ -114,7 +114,7 @@ class PushNotificationService {
   static void _showForegroundMessage(RemoteMessage message) {
     final title = message.notification?.title ?? 'Cricket Guru';
     final body = message.notification?.body ?? 'You have a new notification.';
-    cricket_guruMessengerKey.currentState?.showSnackBar(
+    cricketGuruMessengerKey.currentState?.showSnackBar(
       SnackBar(
         content: Text('$title\n$body'),
         duration: const Duration(seconds: 5),
@@ -127,7 +127,7 @@ class PushNotificationService {
   }
 
   static void _openInbox() {
-    final navigator = cricket_guruNavigatorKey.currentState;
+    final navigator = cricketGuruNavigatorKey.currentState;
     if (navigator == null) return;
     navigator.push(
       MaterialPageRoute<void>(
