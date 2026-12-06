@@ -21,7 +21,7 @@ TTL_SECONDS = 300
 
 
 def _db():
-    path = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
+    path = Path(os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru_bot.sqlite3"))
     db = connect_sqlite(path, timeout=10, isolation_level=None)
     db.execute("""
       CREATE TABLE IF NOT EXISTS ai_action_approvals (
