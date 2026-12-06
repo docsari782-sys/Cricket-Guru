@@ -143,7 +143,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
             json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["result"]["serverInfo"]["name"], "cricfy-ai-developer-runtime")
+        self.assertEqual(response.json()["result"]["serverInfo"]["name"], "cricket_guru-ai-developer-runtime")
 
         listed = self.client.post(
             "/v1/ai/developer-access/mcp",
