@@ -14,7 +14,7 @@ class DatabaseConcurrencyTests(unittest.TestCase):
         self.old_main_path = main.DB_PATH
         self.old_stream_path = streams.DB_PATH
         self.old_channel_path = channels.DB_PATH
-        self.db_path = Path(self.temp.name) / "cricfy.sqlite3"
+        self.db_path = Path(self.temp.name) / "cricket_guru.sqlite3"
         main.DB_PATH = self.db_path
         streams.DB_PATH = str(self.db_path)
         channels.DB_PATH = str(self.db_path)
