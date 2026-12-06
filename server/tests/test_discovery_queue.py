@@ -14,9 +14,9 @@ class DiscoveryQueueTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.db_path = os.path.join(self.temp.name, "cricfy.sqlite3")
         self.env = patch.dict(os.environ, {
-            "CRICFY_DB_PATH": self.db_path,
-            "CRICFY_DISCOVERY_TOKEN": "agent-secret",
-            "CRICFY_OWNER_TOKEN": "owner-secret",
+            "CRICKET_GURU_DB_PATH": self.db_path,
+            "CRICKET_GURU_DISCOVERY_TOKEN": "agent-secret",
+            "CRICKET_GURU_OWNER_TOKEN": "owner-secret",
         }, clear=True)
         self.env.start()
         main.DB_PATH = __import__("pathlib").Path(self.db_path)
