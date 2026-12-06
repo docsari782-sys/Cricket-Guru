@@ -364,12 +364,12 @@ def _configured_feeds() -> list[dict]:
     } for row in rows]
     # Environment configuration remains supported for deployments migrating
     # from the initial adapter, but database-managed Owner feeds take priority.
-    raw = os.getenv("CRICFY_DISCOVERY_FEEDS_JSON", "").strip()
+    raw = os.getenv("CRICKET_GURU_DISCOVERY_FEEDS_JSON", "").strip()
     if raw and not feeds:
         try:
             value = json.loads(raw)
         except json.JSONDecodeError as exc:
-            raise ValueError("CRICFY_DISCOVERY_FEEDS_JSON must be valid JSON") from exc
+            raise ValueError("CRICKET_GURU_DISCOVERY_FEEDS_JSON must be valid JSON") from exc
         if not isinstance(value, list):
             raise ValueError("Discovery feeds config must be a JSON array")
         for item in value[:MAX_FEEDS_PER_CYCLE]:
@@ -512,7 +512,7 @@ async def discover_from_configured_feeds(selected_feed: dict | None = None) -> d
     if not feeds:
         return {"configured": False, "feeds_checked": 0, "submitted": 0, "rejected": 0}
 
-    agent_token = os.getenv("CRICFY_DISCOVERY_TOKEN", "").strip()
+    agent_token = os.getenv("CRICKET_GURU_DISCOVERY_TOKEN", "").strip()
     if not agent_token:
         for feed in feeds:
             stamp = datetime.now(timezone.utc).isoformat()
