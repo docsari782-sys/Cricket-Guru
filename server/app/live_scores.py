@@ -16,7 +16,7 @@ import httpx
 from .database import connect_sqlite
 from .provider_config import load_provider_config
 
-DB_PATH = os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3")
+DB_PATH = os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3")
 DEFAULT_INTERVAL_SECONDS = 60
 
 
@@ -163,7 +163,7 @@ def _record_scorecard_quality_event(
 
 
 def store_live_scorecard(match_id: str, data: dict, db_path: str | None = None) -> bool:
-    path = db_path or os.getenv("CRICFY_DB_PATH", DB_PATH)
+    path = db_path or os.getenv("CRICKET_GURU_DB_PATH", DB_PATH)
     with connect_sqlite(path, timeout=20) as db:
         match = db.execute(
             "SELECT status FROM matches WHERE id=?", (match_id,)
@@ -242,7 +242,7 @@ def _record_sync_status(
 
 async def _sync_live_scores() -> dict:
     """Poll at most 20 current live matches from the configured trusted provider."""
-    path = os.getenv("CRICFY_DB_PATH", DB_PATH)
+    path = os.getenv("CRICKET_GURU_DB_PATH", DB_PATH)
     try:
         saved = load_provider_config(str(path))
     except RuntimeError:
@@ -256,8 +256,8 @@ async def _sync_live_scores() -> dict:
         url = saved["url"]
         token = saved["token"]
     else:
-        url = os.getenv("CRICFY_LIVE_SCORE_PROVIDER_URL", "").strip()
-        token = os.getenv("CRICFY_LIVE_SCORE_PROVIDER_TOKEN", "").strip()
+        url = os.getenv("CRICKET_GURU_LIVE_SCORE_PROVIDER_URL", "").strip()
+        token = os.getenv("CRICKET_GURU_LIVE_SCORE_PROVIDER_TOKEN", "").strip()
     if not url:
         _record_sync_status(str(path), health="not_configured")
         return {"configured": False, "matches_checked": 0, "updated": 0, "rejected": 0}
