@@ -17,7 +17,7 @@ class AutomaticMatchStatusTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.db_path = os.path.join(self.temp.name, "status.sqlite3")
-        self.env = patch.dict(os.environ, {"CRICFY_DB_PATH": self.db_path}, clear=True)
+        self.env = patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": self.db_path}, clear=True)
         self.env.start()
         main.DB_PATH = Path(self.db_path)
         main.initialize_database()
