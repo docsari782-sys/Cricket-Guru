@@ -16,18 +16,6 @@ workflows:
           if [ ! -d android ]; then
             flutter create --platforms=android --no-pub .
           fi
-      - name: Set Admin launcher label
-        script: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          manifest = Path("android/app/src/main/AndroidManifest.xml")
-          source = manifest.read_text()
-          updated, count = re.subn(r'android:label="[^"]+"', 'android:label="Cricket Guru Admin"', source, count=1)
-          if count != 1:
-              raise SystemExit("Could not set Admin launcher label")
-          manifest.write_text(updated)
-          PY
           rm -f test/widget_test.dart
       - name: Set Viewer launcher label
         script: |
@@ -385,6 +373,18 @@ workflows:
           if [ ! -d android ]; then
             flutter create --platforms=android --no-pub .
           fi
+      - name: Set Admin launcher label
+        script: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          source = manifest.read_text()
+          updated, count = re.subn(r'android:label="[^"]+"', 'android:label="Cricket Guru Admin"', source, count=1)
+          if count != 1:
+              raise SystemExit("Could not set Admin launcher label")
+          manifest.write_text(updated)
+          PY
       - name: Configure Admin application ID, SDK and network permissions
         script: |
           python3 - <<'PY'
