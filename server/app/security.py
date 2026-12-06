@@ -1,4 +1,4 @@
-"""Central owner-only security controls for CRICFY TV."""
+"""Central owner-only security controls for CRICKET_GURU TV."""
 from __future__ import annotations
 
 import base64
@@ -15,13 +15,13 @@ from fastapi import HTTPException
 
 # Set by the HTTP middleware for the lifetime of each request.
 _NO_HTTP_REQUEST = object()
-firebase_id_token_context: ContextVar[object] = ContextVar("cricfy_firebase_id_token", default=_NO_HTTP_REQUEST)
+firebase_id_token_context: ContextVar[object] = ContextVar("cricket_guru_firebase_id_token", default=_NO_HTTP_REQUEST)
 
 from .database import connect_sqlite
 
 
 def _db_path() -> Path:
-    return Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
+    return Path(os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3"))
 
 
 def _connect() -> sqlite3.Connection:
@@ -31,9 +31,9 @@ def _connect() -> sqlite3.Connection:
     return db
 
 
-OWNER_FAILURE_LIMIT = max(3, min(int(os.getenv("CRICFY_OWNER_FAILURE_LIMIT", "8")), 30))
-OWNER_FAILURE_WINDOW_SECONDS = max(60, min(int(os.getenv("CRICFY_OWNER_FAILURE_WINDOW_SECONDS", "900")), 3600))
-OWNER_LOCKOUT_SECONDS = max(60, min(int(os.getenv("CRICFY_OWNER_LOCKOUT_SECONDS", "900")), 3600))
+OWNER_FAILURE_LIMIT = max(3, min(int(os.getenv("CRICKET_GURU_OWNER_FAILURE_LIMIT", "8")), 30))
+OWNER_FAILURE_WINDOW_SECONDS = max(60, min(int(os.getenv("CRICKET_GURU_OWNER_FAILURE_WINDOW_SECONDS", "900")), 3600))
+OWNER_LOCKOUT_SECONDS = max(60, min(int(os.getenv("CRICKET_GURU_OWNER_LOCKOUT_SECONDS", "900")), 3600))
 
 def _client_key(client_ip: str) -> str:
     # Store only a one-way digest; never persist raw client IP addresses.
@@ -79,16 +79,16 @@ def clear_owner_auth_failures(client_ip: str) -> None:
         db.execute("DELETE FROM owner_auth_failures WHERE client_key=?", (_client_key(client_ip),))
 
 def owner_token() -> str:
-    # CRICFY_OWNER_TOKEN is preferred; the legacy admin token remains a
+    # CRICKET_GURU_OWNER_TOKEN is preferred; the legacy admin token remains a
     # migration fallback so existing deployments do not lock themselves out.
-    return os.getenv("CRICFY_OWNER_TOKEN", "").strip() or os.getenv("CRICFY_ADMIN_TOKEN", "").strip()
+    return os.getenv("CRICKET_GURU_OWNER_TOKEN", "").strip() or os.getenv("CRICKET_GURU_ADMIN_TOKEN", "").strip()
 
 
 def verify_firebase_id_token(token: str | None) -> dict:
     """Verify a Firebase ID token and restrict it to the configured owner UID."""
     if not token or len(token) > 8192:
         raise HTTPException(status_code=401, detail="Firebase authentication required")
-    expected_uid = os.getenv("CRICFY_OWNER_FIREBASE_UID", "").strip()
+    expected_uid = os.getenv("CRICKET_GURU_OWNER_FIREBASE_UID", "").strip()
     if not expected_uid:
         raise HTTPException(status_code=503, detail="Owner Firebase UID is not configured")
 
@@ -101,8 +101,8 @@ def verify_firebase_id_token(token: str | None) -> dict:
             # Prefer an explicitly supplied Cricket Guru service-account secret.
             # Raw JSON and base64-encoded JSON are supported; never write the
             # credential to disk or log its contents.
-            service_account_json = os.getenv("CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
-            service_account_b64 = os.getenv("CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON_BASE64", "").strip()
+            service_account_json = os.getenv("CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+            service_account_b64 = os.getenv("CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_JSON_BASE64", "").strip()
             if service_account_json and service_account_b64:
                 raise ValueError("Configure only one Firebase service-account secret format")
             credential_data = None
@@ -178,5 +178,5 @@ def require_owner_access(authorization: str | None) -> None:
     if emergency_lock_status():
         raise HTTPException(
             status_code=423,
-            detail="CRICFY TV Emergency Lock is active; privileged operations are blocked",
+            detail="CRICKET_GURU TV Emergency Lock is active; privileged operations are blocked",
         )
