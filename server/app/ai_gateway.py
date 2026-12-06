@@ -30,7 +30,7 @@ class AIActionIntentRequest(BaseModel):
 
 
 def _db():
-    path = Path(os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru_bot.sqlite3"))
+    path = Path(os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3"))
     db = connect_sqlite(path, timeout=10)
     db.execute("""
         CREATE TABLE IF NOT EXISTS ai_gateway_audit (
