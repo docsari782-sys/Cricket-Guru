@@ -12,23 +12,23 @@ services:
     healthCheckPath: /health
     autoDeploy: false
     envVars:
-      - key: CRICFY_DB_PATH
+      - key: CRICKET_GURU_DB_PATH
         value: /data/cricket_guru.sqlite3
-      - key: CRICFY_BACKUP_DIR
+      - key: CRICKET_GURU_BACKUP_DIR
         value: /backups
-      - key: CRICFY_FIREBASE_PROJECT_ID
+      - key: CRICKET_GURU_FIREBASE_PROJECT_ID
         value: cricket-guru-4e7f6
-      - key: CRICFY_TELEGRAM_ENABLED
+      - key: CRICKET_GURU_TELEGRAM_ENABLED
         value: "0"
-      - key: CRICFY_WORKER_INTERVAL_SECONDS
+      - key: CRICKET_GURU_WORKER_INTERVAL_SECONDS
         value: "60"
-      - key: CRICFY_ADMIN_TOKEN
+      - key: CRICKET_GURU_ADMIN_TOKEN
         sync: false
-      - key: CRICFY_CONFIG_ENCRYPTION_KEY
+      - key: CRICKET_GURU_CONFIG_ENCRYPTION_KEY
         sync: false
-      - key: CRICFY_OWNER_FIREBASE_UID
+      - key: CRICKET_GURU_OWNER_FIREBASE_UID
         sync: false
-      - key: CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON
+      - key: CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_JSON
         sync: false
-      - key: CRICFY_PUBLIC_BASE_URL
+      - key: CRICKET_GURU_PUBLIC_BASE_URL
         sync: false
