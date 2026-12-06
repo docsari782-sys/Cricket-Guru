@@ -5,8 +5,9 @@ import 'screens/admin_login_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await CrashReportingService.initialize();
   runApp(const CricfyAdminApp());
+  // Optional telemetry must not delay the Admin login screen's first frame.
+  unawaited(CrashReportingService.initialize());
 }
 
 class CricfyAdminApp extends StatelessWidget {
