@@ -11,6 +11,10 @@ on:
       - "pubspec.lock"
       - ".github/workflows/build-android-apks.yml"
 
+concurrency:
+  group: cricket-guru-debug-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
