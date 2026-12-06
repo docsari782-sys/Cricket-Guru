@@ -11,7 +11,7 @@ class RemoteAppConfigService {
   static bool _initialized = false;
 
   static const Map<String, Object> _defaults = {
-    'app_name': 'CRICFY TV',
+    'app_name': 'Cricket Guru',
     'home_message': '',
     'maintenance_enabled': false,
     'maintenance_message': '',
@@ -48,7 +48,7 @@ class RemoteAppConfigService {
     final homeMessage = remoteConfig.getString('home_message');
     final maintenanceMessage = remoteConfig.getString('maintenance_message');
     return {
-      'app_name': appName.isEmpty ? 'CRICFY TV' : appName,
+      'app_name': appName.isEmpty || appName == 'CRICFY TV' ? 'Cricket Guru' : appName,
       'home_message': homeMessage,
       'maintenance_enabled': remoteConfig.getBool('maintenance_enabled'),
       'maintenance_message': maintenanceMessage,
