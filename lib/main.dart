@@ -13,9 +13,15 @@ Future<void> main() async {
   imageCache.maximumSize = 80;
   imageCache.maximumSizeBytes = 32 * 1024 * 1024;
 
-  await CrashReportingService.initialize();
+  // Render the login-free Viewer home immediately. Firebase, Remote Config,
+  // Crashlytics and push-notification setup must never block first paint.
   runApp(const CricfyApp());
-  unawaited(PushNotificationService.initialize());
+  unawaited(_initializeOptionalServices());
+}
+
+Future<void> _initializeOptionalServices() async {
+  await CrashReportingService.initialize();
+  await PushNotificationService.initialize();
 }
 
 class CricfyApp extends StatelessWidget {
