@@ -97,7 +97,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       backgroundColor: const Color(0xFF0a0d14),
       appBar: AppBar(
         backgroundColor: const Color(0xFF1c222d),
-        title: const Text('CRICFY TV • Owner Login',
+        title: const Text('Cricket Guru • Admin Login',
             style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
       ),
       body: Center(
