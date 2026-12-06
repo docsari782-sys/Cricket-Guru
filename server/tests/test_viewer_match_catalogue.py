@@ -8,7 +8,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from app import main
+from app import main, security
 
 
 class ViewerMatchCatalogueTests(unittest.TestCase):
@@ -17,6 +17,10 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
         self.db_path = os.path.join(self.temp.name, "cricfy.sqlite3")
         self.env = patch.dict(os.environ, {"CRICFY_DB_PATH": self.db_path}, clear=True)
         self.env.start()
+        self.firebase_verifier = patch.object(
+            security, "verify_firebase_id_token", return_value={"uid": "test-owner"}
+        )
+        self.firebase_verifier.start()
         main.DB_PATH = Path(self.db_path)
         main.initialize_database()
         main._clear_match_catalogue_cache()
@@ -36,6 +40,7 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
             )
 
     def tearDown(self):
+        self.firebase_verifier.stop()
         self.env.stop()
         self.temp.cleanup()
 
