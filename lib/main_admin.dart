@@ -6,11 +6,11 @@ import 'screens/admin_login_screen.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await CrashReportingService.initialize();
-  runApp(const CricfyAdminApp());
+  runApp(const CricketGuruAdminApp());
 }
 
-class CricfyAdminApp extends StatelessWidget {
-  const CricfyAdminApp({super.key});
+class CricketGuruAdminApp extends StatelessWidget {
+  const CricketGuruAdminApp({super.key});
 
   @override
   Widget build(BuildContext context) {
