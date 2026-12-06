@@ -1,4 +1,4 @@
-"""Shared SQLite connection policy for the CRICFY TV server."""
+"""Shared SQLite connection policy for the CRICKET_GURU TV server."""
 from __future__ import annotations
 
 import os
@@ -7,10 +7,10 @@ from pathlib import Path
 
 
 DEFAULT_BUSY_TIMEOUT_MS = max(
-    1000, min(int(os.getenv("CRICFY_SQLITE_BUSY_TIMEOUT_MS", "20000")), 60000)
+    1000, min(int(os.getenv("CRICKET_GURU_SQLITE_BUSY_TIMEOUT_MS", "20000")), 60000)
 )
 WAL_AUTOCHECKPOINT_PAGES = max(
-    100, min(int(os.getenv("CRICFY_SQLITE_WAL_AUTOCHECKPOINT_PAGES", "1000")), 10000)
+    100, min(int(os.getenv("CRICKET_GURU_SQLITE_WAL_AUTOCHECKPOINT_PAGES", "1000")), 10000)
 )
 
 
