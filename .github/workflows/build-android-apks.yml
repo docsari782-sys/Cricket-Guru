@@ -77,9 +77,9 @@ jobs:
               raise SystemExit("Android app Gradle build file not found")
           source = build_file.read_text()
           if build_file.suffix == ".kts":
-              updated, count = re.subn(r'applicationId\\s*=\\s*"[^"]+"', 'applicationId = "com.cricketguru.tv"', source, count=1)
+              updated, count = re.subn(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.cricketguru.tv"', source, count=1)
           else:
-              updated, count = re.subn(r'applicationId\\s+"[^"]+"', 'applicationId "com.cricketguru.tv"', source, count=1)
+              updated, count = re.subn(r'applicationId\s+"[^"]+"', 'applicationId "com.cricketguru.tv"', source, count=1)
           if count != 1:
               raise SystemExit("Could not set Cricket Guru Viewer application ID")
           build_file.write_text(updated)
