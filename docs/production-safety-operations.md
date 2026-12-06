@@ -1,16 +1,16 @@
-# CRICFY TV Production Safety Operations
+# Cricket Guru Production Safety Operations
 
-This runbook records the production safety controls that exist in the repository, the controls that still require deployment/provider configuration, and the mandatory gates for operating CRICFY TV safely.
+This runbook records the production safety controls that exist in the repository, the controls that still require deployment/provider configuration, and the mandatory gates for operating CRICKET_GURU TV safely.
 
 ## 1. Security: Owner authentication, encryption, rate limits, access control
 
 ### Existing repository controls
 - Privileged API routes use Owner/Admin authentication through the shared security dependency.
-- Owner credential comparison uses a constant-time comparison. `CRICFY_OWNER_TOKEN` is preferred; `CRICFY_ADMIN_TOKEN` remains a migration fallback.
+- Owner credential comparison uses a constant-time comparison. `CRICKET_GURU_OWNER_TOKEN` is preferred; `CRICKET_GURU_ADMIN_TOKEN` remains a migration fallback.
 - Repeated failed Owner authentication attempts are tracked using a one-way client-key digest and temporary lockout.
 - Emergency Lock blocks privileged operations.
 - HTTP middleware applies security headers, request-body limits, expensive-operation concurrency caps, and public-ingestion rate limits.
-- Provider credentials are encrypted at rest with Fernet using `CRICFY_CONFIG_ENCRYPTION_KEY`. The key must remain in the host secret manager/environment and must never be committed or shipped in the APK.
+- Provider credentials are encrypted at rest with Fernet using `CRICKET_GURU_CONFIG_ENCRYPTION_KEY`. The key must remain in the host secret manager/environment and must never be committed or shipped in the APK.
 - Production Compose runs the API as a non-root, read-only container, drops Linux capabilities, and keeps Redis on an internal network with password authentication.
 
 ### Mandatory deployment rules
@@ -42,7 +42,7 @@ Reject or keep disabled any source with unclear, expired, disputed, or unverifia
 ## 2A. Broad web-search discovery
 
 - Optional worldwide match discovery uses the Brave Search API endpoint `https://api.search.brave.com/res/v1/web/search`.
-- Store `CRICFY_BRAVE_SEARCH_API_KEY` only in the private server secret manager/environment. Never put it in the APK, GitHub, logs, or chat.
+- Store `CRICKET_GURU_BRAVE_SEARCH_API_KEY` only in the private server secret manager/environment. Never put it in the APK, GitHub, logs, or chat.
 - The worker checks at most eight upcoming/live matches per scan, enforces a 15-minute global interval and a one-hour per-match interval, and stops at 120 API queries per UTC day.
 - Search results enter the existing Pending Discovery queue only. No candidate is registered, approved, enabled, or exposed to viewers automatically.
 - Only HTTPS direct playlist-manifest URLs ending in .m3u8, .m3u, or .mpd are admitted; credential-bearing URLs and ordinary web pages are rejected. A manifest URL is still an unverified candidate, not evidence of legal playback permission. Owner review and source-health checks remain required.
