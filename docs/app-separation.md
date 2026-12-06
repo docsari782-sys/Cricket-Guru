@@ -36,6 +36,10 @@ These new package IDs and signing certificates identify new Android apps. They i
 
 Keep the legacy app's UI, navigation, player/streaming behavior, matches, channels, categories, favorites, announcements, and Admin capabilities unchanged unless a compatibility fix is required and explicitly reviewed. Viewer access remains login-free; only the separate Admin app uses authorized authentication.
 
+## Deployment instructions
+
+See [docs/CRICKET_GURU_DEPLOYMENT.md](CRICKET_GURU_DEPLOYMENT.md) for the separate Docker backend/database, Firebase, Codemagic signing, and production validation runbook.
+
 ## Go-live gates
 
 Do not publish or distribute a production build until:
