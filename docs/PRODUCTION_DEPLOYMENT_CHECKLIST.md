@@ -113,7 +113,7 @@ Only after the API is deployed and reachable over HTTPS:
 - Build both workflows and install/test each APK on a real Android device.
 
 The Viewer application ID remains `com.cricketguru.tv`; the Admin
-application ID remains `com.cricket_guru.tv.admin`. Cricket Guru uses new package IDs and new signing identities, so it installs as the active app as the only installed app.
+application ID remains `com.cricketguru.tv.admin`. Cricket Guru uses new package IDs and new signing identities, so it installs as the active app as the only installed app.
 
 ## 7. Go-live acceptance
 
