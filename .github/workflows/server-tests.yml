@@ -143,13 +143,19 @@ jobs:
           while time.monotonic() < deadline:
               with urllib.request.urlopen(base + "/health", timeout=5) as response:
                   latest_health = json.load(response)
-              if latest_health.get("worker_health") == "healthy":
+              if (
+                  latest_health.get("worker_health") == "healthy"
+                  and int(latest_health.get("worker_cycle_count", 0)) >= 1
+              ):
                   break
               time.sleep(2)
 
-          if latest_health.get("worker_health") != "healthy":
+          if (
+              latest_health.get("worker_health") != "healthy"
+              or int(latest_health.get("worker_cycle_count", 0)) < 1
+          ):
               raise SystemExit(
-                  "Background worker did not reach healthy state: " + repr(latest_health)
+                  "Background worker did not complete a healthy first cycle: " + repr(latest_health)
               )
 
           print("Container startup, public health, Firebase-required admin auth, and worker health passed.")
