@@ -49,6 +49,15 @@ Download the matching `google-services.json` for each registered Android app. Co
 
 Use the correct file for each app. Never upload legacy CRICFY Firebase configuration. Enable Firebase Authentication providers required by the existing Admin login flow, and configure FCM only if push notifications are to be used.
 
+### Firebase Admin verification secrets
+
+The Admin API verifies Firebase ID tokens against the single owner UID. On the dedicated Cricket Guru backend, set:
+
+- `CRICFY_OWNER_FIREBASE_UID`: the Firebase Authentication UID of the authorized owner account.
+- Exactly one of `CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON` (the complete service-account JSON) or `CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON_BASE64` (base64 of that JSON).
+
+Store these as private backend environment secrets, never in Git, Codemagic app variables, Flutter assets, or client APKs. The backend accepts either secret format and constructs Firebase Admin credentials in memory without writing the JSON to disk. Managed runtimes with Application Default Credentials may omit both service-account variables. Also set a unique `CRICFY_OWNER_TOKEN` (or the required `CRICFY_ADMIN_TOKEN` fallback); the Admin app's existing flow uses Firebase authentication plus this separate server owner credential. Never put the server owner token in the Viewer app.
+
 ## 3. Codemagic signing and API configuration
 
 Create two new Android release keystores. Keep them separate and back them up securely. Upload them to Codemagic Code Signing identities with these exact names:
