@@ -912,7 +912,7 @@ class ViewerSessionInput(SafeInputModel):
 
 
 class AppConfigInput(SafeInputModel):
-    app_name: str = Field(default="CRICFY TV", min_length=1, max_length=40)
+    app_name: str = Field(default="Cricket Guru", min_length=1, max_length=40)
     home_message: str = Field(default="", max_length=160)
     maintenance_enabled: bool = False
     maintenance_message: str = Field(default="", max_length=160)
@@ -3800,7 +3800,10 @@ def public_app_config():
         ).fetchall()
     settings = {row["key"]: row["value"] for row in rows}
     return {
-        "app_name": settings.get("app_name", "CRICFY TV"),
+        "app_name": (
+            "Cricket Guru" if settings.get("app_name", "Cricket Guru") == "CRICFY TV"
+            else settings.get("app_name", "Cricket Guru")
+        ),
         "home_message": settings.get("home_message", ""),
         "maintenance_enabled": settings.get("maintenance_enabled", "0") == "1",
         "maintenance_message": settings.get("maintenance_message", ""),
