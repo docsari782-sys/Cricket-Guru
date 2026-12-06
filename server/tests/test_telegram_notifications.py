@@ -22,8 +22,8 @@ class TelegramNotificationTests(unittest.TestCase):
         self.env.stop()
 
     def test_status_never_exposes_secrets(self):
-        os.environ["CRICFY_TELEGRAM_BOT_TOKEN"] = "secret-token-value"
-        os.environ["CRICFY_TELEGRAM_CHAT_ID"] = "private-chat-id"
+        os.environ["CRICKET_GURU_TELEGRAM_BOT_TOKEN"] = "secret-token-value"
+        os.environ["CRICKET_GURU_TELEGRAM_CHAT_ID"] = "private-chat-id"
         status = telegram.telegram_status()
         self.assertTrue(status["configured"])
         self.assertTrue(status["enabled"])
@@ -36,15 +36,15 @@ class TelegramNotificationTests(unittest.TestCase):
         self.assertEqual(result["reason"], "telegram_not_configured")
 
     def test_send_is_skipped_when_disabled(self):
-        os.environ["CRICFY_TELEGRAM_BOT_TOKEN"] = "token"
-        os.environ["CRICFY_TELEGRAM_CHAT_ID"] = "chat"
-        os.environ["CRICFY_TELEGRAM_ENABLED"] = "0"
+        os.environ["CRICKET_GURU_TELEGRAM_BOT_TOKEN"] = "token"
+        os.environ["CRICKET_GURU_TELEGRAM_CHAT_ID"] = "chat"
+        os.environ["CRICKET_GURU_TELEGRAM_ENABLED"] = "0"
         result = telegram.send_telegram_message("test")
         self.assertEqual(result["reason"], "telegram_disabled")
 
     def test_send_uses_telegram_api_and_returns_message_id(self):
-        os.environ["CRICFY_TELEGRAM_BOT_TOKEN"] = "test-token"
-        os.environ["CRICFY_TELEGRAM_CHAT_ID"] = "test-chat"
+        os.environ["CRICKET_GURU_TELEGRAM_BOT_TOKEN"] = "test-token"
+        os.environ["CRICKET_GURU_TELEGRAM_CHAT_ID"] = "test-chat"
         response = Mock(status_code=200)
         response.json.return_value = {"ok": True, "result": {"message_id": 42}}
         client = Mock()
@@ -73,16 +73,16 @@ class TelegramNotificationTests(unittest.TestCase):
         self.assertIn("match&lt;&amp;&gt;", message)
 
     def test_only_one_numeric_telegram_owner_is_accepted(self):
-        os.environ["CRICFY_TELEGRAM_ALLOWED_USER_IDS"] = "12345,67890"
+        os.environ["CRICKET_GURU_TELEGRAM_ALLOWED_USER_IDS"] = "12345,67890"
         self.assertEqual(telegram._allowed_user_ids(), set())
-        os.environ["CRICFY_TELEGRAM_OWNER_USER_ID"] = "12345"
+        os.environ["CRICKET_GURU_TELEGRAM_OWNER_USER_ID"] = "12345"
         self.assertEqual(telegram._allowed_user_ids(), {"12345"})
-        os.environ["CRICFY_TELEGRAM_OWNER_USER_ID"] = "not-a-number"
+        os.environ["CRICKET_GURU_TELEGRAM_OWNER_USER_ID"] = "not-a-number"
         self.assertEqual(telegram._allowed_user_ids(), set())
 
     def test_commands_are_disabled_without_explicit_user_allowlist(self):
-        os.environ["CRICFY_TELEGRAM_BOT_TOKEN"] = "token"
-        os.environ["CRICFY_TELEGRAM_CHAT_ID"] = "chat"
+        os.environ["CRICKET_GURU_TELEGRAM_BOT_TOKEN"] = "token"
+        os.environ["CRICKET_GURU_TELEGRAM_CHAT_ID"] = "chat"
         status = telegram.telegram_status()
         self.assertFalse(status["commands_enabled"])
         self.assertEqual(status["allowed_users_count"], 0)
@@ -90,11 +90,11 @@ class TelegramNotificationTests(unittest.TestCase):
     def test_owner_command_is_received_and_replied_to_through_telegram_api(self):
         with tempfile.TemporaryDirectory() as directory:
             os.environ.update({
-                "CRICFY_DB_PATH": os.path.join(directory, "telegram-poll.sqlite3"),
-                "CRICFY_TELEGRAM_BOT_TOKEN": "test-token",
-                "CRICFY_TELEGRAM_CHAT_ID": "-10012345",
-                "CRICFY_TELEGRAM_OWNER_USER_ID": "123456",
-                "CRICFY_TELEGRAM_ENABLED": "1",
+                "CRICKET_GURU_DB_PATH": os.path.join(directory, "telegram-poll.sqlite3"),
+                "CRICKET_GURU_TELEGRAM_BOT_TOKEN": "test-token",
+                "CRICKET_GURU_TELEGRAM_CHAT_ID": "-10012345",
+                "CRICKET_GURU_TELEGRAM_OWNER_USER_ID": "123456",
+                "CRICKET_GURU_TELEGRAM_ENABLED": "1",
             })
             received = Mock(status_code=200)
             received.json.return_value = {
@@ -119,7 +119,7 @@ class TelegramNotificationTests(unittest.TestCase):
             async def handle(command_text, user_id):
                 self.assertEqual(command_text, "/status")
                 self.assertEqual(user_id, "123456")
-                return "CRICFY TV is running"
+                return "Cricket Guru is running"
 
             with patch("app.telegram.httpx.AsyncClient", return_value=client):
                 result = asyncio.run(telegram.poll_telegram_commands(handle))
@@ -132,8 +132,8 @@ class TelegramNotificationTests(unittest.TestCase):
             reply_args, reply_kwargs = client.post.call_args
             self.assertIn("bottest-token/sendMessage", reply_args[0])
             self.assertEqual(reply_kwargs["json"]["chat_id"], "-10012345")
-            self.assertEqual(reply_kwargs["json"]["text"], "CRICFY TV is running")
-            with patch.dict(os.environ, {"CRICFY_DB_PATH": os.path.join(directory, "telegram-poll.sqlite3")}):
+            self.assertEqual(reply_kwargs["json"]["text"], "Cricket Guru is running")
+            with patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": os.path.join(directory, "telegram-poll.sqlite3")}):
                 with telegram._telegram_db() as db:
                     update = db.execute(
                         "SELECT update_id FROM telegram_processed_updates WHERE update_id=9001"
@@ -141,8 +141,8 @@ class TelegramNotificationTests(unittest.TestCase):
             self.assertIsNotNone(update)
 
     def test_polling_is_noop_without_allowlisted_admins(self):
-        os.environ["CRICFY_TELEGRAM_BOT_TOKEN"] = "token"
-        os.environ["CRICFY_TELEGRAM_CHAT_ID"] = "chat"
+        os.environ["CRICKET_GURU_TELEGRAM_BOT_TOKEN"] = "token"
+        os.environ["CRICKET_GURU_TELEGRAM_CHAT_ID"] = "chat"
         async def handler(command):
             raise AssertionError("handler must not run without allowlist")
         import asyncio
@@ -152,7 +152,7 @@ class TelegramNotificationTests(unittest.TestCase):
 
     def test_admin_confirmation_is_bound_to_user_and_one_time(self):
         with tempfile.TemporaryDirectory() as directory:
-            with patch.dict(os.environ, {"CRICFY_DB_PATH": os.path.join(directory, "telegram.sqlite3")}):
+            with patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": os.path.join(directory, "telegram.sqlite3")}):
                 code = telegram.create_admin_confirmation("12345", "bot_stop")
                 self.assertIsNone(telegram.consume_admin_confirmation("99999", code))
                 confirmed = telegram.consume_admin_confirmation("12345", code)
@@ -161,14 +161,14 @@ class TelegramNotificationTests(unittest.TestCase):
 
     def test_admin_confirmation_expires(self):
         with tempfile.TemporaryDirectory() as directory:
-            with patch.dict(os.environ, {"CRICFY_DB_PATH": os.path.join(directory, "telegram.sqlite3")}):
+            with patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": os.path.join(directory, "telegram.sqlite3")}):
                 code = telegram.create_admin_confirmation("12345", "maintenance_on")
                 with patch("app.telegram.time.time", return_value=10**12):
                     self.assertIsNone(telegram.consume_admin_confirmation("12345", code))
 
     def test_admin_audit_is_persisted_without_secrets(self):
         with tempfile.TemporaryDirectory() as directory:
-            with patch.dict(os.environ, {"CRICFY_DB_PATH": os.path.join(directory, "telegram.sqlite3")}):
+            with patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": os.path.join(directory, "telegram.sqlite3")}):
                 telegram.record_admin_audit("12345", "bot_stop", "completed", "automation stopped")
                 rows = telegram.recent_admin_audit(5)
                 self.assertEqual(len(rows), 1)
@@ -177,8 +177,8 @@ class TelegramNotificationTests(unittest.TestCase):
 
     def test_telegram_channel_disable_requires_confirmation(self):
         with tempfile.TemporaryDirectory() as directory:
-            database = os.path.join(directory, "cricfy.sqlite3")
-            with patch.dict(os.environ, {"CRICFY_DB_PATH": database}, clear=True):
+            database = os.path.join(directory, "cricket_guru.sqlite3")
+            with patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": database}, clear=True):
                 with patch.object(channels, "DB_PATH", database), patch.object(main, "DB_PATH", database):
                     channels.ensure_schema()
                     with channels.db_connect() as db:
@@ -210,13 +210,13 @@ class TelegramNotificationTests(unittest.TestCase):
                         ).fetchone()["enabled"], 0)
 
     def test_status_endpoint_requires_admin_authentication(self):
-        os.environ["CRICFY_ADMIN_TOKEN"] = "test-owner-token"
+        os.environ["CRICKET_GURU_ADMIN_TOKEN"] = "test-owner-token"
         with self.assertRaises(HTTPException) as raised:
             telegram.get_telegram_status(authorization=None)
         self.assertEqual(raised.exception.status_code, 401)
 
     def test_test_message_requires_configured_bot(self):
-        os.environ["CRICFY_ADMIN_TOKEN"] = "admin-secret"
+        os.environ["CRICKET_GURU_ADMIN_TOKEN"] = "admin-secret"
         with self.assertRaises(HTTPException) as raised:
             telegram.send_telegram_test(authorization="Bearer admin-secret")
         self.assertEqual(raised.exception.status_code, 409)
@@ -231,10 +231,10 @@ class TelegramNotificationTests(unittest.TestCase):
             with patch.object(main, "DB_PATH", Path(dbpath)), \
                  patch.object(streams, "DB_PATH", dbpath), \
                  patch.dict(os.environ, {
-                     "CRICFY_DB_PATH": dbpath,
-                     "CRICFY_TELEGRAM_BOT_TOKEN": "test-token",
-                     "CRICFY_TELEGRAM_CHAT_ID": "test-chat",
-                     "CRICFY_TELEGRAM_ENABLED": "1",
+                     "CRICKET_GURU_DB_PATH": dbpath,
+                     "CRICKET_GURU_TELEGRAM_BOT_TOKEN": "test-token",
+                     "CRICKET_GURU_TELEGRAM_CHAT_ID": "test-chat",
+                     "CRICKET_GURU_TELEGRAM_ENABLED": "1",
                  }, clear=True):
                 main.initialize_database()
                 with streams.db_connect() as db:
@@ -276,10 +276,10 @@ class TelegramNotificationTests(unittest.TestCase):
             with patch.object(main, "DB_PATH", Path(dbpath)), \
                  patch.object(streams, "DB_PATH", dbpath), \
                  patch.dict(os.environ, {
-                     "CRICFY_DB_PATH": dbpath,
-                     "CRICFY_TELEGRAM_BOT_TOKEN": "test-token",
-                     "CRICFY_TELEGRAM_CHAT_ID": "test-chat",
-                     "CRICFY_TELEGRAM_ENABLED": "1",
+                     "CRICKET_GURU_DB_PATH": dbpath,
+                     "CRICKET_GURU_TELEGRAM_BOT_TOKEN": "test-token",
+                     "CRICKET_GURU_TELEGRAM_CHAT_ID": "test-chat",
+                     "CRICKET_GURU_TELEGRAM_ENABLED": "1",
                  }, clear=True):
                 main.initialize_database()
                 with streams.db_connect() as db:
@@ -318,10 +318,10 @@ class TelegramNotificationTests(unittest.TestCase):
             with patch.object(main, "DB_PATH", Path(dbpath)), \
                  patch.object(streams, "DB_PATH", dbpath), \
                  patch.dict(os.environ, {
-                     "CRICFY_DB_PATH": dbpath,
-                     "CRICFY_TELEGRAM_BOT_TOKEN": "test-token",
-                     "CRICFY_TELEGRAM_CHAT_ID": "test-chat",
-                     "CRICFY_TELEGRAM_ENABLED": "1",
+                     "CRICKET_GURU_DB_PATH": dbpath,
+                     "CRICKET_GURU_TELEGRAM_BOT_TOKEN": "test-token",
+                     "CRICKET_GURU_TELEGRAM_CHAT_ID": "test-chat",
+                     "CRICKET_GURU_TELEGRAM_ENABLED": "1",
                  }, clear=True):
                 main.initialize_database()
                 with streams.db_connect() as db:
@@ -366,7 +366,7 @@ class TelegramNotificationTests(unittest.TestCase):
             dbpath = os.path.join(directory, "worker-outbox.sqlite3")
             with patch.object(main, "DB_PATH", Path(dbpath)), \
                  patch.object(streams, "DB_PATH", dbpath), \
-                 patch.dict(os.environ, {"CRICFY_DB_PATH": dbpath}, clear=True), \
+                 patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": dbpath}, clear=True), \
                  patch.object(streams, "admin") as owner_check:
                 main.initialize_database()
                 with streams.db_connect() as db:
@@ -447,7 +447,7 @@ class TelegramNotificationTests(unittest.TestCase):
             with patch.object(main, "DB_PATH", Path(dbpath)), \
                  patch.object(streams, "DB_PATH", dbpath), \
                  patch.object(channels, "DB_PATH", dbpath), \
-                 patch.dict(os.environ, {"CRICFY_DB_PATH": dbpath}, clear=True):
+                 patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": dbpath}, clear=True):
                 main.initialize_database()
                 with main.connect() as db:
                     db.execute(
@@ -473,7 +473,7 @@ class TelegramNotificationTests(unittest.TestCase):
 
     def test_telegram_approvals_lists_pending_actions_without_confirmation_secrets(self):
         from app import approvals
-        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "server-owner-secret"}):
+        with patch.dict(os.environ, {"CRICKET_GURU_OWNER_TOKEN": "server-owner-secret"}):
             with patch.object(approvals, "list_actions", return_value={"actions": [
                 {"action_id": "pending-1", "action": "stream_priority_set", "status": "pending",
                  "match_id": "match-01", "source_id": "backup-01", "target_priority": 1,
@@ -491,13 +491,13 @@ class TelegramNotificationTests(unittest.TestCase):
 
     def test_telegram_approvals_reports_empty_queue(self):
         from app import approvals
-        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "server-owner-secret"}):
+        with patch.dict(os.environ, {"CRICKET_GURU_OWNER_TOKEN": "server-owner-secret"}):
             with patch.object(approvals, "list_actions", return_value={"actions": []}):
                 response = asyncio.run(main.handle_telegram_admin_command("/approvals", "12345"))
         self.assertIn("No pending", response)
 
     def test_telegram_help_lists_ai_and_owner_priority_commands(self):
-        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "server-owner-secret"}):
+        with patch.dict(os.environ, {"CRICKET_GURU_OWNER_TOKEN": "server-owner-secret"}):
             response = asyncio.run(main.handle_telegram_admin_command("/help", "12345"))
         self.assertIn("/match_ai_analysis", response)
         self.assertIn("/match_priority_propose", response)
@@ -516,7 +516,7 @@ class TelegramNotificationTests(unittest.TestCase):
                                      "approved": True, "enabled": True, "priority": 2}],
                 "analysis": "Use backup-1 as the leading candidate.",
             }
-        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "server-owner-secret"}):
+        with patch.dict(os.environ, {"CRICKET_GURU_OWNER_TOKEN": "server-owner-secret"}):
             with patch.object(ai_gateway, "analyze_match_streams", side_effect=fake_analysis):
                 response = asyncio.run(main.handle_telegram_admin_command(
                     "/match_ai_analysis match_exact_01", "12345"))
@@ -526,7 +526,7 @@ class TelegramNotificationTests(unittest.TestCase):
 
     def test_telegram_priority_proposal_and_approval_reuse_owner_approval_service(self):
         from app import approvals
-        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "server-owner-secret"}):
+        with patch.dict(os.environ, {"CRICKET_GURU_OWNER_TOKEN": "server-owner-secret"}):
             with patch.object(approvals, "propose_action", return_value={
                 "action_id": "action-123", "confirmation": "one-time-code",
                 "expires_in_seconds": 300,
@@ -562,8 +562,8 @@ if __name__ == "__main__":
 
     def test_telegram_channel_add_confirmation_stores_backups(self):
         with tempfile.TemporaryDirectory() as directory:
-            database = os.path.join(directory, "cricfy.sqlite3")
-            with patch.dict(os.environ, {"CRICFY_DB_PATH":database}, clear=True):
+            database = os.path.join(directory, "cricket_guru.sqlite3")
+            with patch.dict(os.environ, {"CRICKET_GURU_DB_PATH":database}, clear=True):
                 with patch.object(channels,"DB_PATH",database), patch.object(main,"DB_PATH",database):
                     channels.ensure_schema()
                     with patch.object(channels, "validate_public_url"):
@@ -583,8 +583,8 @@ if __name__ == "__main__":
 
     def test_telegram_channel_edit_backup_confirmation(self):
         with tempfile.TemporaryDirectory() as directory:
-            database=os.path.join(directory,"cricfy.sqlite3")
-            with patch.dict(os.environ,{"CRICFY_DB_PATH":database},clear=True):
+            database=os.path.join(directory,"cricket_guru.sqlite3")
+            with patch.dict(os.environ,{"CRICKET_GURU_DB_PATH":database},clear=True):
                 with patch.object(channels,"DB_PATH",database), patch.object(main,"DB_PATH",database):
                     channels.ensure_schema()
                     with channels.db_connect() as db:
@@ -604,7 +604,7 @@ if __name__ == "__main__":
     def test_telegram_match_add_and_status_edit_require_confirmation(self):
         with tempfile.TemporaryDirectory() as directory:
             dbpath=os.path.join(directory,"bot.sqlite3")
-            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.dict(os.environ,{"CRICKET_GURU_DB_PATH":dbpath},clear=True):
                 main.initialize_database()
                 req=asyncio.run(main.handle_telegram_admin_command("/match_add game_1|Team A vs Team B|Cricket|upcoming|2026-12-06T15:00:00Z","12345"))
                 code=req.split("/confirm ",1)[1].split()[0]
@@ -624,7 +624,7 @@ if __name__ == "__main__":
     def test_telegram_match_source_is_exact_match_and_unapproved(self):
         with tempfile.TemporaryDirectory() as directory:
             dbpath=os.path.join(directory,"bot.sqlite3")
-            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.dict(os.environ,{"CRICKET_GURU_DB_PATH":dbpath},clear=True):
                 main.initialize_database()
                 with main.connect() as db:
                     db.execute("INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",("known","Known Match","Cricket","live","2026-01-01"))
@@ -645,7 +645,7 @@ if __name__ == "__main__":
     def test_telegram_source_control_is_exact_match_and_requires_confirmation(self):
         with tempfile.TemporaryDirectory() as directory:
             dbpath=os.path.join(directory,"bot.sqlite3")
-            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.dict(os.environ,{"CRICKET_GURU_DB_PATH":dbpath},clear=True):
                 main.initialize_database()
                 with main.connect() as db:
                     db.execute("INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",("match_a","Match A","Cricket","live","2026-01-01"))
@@ -666,7 +666,7 @@ if __name__ == "__main__":
     def test_telegram_source_approval_rejects_stale_health_evidence(self):
         with tempfile.TemporaryDirectory() as directory:
             dbpath=os.path.join(directory,"bot.sqlite3")
-            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.dict(os.environ,{"CRICKET_GURU_DB_PATH":dbpath},clear=True):
                 main.initialize_database()
                 with main.connect() as db:
                     db.execute("INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",
@@ -685,7 +685,7 @@ if __name__ == "__main__":
     def test_telegram_source_approval_requires_healthy_probe(self):
         with tempfile.TemporaryDirectory() as directory:
             dbpath=os.path.join(directory,"bot.sqlite3")
-            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.dict(os.environ,{"CRICKET_GURU_DB_PATH":dbpath},clear=True):
                 main.initialize_database()
                 with main.connect() as db:
                     db.execute("INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",("match_b","Match B","Cricket","live","2026-01-01"))
@@ -697,7 +697,7 @@ if __name__ == "__main__":
     def test_telegram_match_recovery_report_is_exact_match_scoped(self):
         with tempfile.TemporaryDirectory() as directory:
             dbpath=os.path.join(directory,"bot.sqlite3")
-            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(__import__("app.streams",fromlist=["DB_PATH"]),"DB_PATH",dbpath), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(__import__("app.streams",fromlist=["DB_PATH"]),"DB_PATH",dbpath), patch.dict(os.environ,{"CRICKET_GURU_DB_PATH":dbpath},clear=True):
                 from app import streams
                 main.initialize_database()
                 with streams.db_connect() as db:
@@ -717,7 +717,7 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as directory:
             dbpath=os.path.join(directory,"bot.sqlite3")
             from app import streams
-            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(streams,"DB_PATH",dbpath), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(streams,"DB_PATH",dbpath), patch.dict(os.environ,{"CRICKET_GURU_DB_PATH":dbpath},clear=True):
                 main.initialize_database()
                 with streams.db_connect() as db:
                     streams.ensure_feedback_schema(db)
@@ -754,7 +754,7 @@ if __name__ == "__main__":
         from app.streams import PlaybackRuntimeEventInput
         with tempfile.TemporaryDirectory() as directory:
             dbpath=os.path.join(directory,"recovery.sqlite3")
-            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(streams,"DB_PATH",dbpath), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(streams,"DB_PATH",dbpath), patch.dict(os.environ,{"CRICKET_GURU_DB_PATH":dbpath},clear=True):
                 main.initialize_database()
                 with streams.db_connect() as db:
                     streams.ensure_feedback_schema(db)
@@ -773,7 +773,7 @@ if __name__ == "__main__":
         from app import streams
         with tempfile.TemporaryDirectory() as directory:
             dbpath=os.path.join(directory,"daily-report.sqlite3")
-            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(streams,"DB_PATH",dbpath), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(streams,"DB_PATH",dbpath), patch.dict(os.environ,{"CRICKET_GURU_DB_PATH":dbpath},clear=True):
                 main.initialize_database()
                 report_date=datetime.now(timezone.utc).date().isoformat()
                 stamp=(datetime.now(timezone.utc)-timedelta(hours=2)).isoformat()
@@ -816,7 +816,7 @@ if __name__ == "__main__":
         from app import streams
         with tempfile.TemporaryDirectory() as directory:
             dbpath=os.path.join(directory,"daily-status.sqlite3")
-            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(streams,"DB_PATH",dbpath), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(streams,"DB_PATH",dbpath), patch.dict(os.environ,{"CRICKET_GURU_DB_PATH":dbpath},clear=True):
                 main.initialize_database()
                 with streams.db_connect() as db:
                     streams.ensure_feedback_schema(db)
@@ -831,7 +831,7 @@ if __name__ == "__main__":
         from app import streams
         with tempfile.TemporaryDirectory() as directory:
             dbpath=os.path.join(directory,"daily-request.sqlite3")
-            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(streams,"DB_PATH",dbpath), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(streams,"DB_PATH",dbpath), patch.dict(os.environ,{"CRICKET_GURU_DB_PATH":dbpath},clear=True):
                 main.initialize_database()
                 with streams.db_connect() as db:
                     streams.ensure_feedback_schema(db)
@@ -858,7 +858,7 @@ if __name__ == "__main__":
             return True, None
         with tempfile.TemporaryDirectory() as directory:
             dbpath=os.path.join(directory,"probe-recovery.sqlite3")
-            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(streams,"DB_PATH",dbpath), patch.dict(os.environ,{"CRICFY_DB_PATH":dbpath},clear=True):
+            with patch.object(main,"DB_PATH",__import__("pathlib").Path(dbpath)), patch.object(streams,"DB_PATH",dbpath), patch.dict(os.environ,{"CRICKET_GURU_DB_PATH":dbpath},clear=True):
                 main.initialize_database()
                 with streams.db_connect() as db:
                     streams.ensure_feedback_schema(db)
