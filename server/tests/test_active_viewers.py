@@ -14,7 +14,7 @@ class ActiveViewerSessionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.db_path = str(Path(self.temp.name) / "active-viewers.sqlite3")
-        self.env = patch.dict(os.environ, {"CRICFY_DB_PATH": self.db_path}, clear=False)
+        self.env = patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": self.db_path}, clear=False)
         self.env.start()
         self.db_patch = patch.object(main, "DB_PATH", Path(self.db_path))
         self.db_patch.start()
