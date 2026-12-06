@@ -3799,10 +3799,11 @@ def public_app_config():
             "SELECT key,value FROM settings WHERE key IN (?,?,?,?)", keys
         ).fetchall()
     settings = {row["key"]: row["value"] for row in rows}
+    stored_app_name = settings.get("app_name", "Cricket Guru")
     return {
         "app_name": (
-            "Cricket Guru" if settings.get("app_name", "Cricket Guru") == "Cricket Guru"
-            else settings.get("app_name", "Cricket Guru")
+            "Cricket Guru" if stored_app_name.strip().casefold() in {"", "cricfy tv"}
+            else stored_app_name
         ),
         "home_message": settings.get("home_message", ""),
         "maintenance_enabled": settings.get("maintenance_enabled", "0") == "1",
