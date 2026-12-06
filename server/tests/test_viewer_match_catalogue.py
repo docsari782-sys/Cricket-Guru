@@ -14,8 +14,8 @@ from app import main, security
 class ViewerMatchCatalogueTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.db_path = os.path.join(self.temp.name, "cricfy.sqlite3")
-        self.env = patch.dict(os.environ, {"CRICFY_DB_PATH": self.db_path}, clear=True)
+        self.db_path = os.path.join(self.temp.name, "cricket_guru.sqlite3")
+        self.env = patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": self.db_path}, clear=True)
         self.env.start()
         self.firebase_verifier = patch.object(
             security, "verify_firebase_id_token", return_value={"uid": "test-owner"}
@@ -149,7 +149,7 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
             "venue": "National Stadium",
             "teams": [{"team_name": "Bangladesh", "score": "150/4", "overs": "15.0", "wickets": 4}],
         }
-        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "test-owner-token"}):
+        with patch.dict(os.environ, {"CRICKET_GURU_OWNER_TOKEN": "test-owner-token"}):
             denied = client.put("/v1/matches/live-1/data", json=payload)
             self.assertEqual(denied.status_code, 401)
             accepted = client.put(
@@ -292,13 +292,13 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
 
     def test_owner_app_config_update_is_persisted(self):
         payload = main.AppConfigInput(
-            app_name="CRICFY LIVE", home_message="Welcome",
+            app_name="Cricket Guru", home_message="Welcome",
             maintenance_enabled=True, maintenance_message="Service update in progress"
         )
         result = main.update_app_config(payload)
         self.assertTrue(result["ok"])
         self.assertEqual(main.public_app_config(), {
-            "app_name": "CRICFY LIVE",
+            "app_name": "Cricket Guru",
             "home_message": "Welcome",
             "maintenance_enabled": True,
             "maintenance_message": "Service update in progress",
@@ -306,7 +306,7 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
 
     def test_app_config_requires_maintenance_message_when_enabled(self):
         payload = main.AppConfigInput(
-            app_name="CRICFY TV", maintenance_enabled=True, maintenance_message=""
+            app_name="CRICKET_GURU TV", maintenance_enabled=True, maintenance_message=""
         )
         with self.assertRaises(HTTPException) as raised:
             main.update_app_config(payload)
