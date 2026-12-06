@@ -1,6 +1,6 @@
-# CRICFY TV Automation Service
+# Cricket Guru Automation Service
 
-A small server-side foundation for the CRICFY TV 24/7 automation bot.
+A small server-side foundation for the Cricket Guru 24/7 automation bot.
 
 ## Run locally
 
@@ -11,7 +11,7 @@ cd server
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-export CRICFY_ADMIN_TOKEN="replace-with-a-long-random-secret"
+export CRICKET_GURU_ADMIN_TOKEN="replace-with-a-long-random-secret"
 uvicorn app.main:app --host 0.0.0.0 --port 8080
 ```
 
@@ -19,12 +19,12 @@ On Windows, activate the virtual environment with `.venv\\Scripts\\activate`.
 
 ## Required production settings
 
-- `CRICFY_ADMIN_TOKEN`: long random secret; never commit it or put it in the Flutter app.
-- `CRICFY_DB_PATH`: persistent disk path for SQLite, e.g. `/var/lib/cricfy/bot.sqlite3`.
-- `CRICFY_WORKER_INTERVAL_SECONDS`: worker interval (minimum 15 seconds).
-- `CRICFY_VERIFIER_URL`: HTTPS endpoint for a trusted match-verification provider. Leave unset until a provider is selected.
-- `CRICFY_VERIFIER_TOKEN`: optional bearer token for that provider.
-- `CRICFY_VERIFIER_CHECK_INTERVAL_SECONDS`: retry interval for unverified finished matches (minimum 60 seconds; default 300).
+- `CRICKET_GURU_ADMIN_TOKEN`: long random secret; never commit it or put it in the Flutter app.
+- `CRICKET_GURU_DB_PATH`: persistent disk path for SQLite, e.g. `/var/lib/cricket_guru/bot.sqlite3`.
+- `CRICKET_GURU_WORKER_INTERVAL_SECONDS`: worker interval (minimum 15 seconds).
+- `CRICKET_GURU_VERIFIER_URL`: HTTPS endpoint for a trusted match-verification provider. Leave unset until a provider is selected.
+- `CRICKET_GURU_VERIFIER_TOKEN`: optional bearer token for that provider.
+- `CRICKET_GURU_VERIFIER_CHECK_INTERVAL_SECONDS`: retry interval for unverified finished matches (minimum 60 seconds; default 300).
 
 Use a process manager/container restart policy (systemd, Docker restart policy, or the host's equivalent) so the service restarts after a crash or server reboot. Use HTTPS via a reverse proxy. Back up the persistent database.
 
@@ -40,13 +40,13 @@ Use a process manager/container restart policy (systemd, Docker restart policy, 
 - `POST /v1/matches/{id}/verify-now`: ask the configured trusted provider to verify this exact finished match.
 - `GET /v1/events`: authenticated audit log.
 
-Send admin requests with `Authorization: Bearer <CRICFY_ADMIN_TOKEN>`.
+Send admin requests with `Authorization: Bearer <CRICKET_GURU_ADMIN_TOKEN>`.
 
 ## Safety and current scope
 
 The worker runs independently of the mobile app and checks on a schedule. It removes a match marked `finished` once its valid `finished_at` timestamp is at least 12 hours old. Live and upcoming matches are never removed by this policy; finished records without a valid timestamp are retained and logged for review. Match-linked stream sources, playback feedback, runtime events, health transitions, simulation records, proposals, alerts and Telegram outbox items are deleted with the match.
 
-The external match-result verifier adapter is now implemented. Configure `CRICFY_VERIFIER_URL` only after selecting a trusted provider. The provider must return JSON with the exact `match_id`, `status: "finished"`, `verified: true`, and a non-empty `source` (at least 2 characters). A mismatch, timeout, invalid response, or missing provider is treated as unverified; the match is retained. The adapter sends `match_id`, `title`, and `sport` as query parameters and never accepts a provider URL from an app request.
+The external match-result verifier adapter is now implemented. Configure `CRICKET_GURU_VERIFIER_URL` only after selecting a trusted provider. The provider must return JSON with the exact `match_id`, `status: "finished"`, `verified: true`, and a non-empty `source` (at least 2 characters). A mismatch, timeout, invalid response, or missing provider is treated as unverified; the match is retained. The adapter sends `match_id`, `title`, and `sport` as query parameters and never accepts a provider URL from an app request.
 
 Firebase synchronization, Telegram integration, ChatGPT API integration, stream checker, and production deployment remain separate next steps. Until a provider and server are configured and deployed, this service does not claim to independently discover or verify real-world match results. A server process must be deployed on an always-on host for true 24/7 operation.
 
@@ -58,7 +58,7 @@ configured discovery agent. It is an intake/review foundation, not a global
 internet crawler and not an automatic source provider.
 
 - `POST /v1/discovery/sources`: authenticated discovery-agent submission.
-  Configure `CRICFY_DISCOVERY_TOKEN` only on the server and on a trusted,
+  Configure `CRICKET_GURU_DISCOVERY_TOKEN` only on the server and on a trusted,
   separately operated agent. Submissions must reference an existing live
   Match ID and pass the same public HTTP(S) URL safety validation used by the
   stream registry.
@@ -98,7 +98,7 @@ Register only URLs belonging to the exact match ID. A source must be explicitly 
 Build the Android app with the deployed public API base URL supplied at build time, for example:
 
 ```bash
-flutter build apk --release --dart-define=CRICFY_API_BASE_URL=https://YOUR-API-HOST
+flutter build apk --release --dart-define=CRICKET_GURU_API_BASE_URL=https://YOUR-API-HOST
 ```
 
 The player requests `GET /v1/matches/{match_id}/streams` and appends returned healthy URLs to that match's local primary/backup list. The API base URL must be the HTTPS origin (or a configured path prefix), without a trailing endpoint path. If it is not configured or the server is unavailable, the player continues with its locally supplied URLs. Do not put the admin token in the app; the viewer endpoint is read-only and exposes only approved healthy sources.
@@ -106,7 +106,7 @@ The player requests `GET /v1/matches/{match_id}/streams` and appends returned he
 
 - `PATCH /v1/matches/{match_id}/streams/{source_id}` (admin): enable/disable a source, change approval, or change priority.
 
-The Flutter Admin Panel's **Match Stream Source Manager** uses the API base URL compiled with `--dart-define=CRICFY_API_BASE_URL=https://YOUR-API-HOST`. It lets an administrator list a match's sources, add/update a source, and disable a source. The admin token is entered at runtime and kept only in the current screen's memory; never compile it into the APK. Viewer requests do not need the admin token.
+The Flutter Admin Panel's **Match Stream Source Manager** uses the API base URL compiled with `--dart-define=CRICKET_GURU_API_BASE_URL=https://YOUR-API-HOST`. It lets an administrator list a match's sources, add/update a source, and disable a source. The admin token is entered at runtime and kept only in the current screen's memory; never compile it into the APK. Viewer requests do not need the admin token.
 
 
 ## Player-side playback recovery
@@ -132,7 +132,7 @@ The endpoint accepts an optional bounded `error_code` and `duration_ms`. Source 
 
 ## Stream source health intelligence
 
-The authenticated admin endpoint `GET /v1/streams/health-summary` provides a cross-match overview of live sources. It includes only enabled sources belonging to live matches. The authenticated `GET /v1/bot/status` response also reports background worker process state, completed cycle count, cycle interval, last cycle start/completion, last cycle duration, seconds since the last completed cycle, last error class, match totals, pending finished-match verification, and the latest 20 server events. Worker cycle telemetry is in-memory and resets when the server process restarts. The Admin Panel displays recent events and allows starting/stopping automation through authenticated `POST /v1/bot/control`; this toggles the automation loop, not the API process itself. A running worker process may remain alive while automation is disabled. The main Flutter Admin Dashboard calls the public `GET /health` endpoint for actual service status, worker uptime, and measured API response time, then calls this authenticated summary for healthy and degraded/unhealthy source counts. Admin token entry is required for source-level health and is held only in screen memory. Health refresh runs every 30 seconds after connection while the dashboard remains open. App online and concurrent viewer totals are intentionally not fabricated because the current backend does not provide those metrics. The per-match admin endpoint also includes a rolling 15-minute summary of viewer `started`, `stalled`, `failed`, and `recovered` events, a sample count, an advisory feedback score, and a reliability label. The authenticated `GET /v1/streams/failure-analytics?hours=12` endpoint provides bounded 1–12 hour aggregates: event totals, failure counts by classified error code, the 50 most active match/source pairs, and hourly failed/stalled/recovered counts. It is an admin diagnostic view and does not change source health, approval, or priority. The main Flutter Admin Dashboard includes a **Stream Failure & Recovery Analytics** view. An administrator enters the server admin token and selects a 1, 3, 6, or 12 hour window; the screen displays event totals, failure types, up to ten most affected sources, and recent hourly activity. The token remains in screen memory only and is not stored in the APK or persistent local storage. The report requires the app to be built with the configured `CRICFY_API_BASE_URL`.
+The authenticated admin endpoint `GET /v1/streams/health-summary` provides a cross-match overview of live sources. It includes only enabled sources belonging to live matches. The authenticated `GET /v1/bot/status` response also reports background worker process state, completed cycle count, cycle interval, last cycle start/completion, last cycle duration, seconds since the last completed cycle, last error class, match totals, pending finished-match verification, and the latest 20 server events. Worker cycle telemetry is in-memory and resets when the server process restarts. The Admin Panel displays recent events and allows starting/stopping automation through authenticated `POST /v1/bot/control`; this toggles the automation loop, not the API process itself. A running worker process may remain alive while automation is disabled. The main Flutter Admin Dashboard calls the public `GET /health` endpoint for actual service status, worker uptime, and measured API response time, then calls this authenticated summary for healthy and degraded/unhealthy source counts. Admin token entry is required for source-level health and is held only in screen memory. Health refresh runs every 30 seconds after connection while the dashboard remains open. App online and concurrent viewer totals are intentionally not fabricated because the current backend does not provide those metrics. The per-match admin endpoint also includes a rolling 15-minute summary of viewer `started`, `stalled`, `failed`, and `recovered` events, a sample count, an advisory feedback score, and a reliability label. The authenticated `GET /v1/streams/failure-analytics?hours=12` endpoint provides bounded 1–12 hour aggregates: event totals, failure counts by classified error code, the 50 most active match/source pairs, and hourly failed/stalled/recovered counts. It is an admin diagnostic view and does not change source health, approval, or priority. The main Flutter Admin Dashboard includes a **Stream Failure & Recovery Analytics** view. An administrator enters the server admin token and selects a 1, 3, 6, or 12 hour window; the screen displays event totals, failure types, up to ten most affected sources, and recent hourly activity. The token remains in screen memory only and is not stored in the APK or persistent local storage. The report requires the app to be built with the configured `CRICKET_GURU_API_BASE_URL`.
 
 Reliability labels distinguish server probe outcomes (`healthy`, `probe_degraded`, `probe_unhealthy`) from advisory viewer signals (`viewer_reports_weak`). Viewer feedback is anonymous and can be noisy: it never directly changes a source's enabled state or authoritative probe health. A viewer-warning label requires at least five reports and at least four failure/stall reports comprising 60% or more of the sample. Server probes remain the authoritative reachability signal, and the admin should inspect both before changing a source.
 
@@ -181,9 +181,9 @@ The server-backed channel catalogue is available at:
 - `DELETE /v1/channels/{channel_id}` — remove a channel.
 - `POST /v1/channels/import` — bulk import up to 500 channel records.
 
-All write and admin-list endpoints require `Authorization: Bearer $CRICFY_ADMIN_TOKEN`. A channel record contains a stable `channel_id`, name, country, category, optional logo URL, stream URL, up to nine channel-specific backup URLs, optional channel-wide `http_headers`, and optional `source_headers` keyed by the exact primary/backup URL. Both header maps allow only `User-Agent`, `Referer`, `Origin`, and `Accept`. Source-specific values override channel-wide values for that URL. Stream type may be `auto`, `hls`, `dash`, or `mp4`. Header values are returned to the viewer app because media requests are made directly by the device; never place private account credentials or long-lived secrets in these fields. Stream and logo URLs are restricted to public HTTP(S) hosts; embedded credentials and private/reserved network destinations are rejected.
+All write and admin-list endpoints require `Authorization: Bearer $CRICKET_GURU_ADMIN_TOKEN`. A channel record contains a stable `channel_id`, name, country, category, optional logo URL, stream URL, up to nine channel-specific backup URLs, optional channel-wide `http_headers`, and optional `source_headers` keyed by the exact primary/backup URL. Both header maps allow only `User-Agent`, `Referer`, `Origin`, and `Accept`. Source-specific values override channel-wide values for that URL. Stream type may be `auto`, `hls`, `dash`, or `mp4`. Header values are returned to the viewer app because media requests are made directly by the device; never place private account credentials or long-lived secrets in these fields. Stream and logo URLs are restricted to public HTTP(S) hosts; embedded credentials and private/reserved network destinations are rejected.
 
-The Android Channel Directory supports country/category filters, text search, local favorites, channel playback, local storage fallback, M3U text import (including group-title, tvg-logo, and tvg-country metadata), optional per-channel User-Agent/Referer/Origin headers, and optional authenticated server save/import/delete. Configure the app's `CRICFY_API_BASE_URL` build-time value to enable server sync. A directory with 300+ entries is supported by the API/UI, but actual channel records must be imported from the administrator's authorized provider playlist or entered by an administrator; no placeholder stream URLs are seeded.
+The Android Channel Directory supports country/category filters, text search, local favorites, channel playback, local storage fallback, M3U text import (including group-title, tvg-logo, and tvg-country metadata), optional per-channel User-Agent/Referer/Origin headers, and optional authenticated server save/import/delete. Configure the app's `CRICKET_GURU_API_BASE_URL` build-time value to enable server sync. A directory with 300+ entries is supported by the API/UI, but actual channel records must be imported from the administrator's authorized provider playlist or entered by an administrator; no placeholder stream URLs are seeded.
 
 
 ### Channel primary and backup playback
@@ -193,7 +193,7 @@ Each channel may store one primary `stream_url`, up to nine channel-specific `ba
 
 ### Channel stream health monitoring
 
-The 24/7 worker probes enabled channel primary and backup feeds on each automation cycle. Checks use a short bounded HTTP GET with a byte-range request, an 8-second timeout, no redirects, and concurrency limited to eight requests. The worker rotates through the least-recently-checked feeds in bounded batches (`CRICFY_CHANNEL_PROBE_BATCH_SIZE`, default 40, maximum 200) so a large directory does not create an unbounded burst of requests.
+The 24/7 worker probes enabled channel primary and backup feeds on each automation cycle. Checks use a short bounded HTTP GET with a byte-range request, an 8-second timeout, no redirects, and concurrency limited to eight requests. The worker rotates through the least-recently-checked feeds in bounded batches (`CRICKET_GURU_CHANNEL_PROBE_BATCH_SIZE`, default 40, maximum 200) so a large directory does not create an unbounded burst of requests.
 
 A first failed probe marks a source `degraded`; two consecutive failures mark it `unhealthy`. A successful probe restores it to `healthy`. This is a reachability check, not proof that a video decoder can play the feed or that the channel content is correct. The player still performs playback-level stall/error detection and same-channel backup failover.
 
@@ -424,9 +424,9 @@ Alerts are deduplicated by exact match, source and alert type. They are persiste
 
 Telegram notifications are sent directly from the server; the Flutter app never receives or stores the Telegram Bot Token or chat ID. Configure these private environment variables on the deployed server:
 
-- `CRICFY_TELEGRAM_BOT_TOKEN`: token created for the CRICFY TV Telegram bot.
-- `CRICFY_TELEGRAM_CHAT_ID`: destination group, channel, or private chat ID where the bot is allowed to post.
-- `CRICFY_TELEGRAM_ENABLED=1`: enables delivery; set to `0` to pause sending without removing the credentials.
+- `CRICKET_GURU_TELEGRAM_BOT_TOKEN`: token created for the Cricket Guru Telegram bot.
+- `CRICKET_GURU_TELEGRAM_CHAT_ID`: destination group, channel, or private chat ID where the bot is allowed to post.
+- `CRICKET_GURU_TELEGRAM_ENABLED=1`: enables delivery; set to `0` to pause sending without removing the credentials.
 
 The Main Admin Panel **Telegram Bot Setup & Test** view checks whether credentials are present and can send a test message. It never displays the token or chat ID. The authenticated endpoints are:
 
@@ -442,9 +442,9 @@ Telegram delivery requires the deployed server to have outbound HTTPS access to 
 
 The bot also supports limited, read-only operational commands through Telegram long polling. Commands are processed by the server worker; no public webhook is required. Set this additional private environment variable:
 
-- `CRICFY_TELEGRAM_OWNER_USER_ID`: the single numeric Telegram user ID authorized to issue commands. Shared administrator allowlists are not accepted. An empty or invalid value disables incoming commands.
+- `CRICKET_GURU_TELEGRAM_OWNER_USER_ID`: the single numeric Telegram user ID authorized to issue commands. Shared administrator allowlists are not accepted. An empty or invalid value disables incoming commands.
 
-A command is accepted only when the sender's numeric user ID exactly matches `CRICFY_TELEGRAM_OWNER_USER_ID` and the message comes from the exact configured `CRICFY_TELEGRAM_CHAT_ID`. The bot ignores every other user and chat. CRICFY TV uses one Owner/Master Admin identity; do not configure additional administrator IDs. The Admin Panel Telegram status view reports whether commands are enabled and how many IDs are allowlisted; it never returns the IDs.
+A command is accepted only when the sender's numeric user ID exactly matches `CRICKET_GURU_TELEGRAM_OWNER_USER_ID` and the message comes from the exact configured `CRICKET_GURU_TELEGRAM_CHAT_ID`. The bot ignores every other user and chat. Cricket Guru uses one Owner/Master Admin identity; do not configure additional administrator IDs. The Admin Panel Telegram status view reports whether commands are enabled and how many IDs are allowlisted; it never returns the IDs.
 
 Available commands:
 
@@ -521,7 +521,7 @@ match_source_control MATCH_ID|SOURCE_ID|FIELD|VALUE` changes one field. Supporte
 
 ## Telegram daily Stream Recovery Performance Report
 
-The server worker queues one summary after the configured report hour, covering only the trailing 12 hours. Configure the optional environment variable `CRICFY_TELEGRAM_DAILY_REPORT_UTC_HOUR` to an integer from 0 to 23; the default is `9` (09:00 UTC). The report key is the current UTC date and is unique in SQLite, so worker restarts or repeated cycles do not create duplicate reports. The payload summarizes the trailing 12 hours only.
+The server worker queues one summary after the configured report hour, covering only the trailing 12 hours. Configure the optional environment variable `CRICKET_GURU_TELEGRAM_DAILY_REPORT_UTC_HOUR` to an integer from 0 to 23; the default is `9` (09:00 UTC). The report key is the current UTC date and is unique in SQLite, so worker restarts or repeated cycles do not create duplicate reports. The payload summarizes the trailing 12 hours only.
 
 The report summarizes Player buffering starts, backup-switch setup attempts/successes/failures, quality fallbacks, scheduled/exhausted retries, reported network recoveries, playback feedback (started/stalled/failed/recovered), server-probe recoveries, and reliability-alert counts. It may include up to five most-affected exact match/source pairs by buffering and switch-failure reports. It never includes stream URLs, request headers, user IDs, Telegram credentials or other secrets.
 
@@ -542,7 +542,7 @@ Authenticated Admin API:
 
 ## 12-hour live-sports data retention and cache policy
 
-CRICFY TV is a live-streaming app, not a historical match archive. The server worker runs retention cleanup on every worker cycle, including when the Automation Bot toggle is stopped or maintenance mode is enabled (the server process itself must remain running).
+Cricket Guru is a live-streaming app, not a historical match archive. The server worker runs retention cleanup on every worker cycle, including when the Automation Bot toggle is stopped or maintenance mode is enabled (the server process itself must remain running).
 
 - A match explicitly marked `finished` is deleted 12 hours after its valid `finished_at` timestamp. Live and upcoming matches are retained. A finished match with a missing or invalid finish timestamp is kept and logged rather than deleted using a guessed time.
 - Deleting a finished match also removes its stream-source rows, playback feedback, Player runtime timeline, stream-health transitions, simulation history, priority proposals, reliability alerts and related Telegram outbox entries.
@@ -567,7 +567,7 @@ The workflow has read-only repository permissions, does not require production A
 
 ## Owner-only security and Emergency Lock
 
-CRICFY TV server administration is Owner-only. Set the private server environment variable `CRICFY_OWNER_TOKEN` to a strong random secret and use it as the single Owner Bearer credential. During migration only, if it is absent, the service falls back to the existing `CRICFY_ADMIN_TOKEN`; configure `CRICFY_OWNER_TOKEN` before removing or rotating the legacy token. Never place either credential in the APK, Flutter compile-time defines, GitHub source, Telegram messages, or ChatGPT prompts.
+Cricket Guru server administration is Owner-only. Set the private server environment variable `CRICKET_GURU_OWNER_TOKEN` to a strong random secret and use it as the single Owner Bearer credential. During migration only, if it is absent, the service falls back to the existing `CRICKET_GURU_ADMIN_TOKEN`; configure `CRICKET_GURU_OWNER_TOKEN` before removing or rotating the legacy token. Never place either credential in the APK, Flutter compile-time defines, GitHub source, Telegram messages, or ChatGPT prompts.
 
 All Main Admin, stream, channel and Telegram Admin API routes use the same Owner authentication and reject privileged operations while Emergency Lock is active. The persistent lock is stored in the server SQLite settings table and survives process restarts. Public viewer endpoints and the basic health endpoint remain available.
 
@@ -576,18 +576,18 @@ Owner-only security endpoints (Bearer Owner token required):
 - `POST /v1/security/emergency-lock` — activate the global privileged-operation lock.
 - `POST /v1/security/emergency-unlock` — deactivate the lock. This recovery endpoint checks the Owner credential directly and remains available while the lock is active.
 
-During Emergency Lock, privileged Telegram commands are rejected; only basic status/help commands remain available. Telegram command access is restricted to the one numeric `CRICFY_TELEGRAM_OWNER_USER_ID`, plus the exact configured chat ID. The old multi-user allowlist is not used.
+During Emergency Lock, privileged Telegram commands are rejected; only basic status/help commands remain available. Telegram command access is restricted to the one numeric `CRICKET_GURU_TELEGRAM_OWNER_USER_ID`, plus the exact configured chat ID. The old multi-user allowlist is not used.
 
 Emergency Lock blocks Admin APIs and Telegram administration; it does not stop public playback, public channel reads, or the server's 12-hour retention worker. It is not a substitute for rotating compromised credentials. Keep the Owner token in the deployment platform's secret store, restrict who can read deployment settings, and rotate it immediately if exposure is suspected.
 
 ## Secure ChatGPT / OpenAI AI Gateway
 
-CRICFY TV exposes a server-side, Owner-authenticated AI advisory gateway using the OpenAI Responses API. The API key is read only from the server environment; it must never be placed in Flutter, the APK, GitHub source, Telegram messages, or client-side configuration.
+Cricket Guru exposes a server-side, Owner-authenticated AI advisory gateway using the OpenAI Responses API. The API key is read only from the server environment; it must never be placed in Flutter, the APK, GitHub source, Telegram messages, or client-side configuration.
 
 Required private server environment:
 - `OPENAI_API_KEY`: OpenAI API key stored in the deployment platform's secret manager.
-- `CRICFY_OPENAI_MODEL`: optional model name; defaults to `gpt-6.2-astra`. Select a model enabled for the configured OpenAI project.
-- `CRICFY_AI_REQUESTS_PER_MINUTE`: optional Owner request limit, default 10 and clamped to 1–30.
+- `CRICKET_GURU_OPENAI_MODEL`: optional model name; defaults to `gpt-6.2-astra`. Select a model enabled for the configured OpenAI project.
+- `CRICKET_GURU_AI_REQUESTS_PER_MINUTE`: optional Owner request limit, default 10 and clamped to 1–30.
 
 Endpoints (Owner Bearer token required; Emergency Lock blocks both):
 - `GET /v1/ai/status` — reports whether the key is configured, selected model, and the fixed read-only mode. It never returns the key.
@@ -638,9 +638,9 @@ private/admin chat:
 
 Telegram calls the same server-side Owner Approval service used by the Admin
 Dashboard; it does not maintain a separate priority-change mechanism. The
-worker must have `CRICFY_OWNER_TOKEN` (or the legacy `CRICFY_ADMIN_TOKEN`)
-configured, and Telegram polling requires `CRICFY_TELEGRAM_BOT_TOKEN`,
-`CRICFY_TELEGRAM_CHAT_ID`, and the numeric `CRICFY_TELEGRAM_OWNER_USER_ID`.
+worker must have `CRICKET_GURU_OWNER_TOKEN` (or the legacy `CRICKET_GURU_ADMIN_TOKEN`)
+configured, and Telegram polling requires `CRICKET_GURU_TELEGRAM_BOT_TOKEN`,
+`CRICKET_GURU_TELEGRAM_CHAT_ID`, and the numeric `CRICKET_GURU_TELEGRAM_OWNER_USER_ID`.
 The Telegram owner ID and chat ID are checked by the polling layer. Emergency
 Lock continues to block privileged Telegram commands. No credentials are sent
 to Telegram. AI analysis also requires the server-side `OPENAI_API_KEY`.
@@ -688,9 +688,9 @@ controlled feed integration, not an unrestricted internet crawler.
 
 Set the following private server environment variables:
 
-- `CRICFY_DISCOVERY_TOKEN`: strong random Bearer secret shared only with the
+- `CRICKET_GURU_DISCOVERY_TOKEN`: strong random Bearer secret shared only with the
   server-side discovery intake.
-- `CRICFY_DISCOVERY_FEEDS_JSON`: JSON array of at most 10 Owner-configured
+- `CRICKET_GURU_DISCOVERY_FEEDS_JSON`: JSON array of at most 10 Owner-configured
   feed definitions. Example (replace with feeds you are permitted to use):
 
 ```json
@@ -787,7 +787,7 @@ The Owner can trigger one enabled configured feed immediately with
 bounded public-feed parser and Pending discovery intake as the scheduled worker,
 and writes its result to the 12-hour scan history. Missing feed IDs return 404;
 paused feeds and duplicate in-flight manual requests return 409. A missing
-`CRICFY_DISCOVERY_TOKEN` is recorded as a `blocked` run. Manual scanning does
+`CRICKET_GURU_DISCOVERY_TOKEN` is recorded as a `blocked` run. Manual scanning does
 not approve, register, or expose discovered sources to viewers.
 
 
@@ -854,7 +854,7 @@ A missing provider, network error, mismatched Match ID, or unconfirmed status
 never marks the match verified. Verification failures are logged and do not
 prevent the remaining stream-health and channel monitoring tasks from running.
 
-Configure `CRICFY_VERIFIER_URL` (and optional `CRICFY_VERIFIER_TOKEN`) on the
+Configure `CRICKET_GURU_VERIFIER_URL` (and optional `CRICKET_GURU_VERIFIER_TOKEN`) on the
 server to enable provider checks. This connects the existing verification
 feature to the worker; it does not create a new results provider or infer match
 results from the scheduled kickoff time.
@@ -869,11 +869,11 @@ Owner-only endpoints:
 
 Configure Firebase Admin credentials only in the private server environment:
 
-- `CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON` (service-account JSON string), or
-- `CRICFY_FIREBASE_SERVICE_ACCOUNT_PATH` (path to a protected service-account file)
-- Optional: `CRICFY_FIREBASE_PROJECT_ID`
+- `CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_JSON` (service-account JSON string), or
+- `CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_PATH` (path to a protected service-account file)
+- Optional: `CRICKET_GURU_FIREBASE_PROJECT_ID`
 
-Never commit service-account credentials to GitHub or put them in the Android app. Messages are sent to the FCM topic `cricfy_tv_all`. Android app installations must be initialized with the matching Firebase project and subscribe to that topic before they can receive these messages. A successful API response confirms Firebase accepted the message; it does not prove that any device received or displayed it. Without server credentials the API returns HTTP 503 and does not report a successful send.
+Never commit service-account credentials to GitHub or put them in the Android app. Messages are sent to the FCM topic `cricket_guru_tv_all`. Android app installations must be initialized with the matching Firebase project and subscribe to that topic before they can receive these messages. A successful API response confirms Firebase accepted the message; it does not prove that any device received or displayed it. Without server credentials the API returns HTTP 503 and does not report a successful send.
 
 
 ### In-app broadcast Notification Center
@@ -881,7 +881,7 @@ Never commit service-account credentials to GitHub or put them in the Android ap
 Owner sends through the existing Admin Panel notification composer and
 `POST /v1/notifications/send`. Each message is first persisted in the server
 SQLite database and then optionally delivered to the Firebase topic
-`cricfy_tv_all` when Firebase Admin credentials are configured. If Firebase
+`cricket_guru_tv_all` when Firebase Admin credentials are configured. If Firebase
 is not configured, the message is still available in the in-app inbox and the
 API reports `push_delivery=inbox_only`; an FCM failure does not discard the
 stored inbox message.
@@ -896,7 +896,7 @@ locally with SharedPreferences and are not synchronized between devices.
 ## Firebase Cloud Messaging app setup
 
 The Flutter app now initializes Firebase Messaging, requests Android notification
-permission, subscribes to the public broadcast topic `cricfy_tv_all`, handles
+permission, subscribes to the public broadcast topic `cricket_guru_tv_all`, handles
 foreground messages, and opens the in-app Notification Center when a push is
 tapped. Firebase remains optional at build time: without Android Firebase app
 configuration, the app still runs and the server-backed inbox remains available.
@@ -906,19 +906,19 @@ To enable Android push registration for a Codemagic release:
 1. Create or select a Firebase project and register an Android app using the
    exact Android application ID generated for this project (check the Gradle
    `applicationId`; the default generated by this repository is normally
-   `com.example.cricfy_tv`).
+   `com.example.cricket_guru_tv`).
 2. Download that Android app's `google-services.json` from Firebase Console.
 3. In Codemagic, add the environment variable
-   `CRICFY_GOOGLE_SERVICES_JSON` containing the complete JSON file contents
-   (or `CRICFY_GOOGLE_SERVICES_JSON_BASE64` containing its base64 encoding).
+   `CRICKET_GURU_GOOGLE_SERVICES_JSON` containing the complete JSON file contents
+   (or `CRICKET_GURU_GOOGLE_SERVICES_JSON_BASE64` containing its base64 encoding).
    The build script places it in the generated Android project and configures
    the Google Services Gradle plugin. Do not commit this file to Git.
 4. Rebuild and install the new APK. On first launch, allow notifications.
-   The app will subscribe to `cricfy_tv_all`.
+   The app will subscribe to `cricket_guru_tv_all`.
 
 Separately, configure the Firebase Admin service-account JSON on the backend
-host as `CRICFY_FIREBASE_SERVICE_ACCOUNT_JSON` (or use the protected file-path
-variable `CRICFY_FIREBASE_SERVICE_ACCOUNT_PATH`). Never put the Admin
+host as `CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_JSON` (or use the protected file-path
+variable `CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_PATH`). Never put the Admin
 service-account private key in the APK, Git repository, or Codemagic app config.
 The server's Firebase project must match the Android Firebase project. Without
 both Android app configuration and backend Admin credentials, push delivery
@@ -943,7 +943,7 @@ The Owner-only `GET /v1/analytics/summary?hours=24` endpoint provides total even
 
 The Android app includes the FlutterFire `firebase_remote_config` SDK. After Firebase Core initializes, the app fetches and activates a small allowlist of fallback keys: `app_name`, `home_message`, `maintenance_enabled`, and `maintenance_message`. Production fetches are throttled to at most once per hour; debug builds use a one-minute interval. Defaults are safe and the app continues if Firebase is not configured or a fetch fails.
 
-The Owner-managed server `GET/PUT /v1/app-config` remains authoritative whenever the CRICFY API is reachable. Firebase Remote Config is used only if that server request fails; it is not a second Admin Panel write target. To configure the fallback, publish the four keys above in the same Firebase project used by the Android app. Do not put secrets, admin tokens, stream URLs, or credentials in Remote Config. Firebase Android app configuration is injected at build time using `CRICFY_GOOGLE_SERVICES_JSON` or `CRICFY_GOOGLE_SERVICES_JSON_BASE64` in Codemagic.
+The Owner-managed server `GET/PUT /v1/app-config` remains authoritative whenever the CRICKET_GURU API is reachable. Firebase Remote Config is used only if that server request fails; it is not a second Admin Panel write target. To configure the fallback, publish the four keys above in the same Firebase project used by the Android app. Do not put secrets, admin tokens, stream URLs, or credentials in Remote Config. Firebase Android app configuration is injected at build time using `CRICKET_GURU_GOOGLE_SERVICES_JSON` or `CRICKET_GURU_GOOGLE_SERVICES_JSON_BASE64` in Codemagic.
 
 
 ## Crash reporting and app stability
@@ -958,17 +958,17 @@ Firebase Crashlytics contains the detailed diagnostic stack traces in the Fireba
 
 The public `GET /health` endpoint now reports an overall service status and the worker health category. The Owner-only `GET /v1/bot/status` endpoint also reports worker heartbeat age, stale threshold, start time, and automatic in-process restart count; the Admin Panel's Background Worker Activity section displays the health and restart information.
 
-The worker loop updates a heartbeat on each cycle. If the worker coroutine exits unexpectedly, an in-process supervisor starts it again using bounded exponential backoff (5 seconds, doubling up to 60 seconds) and records a server event. Independent phases such as configured-feed discovery, finished-match verification, live-score synchronization, source health, pre-match readiness, reliability alerts, channel health, kickoff reminders, notification delivery and Telegram polling use isolated failure handling: a failed phase records its safe error class and phase name, then later phases can still run. The failed phase is retried on a later worker cycle. A successful retry clears that phase's error. Any unresolved phase error keeps Worker health `degraded` instead of reporting a misleading `healthy` state. The worker resilience tests cover fallback behavior, recovery clearing, degraded health reporting, slow-phase warnings, supervisor restart backoff growth/capping (5, 10, 20, 40, then 60 seconds), and cancellation of an active worker during orderly server shutdown. The Main Flutter Admin Panel's existing **Background Worker Activity** section now also shows the current and last phase plus up to eight unresolved phase errors, using the existing authenticated `/v1/bot/status` response; no duplicate monitoring endpoint or dashboard was added. Worker phase failures and recoveries are also recorded in the existing persistent `events` log. On server startup, unresolved phase errors are reconstructed from the latest failure/recovery event per phase, so a process restart does not silently clear a still-unresolved issue. The event log is operational telemetry and existing retention cleanup deletes records older than 12 hours; this is a 12-hour recovery window, not permanent audit storage. No duplicate phase-history table was added. New tests cover restoration, recovered phases, and stale-state clearing. A phase that remains active for the configurable `CRICFY_WORKER_PHASE_SLOW_SECONDS` threshold (default 600 seconds, bounded to 30–3600) is now marked `SlowPhaseWarning`, emits a `worker_phase_slow` event, and makes Worker health `degraded`; the existing Admin Panel exposes it through `phase_errors`. If that phase later completes, the existing recovery event clears the warning. The warning deliberately does not cancel the operation: Python thread-backed work cannot be safely force-stopped, and cancelling its awaiter could allow duplicate work on the next cycle. This is detection and alerting, not automatic recovery of a permanently hung task. It does not restart a crashed server process or replace infrastructure-level process supervision. Configure the hosting platform's process restart policy and an external health check against `/health` for full process-level recovery. The health endpoint reports application state; it is not a guarantee that external providers or Telegram are reachable.
+The worker loop updates a heartbeat on each cycle. If the worker coroutine exits unexpectedly, an in-process supervisor starts it again using bounded exponential backoff (5 seconds, doubling up to 60 seconds) and records a server event. Independent phases such as configured-feed discovery, finished-match verification, live-score synchronization, source health, pre-match readiness, reliability alerts, channel health, kickoff reminders, notification delivery and Telegram polling use isolated failure handling: a failed phase records its safe error class and phase name, then later phases can still run. The failed phase is retried on a later worker cycle. A successful retry clears that phase's error. Any unresolved phase error keeps Worker health `degraded` instead of reporting a misleading `healthy` state. The worker resilience tests cover fallback behavior, recovery clearing, degraded health reporting, slow-phase warnings, supervisor restart backoff growth/capping (5, 10, 20, 40, then 60 seconds), and cancellation of an active worker during orderly server shutdown. The Main Flutter Admin Panel's existing **Background Worker Activity** section now also shows the current and last phase plus up to eight unresolved phase errors, using the existing authenticated `/v1/bot/status` response; no duplicate monitoring endpoint or dashboard was added. Worker phase failures and recoveries are also recorded in the existing persistent `events` log. On server startup, unresolved phase errors are reconstructed from the latest failure/recovery event per phase, so a process restart does not silently clear a still-unresolved issue. The event log is operational telemetry and existing retention cleanup deletes records older than 12 hours; this is a 12-hour recovery window, not permanent audit storage. No duplicate phase-history table was added. New tests cover restoration, recovered phases, and stale-state clearing. A phase that remains active for the configurable `CRICKET_GURU_WORKER_PHASE_SLOW_SECONDS` threshold (default 600 seconds, bounded to 30–3600) is now marked `SlowPhaseWarning`, emits a `worker_phase_slow` event, and makes Worker health `degraded`; the existing Admin Panel exposes it through `phase_errors`. If that phase later completes, the existing recovery event clears the warning. The warning deliberately does not cancel the operation: Python thread-backed work cannot be safely force-stopped, and cancelling its awaiter could allow duplicate work on the next cycle. This is detection and alerting, not automatic recovery of a permanently hung task. It does not restart a crashed server process or replace infrastructure-level process supervision. Configure the hosting platform's process restart policy and an external health check against `/health` for full process-level recovery. The health endpoint reports application state; it is not a guarantee that external providers or Telegram are reachable.
 
 
 ## Database backup and disaster recovery
 
-The main SQLite database is backed up using SQLite's online backup API, so a consistent snapshot can be created while the service is running. A daily UTC backup is attempted by the background worker, independently of the Automation Bot enabled/maintenance switches. Each backup is checked with `PRAGMA integrity_check` before it is published. The default directory is `data/backups`; set `CRICFY_BACKUP_DIR` to a persistent, separately mounted storage directory in production. The latest 14 backups are retained by default (the retention helper is bounded to 1–60).
+The main SQLite database is backed up using SQLite's online backup API, so a consistent snapshot can be created while the service is running. A daily UTC backup is attempted by the background worker, independently of the Automation Bot enabled/maintenance switches. Each backup is checked with `PRAGMA integrity_check` before it is published. The default directory is `data/backups`; set `CRICKET_GURU_BACKUP_DIR` to a persistent, separately mounted storage directory in production. The latest 14 backups are retained by default (the retention helper is bounded to 1–60).
 
 Owner-only endpoints:
 - `GET /v1/admin/database/backups?limit=20` lists backup files and sizes.
 - `POST /v1/admin/database/backups` creates and verifies a backup immediately.
-- `POST /v1/admin/database/restore` with JSON `{"backup_id":"cricfy-...sqlite3"}` restores a selected verified backup. It always creates a verified pre-restore safety backup first and checks the restored database integrity.
+- `POST /v1/admin/database/restore` with JSON `{"backup_id":"cricket_guru-...sqlite3"}` restores a selected verified backup. It always creates a verified pre-restore safety backup first and checks the restored database integrity.
 
 The Admin Panel exposes **Database Backup & Recovery** for listing, creating, and restoring backups with a confirmation prompt. Restore is a high-impact operation and requires the Owner token. Backups on the same disk are not protection against disk loss: configure the backup directory on persistent storage and arrange encrypted off-host copies using the hosting/storage provider. Never commit database files or backups to Git. Configure the host's persistent volume and backup directory before relying on daily backups. The application does not automatically restore after corruption; an Owner must select and confirm a verified backup.
 
@@ -977,12 +977,12 @@ The Admin Panel exposes **Database Backup & Recovery** for listing, creating, an
 
 The Owner-only `GET /v1/admin/production-readiness` endpoint and Admin Panel **Production Readiness Audit** perform an application-level preflight. Checks include a sufficiently long Owner credential, SQLite integrity, backup-directory write access, a backup no older than 26 hours, worker heartbeat health, and Telegram configuration. The report returns check names/status/details only; it never returns credential values.
 
-Before production, configure `CRICFY_OWNER_TOKEN` with a cryptographically random secret of at least 32 characters, `CRICFY_DB_PATH` on persistent storage, and `CRICFY_BACKUP_DIR` on persistent storage with encrypted off-host copies. Configure Telegram token/chat/Owner user ID as required. Use HTTPS/reverse proxy, restrict inbound ports, configure a process-level restart policy and external health checks, and monitor storage capacity. The audit does not test provider connectivity, validate hosting firewall/TLS settings, or prove off-host backups; those must be verified at the hosting/provider level. A warning or failed check should be resolved before relying on production automation.
+Before production, configure `CRICKET_GURU_OWNER_TOKEN` with a cryptographically random secret of at least 32 characters, `CRICKET_GURU_DB_PATH` on persistent storage, and `CRICKET_GURU_BACKUP_DIR` on persistent storage with encrypted off-host copies. Configure Telegram token/chat/Owner user ID as required. Use HTTPS/reverse proxy, restrict inbound ports, configure a process-level restart policy and external health checks, and monitor storage capacity. The audit does not test provider connectivity, validate hosting firewall/TLS settings, or prove off-host backups; those must be verified at the hosting/provider level. A warning or failed check should be resolved before relying on production automation.
 
 
 ## API owner authentication protection
 
-The API now counts failed Owner-authentication responses per client address using a persistent SQLite table. After 8 failed attempts within 15 minutes, requests to versioned API routes from that address receive HTTP 429 for 15 minutes with a `Retry-After` header. A successful Owner-authenticated request clears that address's failure counter. The thresholds can be adjusted with `CRICFY_OWNER_FAILURE_LIMIT` (3–30), `CRICFY_OWNER_FAILURE_WINDOW_SECONDS` (60–3600), and `CRICFY_OWNER_LOCKOUT_SECONDS` (60–3600). Only a SHA-256 digest of the client address is stored; raw addresses and submitted tokens are not written to the rate-limit table.
+The API now counts failed Owner-authentication responses per client address using a persistent SQLite table. After 8 failed attempts within 15 minutes, requests to versioned API routes from that address receive HTTP 429 for 15 minutes with a `Retry-After` header. A successful Owner-authenticated request clears that address's failure counter. The thresholds can be adjusted with `CRICKET_GURU_OWNER_FAILURE_LIMIT` (3–30), `CRICKET_GURU_OWNER_FAILURE_WINDOW_SECONDS` (60–3600), and `CRICKET_GURU_OWNER_LOCKOUT_SECONDS` (60–3600). Only a SHA-256 digest of the client address is stored; raw addresses and submitted tokens are not written to the rate-limit table.
 
 API responses also include browser-hardening headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and `Permissions-Policy`). Owner admin/security responses are marked `Cache-Control: no-store`. Put the API behind HTTPS and a trusted reverse proxy/firewall. If the service is behind a proxy, configure the hosting layer to pass a trustworthy client address; do not blindly trust arbitrary forwarded-IP headers. The built-in limiter is per server database/client address and is not a substitute for edge/WAF rate limits or distributed protection across multiple independent server instances.
 
@@ -991,7 +991,7 @@ API responses also include browser-hardening headers (`X-Content-Type-Options`, 
 
 JSON request models for the main administration/configuration endpoints reject unknown fields, trim surrounding whitespace, enforce their declared field lengths/enums, and reject control characters (except normal tab/newline text formatting). Versioned API requests with a declared body larger than 64 KiB are rejected with HTTP 413. Configure the reverse proxy to enforce the same or a smaller body limit, including chunked requests.
 
-Public viewer analytics and app-health ingestion endpoints are independently throttled per client address to 60 requests per minute by default. Set `CRICFY_PUBLIC_INGESTION_LIMIT_PER_MINUTE` to 10–600 to tune this limit. Only a SHA-256 digest is used as the in-process rate-limit key; raw client addresses are not written to telemetry tables. This in-process throttle resets on restart and is per server instance, so apply edge/WAF rate limits for multi-instance deployments.
+Public viewer analytics and app-health ingestion endpoints are independently throttled per client address to 60 requests per minute by default. Set `CRICKET_GURU_PUBLIC_INGESTION_LIMIT_PER_MINUTE` to 10–600 to tune this limit. Only a SHA-256 digest is used as the in-process rate-limit key; raw client addresses are not written to telemetry tables. This in-process throttle resets on restart and is per server instance, so apply edge/WAF rate limits for multi-instance deployments.
 
 Viewer analytics and coarse app-health telemetry are pruned daily, retaining up to 90 days. Cleanup deletes at most 10,000 expired rows per table per pass to keep database work bounded. This retention does not alter match/source data or the existing 12-hour operational sports-data cleanup.
 
@@ -1005,7 +1005,7 @@ The server test suite includes SQLite `EXPLAIN QUERY PLAN` regression checks for
 
 ## SQLite connection lifecycle, WAL and worker load
 
-All server SQLite accessors use the shared `app.database.connect_sqlite` policy. Its connection context manager commits on success, rolls back on error, and closes the underlying file handle in either case; this prevents long-lived connections accumulating in the API and background worker. The policy applies a bounded per-connection busy timeout (default 20 seconds; `CRICFY_SQLITE_BUSY_TIMEOUT_MS` can tune it from 1,000 to 60,000 ms), enables foreign-key enforcement, uses `synchronous=NORMAL`, and configures WAL auto-checkpointing (default 1,000 pages; `CRICFY_SQLITE_WAL_AUTOCHECKPOINT_PAGES` can tune it from 100 to 10,000).
+All server SQLite accessors use the shared `app.database.connect_sqlite` policy. Its connection context manager commits on success, rolls back on error, and closes the underlying file handle in either case; this prevents long-lived connections accumulating in the API and background worker. The policy applies a bounded per-connection busy timeout (default 20 seconds; `CRICKET_GURU_SQLITE_BUSY_TIMEOUT_MS` can tune it from 1,000 to 60,000 ms), enables foreign-key enforcement, uses `synchronous=NORMAL`, and configures WAL auto-checkpointing (default 1,000 pages; `CRICKET_GURU_SQLITE_WAL_AUTOCHECKPOINT_PAGES` can tune it from 100 to 10,000).
 
 The primary database enables Write-Ahead Logging during initialization. WAL allows readers to continue while a writer holds a reserved write transaction; it does not permit multiple simultaneous writers, and a busy timeout only bounds waiting rather than removing write contention. Keep the database on a local persistent filesystem that supports SQLite locking; do not place a live WAL database on an unsupported network filesystem. Backups continue to use SQLite's online backup API.
 
@@ -1016,7 +1016,7 @@ The worker records its current phase, last phase duration, recent phase timings 
 
 The server adds an `X-Response-Time-Ms` response header to expose per-request server processing time. An Owner-only `GET /v1/admin/api-performance` endpoint reports bounded, process-local request counts, server-error counts, average/max duration and current in-flight work by normalized route. The Admin Panel exposes this report under **API Performance Monitor**. Metrics reset when the process restarts, are not shared across multiple server instances, and are not percentile or end-to-end client latency measurements.
 
-Expensive manual stream rechecks and match-verification requests have bounded in-flight concurrency. Defaults are two simultaneous stream rechecks and three simultaneous manual verifications; excess requests receive HTTP 429 with a short `Retry-After`. Tune with `CRICFY_API_STREAM_CHECK_CONCURRENCY` (1–8) and `CRICFY_API_VERIFY_CONCURRENCY` (1–12). These are per-process safeguards, not a substitute for edge rate limits or distributed coordination.
+Expensive manual stream rechecks and match-verification requests have bounded in-flight concurrency. Defaults are two simultaneous stream rechecks and three simultaneous manual verifications; excess requests receive HTTP 429 with a short `Retry-After`. Tune with `CRICKET_GURU_API_STREAM_CHECK_CONCURRENCY` (1–8) and `CRICKET_GURU_API_VERIFY_CONCURRENCY` (1–12). These are per-process safeguards, not a substitute for edge rate limits or distributed coordination.
 
 Stream health batches now reuse one bounded HTTPX connection pool per batch rather than creating a new TCP/TLS client for every source. The pool still has explicit timeouts, redirect restrictions, public-URL validation and bounded concurrency. Owner authentication failure counters are checked and updated through worker threads so synchronous SQLite work does not block the asyncio event loop.
 
@@ -1060,7 +1060,7 @@ This is a data contract and manual/Owner ingestion foundation, not a live-score 
 
 ## Trusted live score provider integration
 
-Configure `CRICFY_LIVE_SCORE_PROVIDER_URL` as a fixed HTTPS JSON endpoint and optionally set `CRICFY_LIVE_SCORE_PROVIDER_TOKEN` on the server only. Never place this credential in Flutter or commit it to Git. The worker polls up to 20 database records currently marked `live` on each enabled automation cycle (default worker interval: 60 seconds).
+Configure `CRICKET_GURU_LIVE_SCORE_PROVIDER_URL` as a fixed HTTPS JSON endpoint and optionally set `CRICKET_GURU_LIVE_SCORE_PROVIDER_TOKEN` on the server only. Never place this credential in Flutter or commit it to Git. The worker polls up to 20 database records currently marked `live` on each enabled automation cycle (default worker interval: 60 seconds).
 
 For each request, the adapter sends `match_id`, `title`, and `sport` query parameters. The provider must return JSON with the exact same `match_id`, a live status (`live`, `in_progress`, or `ongoing`), and a non-empty `source` label. Optional `venue`, `summary`, up to two `teams` (each with `team_name`, optional `score`, `overs`, `wickets`), and up to twelve labeled `statistics` are validated before storage. Wrong-match, non-live, malformed, oversized, or failed responses are rejected. Unchanged scorecards are not rewritten. Provider source attribution is stored and displayed with the scorecard.
 
@@ -1074,7 +1074,7 @@ The main Flutter Admin Panel includes a **Live Score Provider Configuration** ed
 - `GET /v1/admin/live-score-provider`: returns the endpoint, enabled state, whether a token is stored, and whether encryption is ready. It never returns the token.
 - `PUT /v1/admin/live-score-provider`: saves a fixed HTTPS endpoint, optional replacement access token, and enabled state.
 
-Before saving a provider token, configure `CRICFY_CONFIG_ENCRYPTION_KEY` on the server as a valid Fernet key. Generate one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Keep this key in the host's secret environment/secret manager, back it up securely, and never commit it or put it in the APK. If the key is lost, previously encrypted provider tokens cannot be recovered; issue a replacement token and save it again. The token is encrypted before it is stored in the existing settings table. It is write-only from the app: the Admin Panel displays only whether a token exists and never reads the secret back.
+Before saving a provider token, configure `CRICKET_GURU_CONFIG_ENCRYPTION_KEY` on the server as a valid Fernet key. Generate one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Keep this key in the host's secret environment/secret manager, back it up securely, and never commit it or put it in the APK. If the key is lost, previously encrypted provider tokens cannot be recovered; issue a replacement token and save it again. The token is encrypted before it is stored in the existing settings table. It is write-only from the app: the Admin Panel displays only whether a token exists and never reads the secret back.
 
 Only HTTPS fixed endpoints are accepted; embedded credentials, query strings, fragments, localhost and non-public IP literals are rejected. Provider polling disables redirects and environment proxy inheritance and limits response bodies to 256 KB. The Owner endpoint requires the existing Owner bearer credential. Configure the encryption key before opening the editor; without it, the server rejects token saves. The provider must still implement the documented response contract in the Trusted live score provider integration section. Saving settings does not deploy the server or prove the provider is operational.
 
@@ -1098,25 +1098,25 @@ These are conservative anomaly checks, not proof that a provider is wrong: legit
 
 ## Automatic live score-change notifications
 
-When the trusted provider supplies a newly accepted scorecard and the team score data differs from the previously stored scorecard, the worker creates a viewer inbox notification and sends it to the `cricfy_tv_all` Firebase topic when Firebase Admin credentials are configured. Repeated worker polls of unchanged scores do not create duplicate alerts; an event fingerprint is stored in `viewer_notification_events`. Notifications include the match title, team scores, and overs only. A notification delivery failure does not roll back or interrupt score ingestion. Without Firebase credentials, the alert is still stored in the public in-app notification inbox and push delivery remains `inbox_only`. The Flutter app's existing Firebase Messaging topic subscription and Notification Center handle display/opening; actual push delivery still requires valid Firebase Android configuration and server credentials.
+When the trusted provider supplies a newly accepted scorecard and the team score data differs from the previously stored scorecard, the worker creates a viewer inbox notification and sends it to the `cricket_guru_tv_all` Firebase topic when Firebase Admin credentials are configured. Repeated worker polls of unchanged scores do not create duplicate alerts; an event fingerprint is stored in `viewer_notification_events`. Notifications include the match title, team scores, and overs only. A notification delivery failure does not roll back or interrupt score ingestion. Without Firebase credentials, the alert is still stored in the public in-app notification inbox and push delivery remains `inbox_only`. The Flutter app's existing Firebase Messaging topic subscription and Notification Center handle display/opening; actual push delivery still requires valid Firebase Android configuration and server credentials.
 
 
 ## Automatic match status transition alerts
 
-When an existing match changes from `upcoming` to `live`, the server creates a **MATCH LIVE** viewer inbox notification and sends it to the `cricfy_tv_all` Firebase topic when Firebase Admin credentials are configured. When a match changes from `live` to `finished`, it creates a **MATCH FINISHED** alert in the same way. These transitions are detected in both the Owner/Admin match upsert API and confirmed Telegram Owner match-edit commands. New match creation, unchanged status writes, and unsupported transitions do not generate these alerts. A persistent event fingerprint prevents duplicate notifications for the same transition write. Notification delivery failures do not block the match status update. Without Firebase credentials, notifications remain available in the in-app inbox only; actual push delivery requires Firebase Android configuration, server credentials, and a deployed server.
+When an existing match changes from `upcoming` to `live`, the server creates a **MATCH LIVE** viewer inbox notification and sends it to the `cricket_guru_tv_all` Firebase topic when Firebase Admin credentials are configured. When a match changes from `live` to `finished`, it creates a **MATCH FINISHED** alert in the same way. These transitions are detected in both the Owner/Admin match upsert API and confirmed Telegram Owner match-edit commands. New match creation, unchanged status writes, and unsupported transitions do not generate these alerts. A persistent event fingerprint prevents duplicate notifications for the same transition write. Notification delivery failures do not block the match status update. Without Firebase credentials, notifications remain available in the in-app inbox only; actual push delivery requires Firebase Android configuration, server credentials, and a deployed server.
 
 
 ## Distributed stream health probe lock
 
-The scheduled worker, Telegram `/check`, and Admin manual stream rechecks share one health-check entry point. By default, an in-process `asyncio.Lock` serializes these checks within one server process. For a deployment with multiple server processes/instances, configure `CRICFY_REDIS_URL` to the same private Redis deployment on every instance. The server then acquires the shared Redis lock `cricfy:locks:stream-health-probe` with a 90-second lease, renews it every 25 seconds, and releases it using Redis' ownership token. A Redis connection/acquisition/renewal failure fails the health-check operation closed; it does not silently fall back to a local-only lock when Redis was explicitly configured. Without `CRICFY_REDIS_URL`, only single-process serialization is provided.
+The scheduled worker, Telegram `/check`, and Admin manual stream rechecks share one health-check entry point. By default, an in-process `asyncio.Lock` serializes these checks within one server process. For a deployment with multiple server processes/instances, configure `CRICKET_GURU_REDIS_URL` to the same private Redis deployment on every instance. The server then acquires the shared Redis lock `cricket_guru:locks:stream-health-probe` with a 90-second lease, renews it every 25 seconds, and releases it using Redis' ownership token. A Redis connection/acquisition/renewal failure fails the health-check operation closed; it does not silently fall back to a local-only lock when Redis was explicitly configured. Without `CRICKET_GURU_REDIS_URL`, only single-process serialization is provided.
 
 Keep Redis private, require authentication/TLS where supported, and store the URL in the hosting platform's secret manager; never commit it or place it in the APK. Every instance must point to the same Redis logical deployment/database. Redis is an optional runtime integration until configured, and adding the client dependency does not provision Redis or enable multi-instance deployment by itself. Validate the Redis service, network policy, failover behavior, and lock contention in the target hosting environment before scaling out. The lock coordinates stream health probes only; it is not a global worker leader election or a lock for unrelated tasks.
 
 
-The Owner-only `GET /v1/admin/production-readiness` preflight performs a bounded Redis `PING` when `CRICFY_REDIS_URL` is configured. An absent Redis URL is reported as informational single-process mode; a configured but unreachable Redis service is reported as `needs_attention`. This check does not prove multi-host failover or lease correctness; use the dedicated integration test for real contention testing.
+The Owner-only `GET /v1/admin/production-readiness` preflight performs a bounded Redis `PING` when `CRICKET_GURU_REDIS_URL` is configured. An absent Redis URL is reported as informational single-process mode; a configured but unreachable Redis service is reported as `needs_attention`. This check does not prove multi-host failover or lease correctness; use the dedicated integration test for real contention testing.
 
-The optional real-Redis contention integration test is `RedisSourceHealthLockIntegrationTests.test_independent_redis_clients_never_run_probes_concurrently` in `server/tests/test_preview_streams.py`. Set `CRICFY_TEST_REDIS_URL` to a dedicated test Redis database before running the Server Tests workflow/test suite to exercise two independent Redis clients contending for the same lock. Do not point this test at production Redis; it creates and releases the health-probe lock key. Without this variable the integration test is intentionally skipped, while mocked lease-loss/fail-closed tests still run.
- in `server/tests/test_preview_streams.py`. Set `CRICFY_TEST_REDIS_URL` to a dedicated test Redis database before running the Server Tests workflow/test suite to exercise two independent Redis clients contending for the same lock. Do not point this test at production Redis; it creates and releases the health-probe lock key. Without this variable the integration test is intentionally skipped, while mocked lease-loss/fail-closed tests still run.
+The optional real-Redis contention integration test is `RedisSourceHealthLockIntegrationTests.test_independent_redis_clients_never_run_probes_concurrently` in `server/tests/test_preview_streams.py`. Set `CRICKET_GURU_TEST_REDIS_URL` to a dedicated test Redis database before running the Server Tests workflow/test suite to exercise two independent Redis clients contending for the same lock. Do not point this test at production Redis; it creates and releases the health-probe lock key. Without this variable the integration test is intentionally skipped, while mocked lease-loss/fail-closed tests still run.
+ in `server/tests/test_preview_streams.py`. Set `CRICKET_GURU_TEST_REDIS_URL` to a dedicated test Redis database before running the Server Tests workflow/test suite to exercise two independent Redis clients contending for the same lock. Do not point this test at production Redis; it creates and releases the health-probe lock key. Without this variable the integration test is intentionally skipped, while mocked lease-loss/fail-closed tests still run.
 
 ## Docker Compose production deployment scaffold
 
@@ -1125,7 +1125,7 @@ The repository includes a production-oriented Docker image and Compose file:
 - Build image: `server/Dockerfile` (Python 3.11, non-root runtime user, HTTP health check).
 - Compose: `docker-compose.production.yml` (API + private Redis service, persistent SQLite/backup/Redis volumes, restart policies).
 - Environment template: `.env.production.example`. Copy it to `.env` on the host and replace every placeholder. The real `.env` must remain private and must never be committed.
-- Generate `CRICFY_ADMIN_TOKEN` with a cryptographically secure random generator. Generate `CRICFY_CONFIG_ENCRYPTION_KEY` with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Use a long URL-safe random value for `REDIS_PASSWORD` because it is embedded in the internal Redis URL.
+- Generate `CRICKET_GURU_ADMIN_TOKEN` with a cryptographically secure random generator. Generate `CRICKET_GURU_CONFIG_ENCRYPTION_KEY` with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Use a long URL-safe random value for `REDIS_PASSWORD` because it is embedded in the internal Redis URL.
 - Start from the repository root with `docker compose --env-file .env config` to validate interpolation, then `docker compose --env-file .env -f docker-compose.production.yml up -d --build`.
 - The API port binds to loopback only; put a separately configured HTTPS reverse proxy in front of it. Redis is not published to the host network.
 - SQLite, backups, and Redis AOF data use named persistent Docker volumes. Configure encrypted off-host backups separately; local volumes are not disaster recovery.
@@ -1144,15 +1144,15 @@ The Dockerfile uses a multi-stage build: Python and application dependencies are
 ## Encrypted off-site database backups
 
 - The existing SQLite backup operation now optionally uploads a client-side Fernet-encrypted copy to an S3-compatible private bucket. The local verified snapshot remains available even if remote upload fails; the result reports `uploaded`, `not_configured`, or `upload_failed`.
-- Configure `CRICFY_OFFSITE_BUCKET`, `CRICFY_OFFSITE_ACCESS_KEY`, `CRICFY_OFFSITE_SECRET_KEY`, and a dedicated `CRICFY_OFFSITE_ENCRYPTION_KEY`. Set `CRICFY_OFFSITE_REGION` and optionally `CRICFY_OFFSITE_ENDPOINT` for providers such as Cloudflare R2. Do not reuse the app configuration encryption key.
+- Configure `CRICKET_GURU_OFFSITE_BUCKET`, `CRICKET_GURU_OFFSITE_ACCESS_KEY`, `CRICKET_GURU_OFFSITE_SECRET_KEY`, and a dedicated `CRICKET_GURU_OFFSITE_ENCRYPTION_KEY`. Set `CRICKET_GURU_OFFSITE_REGION` and optionally `CRICKET_GURU_OFFSITE_ENDPOINT` for providers such as Cloudflare R2. Do not reuse the app configuration encryption key.
 - Generate the encryption key on a trusted machine with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Store it in the host secret manager separately from object-storage credentials. If the key is lost, remote backup contents cannot be decrypted.
-- Objects are written under `cricfy-encrypted-backups/` with a `.fernet` suffix. The production readiness report checks that the newest local snapshot has a corresponding remote object. A successful object check does not prove a full restore; schedule a controlled restore drill.
+- Objects are written under `cricket_guru-encrypted-backups/` with a `.fernet` suffix. The production readiness report checks that the newest local snapshot has a corresponding remote object. A successful object check does not prove a full restore; schedule a controlled restore drill.
 - Remote bucket versioning, private access, lifecycle/retention, cross-region replication, and credential rotation must be configured in the storage provider. No bucket, account, credential, or encryption key is provisioned by this repository change; off-site backups remain inactive until the deployment host is configured.
 
 ### Encrypted off-site restore
 
 - Owner-authenticated `GET /v1/admin/database/offsite-backups?limit=50` lists remote encrypted snapshots by their validated backup IDs.
-- Owner-authenticated `POST /v1/admin/database/restore-offsite` accepts JSON `{"backup_id":"cricfy-....sqlite3"}`. The server downloads only the exact object under the fixed `cricfy-encrypted-backups/` prefix, enforces a 512 MiB encrypted-object limit, decrypts/authenticates with the dedicated Fernet key, and verifies SQLite integrity before restore.
+- Owner-authenticated `POST /v1/admin/database/restore-offsite` accepts JSON `{"backup_id":"cricket_guru-....sqlite3"}`. The server downloads only the exact object under the fixed `cricket_guru-encrypted-backups/` prefix, enforces a 512 MiB encrypted-object limit, decrypts/authenticates with the dedicated Fernet key, and verifies SQLite integrity before restore.
 - The existing restore path creates a fresh pre-restore local safety snapshot and automatically rolls back if the restore or post-restore integrity check fails. The imported remote snapshot is retained in the local backup directory for audit/recovery.
 - Remote restore is destructive to the live database after validation; use it only for an intentional recovery. Test first in a non-production environment. The server does not automatically restore from cloud storage.
 - The endpoints require the existing Admin/Owner authorization. A configured private bucket and valid credentials/key are still required; this code change does not provision storage or perform a live cloud restore test.
@@ -1165,14 +1165,14 @@ Backups uploaded before this checksum metadata was introduced will not pass the 
 
 ### Bucket versioning and lifecycle retention checks
 
-- Set `CRICFY_OFFSITE_RETENTION_DAYS` to the minimum number of days the bucket lifecycle must retain encrypted backup objects (default 90; accepted range 1-3650).
+- Set `CRICKET_GURU_OFFSITE_RETENTION_DAYS` to the minimum number of days the bucket lifecycle must retain encrypted backup objects (default 90; accepted range 1-3650).
 - The production readiness report now independently checks S3 bucket versioning and an enabled lifecycle expiration rule applying to the encrypted backup prefix. A missing, disabled, too-short, or unsupported provider policy is reported as a warning/not-ready check.
 - Configure bucket versioning and lifecycle rules in the storage provider console before expecting these checks to pass. The application deliberately does not mutate bucket policies or delete remote objects; this avoids requiring broad storage-administration permissions on the runtime credentials.
 - For versioned buckets, configure noncurrent-version retention separately in the provider lifecycle policy. Validate provider-specific behavior and perform a restore drill before production.
 
 ### Non-destructive off-site recovery drill and Owner alerts
 
-- Owner-authenticated `POST /v1/admin/database/verify-offsite` accepts JSON `{"backup_id":"cricfy-....sqlite3"}`.
+- Owner-authenticated `POST /v1/admin/database/verify-offsite` accepts JSON `{"backup_id":"cricket_guru-....sqlite3"}`.
 - The drill downloads the exact encrypted object from the fixed backup prefix, enforces the 512 MiB cap, verifies object identity and ciphertext SHA-256, authenticates/decrypts with Fernet, checks plaintext SHA-256, and runs SQLite `PRAGMA integrity_check` on an isolated temporary file.
 - This endpoint does **not** import the snapshot, create a local retained backup, or replace/modify the live database. The response explicitly reports `live_database_changed: false`.
 - Failed encrypted uploads, automatic daily snapshot failures, manual snapshot failures, and failed recovery drills enqueue a deduplicated Owner alert through the existing persistent Telegram notification outbox. Delivery still requires Telegram to be configured and enabled; queued alerts are retried by the existing worker.
