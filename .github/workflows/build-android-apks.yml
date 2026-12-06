@@ -92,7 +92,10 @@ jobs:
           PY
 
       - name: Build Viewer debug APK
-        run: flutter build apk --debug --target lib/main.dart
+        run: |
+          flutter build apk --debug --target lib/main.dart
+          mkdir -p artifacts
+          cp build/app/outputs/flutter-apk/app-debug.apk artifacts/cricfy-tv-viewer-debug.apk
 
       - name: Set Admin application ID
         run: |
@@ -114,13 +117,15 @@ jobs:
           PY
 
       - name: Build Admin debug APK
-        run: flutter build apk --debug --target lib/main_admin.dart
+        run: |
+          flutter build apk --debug --target lib/main_admin.dart
+          cp build/app/outputs/flutter-apk/app-debug.apk artifacts/cricfy-tv-admin-debug.apk
 
       - name: Upload installable debug APKs
         uses: actions/upload-artifact@v4
         with:
           name: cricfy-tv-android-debug-apks
           path: |
-            build/app/outputs/flutter-apk/app-debug.apk
+            artifacts/*.apk
           if-no-files-found: error
           retention-days: 14
