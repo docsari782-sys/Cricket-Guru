@@ -1,4 +1,4 @@
-name: Build CRICFY TV Android APKs
+name: Build Cricket Guru Android APKs
 
 on:
   workflow_dispatch:
@@ -45,6 +45,19 @@ jobs:
           if [ ! -d android ]; then
             flutter create --platforms=android --no-pub .
           fi
+
+      - name: Set Viewer launcher label
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          source = manifest.read_text()
+          updated, count = re.subn(r'android:label="[^"]+"', 'android:label="Cricket Guru"', source, count=1)
+          if count != 1:
+              raise SystemExit("Could not set Viewer launcher label")
+          manifest.write_text(updated)
+          PY
 
       - name: Install Flutter dependencies
         run: flutter pub get
@@ -116,6 +129,19 @@ jobs:
           if count != 1:
               raise SystemExit("Could not set Admin application ID")
           build_file.write_text(updated)
+          PY
+
+      - name: Set Admin launcher label
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          source = manifest.read_text()
+          updated, count = re.subn(r'android:label="[^"]+"', 'android:label="Cricket Guru Admin"', source, count=1)
+          if count != 1:
+              raise SystemExit("Could not set Admin launcher label")
+          manifest.write_text(updated)
           PY
 
       - name: Build Admin debug APK
