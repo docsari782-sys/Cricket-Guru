@@ -172,7 +172,7 @@ jobs:
 
       - name: Build Admin debug APK
         run: |
-          flutter build apk --debug --target lib/main_admin.dart --dart-define=CRICFY_API_BASE_URL="$CRICFY_API_BASE_URL"
+          flutter build apk --debug --target lib/main_admin.dart --dart-define=CRICFY_API_BASE_URL="$CRICKET_GURU_API_BASE_URL"
           cp build/app/outputs/flutter-apk/app-debug.apk artifacts/cricket-guru-admin-debug.apk
 
       - name: Upload installable debug APKs
