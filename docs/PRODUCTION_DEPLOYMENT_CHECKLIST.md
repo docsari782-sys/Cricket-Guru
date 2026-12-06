@@ -8,8 +8,8 @@ commands.
 ## 1. Host requirements
 
 - Docker Engine and the Docker Compose plugin.
-- A persistent disk for the Compose volumes `cricfy_database`,
-  `cricfy_backups`, and `cricfy_redis_data`.
+- A persistent disk for the Compose volumes `cricket_guru_database`,
+  `cricket_guru_backups`, and `cricket_guru_redis_data`.
 - A public HTTPS hostname and a reverse proxy / ingress that terminates TLS.
 - Outbound HTTPS access for configured providers, Firebase, Telegram, and
   optional S3-compatible backup storage.
@@ -32,9 +32,9 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
-Use the first random value for `CRICFY_ADMIN_TOKEN`, the Fernet value for
-`CRICFY_CONFIG_ENCRYPTION_KEY`, and the last URL-safe random value for
-`REDIS_PASSWORD`. Optionally set a separate `CRICFY_OWNER_TOKEN`; if left
+Use the first random value for `CRICKET_GURU_ADMIN_TOKEN`, the Fernet value for
+`CRICKET_GURU_CONFIG_ENCRYPTION_KEY`, and the last URL-safe random value for
+`REDIS_PASSWORD`. Optionally set a separate `CRICKET_GURU_OWNER_TOKEN`; if left
 blank, the Admin token is the compatibility fallback. Store a copy of the
 encryption key in a separate secure password manager. Losing it makes encrypted
 provider credentials unrecoverable.
@@ -46,11 +46,11 @@ Owner token, or Fernet encryption key for another purpose.
 
 Only set these when the real service and credentials are available:
 
-- Telegram: enable `CRICFY_TELEGRAM_ENABLED=1` and supply the bot token,
+- Telegram: enable `CRICKET_GURU_TELEGRAM_ENABLED=1` and supply the bot token,
   Owner chat ID, and exact Owner user ID.
 - Encrypted off-site backups: supply bucket, access key, secret key, and a
-  dedicated `CRICFY_OFFSITE_ENCRYPTION_KEY`; configure bucket versioning and
-  lifecycle retention to at least `CRICFY_OFFSITE_RETENTION_DAYS`.
+  dedicated `CRICKET_GURU_OFFSITE_ENCRYPTION_KEY`; configure bucket versioning and
+  lifecycle retention to at least `CRICKET_GURU_OFFSITE_RETENTION_DAYS`.
 - Finished-match verifier: use a trusted HTTPS provider URL and its token.
 - Discovery intake: set a strong server-only discovery token and valid feed
   definitions only after the permitted provider feeds are selected.
@@ -87,7 +87,7 @@ set +a
 ```
 
 ```bash
-curl -fsS -H "Authorization: Bearer $CRICFY_ADMIN_TOKEN" \
+curl -fsS -H "Authorization: Bearer $CRICKET_GURU_ADMIN_TOKEN" \
   https://YOUR-API-HOST/v1/admin/production-readiness
 ```
 
@@ -109,11 +109,11 @@ Only after the API is deployed and reachable over HTTPS:
   API origin (no endpoint path and no trailing slash).
 - Configure Firebase Android files separately for the Viewer and Admin app
   only if push notifications are being enabled.
-- Keep the new Cricket Guru Viewer and Admin signing identities separate from each other and from legacy CRICFY.
+- Keep the new Cricket Guru Viewer and Admin signing identities separate from each other and from previous app.
 - Build both workflows and install/test each APK on a real Android device.
 
 The Viewer application ID remains `com.cricketguru.tv`; the Admin
-application ID remains `com.cricfy.tv.admin`. Cricket Guru uses new package IDs and new signing identities, so it installs alongside legacy CRICFY without replacing it.
+application ID remains `com.cricket_guru.tv.admin`. Cricket Guru uses new package IDs and new signing identities, so it installs as the active app as the only installed app.
 
 ## 7. Go-live acceptance
 
