@@ -72,4 +72,4 @@ Configure `CRICKET_GURU_API_BASE_URL` in the `cricket_guru_firebase` environment
 
 ## Current automation limits
 
-GitHub Actions builds unsigned/debug test APKs only. The test workflow deliberately leaves the Cricket Guru API origin empty so test APKs cannot accidentally contact the legacy CRICFY backend. Production release signing and Firebase configuration are handled by Codemagic after the owner configures the external accounts and secrets.
+GitHub Actions builds debug APKs and per-ABI Release test APKs with non-production test signing, and verifies the package IDs before publishing the Release test artifacts. The test workflows deliberately leave the Cricket Guru API origin empty so test APKs cannot accidentally contact the legacy CRICFY backend. Production release signing and Firebase configuration are handled by Codemagic after the owner configures the external accounts and secrets.
