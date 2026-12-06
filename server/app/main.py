@@ -1,4 +1,4 @@
-"""CRICFY TV server-side automation service.
+"""Cricket Guru server-side automation service.
 
 The service is intentionally conservative: a finished match is never deleted
 unless an administrator/source has recorded a recent, explicit verification.
@@ -393,7 +393,7 @@ def queue_backup_failure_alert(backup_id: str, error_type: str, stage: str) -> s
         stamp = utc_now()
         payload = {
             "severity": "error",
-            "title": "CRICFY TV Backup Failure",
+            "title": "Cricket Guru Backup Failure",
             "match_id": "DATABASE_BACKUP",
             "source_id": safe_stage,
             "details": {
@@ -1078,7 +1078,7 @@ def dispatch_pre_match_readiness_alerts(limit: int = 5) -> dict:
     sent = failed = 0
     for row in rows:
         message = (
-            "CRICFY TV — Pre-match source readiness warning\\n"
+            "Cricket Guru — Pre-match source readiness warning\\n"
             f"Match ID: {row['match_id']}\\n"
             f"Kickoff (UTC): {row['scheduled_at']}\\n"
             f"Ready approved sources: {row['ready_sources']}/5\\n"
@@ -1210,7 +1210,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
     command = parts[0].split("@", 1)[0].lower() if parts else ""
     if command in {"/start", "/help"}:
         return (
-            "CRICFY TV Admin Bot\n"
+            "Cricket Guru Admin Bot\n"
             "/status — Automation worker status\n"
             "/matches — Live and upcoming match summary\n"
             "/alerts — Open source reliability alerts\n"
@@ -1244,7 +1244,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         from .streams import daily_telegram_report_status
         status = daily_telegram_report_status(5)
         lines = [
-            "CRICFY TV Daily Report Delivery",
+            "Cricket Guru Daily Report Delivery",
             f"Telegram: {'READY' if status['telegram_configured'] and status['telegram_enabled'] else 'NOT READY'}",
             f"Reports sent: {status['sent_reports']} | Pending: {status['pending_reports']}",
             f"Needs attention: {status['reports_needing_attention']}",
@@ -1272,7 +1272,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
     if command == "/status":
         last = WORKER_STATE["last_cycle_at"] or "Not yet completed"
         return (
-            "CRICFY TV Server Status\n"
+            "Cricket Guru Server Status\n"
             f"Worker process: {'RUNNING' if WORKER_STATE['running'] else 'STOPPED'}\n"
             f"Automation: {'ENABLED' if get_setting('bot_enabled', '1') == '1' else 'STOPPED'}\n"
             f"Maintenance: {'ON' if get_setting('maintenance_mode', '0') == '1' else 'OFF'}\n"
@@ -1324,7 +1324,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         worker_state = "RUNNING" if WORKER_STATE["running"] else "STOPPED"
         last_error = WORKER_STATE["last_error"]
         return (
-            "CRICFY TV Server Health\n"
+            "Cricket Guru Server Health\n"
             f"Database: {db_state}\n"
             f"Worker: {worker_state} | cycles: {WORKER_STATE['cycle_count']}\n"
             f"Last cycle: {WORKER_STATE['last_cycle_at'] or 'Never'}\n"
@@ -1372,7 +1372,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                 """).fetchall()
             counts = {row["health"]: row["channels"] for row in health}
             return (
-                "CRICFY TV Channel Health\n"
+                "Cricket Guru Channel Health\n"
                 f"Total channels: {totals['total'] or 0}\n"
                 f"Enabled: {totals['enabled'] or 0} | Disabled: {totals['disabled'] or 0}\n"
                 f"Healthy: {counts.get('healthy', 0)}\n"
@@ -1692,7 +1692,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         except Exception:
             return "AI analysis failed safely; check server logs and configuration."
         lines = [
-            f"CRICFY TV AI Stream Analysis — {parts[1]}",
+            f"Cricket Guru AI Stream Analysis — {parts[1]}",
             f"Eligible sources: {result.get('viewer_eligible_count', 0)} / {result.get('candidate_count', 0)}",
             "Recommendations (exact match only):",
         ]
@@ -2030,7 +2030,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         except sqlite3.Error:
             return "Reliability alert data is temporarily unavailable."
         if not rows:
-            return "CRICFY TV: No open source reliability alerts."
+            return "Cricket Guru: No open source reliability alerts."
         return "\n".join(
             [f"Open reliability alerts: {len(rows)}"] + [
                 f"{'🚨' if row['severity'] == 'critical' else '⚠️'} {row['severity'].upper()}: "
@@ -2043,7 +2043,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         await check_channel_sources()
         result = check_stream_reliability_alerts()
         return (
-            "CRICFY TV manual check completed.\n"
+            "Cricket Guru manual check completed.\n"
             f"Live match sources checked: {result.get('checked_sources', 0)}\n"
             "Country channel checks: completed\n"
             f"Alerts updated: {result.get('alerts_created_or_updated', 0)}\n"
@@ -2934,7 +2934,7 @@ async def lifespan(app: FastAPI):
         record_event("INFO", "server_stopped", "Automation service stopped")
 
 
-app = FastAPI(title="CRICFY TV Automation API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="Cricket Guru Automation API", version="0.2.0", lifespan=lifespan)
 app.include_router(streams_router)
 app.include_router(channels_router)
 app.include_router(xtream_router)
@@ -3801,7 +3801,7 @@ def public_app_config():
     settings = {row["key"]: row["value"] for row in rows}
     return {
         "app_name": (
-            "Cricket Guru" if settings.get("app_name", "Cricket Guru") == "CRICFY TV"
+            "Cricket Guru" if settings.get("app_name", "Cricket Guru") == "Cricket Guru"
             else settings.get("app_name", "Cricket Guru")
         ),
         "home_message": settings.get("home_message", ""),
