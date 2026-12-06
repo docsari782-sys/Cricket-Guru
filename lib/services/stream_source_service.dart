@@ -2,12 +2,30 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:firebase_auth/firebase_auth.dart';
+
 /// Read-only viewer access and authenticated admin access to per-match sources.
 class StreamSourceService {
   static const String _baseUrl = String.fromEnvironment(
     'CRICFY_API_BASE_URL',
     defaultValue: '',
   );
+
+  static Future<void> _setAdminHeaders(
+    HttpClientRequest request,
+    String adminToken,
+  ) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      throw StateError('Firebase Admin session is required. Please sign in again.');
+    }
+    final firebaseIdToken = await user.getIdToken();
+    if (firebaseIdToken == null || firebaseIdToken.isEmpty) {
+      throw StateError('Firebase ID token is unavailable. Please sign in again.');
+    }
+    await _setAdminHeaders(request, adminToken);
+    request.headers.set('X-Firebase-ID-Token', firebaseIdToken);
+  }
 
   static Uri _endpoint(String suffix) {
     if (_baseUrl.isEmpty) throw Exception('Server API URL is not configured.');
