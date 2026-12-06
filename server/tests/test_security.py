@@ -17,10 +17,10 @@ class OwnerSecurityTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.db_path = str(Path(self.temp.name) / "security.sqlite3")
         self.env = patch.dict(os.environ, {
-            "CRICFY_DB_PATH": self.db_path,
-            "CRICFY_OWNER_TOKEN": "owner-secret",
-            "CRICFY_ADMIN_TOKEN": "legacy-secret",
-            "CRICFY_OWNER_FIREBASE_UID": "owner-uid",
+            "CRICKET_GURU_DB_PATH": self.db_path,
+            "CRICKET_GURU_OWNER_TOKEN": "owner-secret",
+            "CRICKET_GURU_ADMIN_TOKEN": "legacy-secret",
+            "CRICKET_GURU_OWNER_FIREBASE_UID": "owner-uid",
         }, clear=False)
         self.env.start()
         self.firebase_context = security.firebase_id_token_context.set("unit-test-firebase-id-token")
@@ -72,7 +72,7 @@ class OwnerSecurityTests(unittest.TestCase):
 
     def test_missing_owner_firebase_uid_fails_closed(self):
         self.firebase_verifier.stop()
-        with patch.dict(os.environ, {"CRICFY_OWNER_FIREBASE_UID": ""}):
+        with patch.dict(os.environ, {"CRICKET_GURU_OWNER_FIREBASE_UID": ""}):
             with self.assertRaises(HTTPException) as caught:
                 security.verify_firebase_id_token("unit-test-firebase-id-token")
         self.assertEqual(caught.exception.status_code, 503)
