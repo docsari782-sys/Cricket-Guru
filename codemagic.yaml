@@ -432,7 +432,9 @@ workflows:
           print("Configured Firebase plugins for Admin package com.cricfy.tv.admin.")
           PY
           else
-            echo "Admin Firebase config not supplied; Admin APK will run without Firebase push/crash reporting."
+            echo "ERROR: Admin Firebase config is required for Firebase Owner Login."
+            echo "Add CRICFY_ADMIN_GOOGLE_SERVICES_JSON or CRICFY_ADMIN_GOOGLE_SERVICES_JSON_BASE64 to the Codemagic environment."
+            exit 1
           fi
       - name: Install Flutter dependencies
         script: flutter pub get
