@@ -33,7 +33,7 @@ GITHUB_API = "https://api.github.com"
 
 
 def _db() -> sqlite3.Connection:
-    path = Path(os.getenv("CRICFY_DB_PATH", "data/cricfy_bot.sqlite3"))
+    path = Path(os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru_bot.sqlite3"))
     db = connect_sqlite(path, timeout=10, isolation_level=None)
     db.execute("""
         CREATE TABLE IF NOT EXISTS ai_developer_sessions (
@@ -104,7 +104,7 @@ class RevokeRequest(BaseModel):
 
 def _configured_public_repository() -> str | None:
     """Return a strictly validated owner/repo allowlist entry, or None."""
-    value = os.getenv("CRICFY_AI_GITHUB_PUBLIC_REPOSITORY", "docsari782-sys/cricfy_tv").strip()
+    value = os.getenv("CRICKET_GURU_AI_GITHUB_PUBLIC_REPOSITORY", "docsari782-sys/cricket_guru_tv").strip()
     if not value:
         return None
     parts = value.split("/")
@@ -141,7 +141,7 @@ async def _github_public_request(path: str):
     headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "CRICFY-TV-AI-Developer-ReadOnly",
+        "User-Agent": "CRICKET_GURU-TV-AI-Developer-ReadOnly",
     }
     url = GITHUB_API + "/repos/" + repository + path
     try:
@@ -283,7 +283,7 @@ def grant_developer_access(body: GrantRequest, authorization: str | None = Heade
     require_owner_access(authorization)
     if emergency_lock_status():
         raise HTTPException(status_code=423, detail="Emergency Lock blocks AI Developer access")
-    # One grant activates every currently implemented CRICFY project capability.
+    # One grant activates every currently implemented Cricket Guru project capability.
     # Do not require the Owner to toggle individual tools/scopes.
     scopes = sorted(_grantable_scopes() if body.scopes is None else set(body.scopes))
     if not scopes or not set(scopes).issubset(_grantable_scopes()):
@@ -508,7 +508,7 @@ def _mcp_tool_catalog(scopes: list[str]) -> list[dict]:
     if "diagnostics_read" in scopes:
         tools.append({
             "name": "get_app_diagnostics",
-            "description": "Read sanitized CRICFY TV server and worker diagnostics. Never returns secrets, stream URLs, or private viewer data.",
+            "description": "Read sanitized Cricket Guru server and worker diagnostics. Never returns secrets, stream URLs, or private viewer data.",
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
         })
     if "change_proposals" in scopes:
@@ -699,7 +699,7 @@ def _mcp_diagnostics() -> dict:
     except Exception:
         db_status = "unavailable"
     return {
-        "service": "CRICFY TV",
+        "service": "Cricket Guru",
         "status": "ok" if db_status == "ok" else "degraded",
         "database_integrity": db_status,
         "worker": {
@@ -836,7 +836,7 @@ def list_ai_runtime_proposals(authorization: str | None = Header(default=None)):
 
 def _oauth_base_url_status() -> dict:
     """Check URL syntax only; this does not prove DNS, TLS, or reachability."""
-    configured = os.getenv("CRICFY_PUBLIC_BASE_URL", "").strip()
+    configured = os.getenv("CRICKET_GURU_PUBLIC_BASE_URL", "").strip()
     if not configured:
         return {"configured": False, "valid_https": False}
     valid = False
@@ -895,9 +895,9 @@ def ai_developer_oauth_readiness(authorization: str | None = Header(default=None
         "Production HTTPS deployment and external reachability have not been verified",
     ]
     if not base["configured"]:
-        blockers.append("CRICFY_PUBLIC_BASE_URL is not configured")
+        blockers.append("CRICKET_GURU_PUBLIC_BASE_URL is not configured")
     elif not base["valid_https"]:
-        blockers.append("CRICFY_PUBLIC_BASE_URL must be a valid HTTPS URL without credentials, query, or fragment")
+        blockers.append("CRICKET_GURU_PUBLIC_BASE_URL must be a valid HTTPS URL without credentials, query, or fragment")
     return {
         "oauth_implemented": False,
         "oauth_enabled": False,
@@ -947,7 +947,7 @@ async def ai_developer_mcp_runtime(request: Request):
         result = {
             "protocolVersion": "2025-03-26",
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": "cricfy-ai-developer-runtime", "version": "1.0.0"},
+            "serverInfo": {"name": "cricket_guru-ai-developer-runtime", "version": "1.0.0"},
             "instructions": "Owner-controlled temporary access only. Tool calls are scope checked. Proposals never execute automatically.",
         }
         return JSONResponse(_mcp_jsonrpc(request_id, result=result))
