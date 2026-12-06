@@ -43,11 +43,13 @@ class OwnerSecurityTests(unittest.TestCase):
         self.assertEqual(caught.exception.status_code, 401)
 
     def test_missing_firebase_id_token_is_rejected(self):
+        self.firebase_verifier.stop()
         with self.assertRaises(HTTPException) as caught:
             security.verify_firebase_id_token(None)
         self.assertEqual(caught.exception.status_code, 401)
 
     def test_missing_owner_firebase_uid_fails_closed(self):
+        self.firebase_verifier.stop()
         with patch.dict(os.environ, {"CRICFY_OWNER_FIREBASE_UID": ""}):
             with self.assertRaises(HTTPException) as caught:
                 security.verify_firebase_id_token("unit-test-firebase-id-token")
