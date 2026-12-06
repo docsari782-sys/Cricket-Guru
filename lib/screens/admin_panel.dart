@@ -3282,10 +3282,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   const SizedBox(height: 12),
                   const Text(
                     'Server environment variables required:\n'
-                    'CRICFY_TELEGRAM_BOT_TOKEN\n'
-                    'CRICFY_TELEGRAM_CHAT_ID\n'
-                    'CRICFY_TELEGRAM_ALLOWED_USER_IDS\n'
-                    'CRICFY_TELEGRAM_ENABLED=1',
+                    'CRICKET_GURU_TELEGRAM_BOT_TOKEN\n'
+                    'CRICKET_GURU_TELEGRAM_CHAT_ID\n'
+                    'CRICKET_GURU_TELEGRAM_ALLOWED_USER_IDS\n'
+                    'CRICKET_GURU_TELEGRAM_ENABLED=1',
                     style: TextStyle(color: Colors.cyanAccent, fontSize: 11),
                   ),
                   const SizedBox(height: 8),
@@ -3849,7 +3849,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 if (!configured) ...[
                   const SizedBox(height: 10),
                   const Text(
-                    'সার্ভার host-এর private environment/secret manager-এ CRICFY_BRAVE_SEARCH_API_KEY সেট করতে হবে। API key কখনো APK বা GitHub source-এ রাখবেন না।',
+                    'সার্ভার host-এর private environment/secret manager-এ CRICKET_GURU_BRAVE_SEARCH_API_KEY সেট করতে হবে। API key কখনো APK বা GitHub source-এ রাখবেন না।',
                     style: TextStyle(color: Colors.white54, fontSize: 12),
                   ),
                 ],
