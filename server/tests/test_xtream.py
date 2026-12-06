@@ -16,9 +16,9 @@ class XtreamAccountTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.db_path = str(Path(self.temp.name) / "xtream.sqlite3")
         self.env = patch.dict(os.environ, {
-            "CRICFY_DB_PATH": self.db_path,
-            "CRICFY_OWNER_TOKEN": "owner-secret",
-            "CRICFY_CONFIG_ENCRYPTION_KEY": Fernet.generate_key().decode("ascii"),
+            "CRICKET_GURU_DB_PATH": self.db_path,
+            "CRICKET_GURU_OWNER_TOKEN": "owner-secret",
+            "CRICKET_GURU_CONFIG_ENCRYPTION_KEY": Fernet.generate_key().decode("ascii"),
         }, clear=False)
         self.env.start()
         self.db_patch = patch.object(xtream, "DB_PATH", self.db_path)
