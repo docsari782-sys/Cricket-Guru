@@ -5,11 +5,11 @@ workflows:
     environment:
       flutter: stable
       groups:
-        - cricfy_firebase
+        - cricket_guru_firebase
       vars:
-        CRICFY_USER_APPLICATION_ID: com.example.cricfy_tv
+        CRICKET_GURU_VIEWER_APPLICATION_ID: com.cricketguru.tv
       android_signing:
-        - cricfy_tv_user_release_keystore
+        - cricket_guru_viewer_release_keystore
     scripts:
       - name: Generate Android platform files if missing
         script: |
@@ -32,16 +32,16 @@ workflows:
       - name: Configure and validate existing Viewer application ID
         script: |
           set -e
-          : "${CRICFY_USER_APPLICATION_ID:?Set CRICFY_USER_APPLICATION_ID to the existing Viewer Android application ID before release builds.}"
+          : "${CRICKET_GURU_VIEWER_APPLICATION_ID:?Set CRICKET_GURU_VIEWER_APPLICATION_ID to the existing Viewer Android application ID before release builds.}"
           python3 - <<'PY'
           from pathlib import Path
           import os
           import re
 
-          application_id = os.environ["CRICFY_USER_APPLICATION_ID"].strip()
+          application_id = os.environ["CRICKET_GURU_VIEWER_APPLICATION_ID"].strip()
           if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", application_id):
-              raise SystemExit("CRICFY_USER_APPLICATION_ID is not a valid Android application ID")
-          if application_id == "com.cric.tv.admin":
+              raise SystemExit("CRICKET_GURU_VIEWER_APPLICATION_ID is not a valid Android application ID")
+          if application_id == "com.cricketguru.tv.admin":
               raise SystemExit("Viewer and Admin application IDs must be different")
 
           candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
@@ -108,12 +108,12 @@ workflows:
       - name: Configure Firebase Android app when Codemagic config is supplied
         script: |
           set -e
-          if [ -n "${CRICFY_GOOGLE_SERVICES_JSON:-}" ] || [ -n "${CRICFY_GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
+          if [ -n "${CRICKET_GURU_VIEWER_GOOGLE_SERVICES_JSON:-}" ] || [ -n "${CRICKET_GURU_VIEWER_GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
             mkdir -p android/app
-            if [ -n "${CRICFY_GOOGLE_SERVICES_JSON:-}" ]; then
-              printf '%s' "$CRICFY_GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            if [ -n "${CRICKET_GURU_VIEWER_GOOGLE_SERVICES_JSON:-}" ]; then
+              printf '%s' "$CRICKET_GURU_VIEWER_GOOGLE_SERVICES_JSON" > android/app/google-services.json
             else
-              printf '%s' "$CRICFY_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
+              printf '%s' "$CRICKET_GURU_VIEWER_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
             fi
             python3 - <<'PY'
           from pathlib import Path
@@ -351,8 +351,8 @@ workflows:
       - name: Build obfuscated release APK
         script: |
           mkdir -p build/obfuscation-symbols
-          : "${CRICFY_API_BASE_URL:?Set CRICFY_API_BASE_URL in the Codemagic environment before building the Viewer APK.}"
-          flutter build apk --release --obfuscate --split-debug-info=build/obfuscation-symbols --dart-define=CRICFY_API_BASE_URL="$CRICFY_API_BASE_URL"
+          : "${CRICKET_GURU_API_BASE_URL:?Set CRICKET_GURU_API_BASE_URL in the Codemagic environment before building the Viewer APK.}"
+          flutter build apk --release --obfuscate --split-debug-info=build/obfuscation-symbols --dart-define=CRICKET_GURU_API_BASE_URL="$CRICKET_GURU_API_BASE_URL"
           test -n "$(find build/app/outputs/flutter-apk -maxdepth 1 -name '*.apk' -print -quit)"
           echo "Release APK built with Dart obfuscation. Keep build/obfuscation-symbols private."
     artifacts:
@@ -364,9 +364,9 @@ workflows:
     environment:
       flutter: stable
       groups:
-        - cricfy_firebase
+        - cricket_guru_firebase
       android_signing:
-        - cricfy_tv_admin_release_keystore
+        - cricket_guru_admin_release_keystore
     scripts:
       - name: Generate Android platform files if missing
         script: |
@@ -398,10 +398,10 @@ workflows:
           source = build_file.read_text()
           if build_file.suffix == ".kts":
               source, sdk_count = re.subn(r"compileSdk\s*=\s*(?:flutter\.compileSdkVersion|\d+)", "compileSdk = 36", source, count=1)
-              source, app_count = re.subn(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.cric.tv.admin"', source, count=1)
+              source, app_count = re.subn(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.cricketguru.tv.admin"', source, count=1)
           else:
               source, sdk_count = re.subn(r"compileSdkVersion\s+(?:flutter\.compileSdkVersion|\d+)", "compileSdkVersion 36", source, count=1)
-              source, app_count = re.subn(r'applicationId\s+"[^"]+"', 'applicationId "com.cric.tv.admin"', source, count=1)
+              source, app_count = re.subn(r'applicationId\s+"[^"]+"', 'applicationId "com.cricketguru.tv.admin"', source, count=1)
           if not sdk_count or not app_count:
               raise SystemExit("Could not safely configure compileSdk/applicationId")
           build_file.write_text(source)
@@ -419,17 +419,17 @@ workflows:
                   raise SystemExit("AndroidManifest.xml has no manifest opening tag")
               content = content[:match.end()] + "\n" + "\n".join(missing) + content[match.end():]
               manifest.write_text(content)
-          print("Admin package: com.cric.tv.admin")
+          print("Admin package: com.cricketguru.tv.admin")
           PY
       - name: Configure Admin Firebase Android app when Admin Codemagic config is supplied
         script: |
           set -e
-          if [ -n "${CRICFY_ADMIN_GOOGLE_SERVICES_JSON:-}" ] || [ -n "${CRICFY_ADMIN_GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
+          if [ -n "${CRICKET_GURU_ADMIN_GOOGLE_SERVICES_JSON:-}" ] || [ -n "${CRICKET_GURU_ADMIN_GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
             mkdir -p android/app
-            if [ -n "${CRICFY_ADMIN_GOOGLE_SERVICES_JSON:-}" ]; then
-              printf '%s' "$CRICFY_ADMIN_GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            if [ -n "${CRICKET_GURU_ADMIN_GOOGLE_SERVICES_JSON:-}" ]; then
+              printf '%s' "$CRICKET_GURU_ADMIN_GOOGLE_SERVICES_JSON" > android/app/google-services.json
             else
-              printf '%s' "$CRICFY_ADMIN_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
+              printf '%s' "$CRICKET_GURU_ADMIN_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
             fi
             python3 - <<'PY'
           from pathlib import Path
@@ -453,11 +453,11 @@ workflows:
                       raise SystemExit("No plugins block found in " + str(path))
                   source = source[:match.end()] + "\n" + plugin_line + source[match.end():]
                   path.write_text(source)
-          print("Configured Firebase plugins for Admin package com.cric.tv.admin.")
+          print("Configured Firebase plugins for Admin package com.cricketguru.tv.admin.")
           PY
           else
             echo "ERROR: Admin Firebase config is required for Firebase Owner Login."
-            echo "Add CRICFY_ADMIN_GOOGLE_SERVICES_JSON or CRICFY_ADMIN_GOOGLE_SERVICES_JSON_BASE64 to the Codemagic environment."
+            echo "Add CRICKET_GURU_ADMIN_GOOGLE_SERVICES_JSON or CRICKET_GURU_ADMIN_GOOGLE_SERVICES_JSON_BASE64 to the Codemagic environment."
             exit 1
           fi
       - name: Install Flutter dependencies
@@ -636,8 +636,8 @@ workflows:
       - name: Build dedicated Admin APK
         script: |
           mkdir -p build/admin-obfuscation-symbols
-          : "${CRICFY_API_BASE_URL:?Set CRICFY_API_BASE_URL in the Codemagic environment before building the Admin APK.}"
-          flutter build apk --release -t lib/main_admin.dart --obfuscate --split-debug-info=build/admin-obfuscation-symbols --dart-define=CRICFY_API_BASE_URL="$CRICFY_API_BASE_URL"
+          : "${CRICKET_GURU_API_BASE_URL:?Set CRICKET_GURU_API_BASE_URL in the Codemagic environment before building the Admin APK.}"
+          flutter build apk --release -t lib/main_admin.dart --obfuscate --split-debug-info=build/admin-obfuscation-symbols --dart-define=CRICKET_GURU_API_BASE_URL="$CRICKET_GURU_API_BASE_URL"
           test -n "$(find build/app/outputs/flutter-apk -maxdepth 1 -name '*.apk' -print -quit)"
           echo "Admin APK built. Keep obfuscation symbols private."
     artifacts:
