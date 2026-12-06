@@ -1,4 +1,4 @@
-name: Build Cricket Guru Android APKs
+name: Build Cricket Guru Viewer and Admin APKs
 
 on:
   workflow_dispatch:
@@ -16,10 +16,10 @@ permissions:
 
 jobs:
   build-android:
-    name: Build Viewer and Admin debug APKs
+    name: Build Cricket Guru Viewer and Admin debug APKs
     runs-on: ubuntu-latest
     env:
-      CRICFY_API_BASE_URL: https://cricfy-tv.onrender.com
+      CRICKET_GURU_API_BASE_URL: "" # Set only after the independent Cricket Guru backend is deployed
     timeout-minutes: 60
     steps:
       - name: Checkout repository
@@ -64,6 +64,25 @@ jobs:
           if count != 1:
               raise SystemExit("Could not set Viewer launcher label")
           manifest.write_text(updated)
+          PY
+
+      - name: Set Cricket Guru Viewer application ID
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          build_file = next((p for p in candidates if p.exists()), None)
+          if build_file is None:
+              raise SystemExit("Android app Gradle build file not found")
+          source = build_file.read_text()
+          if build_file.suffix == ".kts":
+              updated, count = re.subn(r'applicationId\\s*=\\s*"[^"]+"', 'applicationId = "com.cricketguru.tv"', source, count=1)
+          else:
+              updated, count = re.subn(r'applicationId\\s+"[^"]+"', 'applicationId "com.cricketguru.tv"', source, count=1)
+          if count != 1:
+              raise SystemExit("Could not set Cricket Guru Viewer application ID")
+          build_file.write_text(updated)
           PY
 
       - name: Install Flutter dependencies
@@ -115,9 +134,9 @@ jobs:
 
       - name: Build Viewer debug APK
         run: |
-          flutter build apk --debug --target lib/main.dart --dart-define=CRICFY_API_BASE_URL="$CRICFY_API_BASE_URL"
+          flutter build apk --debug --target lib/main.dart --dart-define=CRICFY_API_BASE_URL="$CRICKET_GURU_API_BASE_URL"
           mkdir -p artifacts
-          cp build/app/outputs/flutter-apk/app-debug.apk artifacts/cricfy-tv-viewer-debug.apk
+          cp build/app/outputs/flutter-apk/app-debug.apk artifacts/cricket-guru-viewer-debug.apk
 
       - name: Set Admin application ID
         run: |
@@ -130,9 +149,9 @@ jobs:
               raise SystemExit("Android app Gradle build file not found")
           source = build_file.read_text()
           if build_file.suffix == ".kts":
-              updated, count = re.subn(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.cric.tv.admin"', source, count=1)
+              updated, count = re.subn(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.cricketguru.tv.admin"', source, count=1)
           else:
-              updated, count = re.subn(r'applicationId\s+"[^"]+"', 'applicationId "com.cric.tv.admin"', source, count=1)
+              updated, count = re.subn(r'applicationId\s+"[^"]+"', 'applicationId "com.cricketguru.tv.admin"', source, count=1)
           if count != 1:
               raise SystemExit("Could not set Admin application ID")
           build_file.write_text(updated)
@@ -154,12 +173,12 @@ jobs:
       - name: Build Admin debug APK
         run: |
           flutter build apk --debug --target lib/main_admin.dart --dart-define=CRICFY_API_BASE_URL="$CRICFY_API_BASE_URL"
-          cp build/app/outputs/flutter-apk/app-debug.apk artifacts/cricfy-tv-admin-debug.apk
+          cp build/app/outputs/flutter-apk/app-debug.apk artifacts/cricket-guru-admin-debug.apk
 
       - name: Upload installable debug APKs
         uses: actions/upload-artifact@v4
         with:
-          name: cricfy-tv-android-debug-apks
+          name: cricket-guru-android-debug-apks
           path: |
             artifacts/*.apk
           if-no-files-found: error
