@@ -1,8 +1,8 @@
-# CRICFY AI Developer Access
+# CRICKET_GURU AI Developer Access
 
 ## Purpose
 
-Provide an Owner-controlled, temporary AI developer identity for CRICFY TV. Access is OFF by default. The Owner explicitly activates it for a bounded session and can revoke it immediately.
+Provide an Owner-controlled, temporary AI developer identity for Cricket Guru. Access is OFF by default. The Owner explicitly activates it for a bounded session and can revoke it immediately.
 
 ## Existing implementation found during audit
 
@@ -18,7 +18,7 @@ Provide an Owner-controlled, temporary AI developer identity for CRICFY TV. Acce
 2. Separate identity: AI Developer credentials must never reuse the Owner token, Admin token, Telegram token, Firebase credentials, or deployment secrets.
 3. Short-lived sessions: each grant has an explicit expiry (maximum 60 minutes in the first release).
 4. Immediate revocation: revocation invalidates the active session server-side; every privileged tool call checks the live session record, not only a self-contained JWT expiry. Every call also checks Emergency Lock, so activating the lock blocks already-issued credentials immediately.
-5. Unified project access: one Owner grant enables all implemented and configured CRICFY TV project tools, including sanitized diagnostics, bounded change proposals, read-only review of the single allowlisted public repository, and repository findings. Internal tool-level checks remain defense in depth. It does not grant arbitrary shell, SQL, unrelated accounts, raw secrets, or autonomous destructive production actions.
+5. Unified project access: one Owner grant enables all implemented and configured Cricket Guru project tools, including sanitized diagnostics, bounded change proposals, read-only review of the single allowlisted public repository, and repository findings. Internal tool-level checks remain defense in depth. It does not grant arbitrary shell, SQL, unrelated accounts, raw secrets, or autonomous destructive production actions.
 6. Owner confirmation: writes, releases, data restore/delete, role changes, billing, and security changes require a separate Owner confirmation. Destructive/high-impact operations remain unavailable to autonomous execution.
 7. Audit trail: record session grant, expiry, revocation, attempted action, result, and actor; never record bearer tokens, passwords, API keys, or raw stream credentials.
 8. Emergency lock: AI Developer requests are denied while the existing emergency lock is active.
@@ -90,25 +90,25 @@ The URL above is a template, not a live endpoint. A deployed public HTTPS host, 
 
 ## Zero-Cost Mode (current Owner decision)
 
-CRICFY TV must operate in Zero-Cost Mode unless the Owner explicitly changes this decision.
+Cricket Guru must operate in Zero-Cost Mode unless the Owner explicitly changes this decision.
 
 - ChatGPT Free is used manually for planning, code review, and development guidance; no paid OpenAI API is required for this workflow.
 - The server-side OpenAI gateway is now **OFF by default**, even if an `OPENAI_API_KEY` happens to be present.
-- Paid provider calls are allowed only when the Owner explicitly sets `CRICFY_AI_PAID_API_ENABLED=true` in the server environment **and** supplies a valid `OPENAI_API_KEY`. The default is false.
+- Paid provider calls are allowed only when the Owner explicitly sets `CRICKET_GURU_AI_PAID_API_ENABLED=true` in the server environment **and** supplies a valid `OPENAI_API_KEY`. The default is false.
 - The Owner-only `GET /v1/ai/status` reports `billing_mode=zero_cost_manual` and `api_calls_enabled=false` while paid API use is off.
 - No automatic recharge, paid API provisioning, paid hosting, or paid external AI service is part of this mode.
 - The AI Developer grant/revoke and proposal queue are application code, not a paid AI service. The temporary AI session remains OFF until the Owner grants it.
 - The MCP endpoint is not a ChatGPT Free connection. It remains a future integration endpoint; do not configure a guessed public URL or assume it is deployed.
 - This mode does not promise free always-on model inference. Until a verified free runtime is available, use ChatGPT Free manually and apply code changes through the authorized GitHub workflow.
 
-To preserve the no-cost decision, do not set `CRICFY_AI_PAID_API_ENABLED=true` without the Owner's separate, explicit approval.
+To preserve the no-cost decision, do not set `CRICKET_GURU_AI_PAID_API_ENABLED=true` without the Owner's separate, explicit approval.
 
 
 ## Admin Panel: Zero-Cost AI Control
 
 The Admin App's main Admin Panel now links to the Owner-only Zero-Cost AI Control screen. It reads the AI gateway status, temporary AI Developer session status, recent access audit events, and the last 50 change proposals. The screen can revoke an active AI Developer session after an explicit confirmation. Proposal entries are read-only in this screen: they are not executed or approved here, and no app changes are made by merely viewing them.
 
-The screen requires a deployed backend, a configured `CRICFY_API_BASE_URL`, and the authenticated Admin/Owner token already held by the Admin app. If these are missing, it reports that server status is unavailable; it does not fabricate an OFF/healthy status. No paid API, hosting, or external service is enabled by this UI.
+The screen requires a deployed backend, a configured `CRICKET_GURU_API_BASE_URL`, and the authenticated Admin/Owner token already held by the Admin app. If these are missing, it reports that server status is unavailable; it does not fabricate an OFF/healthy status. No paid API, hosting, or external service is enabled by this UI.
 
 
 ## Owner review workflow for runtime change proposals
@@ -118,7 +118,7 @@ The Admin App's Zero-Cost AI Control screen can now review runtime change propos
 
 ## Unified Full Project Access
 
-The Admin UI no longer presents separate permission checkboxes. The intended Owner experience is one Full Project Access grant for the connected CRICFY TV project, with a bounded expiry and one Emergency Revoke control. A grant request that omits `scopes` enables every capability currently implemented and configured by this backend (diagnostics, change proposals, and—when the configured public repository is available—read-only repository review and finding submission). `GET /status` reports `access_mode` and `full_access`. The older `/permissions` endpoint remains for backwards-compatible maintenance/testing, but it is not exposed as a per-scope user workflow. Internal per-tool authorization checks remain in place as defense in depth. Full Access does not mean access to unrelated accounts, raw credentials, arbitrary shell/SQL, or autonomous destructive production actions. High-impact changes still require a separate Owner confirmation.
+The Admin UI no longer presents separate permission checkboxes. The intended Owner experience is one Full Project Access grant for the connected Cricket Guru project, with a bounded expiry and one Emergency Revoke control. A grant request that omits `scopes` enables every capability currently implemented and configured by this backend (diagnostics, change proposals, and—when the configured public repository is available—read-only repository review and finding submission). `GET /status` reports `access_mode` and `full_access`. The older `/permissions` endpoint remains for backwards-compatible maintenance/testing, but it is not exposed as a per-scope user workflow. Internal per-tool authorization checks remain in place as defense in depth. Full Access does not mean access to unrelated accounts, raw credentials, arbitrary shell/SQL, or autonomous destructive production actions. High-impact changes still require a separate Owner confirmation.
 
 The current Admin screen intentionally does not issue a grant yet: no deployed backend URL or connected AI runtime exists, so issuing a one-time credential now would strand it. Once the runtime and backend are actually deployed and connected, the Owner activation flow must be completed end-to-end before the grant button is exposed. This is a known release blocker, not a hidden or completed feature.
 
@@ -126,7 +126,7 @@ The current Admin screen intentionally does not issue a grant yet: no deployed b
 
 A bounded read-only GitHub integration is implemented for one explicitly configured public repository.
 
-- The default allowlist is `docsari782-sys/cricfy_tv`, the confirmed public CRICFY TV repository. To change it, set `CRICFY_AI_GITHUB_PUBLIC_REPOSITORY=owner/repository`; set it to an empty value to disable Repository Review. This is a repository identifier, not a credential.
+- The default allowlist is `docsari782-sys/cricket_guru_tv`, the confirmed public Cricket Guru repository. To change it, set `CRICKET_GURU_AI_GITHUB_PUBLIC_REPOSITORY=owner/repository`; set it to an empty value to disable Repository Review. This is a repository identifier, not a credential.
 - No GitHub token, PAT, GitHub App installation, paid API, or write permission is used. The integration uses GitHub's unauthenticated public REST endpoints.
 - The backend verifies that the configured repository matches the API response, is public, and is not archived or disabled before reading.
 - Only the single configured repository is reachable. The runtime does not accept an owner/repository value from the AI tool arguments.
@@ -134,12 +134,12 @@ A bounded read-only GitHub integration is implemented for one explicitly configu
 - `read_repository_file` reads only regular UTF-8 text files up to 64 KiB.
 - Path traversal, absolute paths, binary files, oversized files, symlinks, and non-file objects are rejected.
 - The tools are read-only: no GitHub write API, commits, branches, pull requests, workflow execution, shell, or deployment actions are exposed.
-- `repository_review` is included in Full Project Access when the configured public repository is available; the default allowlist is the CRICFY TV public repository. If repository review is explicitly disabled or unavailable, that capability is omitted from the grantable set.
+- `repository_review` is included in Full Project Access when the configured public repository is available; the default allowlist is the Cricket Guru public repository. If repository review is explicitly disabled or unavailable, that capability is omitted from the grantable set.
 - GitHub public API rate limits still apply. A 403/rate-limit response fails closed; it is not bypassed with an unconfigured token.
 
 ### Owner setup and activation
 
-The Owner must first deploy the backend. The default CRICFY TV public repository is already allowlisted; the Owner may override or disable it through the server environment. Once the backend is deployed, the single Full Project Access grant includes `repository_review` when this repository is configured. The Owner does not need to add this scope separately. Revoking the session or activating Emergency Lock blocks subsequent tool calls immediately.
+The Owner must first deploy the backend. The default Cricket Guru public repository is already allowlisted; the Owner may override or disable it through the server environment. Once the backend is deployed, the single Full Project Access grant includes `repository_review` when this repository is configured. The Owner does not need to add this scope separately. Revoking the session or activating Emergency Lock blocks subsequent tool calls immediately.
 
 The initial integration intentionally supports public repositories only. Private repository access would require a separate Owner-configured GitHub App or fine-grained token with read-only Contents/Metadata permissions, secure secret storage, installation/repository allowlisting, token rotation, and additional security review. It is not enabled in this Zero-Cost phase.
 
