@@ -1,4 +1,4 @@
-"""Tests for the CRICFY AI Developer MCP Streamable HTTP runtime."""
+"""Tests for the CRICKET_GURU AI Developer MCP Streamable HTTP runtime."""
 import base64
 import os
 import tempfile
@@ -17,9 +17,9 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.env = patch.dict(os.environ, {
-            "CRICFY_DB_PATH": str(Path(self.temp.name) / "mcp.sqlite3"),
-            "CRICFY_OWNER_TOKEN": "owner-test-secret",
-            "CRICFY_AI_GITHUB_PUBLIC_REPOSITORY": "",
+            "CRICKET_GURU_DB_PATH": str(Path(self.temp.name) / "mcp.sqlite3"),
+            "CRICKET_GURU_OWNER_TOKEN": "owner-test-secret",
+            "CRICKET_GURU_AI_GITHUB_PUBLIC_REPOSITORY": "",
         }, clear=False)
         self.env.start()
         security.set_emergency_lock(False)
@@ -47,7 +47,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
         self.assertFalse(status["credential_disclosed"])
 
     def test_owner_can_grant_all_configured_project_tools_with_one_request(self):
-        with patch.dict(os.environ, {"CRICFY_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"}):
+        with patch.dict(os.environ, {"CRICKET_GURU_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"}):
             grant = access.grant_developer_access(access.GrantRequest(duration_minutes=20), "Bearer owner-test-secret")
             expected = {"diagnostics_read", "change_proposals", "repository_review"}
             self.assertEqual(set(grant["scopes"]), expected)
@@ -71,7 +71,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
         self.assertTrue(any("not implemented" in item for item in body["blockers"]))
 
     def test_oauth_readiness_rejects_non_https_base_url(self):
-        with patch.dict(os.environ, {"CRICFY_PUBLIC_BASE_URL": "http://cricfy.example"}):
+        with patch.dict(os.environ, {"CRICKET_GURU_PUBLIC_BASE_URL": "http://cricket-guru.example"}):
             response = self.client.get(
                 "/v1/ai/developer-access/oauth-readiness",
                 headers=self.owner,
@@ -83,31 +83,31 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
 
     def test_oauth_readiness_accepts_canonical_https_base_url(self):
         cases = [
-            "https://cricfy.example",
-            "https://cricfy.example:8443/api",
+            "https://cricket-guru.example",
+            "https://cricket-guru.example:8443/api",
             "https://xn--bcher-kva.example/base",
             "https://[2001:db8::1]:8443",
         ]
         for value in cases:
-            with self.subTest(value=value), patch.dict(os.environ, {"CRICFY_PUBLIC_BASE_URL": value}):
+            with self.subTest(value=value), patch.dict(os.environ, {"CRICKET_GURU_PUBLIC_BASE_URL": value}):
                 result = access._oauth_base_url_status()
                 self.assertTrue(result["configured"])
                 self.assertTrue(result["valid_https"])
 
     def test_oauth_readiness_rejects_ambiguous_or_malformed_urls(self):
         cases = [
-            "https://user:pass@cricfy.example",
-            "https://cricfy.example?next=/",
-            "https://cricfy.example#fragment",
-            "https://cricfy.example:99999",
+            "https://user:pass@cricket-guru.example",
+            "https://cricket-guru.example?next=/",
+            "https://cricket-guru.example#fragment",
+            "https://cricket-guru.example:99999",
             "https://bad host.example",
-            "https://cricfy.example/../admin",
-            "https://cricfy.example\\\\admin",
-            "https://cricfy.example.",
+            "https://cricket-guru.example/../admin",
+            "https://cricket-guru.example\\\\admin",
+            "https://cricket-guru.example.",
             "https://",
         ]
         for value in cases:
-            with self.subTest(value=value), patch.dict(os.environ, {"CRICFY_PUBLIC_BASE_URL": value}):
+            with self.subTest(value=value), patch.dict(os.environ, {"CRICKET_GURU_PUBLIC_BASE_URL": value}):
                 result = access._oauth_base_url_status()
                 self.assertTrue(result["configured"])
                 self.assertFalse(result["valid_https"])
@@ -118,7 +118,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
 
     def test_mcp_authentication_does_not_probe_or_deny_unrequested_scopes(self):
         with patch.dict(os.environ, {
-            "CRICFY_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"
+            "CRICKET_GURU_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"
         }):
             grant = self._grant(["repository_review"])
             response = self.client.post(
@@ -346,7 +346,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
 
     def test_repository_review_tools_are_read_only_and_scope_gated(self):
         with patch.dict(os.environ, {
-            "CRICFY_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"
+            "CRICKET_GURU_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"
         }):
             grant = self._grant(["repository_review"])
             headers = {"Authorization": "Bearer " + grant["credential"]}
@@ -405,7 +405,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             access._validate_repository_path("../../secrets.env")
         with patch.dict(os.environ, {
-            "CRICFY_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"
+            "CRICKET_GURU_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"
         }), patch.object(
             access, "_github_public_request",
             new=AsyncMock(return_value={
@@ -421,7 +421,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
 
     def test_repository_file_reader_enforces_utf8_and_64k_limit(self):
         with patch.dict(os.environ, {
-            "CRICFY_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"
+            "CRICKET_GURU_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"
         }), patch.object(access, "_verify_public_repository", new=AsyncMock(return_value="docsari782-sys/cricfy_tv")):
             with patch.object(
                 access, "_github_public_request",
@@ -448,7 +448,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
 
     def test_repository_finding_is_submitted_for_owner_review_without_execution(self):
         with patch.dict(os.environ, {
-            "CRICFY_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"
+            "CRICKET_GURU_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"
         }):
             grant = self._grant(["repository_review"])
             headers = {"Authorization": "Bearer " + grant["credential"]}
@@ -501,7 +501,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
 
     def test_repository_finding_requires_repository_scope_and_validates_fields(self):
         with patch.dict(os.environ, {
-            "CRICFY_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"
+            "CRICKET_GURU_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"
         }):
             grant = self._grant(["diagnostics_read"])
             headers = {"Authorization": "Bearer " + grant["credential"]}
