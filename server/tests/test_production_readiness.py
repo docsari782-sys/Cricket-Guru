@@ -13,7 +13,7 @@ class ProductionReadinessTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.old_db = main.DB_PATH
         self.old_worker = dict(main.WORKER_STATE)
-        self.db = Path(self.temp.name) / "data" / "cricfy.sqlite3"
+        self.db = Path(self.temp.name) / "data" / "cricket_guru.sqlite3"
         main.DB_PATH = self.db
         main.initialize_database()
         main.WORKER_STATE.update({
@@ -31,9 +31,9 @@ class ProductionReadinessTests(unittest.TestCase):
     def test_report_contains_expected_preflight_checks_without_secrets(self):
         backup_dir = Path(self.temp.name) / "backups"
         with patch.dict(os.environ, {
-            "CRICFY_OWNER_TOKEN": "x" * 40,
-            "CRICFY_BACKUP_DIR": str(backup_dir),
-            "CRICFY_CONFIG_ENCRYPTION_KEY": "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=",
+            "CRICKET_GURU_OWNER_TOKEN": "x" * 40,
+            "CRICKET_GURU_BACKUP_DIR": str(backup_dir),
+            "CRICKET_GURU_CONFIG_ENCRYPTION_KEY": "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=",
         }):
             report = main.production_readiness_report()
         names = {item["name"] for item in report["checks"]}
@@ -48,8 +48,8 @@ class ProductionReadinessTests(unittest.TestCase):
     def test_invalid_provider_encryption_key_is_reported_without_echoing_value(self):
         invalid_key = "not-a-valid-fernet-key"
         with patch.dict(os.environ, {
-            "CRICFY_OWNER_TOKEN": "k" * 40,
-            "CRICFY_CONFIG_ENCRYPTION_KEY": invalid_key,
+            "CRICKET_GURU_OWNER_TOKEN": "k" * 40,
+            "CRICKET_GURU_CONFIG_ENCRYPTION_KEY": invalid_key,
         }):
             report = main.production_readiness_report()
         check = next(item for item in report["checks"] if item["name"] == "provider_encryption_key")
@@ -57,13 +57,13 @@ class ProductionReadinessTests(unittest.TestCase):
         self.assertNotIn(invalid_key, str(report))
 
     def test_missing_owner_credential_is_reported(self):
-        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "", "CRICFY_ADMIN_TOKEN": ""}):
+        with patch.dict(os.environ, {"CRICKET_GURU_OWNER_TOKEN": "", "CRICKET_GURU_ADMIN_TOKEN": ""}):
             report = main.production_readiness_report()
         check = next(item for item in report["checks"] if item["name"] == "owner_credential")
         self.assertEqual(check["status"], "needs_attention")
 
     def test_redis_not_configured_reports_single_process_mode(self):
-        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "r" * 40, "CRICFY_REDIS_URL": ""}):
+        with patch.dict(os.environ, {"CRICKET_GURU_OWNER_TOKEN": "r" * 40, "CRICKET_GURU_REDIS_URL": ""}):
             report = main.production_readiness_report()
         check = next(item for item in report["checks"] if item["name"] == "redis_coordination")
         self.assertEqual(check["status"], "ready")
@@ -77,7 +77,7 @@ class ProductionReadinessTests(unittest.TestCase):
                 self.closed = True
 
         fake = FakeRedis()
-        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "r" * 40, "CRICFY_REDIS_URL": "redis://private:6379/0"}):
+        with patch.dict(os.environ, {"CRICKET_GURU_OWNER_TOKEN": "r" * 40, "CRICKET_GURU_REDIS_URL": "redis://private:6379/0"}):
             with patch("redis.Redis.from_url", return_value=fake) as factory:
                 report = main.production_readiness_report()
         check = next(item for item in report["checks"] if item["name"] == "redis_coordination")
@@ -86,7 +86,7 @@ class ProductionReadinessTests(unittest.TestCase):
         self.assertTrue(fake.closed)
 
     def test_configured_unreachable_redis_is_not_ready(self):
-        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "r" * 40, "CRICFY_REDIS_URL": "redis://unavailable:6379/0"}):
+        with patch.dict(os.environ, {"CRICKET_GURU_OWNER_TOKEN": "r" * 40, "CRICKET_GURU_REDIS_URL": "redis://unavailable:6379/0"}):
             with patch("redis.Redis.from_url", side_effect=OSError("offline")):
                 report = main.production_readiness_report()
         check = next(item for item in report["checks"] if item["name"] == "redis_coordination")
@@ -95,7 +95,7 @@ class ProductionReadinessTests(unittest.TestCase):
 
     def test_corrupt_database_is_not_ready(self):
         self.db.write_bytes(b"not sqlite")
-        with patch.dict(os.environ, {"CRICFY_OWNER_TOKEN": "z" * 40}):
+        with patch.dict(os.environ, {"CRICKET_GURU_OWNER_TOKEN": "z" * 40}):
             report = main.production_readiness_report()
         check = next(item for item in report["checks"] if item["name"] == "database_integrity")
         self.assertEqual(check["status"], "needs_attention")
