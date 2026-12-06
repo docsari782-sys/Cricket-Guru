@@ -1,0 +1,133 @@
+name: Build CRICFY TV Android APKs
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "lib/**"
+      - "pubspec.yaml"
+      - "pubspec.lock"
+      - ".github/workflows/build-android-apks.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    name: Build Viewer and Admin debug APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Android SDK 36
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Generate Android project files when absent
+        run: |
+          if [ ! -d android ]; then
+            flutter create --platforms=android --no-pub .
+          fi
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Configure Android compile SDK and player plugin
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          build_file = next((p for p in candidates if p.exists()), None)
+          if build_file is None:
+              raise SystemExit("Android app Gradle build file was not generated")
+          source = build_file.read_text()
+          if build_file.suffix == ".kts":
+              source, count = re.subn(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 36", source, count=1)
+              if count == 0:
+                  source, count = re.subn(r"compileSdk\s*=\s*\d+", "compileSdk = 36", source, count=1)
+          else:
+              source, count = re.subn(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 36", source, count=1)
+              if count == 0:
+                  source, count = re.subn(r"compileSdkVersion\s+\d+", "compileSdkVersion 36", source, count=1)
+          if count == 0:
+              raise SystemExit("Could not set app compileSdk to 36")
+          build_file.write_text(source)
+
+          cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+          package_dirs = sorted(cache.glob("better_player_enhanced-*"))
+          if not package_dirs:
+              raise SystemExit("better_player_enhanced package was not found")
+          changed = []
+          for package_dir in package_dirs:
+              for gradle_file in (package_dir / "android" / "build.gradle", package_dir / "android" / "build.gradle.kts"):
+                  if not gradle_file.exists():
+                      continue
+                  plugin_source = gradle_file.read_text()
+                  updated, matches = re.subn(r"compileSdkVersion\s+(?:flutter\.compileSdkVersion|\d+)", "compileSdkVersion 36", plugin_source)
+                  if matches == 0:
+                      updated, matches = re.subn(r"compileSdk\s*=\s*(?:flutter\.compileSdkVersion|\d+)", "compileSdk = 36", plugin_source)
+                  if matches:
+                      gradle_file.write_text(updated)
+                      changed.append(str(gradle_file))
+          if not changed:
+              raise SystemExit("Could not configure better_player_enhanced compileSdk")
+          print("Android app and better_player_enhanced configured for SDK 36")
+          PY
+
+      - name: Build Viewer debug APK
+        run: |
+          flutter build apk --debug --target lib/main.dart
+          mkdir -p artifacts
+          cp build/app/outputs/flutter-apk/app-debug.apk artifacts/cricfy-tv-viewer-debug.apk
+
+      - name: Set Admin application ID
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          build_file = next((p for p in candidates if p.exists()), None)
+          if build_file is None:
+              raise SystemExit("Android app Gradle build file not found")
+          source = build_file.read_text()
+          if build_file.suffix == ".kts":
+              updated, count = re.subn(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.cric.tv.admin"', source, count=1)
+          else:
+              updated, count = re.subn(r'applicationId\s+"[^"]+"', 'applicationId "com.cric.tv.admin"', source, count=1)
+          if count != 1:
+              raise SystemExit("Could not set Admin application ID")
+          build_file.write_text(updated)
+          PY
+
+      - name: Build Admin debug APK
+        run: |
+          flutter build apk --debug --target lib/main_admin.dart
+          cp build/app/outputs/flutter-apk/app-debug.apk artifacts/cricfy-tv-admin-debug.apk
+
+      - name: Upload installable debug APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: cricfy-tv-android-debug-apks
+          path: |
+            artifacts/*.apk
+          if-no-files-found: error
+          retention-days: 14
