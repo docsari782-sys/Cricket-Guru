@@ -37,7 +37,7 @@ from .provider_config import encrypt_provider_token, load_provider_config
 from .ai_gateway import router as ai_router
 from .ai_developer_access import router as ai_developer_access_router
 from .approvals import router as approvals_router
-from .security import (firebase_id_token_context, verify_owner, require_owner_access, emergency_lock_status, set_emergency_lock, owner_rate_limit_status, record_owner_auth_failure, clear_owner_auth_failures)
+from .security import (firebase_id_token_context, verify_owner, verify_admin_login, issue_admin_session, require_owner_access, emergency_lock_status, set_emergency_lock, owner_rate_limit_status, record_owner_auth_failure, clear_owner_auth_failures)
 from .streams import (
     router as streams_router,
     check_live_sources,
@@ -3130,6 +3130,19 @@ def admin_api_performance():
 def admin_web_search_discovery_status():
     from .web_search_discovery import web_search_discovery_status
     return web_search_discovery_status()
+
+
+class AdminPasswordLoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=128)
+    password: str = Field(min_length=1, max_length=1024)
+
+
+@app.post("/v1/admin/auth/login")
+def admin_password_login(payload: AdminPasswordLoginRequest):
+    if not verify_admin_login(payload.username, payload.password):
+        raise HTTPException(status_code=401, detail="Username or password is incorrect")
+    session = issue_admin_session(payload.username.strip())
+    return {"access_token": session, "token_type": "Bearer", "expires_in": 28800}
 
 
 @app.get("/v1/security/status")
