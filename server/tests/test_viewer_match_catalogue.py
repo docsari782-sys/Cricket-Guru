@@ -15,12 +15,18 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.db_path = os.path.join(self.temp.name, "cricket_guru.sqlite3")
-        self.env = patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": self.db_path}, clear=True)
+        self.env = patch.dict(os.environ, {
+            "CRICKET_GURU_DB_PATH": self.db_path,
+            "CRICKET_GURU_ADMIN_USERNAME": "test-admin",
+            "CRICKET_GURU_ADMIN_PASSWORD_HASH": "pbkdf2_sha256$310000$K96DeFf_dwkXFZIwVFm6ow$r8VPoQLW03w0yKWCFCewFDZSjjPtW9eAKNlT2GmNHKI",
+            "CRICKET_GURU_ADMIN_SESSION_SECRET": "test-session-secret-that-is-long-enough-123456789",
+        }, clear=True)
         self.env.start()
         self.firebase_verifier = patch.object(
             security, "verify_firebase_id_token", return_value={"uid": "test-owner"}
         )
         self.firebase_verifier.start()
+        self.admin_token = security.issue_admin_session("test-admin")
         main.DB_PATH = Path(self.db_path)
         main.initialize_database()
         main._clear_match_catalogue_cache()
@@ -155,7 +161,7 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
             accepted = client.put(
                 "/v1/matches/live-1/data",
                 json=payload,
-                headers={"Authorization": "Bearer test-owner-token"},
+                headers={"Authorization": f"Bearer {self.admin_token}"},
             )
             self.assertEqual(accepted.status_code, 200)
             public = client.get("/v1/matches/live-1/details")
