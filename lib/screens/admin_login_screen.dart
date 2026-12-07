@@ -1,4 +1,3 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../services/stream_source_service.dart';
 import 'admin_panel.dart';
@@ -11,29 +10,25 @@ class AdminLoginScreen extends StatefulWidget {
 }
 
 class _AdminLoginScreenState extends State<AdminLoginScreen> {
-  final TextEditingController _emailController = TextEditingController();
+  final TextEditingController _usernameController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
-  final TextEditingController _tokenController = TextEditingController();
   bool _busy = false;
   bool _obscurePassword = true;
-  bool _obscureToken = true;
   String? _error;
 
   @override
   void dispose() {
-    _emailController.dispose();
+    _usernameController.dispose();
     _passwordController.dispose();
-    _tokenController.dispose();
     super.dispose();
   }
 
   Future<void> _login() async {
-    final email = _emailController.text.trim();
+    final username = _usernameController.text.trim();
     final password = _passwordController.text;
-    final token = _tokenController.text.trim();
 
-    if (email.isEmpty || password.isEmpty || token.isEmpty || _busy) {
-      setState(() => _error = 'Firebase Email, Password এবং Owner Access Token—তিনটিই দিন।');
+    if (username.isEmpty || password.isEmpty || _busy) {
+      setState(() => _error = 'Username এবং Password দিন।');
       return;
     }
 
@@ -42,62 +37,25 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       _error = null;
     });
 
-    var firebaseSignedIn = false;
     try {
-      // First factor: Firebase Email/Password authentication.
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: email,
+      final adminSession = await StreamSourceService.loginAdmin(
+        username: username,
         password: password,
       );
-      firebaseSignedIn = true;
-
-      // Second factor: server-side Owner credential verification.
-      // Firebase sign-in alone never grants access to the Admin Panel.
-      await StreamSourceService.fetchSecurityStatus(adminToken: token);
+      await StreamSourceService.fetchSecurityStatus(adminToken: adminSession);
 
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (_) => AdminPanelScreen(adminToken: token),
+          builder: (_) => AdminPanelScreen(adminToken: adminSession),
         ),
       );
-    } on FirebaseAuthException catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = switch (error.code) {
-          'invalid-email' => 'সঠিক Email Address দিন।',
-          'user-disabled' => 'এই Firebase Admin account নিষ্ক্রিয়।',
-          'user-not-found' || 'wrong-password' || 'invalid-credential' =>
-            'Firebase Email অথবা Password সঠিক নয়।',
-          'too-many-requests' => 'অনেকবার চেষ্টা হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।',
-          'network-request-failed' => 'ইন্টারনেট সংযোগ পরীক্ষা করুন।',
-          _ => 'Firebase Login ব্যর্থ হয়েছে। Account ও Firebase configuration পরীক্ষা করুন।',
-        };
-      });
     } catch (error) {
-      if (firebaseSignedIn) {
-        try {
-          await FirebaseAuth.instance.signOut();
-        } catch (_) {
-          // Never keep a partial login after Owner verification fails.
-        }
-      }
       if (!mounted) return;
       setState(() {
         _busy = false;
-        final diagnostic = error
-            .toString()
-            .replaceFirst('Exception: ', '')
-            .replaceAll('\n', ' ')
-            .replaceAll('\r', ' ')
-            .trim();
-        final safeDiagnostic = diagnostic.isEmpty
-            ? 'অজানা সার্ভার সমস্যা'
-            : diagnostic.length > 180
-                ? diagnostic.substring(0, 180)
-                : diagnostic;
-        _error = 'Owner যাচাই ব্যর্থ: $safeDiagnostic';
+        final diagnostic = error.toString().replaceFirst('Exception: ', '').trim();
+        _error = diagnostic.isEmpty ? 'Login ব্যর্থ হয়েছে।' : diagnostic;
       });
     }
   }
@@ -134,21 +92,20 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                           fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   const Text(
-                    'প্রথমে Firebase Admin account, এরপর Server Owner Token যাচাই হবে। দুই ধাপ সফল হলেই Main Admin Panel খুলবে।',
+                    'Username ও Password দিয়ে Admin Panel-এ প্রবেশ করুন।',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white60, fontSize: 12),
                   ),
                   const SizedBox(height: 20),
                   _buildField(
-                    controller: _emailController,
-                    label: 'Firebase Admin Email',
-                    icon: Icons.email_outlined,
-                    keyboardType: TextInputType.emailAddress,
+                    controller: _usernameController,
+                    label: 'Username',
+                    icon: Icons.person_outline,
                   ),
                   const SizedBox(height: 12),
                   _buildField(
                     controller: _passwordController,
-                    label: 'Firebase Password',
+                    label: 'Password',
                     icon: Icons.lock_outline,
                     obscureText: _obscurePassword,
                     suffix: IconButton(
@@ -156,19 +113,6 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                       icon: Icon(_obscurePassword ? Icons.visibility : Icons.visibility_off,
                           color: Colors.white54),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  _buildField(
-                    controller: _tokenController,
-                    label: 'Owner Access Token',
-                    icon: Icons.key,
-                    obscureText: _obscureToken,
-                    suffix: IconButton(
-                      onPressed: () => setState(() => _obscureToken = !_obscureToken),
-                      icon: Icon(_obscureToken ? Icons.visibility : Icons.visibility_off,
-                          color: Colors.white54),
-                    ),
-                    onSubmitted: (_) => _login(),
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: 12),
