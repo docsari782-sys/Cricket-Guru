@@ -38,12 +38,13 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     setState(() { _busy = true; _error = null; });
     var signedInHere = false;
     try {
-      if (FirebaseAuth.instance.currentUser == null) {
-        await FirebaseAuth.instance.signInWithEmailAndPassword(
-          email: email, password: password,
-        );
-        signedInHere = true;
+      if (FirebaseAuth.instance.currentUser != null) {
+        await FirebaseAuth.instance.signOut();
       }
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: email, password: password,
+      );
+      signedInHere = true;
       final result = await StreamSourceService.requestOwnerEmailOtp();
       if (!mounted) return;
       setState(() {
