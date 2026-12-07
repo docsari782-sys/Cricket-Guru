@@ -28,25 +28,6 @@ On Windows, activate the virtual environment with `.venv\\Scripts\\activate`.
 
 Use a process manager/container restart policy (systemd, Docker restart policy, or the host's equivalent) so the service restarts after a crash or server reboot. Use HTTPS via a reverse proxy. Back up the persistent database.
 
-## Owner email OTP configuration
-
-The Flutter Admin app uses Firebase Email/Password as the first factor and a
-one-time email code as the Owner factor. Configure these private Render
-environment variables before deploying the OTP-enabled backend:
-
-- `CRICKET_GURU_SMTP_HOST=smtp.gmail.com`
-- `CRICKET_GURU_SMTP_PORT=587`
-- `CRICKET_GURU_SMTP_USER`: dedicated sender Gmail address.
-- `CRICKET_GURU_SMTP_PASSWORD`: Google App Password (never a normal Gmail password).
-- `CRICKET_GURU_SMTP_FROM`: sender address, normally the same Gmail address.
-
-The code expires after five minutes, is single-use, and is limited to five
-incorrect attempts. Resend is throttled for 60 seconds. A successful code
-creates an eight-hour server-side Owner session. The raw session token is
-returned only to the authenticated Admin app and only its SHA-256 hash is
-stored in the server database. Every privileged mobile request also carries
-the Firebase ID token and must match the configured Owner UID.
-
 ## Initial API
 
 - `GET /health`: public process health.
