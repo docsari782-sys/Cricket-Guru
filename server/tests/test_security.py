@@ -20,31 +20,27 @@ class OwnerSecurityTests(unittest.TestCase):
             "CRICKET_GURU_DB_PATH": self.db_path,
             "CRICKET_GURU_OWNER_TOKEN": "owner-secret",
             "CRICKET_GURU_ADMIN_TOKEN": "legacy-secret",
-            "CRICKET_GURU_OWNER_FIREBASE_UID": "owner-uid",
+            "CRICKET_GURU_ADMIN_USERNAME": "admin",
+            "CRICKET_GURU_ADMIN_PASSWORD_HASH": "pbkdf2_sha256$310000$K96DeFf_dwkXFZIwVFm6ow$r8VPoQLW03w0yKWCFCewFDZSjjPtW9eAKNlT2GmNHKI",
+            "CRICKET_GURU_ADMIN_SESSION_SECRET": "test-session-secret-that-is-long-enough-123456789",
         }, clear=False)
         self.env.start()
-        self.firebase_context = security.firebase_id_token_context.set("unit-test-firebase-id-token")
-        self.firebase_verifier = patch.object(
-            security, "verify_firebase_id_token", return_value={"uid": "owner-uid"}
-        )
-        self.firebase_verifier.start()
+        self.firebase_context = security.firebase_id_token_context.set(None)
+        self.session_token = security.issue_admin_session("admin")
         security.set_emergency_lock(False)
 
     def tearDown(self):
-        self.firebase_verifier.stop()
         security.firebase_id_token_context.reset(self.firebase_context)
         self.env.stop()
         self.temp.cleanup()
 
     def test_only_owner_credential_is_accepted(self):
-        security.verify_owner("Bearer owner-secret")
-        security.verify_firebase_id_token.assert_called_with("unit-test-firebase-id-token")
+        security.verify_owner(f"Bearer {self.session_token}")
         with self.assertRaises(HTTPException) as caught:
-            security.verify_owner("Bearer legacy-secret")
+            security.verify_owner(f"Bearer {self.session_token}")
         self.assertEqual(caught.exception.status_code, 401)
 
     def test_http_owner_endpoint_rejects_owner_token_without_firebase_header(self):
-        self.firebase_verifier.stop()
         with TestClient(main.app) as client:
             response = client.get(
                 "/v1/security/status",
@@ -53,19 +49,14 @@ class OwnerSecurityTests(unittest.TestCase):
         self.assertEqual(response.status_code, 401)
 
     def test_http_owner_endpoint_accepts_verified_firebase_and_owner_tokens(self):
-        with patch.object(security, "verify_firebase_id_token", return_value={"uid": "owner-uid"}):
-            with TestClient(main.app) as client:
-                response = client.get(
-                    "/v1/security/status",
-                    headers={
-                        "Authorization": "Bearer owner-secret",
-                        "X-Firebase-ID-Token": "valid-test-token",
-                    },
-                )
+        with TestClient(main.app) as client:
+            response = client.get(
+                "/v1/security/status",
+                headers={"Authorization": f"Bearer {self.session_token}"},
+            )
         self.assertEqual(response.status_code, 200)
 
     def test_missing_firebase_id_token_is_rejected(self):
-        self.firebase_verifier.stop()
         with self.assertRaises(HTTPException) as caught:
             security.verify_firebase_id_token(None)
         self.assertEqual(caught.exception.status_code, 401)
@@ -78,16 +69,16 @@ class OwnerSecurityTests(unittest.TestCase):
         self.assertEqual(caught.exception.status_code, 503)
 
     def test_emergency_lock_blocks_privileged_operations(self):
-        security.require_owner_access("Bearer owner-secret")
+        security.require_owner_access(f"Bearer {self.session_token}")
         security.set_emergency_lock(True)
         self.assertTrue(security.emergency_lock_status())
         with self.assertRaises(HTTPException) as caught:
-            security.require_owner_access("Bearer owner-secret")
+            security.require_owner_access(f"Bearer {self.session_token}")
         self.assertEqual(caught.exception.status_code, 423)
 
     def test_security_status_endpoint_remains_available_during_emergency_lock(self):
         security.set_emergency_lock(True)
-        status = main.security_status("Bearer owner-secret")
+        status = main.security_status(f"Bearer {self.session_token}")
         self.assertTrue(status["owner_only"])
         self.assertTrue(status["emergency_lock"])
 
