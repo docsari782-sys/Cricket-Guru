@@ -960,6 +960,9 @@ class VerificationInput(SafeInputModel):
 class BotControlInput(SafeInputModel):
     action: Literal["start", "stop", "maintenance_on", "maintenance_off"]
 
+class OwnerOtpInput(SafeInputModel):
+    code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
+
 
 async def verify_pending_matches() -> None:
     """Ask the configured trusted provider about finished matches; fail closed."""
@@ -3130,6 +3133,21 @@ def admin_api_performance():
 def admin_web_search_discovery_status():
     from .web_search_discovery import web_search_discovery_status
     return web_search_discovery_status()
+
+
+@app.post("/v1/security/email-otp/request")
+def request_owner_email_otp(x_firebase_id_token: str | None = Header(default=None)):
+    from .security import send_owner_email_otp
+    return send_owner_email_otp(x_firebase_id_token)
+
+
+@app.post("/v1/security/email-otp/verify")
+def verify_owner_email_otp_endpoint(
+    payload: OwnerOtpInput,
+    x_firebase_id_token: str | None = Header(default=None),
+):
+    from .security import verify_owner_email_otp
+    return verify_owner_email_otp(x_firebase_id_token, payload.code)
 
 
 @app.get("/v1/security/status")
