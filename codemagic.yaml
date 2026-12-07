@@ -698,20 +698,20 @@ workflows:
               raise SystemExit("Android app Gradle build file was not generated")
           source = build_file.read_text()
 
-          build_types = re.search(r"buildTypes\\s*\\{", source)
+          build_types = re.search(r"buildTypes\s*\{", source)
           if not build_types:
               raise SystemExit("Could not find Android buildTypes block")
           build_open = build_types.end() - 1
           build_close = matching_brace(source, build_open)
           body = source[build_open + 1:build_close]
-          release = re.search(r'(?:getByName\\s*\\(\\s*["\\']release["\\']\\s*\\)|release)\\s*\\{', body)
+          release = re.search(r'(?:getByName\s*\(\s*["\']release["\']\s*\)|release)\s*\{', body)
           if not release:
               raise SystemExit("Could not find release buildType")
           release_open = build_open + 1 + release.end() - 1
           release_close = matching_brace(source, release_open)
           release_body = source[release_open + 1:release_close]
           if "proguardFiles" not in release_body:
-              line = '\\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")\\n'
+              line = '\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")\n'
               source = source[:release_open + 1] + line + source[release_open + 1:]
               build_file.write_text(source)
           print("Admin Release includes Room/WorkManager R8 keep rules.")
