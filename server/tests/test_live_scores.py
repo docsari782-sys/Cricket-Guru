@@ -240,13 +240,13 @@ class LiveScoreIngestionTests(unittest.TestCase):
         }, clear=True):
             invalid = client.put(
                 "/v1/admin/live-score-provider",
-                headers={"Authorization": "Bearer owner-secret"},
+                headers={"Authorization": f"Bearer {self.admin_token}"},
                 json={"endpoint_url": "http://scores.example/live", "enabled": False},
             )
             self.assertEqual(invalid.status_code, 422)
             missing_key = client.put(
                 "/v1/admin/live-score-provider",
-                headers={"Authorization": "Bearer owner-secret"},
+                headers={"Authorization": f"Bearer {self.admin_token}"},
                 json={
                     "endpoint_url": "https://scores.example/live",
                     "access_token": "secret",
@@ -291,7 +291,7 @@ class LiveScoreIngestionTests(unittest.TestCase):
         }):
             response = client.get(
                 "/v1/admin/live-score-provider",
-                headers={"Authorization": "Bearer owner-secret"},
+                headers={"Authorization": f"Bearer {self.admin_token}"},
             )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["sync_status"]["health"], "healthy")
@@ -323,7 +323,7 @@ class LiveScoreIngestionTests(unittest.TestCase):
             with patch("app.main.httpx.AsyncClient", return_value=FakeClient()):
                 response = client.post(
                     "/v1/admin/live-score-provider/test",
-                    headers={"Authorization": "Bearer owner-secret"},
+                    headers={"Authorization": f"Bearer {self.admin_token}"},
                     json={"endpoint_url": "https://scores.example/api/live", "access_token": "temporary-token"},
                 )
         self.assertEqual(response.status_code, 200)
@@ -347,7 +347,7 @@ class LiveScoreIngestionTests(unittest.TestCase):
                 db.execute("UPDATE matches SET status='finished' WHERE id='live-1'")
             no_live = client.post(
                 "/v1/admin/live-score-provider/test",
-                headers={"Authorization": "Bearer owner-secret"},
+                headers={"Authorization": f"Bearer {self.admin_token}"},
                 json={"endpoint_url": "https://scores.example/api/live"},
             )
         self.assertEqual(no_live.status_code, 409)
@@ -357,7 +357,7 @@ class LiveScoreIngestionTests(unittest.TestCase):
         with patch.dict(os.environ, {"CRICKET_GURU_OWNER_TOKEN": "owner-secret"}):
             response = client.post(
                 "/v1/admin/live-score-provider/test",
-                headers={"Authorization": "Bearer owner-secret"},
+                headers={"Authorization": f"Bearer {self.admin_token}"},
                 json={"endpoint_url": "http://scores.example/api/live"},
             )
         self.assertEqual(response.status_code, 422)
