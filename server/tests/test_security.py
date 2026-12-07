@@ -95,7 +95,7 @@ class OwnerSecurityTests(unittest.TestCase):
             result = security.send_owner_email_otp("firebase-token")
             self.assertTrue(result["sent"])
             message = smtp.send_message.call_args.args[0]
-            code = re.search(r"(?<!\\d)\\d{6}(?!\\d)", message.get_content()).group(0)
+            code = re.search(r"(?<!\d)\d{6}(?!\d)", message.get_content()).group(0)
             issued = security.verify_owner_email_otp("firebase-token", code)
             self.assertGreaterEqual(len(issued["owner_session"]), 32)
             self.assertEqual(issued["expires_in"], security.OWNER_SESSION_TTL_SECONDS)
