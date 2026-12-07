@@ -21,12 +21,18 @@ class LiveScoreIngestionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.db_path = os.path.join(self.temp.name, "cricket_guru.sqlite3")
-        self.env = patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": self.db_path}, clear=True)
+        self.env = patch.dict(os.environ, {
+            "CRICKET_GURU_DB_PATH": self.db_path,
+            "CRICKET_GURU_ADMIN_USERNAME": "test-admin",
+            "CRICKET_GURU_ADMIN_PASSWORD_HASH": "pbkdf2_sha256$310000$K96DeFf_dwkXFZIwVFm6ow$r8VPoQLW03w0yKWCFCewFDZSjjPtW9eAKNlT2GmNHKI",
+            "CRICKET_GURU_ADMIN_SESSION_SECRET": "test-session-secret-that-is-long-enough-123456789",
+        }, clear=True)
         self.env.start()
         self.firebase_verifier = patch.object(
             security, "verify_firebase_id_token", return_value={"uid": "test-owner"}
         )
         self.firebase_verifier.start()
+        self.admin_token = security.issue_admin_session("test-admin")
         main.DB_PATH = Path(self.db_path)
         main.initialize_database()
         with main.connect() as db:
@@ -206,7 +212,7 @@ class LiveScoreIngestionTests(unittest.TestCase):
             self.assertEqual(denied.status_code, 401)
             saved = client.put(
                 "/v1/admin/live-score-provider",
-                headers={"Authorization": "Bearer owner-secret"},
+                headers={"Authorization": f"Bearer {self.admin_token}"},
                 json={
                     "endpoint_url": "https://scores.example/api/live",
                     "access_token": "provider-private-token",
@@ -227,7 +233,11 @@ class LiveScoreIngestionTests(unittest.TestCase):
 
     def test_provider_configuration_rejects_non_https_and_missing_encryption_key(self):
         client = TestClient(main.app)
-        with patch.dict(os.environ, {"CRICKET_GURU_OWNER_TOKEN": "owner-secret"}, clear=True):
+        with patch.dict(os.environ, {
+            "CRICKET_GURU_ADMIN_USERNAME": "test-admin",
+            "CRICKET_GURU_ADMIN_PASSWORD_HASH": "pbkdf2_sha256$310000$K96DeFf_dwkXFZIwVFm6ow$r8VPoQLW03w0yKWCFCewFDZSjjPtW9eAKNlT2GmNHKI",
+            "CRICKET_GURU_ADMIN_SESSION_SECRET": "test-session-secret-that-is-long-enough-123456789",
+        }, clear=True):
             invalid = client.put(
                 "/v1/admin/live-score-provider",
                 headers={"Authorization": "Bearer owner-secret"},
