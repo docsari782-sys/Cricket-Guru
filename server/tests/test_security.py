@@ -37,7 +37,7 @@ class OwnerSecurityTests(unittest.TestCase):
     def test_only_owner_credential_is_accepted(self):
         security.verify_owner(f"Bearer {self.session_token}")
         with self.assertRaises(HTTPException) as caught:
-            security.verify_owner(f"Bearer {self.session_token}")
+            security.verify_owner("Bearer owner-secret")
         self.assertEqual(caught.exception.status_code, 401)
 
     def test_http_owner_endpoint_rejects_owner_token_without_firebase_header(self):
@@ -48,7 +48,25 @@ class OwnerSecurityTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 401)
 
-    def test_http_owner_endpoint_accepts_verified_firebase_and_owner_tokens(self):
+    def test_admin_username_password_login_issues_session(self):
+        with TestClient(main.app) as client:
+            response = client.post(
+                "/v1/admin/auth/login",
+                json={"username": "admin", "password": "XbzPkk3fcFVl07SiVPVDEbEc"},
+            )
+        self.assertEqual(response.status_code, 200)
+        token = response.json()["access_token"]
+        security.verify_admin_session(token)
+
+    def test_admin_login_rejects_wrong_password(self):
+        with TestClient(main.app) as client:
+            response = client.post(
+                "/v1/admin/auth/login",
+                json={"username": "admin", "password": "wrong-password"},
+            )
+        self.assertEqual(response.status_code, 401)
+
+    def test_http_owner_endpoint_accepts_username_password_session(self):
         with TestClient(main.app) as client:
             response = client.get(
                 "/v1/security/status",
@@ -62,7 +80,6 @@ class OwnerSecurityTests(unittest.TestCase):
         self.assertEqual(caught.exception.status_code, 401)
 
     def test_missing_owner_firebase_uid_fails_closed(self):
-        self.firebase_verifier.stop()
         with patch.dict(os.environ, {"CRICKET_GURU_OWNER_FIREBASE_UID": ""}):
             with self.assertRaises(HTTPException) as caught:
                 security.verify_firebase_id_token("unit-test-firebase-id-token")
@@ -84,9 +101,9 @@ class OwnerSecurityTests(unittest.TestCase):
 
     def test_owner_can_authenticate_to_recover_during_lock(self):
         security.set_emergency_lock(True)
-        security.verify_owner("Bearer owner-secret")
+        security.verify_owner(f"Bearer {self.session_token}")
         security.set_emergency_lock(False)
-        security.require_owner_access("Bearer owner-secret")
+        security.require_owner_access(f"Bearer {self.session_token}")
         self.assertFalse(security.emergency_lock_status())
 
     def test_repeated_owner_auth_failures_trigger_temporary_lockout(self):
