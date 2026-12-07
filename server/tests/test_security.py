@@ -58,7 +58,7 @@ class OwnerSecurityTests(unittest.TestCase):
         with TestClient(main.app) as client:
             response = client.get(
                 "/v1/security/status",
-                headers={"Authorization": "Bearer owner-secret"},
+                headers={"Authorization": "Bearer " + self.owner_session_token},
             )
         self.assertEqual(response.status_code, 401)
 
@@ -68,7 +68,7 @@ class OwnerSecurityTests(unittest.TestCase):
                 response = client.get(
                     "/v1/security/status",
                     headers={
-                        "Authorization": "Bearer owner-secret",
+                        "Authorization": "Bearer " + self.owner_session_token,
                         "X-Firebase-ID-Token": "valid-test-token",
                     },
                 )
@@ -88,24 +88,24 @@ class OwnerSecurityTests(unittest.TestCase):
         self.assertEqual(caught.exception.status_code, 503)
 
     def test_emergency_lock_blocks_privileged_operations(self):
-        security.require_owner_access("Bearer owner-secret")
+        security.require_owner_access("Bearer " + self.owner_session_token)
         security.set_emergency_lock(True)
         self.assertTrue(security.emergency_lock_status())
         with self.assertRaises(HTTPException) as caught:
-            security.require_owner_access("Bearer owner-secret")
+            security.require_owner_access("Bearer " + self.owner_session_token)
         self.assertEqual(caught.exception.status_code, 423)
 
     def test_security_status_endpoint_remains_available_during_emergency_lock(self):
         security.set_emergency_lock(True)
-        status = main.security_status("Bearer owner-secret")
+        status = main.security_status("Bearer " + self.owner_session_token)
         self.assertTrue(status["owner_only"])
         self.assertTrue(status["emergency_lock"])
 
     def test_owner_can_authenticate_to_recover_during_lock(self):
         security.set_emergency_lock(True)
-        security.verify_owner("Bearer owner-secret")
+        security.verify_owner("Bearer " + self.owner_session_token)
         security.set_emergency_lock(False)
-        security.require_owner_access("Bearer owner-secret")
+        security.require_owner_access("Bearer " + self.owner_session_token)
         self.assertFalse(security.emergency_lock_status())
 
     def test_repeated_owner_auth_failures_trigger_temporary_lockout(self):
