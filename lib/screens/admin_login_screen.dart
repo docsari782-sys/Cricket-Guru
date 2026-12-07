@@ -75,7 +75,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
           _ => 'Firebase Login ব্যর্থ হয়েছে। Account ও Firebase configuration পরীক্ষা করুন।',
         };
       });
-    } catch (_) {
+    } catch (error) {
       if (firebaseSignedIn) {
         try {
           await FirebaseAuth.instance.signOut();
