@@ -4,9 +4,10 @@ import tempfile
 import sqlite3
 import hashlib
 import time
+import re
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -73,6 +74,34 @@ class OwnerSecurityTests(unittest.TestCase):
                     },
                 )
         self.assertEqual(response.status_code, 200)
+
+    def test_email_otp_is_single_use_and_creates_short_lived_owner_session(self):
+        smtp = MagicMock()
+        smtp.__enter__.return_value = smtp
+        smtp.__exit__.return_value = False
+        settings = {
+            "CRICKET_GURU_SMTP_HOST": "smtp.gmail.com",
+            "CRICKET_GURU_SMTP_PORT": "587",
+            "CRICKET_GURU_SMTP_USER": "sender@example.com",
+            "CRICKET_GURU_SMTP_PASSWORD": "app-password",
+            "CRICKET_GURU_SMTP_FROM": "sender@example.com",
+        }
+        with patch.dict(os.environ, settings), patch.object(
+            security.smtplib, "SMTP", return_value=smtp
+        ), patch.object(
+            security, "verify_firebase_id_token",
+            return_value={"uid": "owner-uid", "email": "owner@example.com"},
+        ):
+            result = security.send_owner_email_otp("firebase-token")
+            self.assertTrue(result["sent"])
+            message = smtp.send_message.call_args.args[0]
+            code = re.search(r"(?<!\\d)\\d{6}(?!\\d)", message.get_content()).group(0)
+            issued = security.verify_owner_email_otp("firebase-token", code)
+            self.assertGreaterEqual(len(issued["owner_session"]), 32)
+            self.assertEqual(issued["expires_in"], security.OWNER_SESSION_TTL_SECONDS)
+            with self.assertRaises(HTTPException) as caught:
+                security.verify_owner_email_otp("firebase-token", code)
+            self.assertEqual(caught.exception.status_code, 400)
 
     def test_missing_firebase_id_token_is_rejected(self):
         self.firebase_verifier.stop()
