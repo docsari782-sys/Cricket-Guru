@@ -161,7 +161,11 @@ def _ensure_email_otp_tables(db: sqlite3.Connection) -> None:
     )""")
 
 def _otp_hash(uid: str, code: str) -> str:
-    return hashlib.sha256((uid + ":" + code).encode("utf-8")).hexdigest()
+    # Use a server-only secret so a database copy cannot cheaply brute-force six digits.
+    secret = owner_token()
+    if not secret:
+        raise HTTPException(status_code=503, detail="Owner OTP signing secret is not configured")
+    return hmac.new(secret.encode("utf-8"), (uid + ":" + code).encode("utf-8"), hashlib.sha256).hexdigest()
 
 def send_owner_email_otp(firebase_token: str | None) -> dict:
     decoded = verify_firebase_id_token(firebase_token)
