@@ -2,6 +2,8 @@
 import os
 import tempfile
 import sqlite3
+import hashlib
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -28,6 +30,14 @@ class OwnerSecurityTests(unittest.TestCase):
             security, "verify_firebase_id_token", return_value={"uid": "owner-uid"}
         )
         self.firebase_verifier.start()
+        self.owner_session_token = "test-owner-session-token"
+        with security._connect() as db:
+            security._ensure_email_otp_tables(db)
+            db.execute(
+                "INSERT INTO owner_sessions(token_hash,uid,expires_at,created_at) VALUES(?,?,?,?)",
+                (hashlib.sha256(self.owner_session_token.encode()).hexdigest(),
+                 "owner-uid", time.time() + 3600, time.time()),
+            )
         security.set_emergency_lock(False)
 
     def tearDown(self):
@@ -37,7 +47,7 @@ class OwnerSecurityTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_only_owner_credential_is_accepted(self):
-        security.verify_owner("Bearer owner-secret")
+        security.verify_owner("Bearer " + self.owner_session_token)
         security.verify_firebase_id_token.assert_called_with("unit-test-firebase-id-token")
         with self.assertRaises(HTTPException) as caught:
             security.verify_owner("Bearer legacy-secret")
