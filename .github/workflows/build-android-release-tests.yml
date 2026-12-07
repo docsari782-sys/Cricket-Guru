@@ -3,7 +3,7 @@ name: Build Cricket Guru release test APKs
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, setup/cricket-guru-independent-app]
   pull_request:
     paths:
       - "lib/**"
