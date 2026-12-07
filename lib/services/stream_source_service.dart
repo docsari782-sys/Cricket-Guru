@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:firebase_auth/firebase_auth.dart';
 
 /// Read-only viewer access and authenticated admin access to per-match sources.
 class StreamSourceService {
@@ -15,16 +14,37 @@ class StreamSourceService {
     HttpClientRequest request,
     String adminToken,
   ) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
-      throw StateError('Firebase Admin session is required. Please sign in again.');
-    }
-    final firebaseIdToken = await user.getIdToken();
-    if (firebaseIdToken == null || firebaseIdToken.isEmpty) {
-      throw StateError('Firebase ID token is unavailable. Please sign in again.');
+    if (adminToken.isEmpty) {
+      throw StateError('Admin session expired. Please sign in again.');
     }
     request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $adminToken');
-    request.headers.set('X-Firebase-ID-Token', firebaseIdToken);
+  }
+
+  static Future<String> loginAdmin({
+    required String username,
+    required String password,
+  }) async {
+    final uri = _endpoint('/v1/admin/auth/login');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.postUrl(uri).timeout(const Duration(seconds: 6));
+      request.headers.contentType = ContentType.json;
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      request.write(jsonEncode({'username': username.trim(), 'password': password}));
+      final response = await request.close().timeout(const Duration(seconds: 10));
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = body.isEmpty ? <String, dynamic>{} : jsonDecode(body);
+      if (response.statusCode != HttpStatus.ok ||
+          decoded is! Map<String, dynamic> ||
+          decoded['access_token'] is! String ||
+          (decoded['access_token'] as String).isEmpty) {
+        final detail = decoded is Map ? decoded['detail'] : null;
+        throw Exception(detail ?? 'Username অথবা Password সঠিক নয়।');
+      }
+      return decoded['access_token'] as String;
+    } finally {
+      client.close(force: true);
+    }
   }
 
   static Uri _endpoint(String suffix) {
