@@ -175,6 +175,11 @@ jobs:
           manifest.write_text(updated)
           PY
 
+      - name: Clean build outputs before Admin APK
+        run: |
+          flutter clean
+          flutter pub get
+
       - name: Build Admin release APKs split by ABI
         run: |
           flutter build apk --release --split-per-abi --target lib/main_admin.dart --dart-define=CRICKET_GURU_API_BASE_URL="$CRICKET_GURU_API_BASE_URL"
