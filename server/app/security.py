@@ -148,7 +148,11 @@ def verify_owner(authorization: str | None) -> None:
     firebase_context = firebase_id_token_context.get()
     # HTTP middleware always sets this context (including None for a missing header).
     # Internal server-to-server calls have no HTTP context and retain their separate auth path.
-    if firebase_context is not _NO_HTTP_REQUEST and firebase_context is not None:
+    if firebase_context is not _NO_HTTP_REQUEST:
+        # Every HTTP Owner request must prove both factors: the configured
+        # Owner bearer token and a valid Firebase ID token for the Owner UID.
+        # Do not silently downgrade to bearer-only auth when the Firebase
+        # header is missing; internal calls have no HTTP request context.
         verify_firebase_id_token(firebase_context if isinstance(firebase_context, str) else None)
     expected = owner_token()
     supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
