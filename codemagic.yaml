@@ -435,6 +435,34 @@ workflows:
               printf '%s' "$CRICKET_GURU_ADMIN_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
             fi
             python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          config_path = Path("android/app/google-services.json")
+          try:
+              config = json.loads(config_path.read_text())
+          except Exception as exc:
+              raise SystemExit("Admin google-services.json is not valid JSON: " + str(exc))
+          clients = config.get("client", [])
+          matches = [
+              client for client in clients
+              if client.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              == "com.cricketguru.tv.admin"
+          ]
+          if not matches:
+              found = sorted({
+                  client.get("client_info", {}).get("android_client_info", {}).get("package_name", "<missing>")
+                  for client in clients
+              })
+              raise SystemExit(
+                  "Firebase config does not contain Android package com.cricketguru.tv.admin. "
+                  "Packages found: " + ", ".join(found)
+              )
+          if not matches[0].get("client_info", {}).get("mobilesdk_app_id"):
+              raise SystemExit("Admin Firebase Android app is missing mobilesdk_app_id.")
+          print("Validated Firebase config for com.cricketguru.tv.admin.")
+          PY
+            python3 - <<'PY'
           from pathlib import Path
           import re
 
