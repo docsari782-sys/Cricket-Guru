@@ -180,6 +180,51 @@ jobs:
           flutter clean
           flutter pub get
 
+      - name: Preserve WorkManager and Room reflective constructors in Admin release
+        run: |
+          cat > android/app/proguard-rules.pro <<'EOF'
+          # WorkManager creates its Room database and input mergers by reflection.
+          # Keep no-argument constructors that R8 otherwise removes in release builds.
+          -keep class * extends androidx.room.RoomDatabase { <init>(); }
+          -keep class * extends androidx.work.InputMerger { <init>(); }
+          EOF
+          python3 - <<'PY'
+          from pathlib import Path
+
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          build_file = next((p for p in candidates if p.exists()), None)
+          if build_file is None:
+              raise SystemExit("Android app Gradle build file not found")
+
+          source = build_file.read_text()
+          start = source.find("release")
+          if start < 0:
+              raise SystemExit("Android release build type not found")
+          opening = source.find("{", start)
+          if opening < 0:
+              raise SystemExit("Android release build type block is malformed")
+          depth = 0
+          closing = -1
+          for index in range(opening, len(source)):
+              if source[index] == "{":
+                  depth += 1
+              elif source[index] == "}":
+                  depth -= 1
+                  if depth == 0:
+                      closing = index
+                      break
+          if closing < 0:
+              raise SystemExit("Android release build type block is unterminated")
+
+          block = source[opening:closing]
+          if "proguard-rules.pro" not in block:
+              indent = "            "
+              line = 'proguardFiles("proguard-rules.pro")' if build_file.suffix == ".kts" else "proguardFiles 'proguard-rules.pro'"
+              source = source[:closing] + indent + line + "\n" + source[closing:]
+              build_file.write_text(source)
+          print("Admin release build now includes WorkManager/Room keep rules")
+          PY
+
       - name: Build Admin release APKs split by ABI
         run: |
           flutter build apk --release --split-per-abi --target lib/main_admin.dart --dart-define=CRICKET_GURU_API_BASE_URL="$CRICKET_GURU_API_BASE_URL"
