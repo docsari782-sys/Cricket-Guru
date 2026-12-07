@@ -8,6 +8,9 @@ import json
 import os
 import time
 import sqlite3
+import secrets
+import smtplib
+from email.message import EmailMessage
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -144,18 +147,125 @@ def verify_firebase_id_token(token: str | None) -> dict:
     return decoded
 
 
+OWNER_OTP_TTL_SECONDS = 300
+OWNER_SESSION_TTL_SECONDS = 8 * 60 * 60
+
+def _ensure_email_otp_tables(db: sqlite3.Connection) -> None:
+    db.execute("""CREATE TABLE IF NOT EXISTS owner_email_otps (
+        uid TEXT PRIMARY KEY, code_hash TEXT NOT NULL, expires_at REAL NOT NULL,
+        sent_at REAL NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
+    )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS owner_sessions (
+        token_hash TEXT PRIMARY KEY, uid TEXT NOT NULL, expires_at REAL NOT NULL,
+        created_at REAL NOT NULL
+    )""")
+
+def _otp_hash(uid: str, code: str) -> str:
+    return hashlib.sha256((uid + ":" + code).encode("utf-8")).hexdigest()
+
+def send_owner_email_otp(firebase_token: str | None) -> dict:
+    decoded = verify_firebase_id_token(firebase_token)
+    uid = str(decoded["uid"])
+    email = str(decoded.get("email") or "").strip()
+    if not email or len(email) > 254 or "@" not in email:
+        raise HTTPException(status_code=400, detail="Owner Firebase account has no valid email address")
+    host = os.getenv("CRICKET_GURU_SMTP_HOST", "").strip()
+    username = os.getenv("CRICKET_GURU_SMTP_USER", "").strip()
+    password = os.getenv("CRICKET_GURU_SMTP_PASSWORD", "")
+    sender = os.getenv("CRICKET_GURU_SMTP_FROM", "").strip() or username
+    try:
+        port = int(os.getenv("CRICKET_GURU_SMTP_PORT", "587"))
+    except ValueError:
+        port = 587
+    if not host or not username or not password or not sender:
+        raise HTTPException(status_code=503, detail="Owner email OTP delivery is not configured")
+    now = time.time()
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    with _connect() as db:
+        _ensure_email_otp_tables(db)
+        previous = db.execute("SELECT sent_at FROM owner_email_otps WHERE uid=?", (uid,)).fetchone()
+        if previous and now - float(previous[0]) < 60:
+            raise HTTPException(status_code=429, detail="Please wait before requesting another OTP")
+        db.execute(
+            "INSERT INTO owner_email_otps(uid,code_hash,expires_at,sent_at,attempts) VALUES(?,?,?,?,0) "
+            "ON CONFLICT(uid) DO UPDATE SET code_hash=excluded.code_hash,expires_at=excluded.expires_at,sent_at=excluded.sent_at,attempts=0",
+            (uid, _otp_hash(uid, code), now + OWNER_OTP_TTL_SECONDS, now),
+        )
+    message = EmailMessage()
+    message["Subject"] = "Cricket Guru Admin Owner Verification"
+    message["From"] = sender
+    message["To"] = email
+    message.set_content(
+        f"Your Cricket Guru Admin verification code is: {code}\n\n"
+        "This code expires in 5 minutes and can be used only once. "
+        "If you did not request it, ignore this email."
+    )
+    try:
+        with smtplib.SMTP(host, port, timeout=15) as smtp:
+            smtp.starttls()
+            smtp.login(username, password)
+            smtp.send_message(message)
+    except Exception as exc:
+        with _connect() as db:
+            _ensure_email_otp_tables(db)
+            db.execute("DELETE FROM owner_email_otps WHERE uid=?", (uid,))
+        raise HTTPException(status_code=503, detail="Unable to send Owner verification email") from exc
+    return {"sent": True, "email_hint": email[:2] + "***" + email[email.find("@"):]}
+
+def verify_owner_email_otp(firebase_token: str | None, code: str) -> dict:
+    decoded = verify_firebase_id_token(firebase_token)
+    uid = str(decoded["uid"])
+    if not code.isdigit() or len(code) != 6:
+        raise HTTPException(status_code=400, detail="Enter the 6-digit email OTP")
+    now = time.time()
+    with _connect() as db:
+        _ensure_email_otp_tables(db)
+        row = db.execute(
+            "SELECT code_hash,expires_at,attempts FROM owner_email_otps WHERE uid=?", (uid,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=400, detail="Request a new email OTP")
+        if float(row[1]) < now:
+            db.execute("DELETE FROM owner_email_otps WHERE uid=?", (uid,))
+            raise HTTPException(status_code=400, detail="OTP expired; request a new one")
+        attempts = int(row[2])
+        if attempts >= 5:
+            db.execute("DELETE FROM owner_email_otps WHERE uid=?", (uid,))
+            raise HTTPException(status_code=429, detail="Too many incorrect OTP attempts; request a new one")
+        if not hmac.compare_digest(str(row[0]), _otp_hash(uid, code)):
+            db.execute("UPDATE owner_email_otps SET attempts=attempts+1 WHERE uid=?", (uid,))
+            raise HTTPException(status_code=401, detail="Incorrect email OTP")
+        db.execute("DELETE FROM owner_email_otps WHERE uid=?", (uid,))
+        token = secrets.token_urlsafe(48)
+        db.execute(
+            "INSERT INTO owner_sessions(token_hash,uid,expires_at,created_at) VALUES(?,?,?,?)",
+            (hashlib.sha256(token.encode()).hexdigest(), uid, now + OWNER_SESSION_TTL_SECONDS, now),
+        )
+    return {"owner_session": token, "expires_in": OWNER_SESSION_TTL_SECONDS}
+
 def verify_owner(authorization: str | None) -> None:
     firebase_context = firebase_id_token_context.get()
-    # HTTP middleware always sets this context (including None for a missing header).
-    # Internal server-to-server calls have no HTTP context and retain their separate auth path.
     if firebase_context is not _NO_HTTP_REQUEST:
-        verify_firebase_id_token(firebase_context if isinstance(firebase_context, str) else None)
+        decoded = verify_firebase_id_token(firebase_context if isinstance(firebase_context, str) else None)
+        supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
+        if not supplied:
+            raise HTTPException(status_code=401, detail="Owner email OTP session required")
+        token_hash = hashlib.sha256(supplied.encode()).hexdigest()
+        with _connect() as db:
+            _ensure_email_otp_tables(db)
+            row = db.execute(
+                "SELECT uid,expires_at FROM owner_sessions WHERE token_hash=?", (token_hash,)
+            ).fetchone()
+            if not row or float(row[1]) < time.time() or not hmac.compare_digest(str(row[0]), str(decoded["uid"])):
+                if row:
+                    db.execute("DELETE FROM owner_sessions WHERE token_hash=?", (token_hash,))
+                raise HTTPException(status_code=401, detail="Owner email OTP session expired; sign in again")
+        return
+    # Preserve internal server-to-server authentication; the owner secret never enters the mobile app.
     expected = owner_token()
     supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
-    if not expected:
-        raise HTTPException(status_code=503, detail="Owner credential is not configured")
-    if not supplied or not hmac.compare_digest(supplied, expected):
-        raise HTTPException(status_code=401, detail="Owner authentication required")
+    if not expected or not supplied or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="Internal Owner authentication required")
 
 
 def emergency_lock_status() -> bool:
