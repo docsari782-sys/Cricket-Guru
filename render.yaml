@@ -32,3 +32,13 @@ services:
         sync: false
       - key: CRICKET_GURU_PUBLIC_BASE_URL
         sync: false
+      - key: CRICKET_GURU_SMTP_HOST
+        value: smtp.gmail.com
+      - key: CRICKET_GURU_SMTP_PORT
+        value: "587"
+      - key: CRICKET_GURU_SMTP_USER
+        sync: false
+      - key: CRICKET_GURU_SMTP_PASSWORD
+        sync: false
+      - key: CRICKET_GURU_SMTP_FROM
+        sync: false
