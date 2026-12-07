@@ -373,6 +373,9 @@ workflows:
           if [ ! -d android ]; then
             flutter create --platforms=android --no-pub .
           fi
+          # Flutter's generated sample test targets the template MyApp class,
+          # which this project does not define. It is not a project test.
+          rm -f test/widget_test.dart
       - name: Set Admin launcher label
         script: |
           python3 - <<'PY'
