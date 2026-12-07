@@ -1728,52 +1728,6 @@ class StreamSourceService {
     adminToken: adminToken,
   );
 
-  static Future<Map<String, dynamic>> _ownerOtpRequest(
-    String path, {Map<String, dynamic>? body}
-  ) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) throw StateError('Firebase Admin session is required.');
-    final firebaseIdToken = await user.getIdToken();
-    if (firebaseIdToken == null || firebaseIdToken.isEmpty) {
-      throw StateError('Firebase ID token is unavailable.');
-    }
-    final uri = _endpoint(path);
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
-    try {
-      final request = await client.postUrl(uri).timeout(const Duration(seconds: 6));
-      request.headers.set('X-Firebase-ID-Token', firebaseIdToken);
-      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      if (body != null) {
-        request.headers.contentType = ContentType.json;
-        request.write(jsonEncode(body));
-      }
-      final response = await request.close().timeout(const Duration(seconds: 12));
-      final raw = await response.transform(utf8.decoder).join();
-      final decoded = raw.isEmpty ? <String, dynamic>{} : jsonDecode(raw);
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        final detail = decoded is Map ? decoded['detail'] : null;
-        throw Exception(detail ?? 'Owner email verification request failed (${response.statusCode}).');
-      }
-      return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
-    } finally {
-      client.close(force: true);
-    }
-  }
-
-  static Future<Map<String, dynamic>> requestOwnerEmailOtp() =>
-      _ownerOtpRequest('/v1/security/email-otp/request');
-
-  static Future<String> verifyOwnerEmailOtp(String code) async {
-    final result = await _ownerOtpRequest(
-      '/v1/security/email-otp/verify', body: {'code': code},
-    );
-    final session = result['owner_session'];
-    if (session is! String || session.length < 32) {
-      throw const FormatException('Invalid Owner session response.');
-    }
-    return session;
-  }
-
   static Future<Map<String, dynamic>> fetchSecurityStatus({
     required String adminToken,
   }) => _discoveryFeedRequest(
