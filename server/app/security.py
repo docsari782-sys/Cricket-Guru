@@ -144,22 +144,87 @@ def verify_firebase_id_token(token: str | None) -> dict:
     return decoded
 
 
+
+def _admin_password_matches(password: str) -> bool:
+    """Check the configured admin password using a salted PBKDF2 hash."""
+    username = os.getenv("CRICKET_GURU_ADMIN_USERNAME", "").strip()
+    encoded = os.getenv("CRICKET_GURU_ADMIN_PASSWORD_HASH", "").strip()
+    if not username or not encoded or len(password) > 1024:
+        return False
+    try:
+        algorithm, rounds_text, salt_text, digest_text = encoded.split("$", 3)
+        if algorithm != "pbkdf2_sha256":
+            return False
+        rounds = int(rounds_text)
+        if rounds < 200000 or rounds > 2000000:
+            return False
+        salt = base64.urlsafe_b64decode(salt_text + "=" * (-len(salt_text) % 4))
+        expected = base64.urlsafe_b64decode(digest_text + "=" * (-len(digest_text) % 4))
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, rounds)
+        return hmac.compare_digest(actual, expected)
+    except (ValueError, TypeError):
+        return False
+
+
+def verify_admin_login(username: str, password: str) -> bool:
+    configured_username = os.getenv("CRICKET_GURU_ADMIN_USERNAME", "").strip()
+    if not configured_username or len(username) > 128:
+        return False
+    username_ok = hmac.compare_digest(username.strip(), configured_username)
+    # Always perform the password hash check to reduce username timing leakage.
+    password_ok = _admin_password_matches(password)
+    return username_ok and password_ok
+
+
+def issue_admin_session(username: str, now: int | None = None) -> str:
+    """Create a signed, short-lived server session; clients never provide a static Owner token."""
+    secret = os.getenv("CRICKET_GURU_ADMIN_SESSION_SECRET", "").strip()
+    if len(secret) < 32:
+        raise HTTPException(status_code=503, detail="Admin session security is not configured")
+    issued = int(time.time()) if now is None else int(now)
+    payload = {"sub": username, "iat": issued, "exp": issued + 8 * 60 * 60}
+    encoded = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode().rstrip("=")
+    signature = hmac.new(secret.encode(), encoded.encode(), hashlib.sha256).digest()
+    signed = base64.urlsafe_b64encode(signature).decode().rstrip("=")
+    return encoded + "." + signed
+
+
+def verify_admin_session(token: str | None, now: int | None = None) -> dict:
+    secret = os.getenv("CRICKET_GURU_ADMIN_SESSION_SECRET", "").strip()
+    if not token or len(token) > 4096 or len(secret) < 32:
+        raise HTTPException(status_code=401, detail="Admin session is missing or expired")
+    try:
+        encoded, supplied_signature = token.split(".", 1)
+        expected_signature = base64.urlsafe_b64encode(
+            hmac.new(secret.encode(), encoded.encode(), hashlib.sha256).digest()
+        ).decode().rstrip("=")
+        if not hmac.compare_digest(supplied_signature, expected_signature):
+            raise ValueError("signature")
+        payload_raw = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
+        payload = json.loads(payload_raw)
+        current = int(time.time()) if now is None else int(now)
+        expected_user = os.getenv("CRICKET_GURU_ADMIN_USERNAME", "").strip()
+        if (not isinstance(payload, dict) or payload.get("sub") != expected_user
+                or not isinstance(payload.get("exp"), int) or payload["exp"] <= current
+                or not isinstance(payload.get("iat"), int) or payload["iat"] > current + 60):
+            raise ValueError("claims")
+        return payload
+    except (ValueError, TypeError, json.JSONDecodeError, UnicodeDecodeError):
+        raise HTTPException(status_code=401, detail="Admin session is missing or expired")
+
+
+
 def verify_owner(authorization: str | None) -> None:
     firebase_context = firebase_id_token_context.get()
-    # HTTP middleware always sets this context (including None for a missing header).
-    # Internal server-to-server calls have no HTTP context and retain their separate auth path.
-    if firebase_context is not _NO_HTTP_REQUEST:
-        # Every HTTP Owner request must prove both factors: the configured
-        # Owner bearer token and a valid Firebase ID token for the Owner UID.
-        # Do not silently downgrade to bearer-only auth when the Firebase
-        # header is missing; internal calls have no HTTP request context.
-        verify_firebase_id_token(firebase_context if isinstance(firebase_context, str) else None)
-    expected = owner_token()
     supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
-    if not expected:
-        raise HTTPException(status_code=503, detail="Owner credential is not configured")
-    if not supplied or not hmac.compare_digest(supplied, expected):
-        raise HTTPException(status_code=401, detail="Owner authentication required")
+    # Every external HTTP request must present a server-issued username/password session.
+    # Internal Telegram/server calls retain their separate server-held Owner credential.
+    if firebase_context is not _NO_HTTP_REQUEST:
+        verify_admin_session(supplied)
+        return
+    expected = owner_token()
+    if not expected or not supplied or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="Internal Owner authorization required")
 
 
 def emergency_lock_status() -> bool:
