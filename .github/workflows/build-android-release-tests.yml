@@ -24,7 +24,8 @@ jobs:
     name: Build Cricket Guru Viewer and Admin release test APKs
     runs-on: ubuntu-latest
     env:
-      CRICKET_GURU_API_BASE_URL: "" # Set only after the independent Cricket Guru backend is deployed
+      CRICKET_GURU_API_BASE_URL: "https://cricket-guru-api-tdsc.onrender.com"
+      CRICKET_GURU_ADMIN_GOOGLE_SERVICES_JSON: ${{ secrets.CRICKET_GURU_ADMIN_GOOGLE_SERVICES_JSON }}
     timeout-minutes: 60
     steps:
       - name: Checkout repository
@@ -173,6 +174,49 @@ jobs:
           if count != 1:
               raise SystemExit("Could not set Admin launcher label")
           manifest.write_text(updated)
+          PY
+
+      - name: Configure and validate Admin Firebase before release build
+        run: |
+          set -euo pipefail
+          if [ -z "${CRICKET_GURU_ADMIN_GOOGLE_SERVICES_JSON:-}" ]; then
+            echo "::error::Missing GitHub Actions secret CRICKET_GURU_ADMIN_GOOGLE_SERVICES_JSON. Use the Codemagic Admin workflow or add the Admin google-services.json JSON as this repository secret."
+            exit 1
+          fi
+          mkdir -p android/app
+          printf '%s' "$CRICKET_GURU_ADMIN_GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          config = json.loads(Path("android/app/google-services.json").read_text())
+          clients = config.get("client", [])
+          match = next((c for c in clients if c.get("client_info", {}).get("android_client_info", {}).get("package_name") == "com.cricketguru.tv.admin"), None)
+          if not match or not match.get("client_info", {}).get("mobilesdk_app_id"):
+              raise SystemExit("Firebase JSON must contain the Android app com.cricketguru.tv.admin with mobilesdk_app_id.")
+          print("Validated Admin Firebase application.")
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          settings = next((p for p in (Path("android/settings.gradle.kts"), Path("android/settings.gradle")) if p.exists()), None)
+          app = next((p for p in (Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")) if p.exists()), None)
+          if settings is None or app is None:
+              raise SystemExit("Generated Android Gradle files not found.")
+          for path, line in (
+              (settings, '    id("com.google.gms.google-services") version "4.4.2" apply false'),
+              (settings, '    id("com.google.firebase.crashlytics") version "3.0.3" apply false'),
+              (app, '    id("com.google.gms.google-services")'),
+              (app, '    id("com.google.firebase.crashlytics")'),
+          ):
+              source = path.read_text()
+              plugin = line.split('"')[1]
+              if plugin not in source:
+                  match = re.search(r"plugins\\s*\\{", source)
+                  if not match:
+                      raise SystemExit("Gradle plugins block not found in " + str(path))
+                  source = source[:match.end()] + "\\n" + line + source[match.end():]
+                  path.write_text(source)
+          print("Applied Google Services and Crashlytics Gradle plugins.")
           PY
 
       - name: Build Admin release APKs split by ABI
