@@ -86,9 +86,11 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        final diagnostic = error.toString()
-            .replaceFirst(RegExp(r'^Exception:\\s*'), '')
-            .replaceAll(RegExp(r'[\\r\\n]+'), ' ')
+        final diagnostic = error
+            .toString()
+            .replaceFirst('Exception: ', '')
+            .replaceAll('\n', ' ')
+            .replaceAll('\r', ' ')
             .trim();
         final safeDiagnostic = diagnostic.isEmpty
             ? 'অজানা সার্ভার সমস্যা'
