@@ -175,7 +175,7 @@ def send_owner_email_otp(firebase_token: str | None) -> dict:
         raise HTTPException(status_code=400, detail="Owner Firebase account has no valid email address")
     host = os.getenv("CRICKET_GURU_SMTP_HOST", "").strip()
     username = os.getenv("CRICKET_GURU_SMTP_USER", "").strip()
-    password = os.getenv("CRICKET_GURU_SMTP_PASSWORD", "")
+    password = "".join(os.getenv("CRICKET_GURU_SMTP_PASSWORD", "").split())
     sender = os.getenv("CRICKET_GURU_SMTP_FROM", "").strip() or username
     try:
         port = int(os.getenv("CRICKET_GURU_SMTP_PORT", "587"))
