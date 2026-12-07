@@ -670,7 +670,9 @@ workflows:
 
           rules = Path("android/app/proguard-rules.pro")
           required = [
-              "-keep class * extends androidx.room.RoomDatabase { <init>(); }",
+              "-keep class androidx.work.impl.WorkDatabase_Impl { *; }",
+              "-keep class androidx.work.impl.WorkDatabase { *; }",
+              "-keep class * extends androidx.room.RoomDatabase { *; }",
               "-keep class * extends androidx.work.InputMerger { <init>(); }",
           ]
           existing = rules.read_text() if rules.exists() else ""
