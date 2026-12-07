@@ -227,13 +227,16 @@ def verify_owner_email_otp(firebase_token: str | None, code: str) -> dict:
             raise HTTPException(status_code=400, detail="Request a new email OTP")
         if float(row[1]) < now:
             db.execute("DELETE FROM owner_email_otps WHERE uid=?", (uid,))
+            db.commit()
             raise HTTPException(status_code=400, detail="OTP expired; request a new one")
         attempts = int(row[2])
         if attempts >= 5:
             db.execute("DELETE FROM owner_email_otps WHERE uid=?", (uid,))
+            db.commit()
             raise HTTPException(status_code=429, detail="Too many incorrect OTP attempts; request a new one")
         if not hmac.compare_digest(str(row[0]), _otp_hash(uid, code)):
             db.execute("UPDATE owner_email_otps SET attempts=attempts+1 WHERE uid=?", (uid,))
+            db.commit()
             raise HTTPException(status_code=401, detail="Incorrect email OTP")
         db.execute("DELETE FROM owner_email_otps WHERE uid=?", (uid,))
         token = secrets.token_urlsafe(48)
@@ -259,6 +262,7 @@ def verify_owner(authorization: str | None) -> None:
             if not row or float(row[1]) < time.time() or not hmac.compare_digest(str(row[0]), str(decoded["uid"])):
                 if row:
                     db.execute("DELETE FROM owner_sessions WHERE token_hash=?", (token_hash,))
+                    db.commit()
                 raise HTTPException(status_code=401, detail="Owner email OTP session expired; sign in again")
         return
     # Preserve internal server-to-server authentication; the owner secret never enters the mobile app.
