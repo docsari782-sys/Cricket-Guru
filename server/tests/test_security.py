@@ -43,14 +43,14 @@ class OwnerSecurityTests(unittest.TestCase):
             security.verify_owner("Bearer legacy-secret")
         self.assertEqual(caught.exception.status_code, 401)
 
-    def test_http_owner_endpoint_accepts_owner_token_without_firebase_header(self):
+    def test_http_owner_endpoint_rejects_owner_token_without_firebase_header(self):
         self.firebase_verifier.stop()
         with TestClient(main.app) as client:
             response = client.get(
                 "/v1/security/status",
                 headers={"Authorization": "Bearer owner-secret"},
             )
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 401)
 
     def test_http_owner_endpoint_accepts_verified_firebase_and_owner_tokens(self):
         with patch.object(security, "verify_firebase_id_token", return_value={"uid": "owner-uid"}):
