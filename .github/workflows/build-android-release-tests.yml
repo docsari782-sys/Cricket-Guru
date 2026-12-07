@@ -183,9 +183,11 @@ jobs:
       - name: Preserve WorkManager and Room reflective constructors in Admin release
         run: |
           cat > android/app/proguard-rules.pro <<'EOF'
-          # WorkManager creates its Room database and input mergers by reflection.
-          # Keep no-argument constructors that R8 otherwise removes in release builds.
-          -keep class * extends androidx.room.RoomDatabase { <init>(); }
+          # WorkManager loads its generated Room database implementation reflectively.
+          # Preserve the implementation and all generated constructors/members in release builds.
+          -keep class androidx.work.impl.WorkDatabase_Impl { *; }
+          -keep class androidx.work.impl.WorkDatabase { *; }
+          -keep class * extends androidx.room.RoomDatabase { *; }
           -keep class * extends androidx.work.InputMerger { <init>(); }
           EOF
           python3 - <<'PY'
