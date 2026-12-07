@@ -8,8 +8,8 @@ import 'package:flutter/foundation.dart';
 import 'remote_app_config_service.dart';
 import 'stream_source_service.dart';
 
-/// Crashlytics is best-effort: its native component must never block Admin
-/// startup, Firebase Authentication, or the independent Remote Config fallback.
+/// Captures fatal Flutter errors in Firebase Crashlytics and sends only
+/// coarse, privacy-safe error categories to the CRICFY server.
 class CrashReportingService {
   CrashReportingService._();
 
@@ -35,28 +35,15 @@ class CrashReportingService {
       return false;
     };
 
-    // Crashlytics is diagnostic only. Some Android builds may not contain
-    // its native Firebase component; treat that as a disabled diagnostic
-    // feature rather than allowing it to interrupt Admin startup.
     try {
-      if (Firebase.apps.isNotEmpty) {
-        final crashlytics = FirebaseCrashlytics.instance;
-        await crashlytics.setCrashlyticsCollectionEnabled(true);
-        _crashlytics = crashlytics;
-      }
-    } catch (error, stackTrace) {
-      _crashlytics = null;
-      debugPrint('Cricket Guru Admin: Crashlytics disabled: $error');
-      debugPrintStack(stackTrace: stackTrace);
-    }
-
-    // Remote Config is independent of Crashlytics and must still initialize
-    // when Crashlytics is unavailable. The Owner-managed API remains primary.
-    try {
+      if (Firebase.apps.isEmpty) await Firebase.initializeApp();
+      final crashlytics = FirebaseCrashlytics.instance;
+      await crashlytics.setCrashlyticsCollectionEnabled(true);
+      _crashlytics = crashlytics;
       await RemoteAppConfigService.initialize();
-    } catch (error, stackTrace) {
-      debugPrint('Cricket Guru Admin: Remote Config unavailable: $error');
-      debugPrintStack(stackTrace: stackTrace);
+    } catch (error) {
+      // Firebase is optional until its Android app config is provided.
+      debugPrint('CRICFY Crashlytics unavailable: $error');
     }
 
     unawaited(_sendHealthEvent('app_start', ''));
