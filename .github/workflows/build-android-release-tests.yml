@@ -211,10 +211,10 @@ jobs:
               source = path.read_text()
               plugin = line.split('"')[1]
               if plugin not in source:
-                  match = re.search(r"plugins\\s*\\{", source)
+                  match = re.search(r"plugins\s*\{", source)
                   if not match:
                       raise SystemExit("Gradle plugins block not found in " + str(path))
-                  source = source[:match.end()] + "\\n" + line + source[match.end():]
+                  source = source[:match.end()] + "\n" + line + source[match.end():]
                   path.write_text(source)
           print("Applied Google Services and Crashlytics Gradle plugins.")
           PY
