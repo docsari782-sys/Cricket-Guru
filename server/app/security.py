@@ -252,7 +252,7 @@ def verify_owner_email_otp(firebase_token: str | None, code: str) -> dict:
 
 def verify_owner(authorization: str | None) -> None:
     firebase_context = firebase_id_token_context.get()
-    if firebase_context is not _NO_HTTP_REQUEST:
+    if firebase_context is not _NO_HTTP_REQUEST and firebase_context is not None:
         decoded = verify_firebase_id_token(firebase_context if isinstance(firebase_context, str) else None)
         supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
         if not supplied:
