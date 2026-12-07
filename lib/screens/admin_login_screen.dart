@@ -86,7 +86,16 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = 'Owner যাচাই ব্যর্থ। Server connection ও Owner Access Token পরীক্ষা করুন।';
+        final diagnostic = error.toString()
+            .replaceFirst(RegExp(r'^Exception:\\s*'), '')
+            .replaceAll(RegExp(r'[\\r\\n]+'), ' ')
+            .trim();
+        final safeDiagnostic = diagnostic.isEmpty
+            ? 'অজানা সার্ভার সমস্যা'
+            : diagnostic.length > 180
+                ? diagnostic.substring(0, 180)
+                : diagnostic;
+        _error = 'Owner যাচাই ব্যর্থ: $safeDiagnostic';
       });
     }
   }
