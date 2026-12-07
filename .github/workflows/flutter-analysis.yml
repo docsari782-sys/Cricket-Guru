@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - setup/cricket-guru-independent-app
   pull_request:
     branches:
       - main
