@@ -1,27 +1,11 @@
 // Dedicated Owner-only APK entrypoint; the public app uses lib/main.dart.
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
-import 'services/crash_reporting_service.dart';
 import 'screens/admin_login_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // Firebase is mandatory for Admin authentication. Initialize it before any
-  // service or screen can access FirebaseAuth. Never hide this failure behind
-  // a later [core/no-app] exception from the login screen.
-  try {
-    if (Firebase.apps.isEmpty) {
-      await Firebase.initializeApp();
-    }
-  } catch (error, stackTrace) {
-    debugPrint('Cricket Guru Admin Firebase initialization failed: $error');
-    debugPrintStack(stackTrace: stackTrace);
-    runApp(AdminFirebaseStartupError(error: error));
-    return;
-  }
-
-  await CrashReportingService.initialize();
+  // Admin sign-in is handled by the Cricket Guru API using username/password.
+  // No Firebase client authentication or user-supplied token is required.
   runApp(const CricketGuruAdminApp());
 }
 
