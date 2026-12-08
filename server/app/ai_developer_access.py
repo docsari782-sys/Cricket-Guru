@@ -13,6 +13,7 @@ import secrets
 import sqlite3
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlsplit
 from typing import Literal
@@ -522,6 +523,17 @@ def _mcp_tool_catalog(scopes: list[str]) -> list[dict]:
                 "inputSchema": {"type": "object", "properties": {
                     "match_id": {"type": "string", "minLength": 1, "maxLength": 128}
                 }, "required": ["match_id"], "additionalProperties": False}
+            },
+            {
+                "name": "prepare_match_draft",
+                "description": "Validate and preview proposed match details. Read-only: it does not create, update, or store a match and does not generate an ID.",
+                "inputSchema": {"type": "object", "properties": {
+                    "title": {"type": "string", "minLength": 1, "maxLength": 240},
+                    "sport": {"type": "string", "minLength": 1, "maxLength": 80},
+                    "status": {"type": "string", "enum": ["upcoming", "live", "finished"]},
+                    "scheduled_at": {"type": ["string", "null"], "maxLength": 64},
+                    "finished_at": {"type": ["string", "null"], "maxLength": 64}
+                }, "required": ["title", "sport", "status"], "additionalProperties": False}
             }
         ])
     if "diagnostics_read" in scopes:
@@ -1013,6 +1025,43 @@ async def ai_developer_mcp_runtime(request: Request):
                 output = app_main.viewer_match_detail(match_id.strip())
                 output["read_only"] = True
                 output["stream_urls_included"] = False
+            elif name == "prepare_match_draft":
+                require_ai_developer_scope(authorization, "matches_read")
+                title = arguments.get("title")
+                sport = arguments.get("sport")
+                status = arguments.get("status")
+                if not isinstance(title, str) or not title.strip() or len(title.strip()) > 240:
+                    raise ValueError("title must contain 1 to 240 characters")
+                if not isinstance(sport, str) or not sport.strip() or len(sport.strip()) > 80:
+                    raise ValueError("sport must contain 1 to 80 characters")
+                if status not in {"upcoming", "live", "finished"}:
+                    raise ValueError("Invalid match status")
+                def normalize_match_time(field_name):
+                    raw = arguments.get(field_name)
+                    if raw is None or raw == "":
+                        return None
+                    if not isinstance(raw, str) or len(raw) > 64:
+                        raise ValueError(field_name + " must be an ISO-8601 timestamp")
+                    try:
+                        parsed = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+                    except ValueError as exc:
+                        raise ValueError(field_name + " must be an ISO-8601 timestamp") from exc
+                    if parsed.tzinfo is None or parsed.utcoffset() is None:
+                        raise ValueError(field_name + " must include a timezone offset")
+                    return parsed.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+                scheduled_at = normalize_match_time("scheduled_at")
+                finished_at = normalize_match_time("finished_at")
+                if status == "upcoming" and scheduled_at is None:
+                    raise ValueError("Upcoming matches require scheduled_at with a timezone")
+                if status != "finished" and finished_at is not None:
+                    raise ValueError("finished_at is only valid for finished matches")
+                output = {
+                    "draft": {"title": title.strip(), "sport": sport.strip(), "status": status,
+                              "scheduled_at": scheduled_at, "finished_at": finished_at},
+                    "validation": "passed", "requires_owner_confirmation": True,
+                    "write_executed": False, "match_id_generated": False, "stored": False,
+                    "message": "Draft preview only. No match was created, updated, or stored."
+                }
             elif name == "get_app_diagnostics":
                 require_ai_developer_scope(authorization, "diagnostics_read")
                 output = _mcp_diagnostics()
