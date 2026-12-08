@@ -49,7 +49,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
     def test_owner_can_grant_all_configured_project_tools_with_one_request(self):
         with patch.dict(os.environ, {"CRICKET_GURU_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"}):
             grant = access.grant_developer_access(access.GrantRequest(duration_minutes=20), "Bearer owner-test-secret")
-            expected = {"diagnostics_read", "change_proposals", "repository_review"}
+            expected = {"diagnostics_read", "change_proposals", "matches_read", "repository_review"}
             self.assertEqual(set(grant["scopes"]), expected)
             self.assertTrue(grant["full_access"])
             self.assertEqual(grant["access_mode"], "full_project_access")
@@ -150,8 +150,60 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
             headers=headers,
             json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
         ).json()["result"]["tools"]
-        self.assertEqual({item["name"] for item in listed}, {"get_app_diagnostics", "submit_change_proposal"})
+        self.assertEqual({item["name"] for item in listed}, {"get_app_diagnostics", "submit_change_proposal", "inspect_match_catalogue", "inspect_match"})
 
+    def test_match_read_tools_are_scoped_and_never_return_stream_urls(self):
+        grant = self._grant(["matches_read"])
+        headers = {"Authorization": "Bearer " + grant["credential"]}
+        with patch("app.main.viewer_matches", return_value={
+            "matches": [{"id": "m1", "title": "A vs B", "sport": "Cricket",
+                        "status": "upcoming", "scheduled_at": "2026-12-09T12:00:00+00:00",
+                        "finished_at": None, "updated_at": "2026-12-08T10:00:00+00:00",
+                        "stream_url": "https://private.example/live"}],
+            "pagination": {"limit": 10, "offset": 0, "has_more": False}
+        }) as catalogue:
+            response = self.client.post(
+                "/v1/ai/developer-access/mcp", headers=headers,
+                json={"jsonrpc": "2.0", "id": 41, "method": "tools/call",
+                      "params": {"name": "inspect_match_catalogue",
+                                 "arguments": {"status": "upcoming", "limit": 10, "offset": 0}}}
+            )
+        self.assertFalse(response.json()["result"]["isError"])
+        output = response.json()["result"]["structuredContent"]
+        self.assertEqual(output["matches"][0]["id"], "m1")
+        self.assertNotIn("stream_url", str(output))
+        catalogue.assert_called_once_with(limit=10, status="upcoming", offset=0)
+
+        with patch("app.main.viewer_match_detail", return_value={"match": {"id": "m1", "title": "A vs B"}}) as detail:
+            detail_response = self.client.post(
+                "/v1/ai/developer-access/mcp", headers=headers,
+                json={"jsonrpc": "2.0", "id": 42, "method": "tools/call",
+                      "params": {"name": "inspect_match", "arguments": {"match_id": "m1"}}}
+            )
+        self.assertFalse(detail_response.json()["result"]["isError"])
+        self.assertTrue(detail_response.json()["result"]["structuredContent"]["read_only"])
+        detail.assert_called_once_with("m1")
+
+    def test_match_read_tools_require_scope_and_validate_arguments(self):
+        grant = self._grant(["diagnostics_read"])
+        headers = {"Authorization": "Bearer " + grant["credential"]}
+        denied = self.client.post(
+            "/v1/ai/developer-access/mcp", headers=headers,
+            json={"jsonrpc": "2.0", "id": 43, "method": "tools/call",
+                  "params": {"name": "inspect_match_catalogue", "arguments": {}}}
+        )
+        self.assertTrue(denied.json()["result"]["isError"])
+        self.assertIn("permission scope not granted", denied.json()["result"]["content"][0]["text"])
+
+        grant2 = self._grant(["matches_read"])
+        invalid = self.client.post(
+            "/v1/ai/developer-access/mcp",
+            headers={"Authorization": "Bearer " + grant2["credential"]},
+            json={"jsonrpc": "2.0", "id": 44, "method": "tools/call",
+                  "params": {"name": "inspect_match_catalogue", "arguments": {"limit": True}}}
+        )
+        self.assertTrue(invalid.json()["result"]["isError"])
+        self.assertIn("limit must be an integer", invalid.json()["result"]["content"][0]["text"])
     def test_change_proposal_is_saved_for_owner_review_not_executed(self):
         grant = self._grant(["change_proposals"])
         headers = {"Authorization": "Bearer " + grant["credential"]}
@@ -298,7 +350,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
         ).json()["result"]["tools"]
         self.assertEqual(
             {tool["name"] for tool in catalog_after},
-            {"get_app_diagnostics"},
+            {"get_app_diagnostics", "inspect_match_catalogue", "inspect_match"},
         )
 
         denied = self.client.post(
