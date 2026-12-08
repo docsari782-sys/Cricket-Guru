@@ -103,7 +103,7 @@ async def _ask_gemini(instructions: str, message: str, max_tokens: int = 900) ->
     try:
         data = response.json()
         parts = data["candidates"][0]["content"]["parts"]
-        answer = "\\n".join(str(part.get("text", "")) for part in parts if isinstance(part, dict)).strip()
+        answer = "\n".join(str(part.get("text", "")) for part in parts if isinstance(part, dict)).strip()
     except (ValueError, KeyError, IndexError, TypeError):
         answer = ""
     if not answer:
@@ -177,7 +177,7 @@ def ai_status(authorization: str | None = Header(default=None)):
         "tools_enabled": False,
         "privileged_actions_enabled": False,
         "action_proposals_enabled": free_ready or paid_ready,
-        "free_ai_mode": "chat_only_read_only" if free_ready else "not_configured",
+        "free_ai_mode": "read_only_advisory_with_owner_review" if free_ready else "not_configured",
         "free_ai_can_execute": False,
         "owner_confirmation_required": True,
     }
