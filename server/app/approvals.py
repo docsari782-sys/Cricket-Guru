@@ -417,6 +417,12 @@ def approve_action(action_id: str, body: ActionApproval, authorization: str | No
             "WHERE action_id=?", (time.time(), action_id)
         )
     if notification:
+        if notification[0] == "created":
+            try:
+                from .main import _clear_match_catalogue_cache
+                _clear_match_catalogue_cache()
+            except Exception:
+                pass
         try:
             if notification[0] == "status":
                 from .notifications import publish_match_status_change
