@@ -191,3 +191,15 @@ Safety and behavior:
 Future paid migration:
 - The existing OpenAI provider remains a separate, explicit opt-in path. A paid transition requires the Owner to deliberately configure `OPENAI_API_KEY` and set `CRICKET_GURU_AI_PAID_API_ENABLED=true`. No code path changes that setting automatically.
 - The free Gemini chat path and paid OpenAI path are kept separate so the Owner can choose deliberately. This development implementation does not enable either provider in Production by itself.
+
+
+## Owner-approved AI match creation
+
+The natural-language AI Assistant can prepare an allowlisted `match_create` proposal on the free Gemini provider:
+- The Owner describes the teams/title, sport, and exact kickoff date/time with timezone.
+- The AI must not invent teams, match details, dates, or kickoff times. If required information is missing or ambiguous, it must return an unsupported response asking the Owner to provide the missing detail.
+- The server generates a unique match ID. AI-created matches are restricted to `upcoming`, have an empty stream URL, and require an explicit timezone-aware ISO-8601 kickoff timestamp.
+- The proposal is stored as pending for 5 minutes. No match row is inserted when the proposal is created.
+- The Owner must review the displayed match ID/details and explicitly submit the one-time confirmation. Only then does the server insert the match. Duplicate IDs and stale/invalid proposals are rejected.
+- The action is available through the Admin AI Assistant's natural-language **Prepare Action** button. The ordinary **Ask AI** button remains advisory only.
+- This feature is not deployed or active in Production until the draft PR is reviewed, merged, and deliberately deployed. The current Final Release remains unchanged.
