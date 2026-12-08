@@ -49,11 +49,11 @@ class FreeGeminiProviderTests(unittest.TestCase):
         client = AsyncMock()
         client.post = AsyncMock(return_value=Response())
         client.__aenter__.return_value = client
-        with patch.dict(os.environ, {"GEMINI_API_KEY": "server-only-test-key"}, clear=False), \\
-             patch.object(ai_gateway.httpx, "AsyncClient", return_value=client):
-            answer, model = asyncio.run(ai_gateway._ask_gemini(
-                "Read-only assistant", "আমার API_KEY: abc123, একটা ম্যাচ যোগ করতে সাহায্য করো"
-            ))
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "server-only-test-key"}, clear=False):
+            with patch.object(ai_gateway.httpx, "AsyncClient", return_value=client):
+                answer, model = asyncio.run(ai_gateway._ask_gemini(
+                    "Read-only assistant", "আমার API_KEY: abc123, একটা ম্যাচ যোগ করতে সাহায্য করো"
+                ))
 
         self.assertEqual(answer, "ঠিক আছে")
         self.assertEqual(model, ai_gateway._gemini_model())
