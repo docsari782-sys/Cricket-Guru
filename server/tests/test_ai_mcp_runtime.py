@@ -184,6 +184,32 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
         self.assertTrue(detail_response.json()["result"]["structuredContent"]["read_only"])
         detail.assert_called_once_with("m1")
 
+        draft = self.client.post(
+            "/v1/ai/developer-access/mcp", headers=headers,
+            json={"jsonrpc": "2.0", "id": 45, "method": "tools/call",
+                  "params": {"name": "prepare_match_draft", "arguments": {
+                      "title": "Team C vs Team D", "sport": "Cricket", "status": "upcoming",
+                      "scheduled_at": "2026-12-09T18:30:00+06:00"
+                  }}}
+        )
+        self.assertFalse(draft.json()["result"]["isError"])
+        draft_output = draft.json()["result"]["structuredContent"]
+        self.assertEqual(draft_output["draft"]["scheduled_at"], "2026-12-09T12:30:00Z")
+        self.assertTrue(draft_output["requires_owner_confirmation"])
+        self.assertFalse(draft_output["write_executed"])
+        self.assertFalse(draft_output["stored"])
+
+        naive = self.client.post(
+            "/v1/ai/developer-access/mcp", headers=headers,
+            json={"jsonrpc": "2.0", "id": 46, "method": "tools/call",
+                  "params": {"name": "prepare_match_draft", "arguments": {
+                      "title": "Team C vs Team D", "sport": "Cricket", "status": "upcoming",
+                      "scheduled_at": "2026-12-09T18:30:00"
+                  }}}
+        )
+        self.assertTrue(naive.json()["result"]["isError"])
+        self.assertIn("timezone offset", naive.json()["result"]["content"][0]["text"])
+
     def test_match_read_tools_require_scope_and_validate_arguments(self):
         grant = self._grant(["diagnostics_read"])
         headers = {"Authorization": "Bearer " + grant["credential"]}
