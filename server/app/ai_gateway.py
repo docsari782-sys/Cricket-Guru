@@ -5,6 +5,7 @@ No model tools or privileged actions are exposed in this phase.
 from __future__ import annotations
 
 import os
+import logging
 import sqlite3
 import time
 import uuid
@@ -144,6 +145,31 @@ def _reserve_request(request_id: str) -> None:
         )
 
 
+
+def _log_provider_rejection(response: httpx.Response, request_id: str) -> None:
+    """Log bounded provider diagnostics; never log request payloads or credentials."""
+    provider_status = ""
+    provider_code = ""
+    provider_message = ""
+    try:
+        body = response.json()
+        error = body.get("error", {}) if isinstance(body, dict) else {}
+        if isinstance(error, dict):
+            provider_status = str(error.get("status") or "")[:80]
+            provider_code = str(error.get("code") or "")[:40]
+            provider_message = str(error.get("message") or "")[:240]
+    except (ValueError, TypeError):
+        provider_message = "non-JSON provider error response"
+    key = os.getenv("GEMINI_API_KEY", "").strip()
+    if key:
+        provider_message = provider_message.replace(key, "[REDACTED]")
+    provider_message = provider_message.replace("\\n", " ").replace("\\r", " ")
+    logging.getLogger("cricket_guru.ai").error(
+        "Gemini request rejected request_id=%s http_status=%s provider_status=%s provider_code=%s provider_message=%s",
+        request_id, response.status_code, provider_status, provider_code, provider_message[:240],
+    )
+
+
 def _extract_text(payload: dict[str, Any]) -> str:
     choices = payload.get("choices")
     if isinstance(choices, list):
@@ -242,6 +268,7 @@ async def propose_operation(body: AIActionIntentRequest, authorization: str | No
         _record(request_id, "provider_error")
         raise HTTPException(status_code=502, detail="AI provider is temporarily unavailable")
     if response.status_code != 200:
+        _log_provider_rejection(response, request_id)
         _record(request_id, "provider_rejected")
         raise HTTPException(status_code=502, detail="AI provider rejected the request")
     try:
@@ -338,6 +365,7 @@ async def ai_agent_turn(
         _record(request_id, "provider_error")
         raise HTTPException(status_code=502, detail="AI provider is temporarily unavailable")
     if response.status_code != 200:
+        _log_provider_rejection(response, request_id)
         _record(request_id, "provider_rejected")
         raise HTTPException(status_code=502, detail="AI provider rejected the request")
     try:
@@ -454,6 +482,7 @@ async def ask_ai(
         _record(request_id, "provider_error")
         raise HTTPException(status_code=502, detail="AI provider is temporarily unavailable")
     if response.status_code != 200:
+        _log_provider_rejection(response, request_id)
         _record(request_id, "provider_rejected")
         raise HTTPException(status_code=502, detail="AI provider rejected the request; check server configuration")
 
@@ -567,6 +596,7 @@ async def analyze_match_streams(
         _record(request_id, "provider_error")
         raise HTTPException(status_code=502, detail="AI provider is temporarily unavailable")
     if response.status_code != 200:
+        _log_provider_rejection(response, request_id)
         _record(request_id, "provider_rejected")
         raise HTTPException(status_code=502, detail="AI provider rejected the request")
     try:
