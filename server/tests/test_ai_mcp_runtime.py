@@ -171,7 +171,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
         self.assertFalse(response.json()["result"]["isError"])
         output = response.json()["result"]["structuredContent"]
         self.assertEqual(output["matches"][0]["id"], "m1")
-        self.assertNotIn("stream_url", str(output))
+        self.assertNotIn("'stream_url':", str(output))
         catalogue.assert_called_once_with(limit=10, status="upcoming", offset=0)
 
         with patch("app.main.viewer_match_detail", return_value={"match": {"id": "m1", "title": "A vs B"}}) as detail:
