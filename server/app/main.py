@@ -4171,6 +4171,30 @@ def viewer_match_updates(since: str, limit: int = 200, offset: int = 0):
     }
 
 
+def create_match_record(payload: MatchInput):
+    """Create a new match without the UPSERT behavior used by the legacy Admin route."""
+    finished_at = payload.finished_at
+    if payload.status == "finished" and not finished_at:
+        finished_at = utc_now()
+    transition_at = utc_now()
+    with connect() as db:
+        existing = db.execute("SELECT id FROM matches WHERE id=?", (payload.id,)).fetchone()
+        if existing:
+            raise HTTPException(status_code=409, detail="Match ID already exists; create cannot overwrite an existing match")
+        try:
+            db.execute(
+                """INSERT INTO matches(id,title,sport,status,scheduled_at,finished_at,stream_url,updated_at)
+                   VALUES(?,?,?,?,?,?,?,?)""",
+                (payload.id, payload.title, payload.sport, payload.status,
+                 payload.scheduled_at, finished_at, payload.stream_url, transition_at),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(status_code=409, detail="Match ID already exists") from exc
+    _clear_match_catalogue_cache()
+    record_event("INFO", "match_created", f"{payload.id}:{payload.status}")
+    return {"ok": True, "id": payload.id}
+
+
 @app.put("/v1/matches", dependencies=[Depends(require_admin)])
 def upsert_match(payload: MatchInput):
     finished_at = payload.finished_at
