@@ -106,6 +106,13 @@ class MatchCreationReviewRequest(BaseModel):
     decision: Literal["approve", "reject"]
     reason: str = Field(default="Owner reviewed match request", min_length=3, max_length=300)
 
+class OwnerMatchCreationRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=240)
+    sport: str = Field(min_length=1, max_length=80)
+    status: Literal["upcoming", "live", "finished"]
+    scheduled_at: str | None = Field(default=None, max_length=64)
+    finished_at: str | None = Field(default=None, max_length=64)
+
 
 def _configured_public_repository() -> str | None:
     """Return a strictly validated owner/repo allowlist entry, or None."""
@@ -950,6 +957,16 @@ def list_ai_runtime_proposals(authorization: str | None = Header(default=None)):
             "FROM ai_runtime_change_proposals ORDER BY created_at DESC LIMIT 50"
         ).fetchall()
     return {"proposals": [dict(row) for row in rows]}
+
+
+@router.post("/v1/ai/developer-access/match-requests")
+def submit_owner_match_creation_request(
+    body: OwnerMatchCreationRequest,
+    authorization: str | None = Header(default=None),
+):
+    """Owner submits a validated AI draft to the review queue; this does not create a match."""
+    require_owner_access(authorization)
+    return _create_match_creation_request(body.model_dump(), "owner-admin-app")
 
 
 @router.get("/v1/ai/developer-access/match-requests")
