@@ -251,7 +251,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
         queued = self.client.get("/v1/ai/developer-access/match-requests", headers=self.owner)
         self.assertEqual(queued.status_code, 200)
         self.assertEqual(queued.json()["requests"][0]["request_status"], "pending_owner_review")
-        with patch("app.main.create_match_record", return_value={"ok": True, "id": "cg-ai-test-id"}) as create:
+        with patch("app.main.create_match_record", side_effect=lambda payload: {"ok": True, "id": payload.id}) as create:
             approved = self.client.post(
                 f"/v1/ai/developer-access/match-requests/{request_id}/review",
                 headers=self.owner, json={"decision": "approve", "reason": "Owner confirmed exact match details"},
