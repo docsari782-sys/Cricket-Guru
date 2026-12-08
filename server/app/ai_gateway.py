@@ -151,7 +151,6 @@ def _log_provider_rejection(response: httpx.Response, request_id: str) -> None:
     provider_status = ""
     provider_code = ""
     provider_message = ""
-    raw_body = ""
     try:
         body = response.json()
         if isinstance(body, dict):
@@ -166,20 +165,21 @@ def _log_provider_rejection(response: httpx.Response, request_id: str) -> None:
                 provider_status = str(body.get("status") or "")[:80]
                 provider_code = str(body.get("code") or "")[:40]
                 provider_message = str(body.get("message") or body.get("detail") or "")[:320]
+        elif isinstance(body, (list, str)):
+            provider_message = __import__("json").dumps(body, ensure_ascii=False, separators=(",", ":"))[:320]
         else:
-            provider_message = "provider error JSON was not an object"
+            provider_message = f"unexpected provider JSON type: {type(body).__name__}"
     except (ValueError, TypeError):
-        raw_body = response.text[:320]
-        provider_message = raw_body or "empty non-JSON provider error response"
+        provider_message = response.text[:320] or "empty non-JSON provider error response"
     key = os.getenv("GEMINI_API_KEY", "").strip()
     if key:
         provider_message = provider_message.replace(key, "[REDACTED]")
     provider_message = " ".join(provider_message.replace("\\n", " ").replace("\\r", " ").split())[:320]
+    content_type = response.headers.get("content-type", "")[:80]
     logging.getLogger("cricket_guru.ai").error(
-        "Gemini request rejected request_id=%s http_status=%s provider_status=%s provider_code=%s provider_message=%s",
-        request_id, response.status_code, provider_status, provider_code, provider_message,
+        "Gemini request rejected request_id=%s http_status=%s content_type=%s provider_status=%s provider_code=%s provider_message=%s",
+        request_id, response.status_code, content_type, provider_status, provider_code, provider_message,
     )
-
 
 def _extract_text(payload: dict[str, Any]) -> str:
     choices = payload.get("choices")
