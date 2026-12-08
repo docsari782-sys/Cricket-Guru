@@ -18,11 +18,15 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
   );
   final _token = TextEditingController();
   final _question = TextEditingController();
+  final _agentInput = TextEditingController();
   final _reason = TextEditingController();
   final _confirmation = TextEditingController();
   final _matchId = TextEditingController();
   String _action = 'bot_start';
   String _answer = '';
+  List<Map<String, String>> _agentMessages = [];
+  Map<String, dynamic>? _agentDraft;
+  bool _agentReady = false;
   String _streamAnalysis = '';
   List<Map<String, dynamic>> _streamCandidates = [];
   Map<String, dynamic>? _streamProposal;
@@ -42,6 +46,7 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
   void dispose() {
     _token.dispose();
     _question.dispose();
+    _agentInput.dispose();
     _reason.dispose();
     _confirmation.dispose();
     _matchId.dispose();
@@ -111,6 +116,77 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
     if (!mounted) return;
     setState(() => _answer = (result['answer'] ?? '').toString());
   });
+
+  Future<void> _agentTurn() => _run(() async {
+    final message = _agentInput.text.trim();
+    if (message.isEmpty) return;
+    final history = [
+      ..._agentMessages,
+      {'role': 'user', 'content': message},
+    ].take(16).toList();
+    final result = await _request('/v1/ai/agent/turn', method: 'POST', body: {
+      'messages': history,
+    });
+    if (!mounted) return;
+    final reply = (result['reply'] ?? '').toString();
+    final rawDraft = result['match_draft'];
+    setState(() {
+      _agentMessages = [
+        ...history,
+        {'role': 'assistant', 'content': reply},
+      ].take(16).toList();
+      _agentDraft = rawDraft is Map
+          ? Map<String, dynamic>.from(rawDraft)
+          : null;
+      _agentReady = result['ready_for_owner_review'] == true;
+      _agentInput.clear();
+    });
+  });
+
+  Future<void> _submitAgentMatchDraft() => _run(() async {
+    final draft = _agentDraft;
+    if (draft == null || !_agentReady) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Submit match for Owner Review?'),
+        content: Text(
+          'ম্যাচের তথ্য আবার যাচাই করুন। এটি শুধু Owner Review Queue-তে যাবে; এখনই Viewer-এ ম্যাচ তৈরি হবে না.\\n\\n'
+          '${draft['title']}\\nSport: ${draft['sport']}\\nStatus: ${draft['status']}\\n'
+          'Kickoff (UTC): ${draft['scheduled_at'] ?? '—'}',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false),
+              child: const Text('Edit / Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, true),
+              child: const Text('Submit for Review')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final result = await _request('/v1/ai/developer-access/match-requests',
+        method: 'POST', body: draft);
+    if (!mounted) return;
+    setState(() {
+      _agentDraft = null;
+      _agentReady = false;
+      _agentMessages = [
+        ..._agentMessages,
+        {'role': 'assistant', 'content':
+          'অনুরোধটি Owner Review Queue-তে পাঠানো হয়েছে। এখন AI Zero-Cost Control স্ক্রিনে গিয়ে তথ্য যাচাই করে Approve করতে হবে। এখনো কোনো ম্যাচ তৈরি হয়নি.'},
+      ].take(16).toList();
+    });
+    _message('Match request queued: ${result['request_id']}');
+  });
+
+  void _clearAgentConversation() {
+    setState(() {
+      _agentMessages = [];
+      _agentDraft = null;
+      _agentReady = false;
+      _agentInput.clear();
+    });
+  }
 
   Future<void> _analyzeStreams() => _run(() async {
     final id = _matchId.text.trim();
@@ -316,6 +392,68 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
               const SizedBox(height: 8),
               const Text('AI কেবল পরামর্শ দেয়। এটি নিজে কোনো সার্ভার অ্যাকশন চালাতে পারে না।',
                   style: TextStyle(color: Colors.white54, fontSize: 11)),
+            ]),
+          ),
+          const SizedBox(height: 14),
+          _panel(
+            'AI Match Assistant • Bengali Conversation',
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const Text(
+                'বলুন কী করতে চান। ম্যাচ যোগ করতে চাইলে AI একবারে একটি করে তথ্য জানতে চাইবে। তথ্য সম্পূর্ণ হলে আগে Preview দেখাবে; আপনার অনুমতি ছাড়া Queue-তেও পাঠাবে না.',
+                style: TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+              const SizedBox(height: 10),
+              if (_agentMessages.isEmpty)
+                const Text('উদাহরণ: “একটা ম্যাচ যোগ করতে হবে, আমাকে সাহায্য করো।”',
+                    style: TextStyle(color: Colors.white54, fontSize: 12)),
+              ..._agentMessages.map((message) {
+                final isUser = message['role'] == 'user';
+                return Align(
+                  alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 320),
+                    margin: const EdgeInsets.only(bottom: 7),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: isUser ? const Color(0xFF26384d) : const Color(0xFF1c222d),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Text(message['content'] ?? '',
+                        style: const TextStyle(color: Colors.white, height: 1.35, fontSize: 12)),
+                  ),
+                );
+              }),
+              TextField(
+                controller: _agentInput,
+                minLines: 2,
+                maxLines: 4,
+                style: const TextStyle(color: Colors.white),
+                decoration: _decoration('এখানে বাংলায় বা English-এ লিখুন...'),
+                onSubmitted: (_) => _agentTurn(),
+              ),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(child: _button('Send', Icons.send, _agentTurn)),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  onPressed: _busy ? null : _clearAgentConversation,
+                  child: const Text('New Chat'),
+                ),
+              ]),
+              if (_agentDraft != null) ...[
+                const Divider(color: Colors.white24, height: 22),
+                const Text('Match Draft Preview',
+                    style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+                _operationLine('Title', (_agentDraft!['title'] ?? '—').toString()),
+                _operationLine('Sport', (_agentDraft!['sport'] ?? '—').toString()),
+                _operationLine('Status', (_agentDraft!['status'] ?? '—').toString()),
+                _operationLine('Kickoff (UTC)', (_agentDraft!['scheduled_at'] ?? '—').toString()),
+                if (_agentReady)
+                  _button('Submit for Owner Review', Icons.pending_actions, _submitAgentMatchDraft)
+                else
+                  const Text('আরও তথ্য প্রয়োজন। AI-এর পরের প্রশ্নের উত্তর দিন।',
+                      style: TextStyle(color: Colors.orangeAccent, fontSize: 11)),
+              ],
             ]),
           ),
           const SizedBox(height: 14),
