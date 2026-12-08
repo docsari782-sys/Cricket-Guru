@@ -989,7 +989,8 @@ def review_match_creation_request(
                 "UPDATE ai_match_creation_requests SET request_status='expired',reviewed_at=? WHERE request_id=?",
                 (now, request_id),
             )
-            raise HTTPException(status_code=410, detail="Match request has expired")
+            _audit(db, row["session_id"], "match_creation_expired", "request_id=" + request_id)
+            return {"request_id": request_id, "status": "expired", "created": False}
         if body.decision == "reject":
             db.execute(
                 "UPDATE ai_match_creation_requests SET request_status='rejected',reviewed_at=?,review_reason=? WHERE request_id=?",
