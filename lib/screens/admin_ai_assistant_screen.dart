@@ -319,7 +319,7 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
           ),
           const SizedBox(height: 14),
           _panel(
-            'Read-only AI Assistant',
+            'AI Assistant — Chat & Actions',
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               TextField(
                 controller: _question,
