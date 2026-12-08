@@ -1,6 +1,7 @@
 """Tests for the CRICKET_GURU AI Developer MCP Streamable HTTP runtime."""
 import base64
 import os
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +11,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from app import ai_developer_access as access
+from app import main as app_main
 from app import security
 
 
@@ -289,6 +291,34 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
         self.assertEqual(rejected.status_code, 200)
         self.assertFalse(rejected.json()["created"])
         self.assertEqual(rejected.json()["status"], "rejected")
+
+    def test_create_match_record_never_overwrites_existing_match_id(self):
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        db.execute("""CREATE TABLE matches (
+            id TEXT PRIMARY KEY, title TEXT NOT NULL, sport TEXT NOT NULL,
+            status TEXT NOT NULL, scheduled_at TEXT, finished_at TEXT,
+            stream_url TEXT NOT NULL, updated_at TEXT NOT NULL
+        )""")
+        with patch("app.main.connect", return_value=db), \
+             patch("app.main._clear_match_catalogue_cache"), \
+             patch("app.main.record_event"):
+            payload = app_main.MatchInput(
+                id="cg-ai-fixed-id", title="Original Match", sport="Cricket",
+                status="upcoming", scheduled_at="2026-12-10T13:00:00Z",
+                finished_at=None, stream_url="",
+            )
+            created = app_main.create_match_record(payload)
+            self.assertEqual(created["id"], "cg-ai-fixed-id")
+            with self.assertRaises(HTTPException) as caught:
+                app_main.create_match_record(app_main.MatchInput(
+                    id="cg-ai-fixed-id", title="Changed Match", sport="Football",
+                    status="live", scheduled_at=None, finished_at=None, stream_url="",
+                ))
+            self.assertEqual(caught.exception.status_code, 409)
+            row = db.execute("SELECT title,sport,status FROM matches WHERE id='cg-ai-fixed-id'").fetchone()
+            self.assertEqual(tuple(row), ("Original Match", "Cricket", "upcoming"))
+        db.close()
 
     def test_match_creation_review_requires_owner_authentication(self):
         response = self.client.get("/v1/ai/developer-access/match-requests")
