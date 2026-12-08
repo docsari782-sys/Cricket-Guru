@@ -366,6 +366,8 @@ async def ai_agent_turn(
                 draft[field] = value.strip()
         if draft.get("status") not in {"upcoming", "live", "finished"}:
             draft.pop("status", None)
+        if draft.get("status") != "finished":
+            draft.pop("finished_at", None)
         for field in ("scheduled_at", "finished_at"):
             value = draft.get(field)
             if value is not None:
