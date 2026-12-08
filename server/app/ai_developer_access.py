@@ -102,6 +102,10 @@ class PermissionUpdateRequest(BaseModel):
 class RevokeRequest(BaseModel):
     reason: str = Field(default="Owner revoked access", min_length=1, max_length=200)
 
+class MatchCreationReviewRequest(BaseModel):
+    decision: Literal["approve", "reject"]
+    reason: str = Field(default="Owner reviewed match request", min_length=3, max_length=300)
+
 
 def _configured_public_repository() -> str | None:
     """Return a strictly validated owner/repo allowlist entry, or None."""
@@ -525,6 +529,17 @@ def _mcp_tool_catalog(scopes: list[str]) -> list[dict]:
                 }, "required": ["match_id"], "additionalProperties": False}
             },
             {
+                "name": "submit_match_creation_request",
+                "description": "Submit validated match details to the Owner approval queue. This never creates or updates a match; only the authenticated Owner can approve in the Admin App.",
+                "inputSchema": {"type": "object", "properties": {
+                    "title": {"type": "string", "minLength": 1, "maxLength": 240},
+                    "sport": {"type": "string", "minLength": 1, "maxLength": 80},
+                    "status": {"type": "string", "enum": ["upcoming", "live", "finished"]},
+                    "scheduled_at": {"type": ["string", "null"], "maxLength": 64},
+                    "finished_at": {"type": ["string", "null"], "maxLength": 64}
+                }, "required": ["title", "sport", "status"], "additionalProperties": False}
+            },
+            {
                 "name": "prepare_match_draft",
                 "description": "Validate and preview proposed match details. Read-only: it does not create, update, or store a match and does not generate an ID.",
                 "inputSchema": {"type": "object", "properties": {
@@ -653,6 +668,78 @@ def _ensure_repository_findings_table(db):
           reviewed_at REAL
         )
     """)
+
+
+def _ensure_match_creation_table(db: sqlite3.Connection) -> None:
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS ai_match_creation_requests (
+          request_id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          sport TEXT NOT NULL,
+          match_status TEXT NOT NULL,
+          scheduled_at TEXT,
+          finished_at TEXT,
+          request_status TEXT NOT NULL,
+          created_at REAL NOT NULL,
+          expires_at REAL NOT NULL,
+          reviewed_at REAL,
+          match_id TEXT,
+          review_reason TEXT NOT NULL DEFAULT ""
+        )
+    """)
+
+
+def _create_match_creation_request(arguments: dict, session_id: str) -> dict:
+    title = arguments.get("title")
+    sport = arguments.get("sport")
+    status = arguments.get("status")
+    if not isinstance(title, str) or not title.strip() or len(title.strip()) > 240:
+        raise ValueError("title must contain 1 to 240 characters")
+    if not isinstance(sport, str) or not sport.strip() or len(sport.strip()) > 80:
+        raise ValueError("sport must contain 1 to 80 characters")
+    if status not in {"upcoming", "live", "finished"}:
+        raise ValueError("Invalid match status")
+    def normalize_time(field_name):
+        raw = arguments.get(field_name)
+        if raw is None or raw == "":
+            return None
+        if not isinstance(raw, str) or len(raw) > 64:
+            raise ValueError(field_name + " must be an ISO-8601 timestamp")
+        try:
+            parsed = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError(field_name + " must be an ISO-8601 timestamp") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError(field_name + " must include a timezone offset")
+        return parsed.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    scheduled_at = normalize_time("scheduled_at")
+    finished_at = normalize_time("finished_at")
+    if status == "upcoming" and scheduled_at is None:
+        raise ValueError("Upcoming matches require scheduled_at with a timezone")
+    if status != "finished" and finished_at is not None:
+        raise ValueError("finished_at is only valid for finished matches")
+    request_id = str(uuid.uuid4())
+    now = time.time()
+    with _db() as db:
+        _ensure_match_creation_table(db)
+        pending = db.execute(
+            "SELECT COUNT(*) FROM ai_match_creation_requests WHERE request_status='pending_owner_review' AND expires_at > ?",
+            (now,),
+        ).fetchone()[0]
+        if pending >= 50:
+            raise ValueError("The Owner match-creation review queue is full")
+        db.execute(
+            """INSERT INTO ai_match_creation_requests
+            (request_id,session_id,title,sport,match_status,scheduled_at,finished_at,request_status,created_at,expires_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (request_id, session_id, title.strip(), sport.strip(), status, scheduled_at, finished_at,
+             "pending_owner_review", now, now + 30 * 60),
+        )
+        _audit(db, session_id, "match_creation_requested", "request_id=" + request_id)
+    return {"request_id": request_id, "status": "pending_owner_review",
+            "requires_owner_approval": True, "created": False,
+            "message": "Match details are queued for Owner review. No match has been created."}
 
 
 class RepositoryFindingReviewRequest(BaseModel):
@@ -1025,6 +1112,9 @@ async def ai_developer_mcp_runtime(request: Request):
                 output = app_main.viewer_match_detail(match_id.strip())
                 output["read_only"] = True
                 output["stream_urls_included"] = False
+            elif name == "submit_match_creation_request":
+                live = require_ai_developer_scope(authorization, "matches_read")
+                output = _create_match_creation_request(arguments, live["session_id"])
             elif name == "prepare_match_draft":
                 require_ai_developer_scope(authorization, "matches_read")
                 title = arguments.get("title")
