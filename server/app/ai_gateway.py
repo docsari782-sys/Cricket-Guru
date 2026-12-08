@@ -176,7 +176,7 @@ def ai_status(authorization: str | None = Header(default=None)):
         "mode": "advisory_with_owner_approved_action_proposals",
         "tools_enabled": False,
         "privileged_actions_enabled": False,
-        "action_proposals_enabled": paid_ready,
+        "action_proposals_enabled": free_ready or paid_ready,
         "free_ai_mode": "chat_only_read_only" if free_ready else "not_configured",
         "free_ai_can_execute": False,
         "owner_confirmation_required": True,
@@ -186,8 +186,8 @@ def ai_status(authorization: str | None = Header(default=None)):
 async def propose_operation(body: AIActionIntentRequest, authorization: str | None = None):
     """Convert one Owner instruction into an allowlisted proposal; never execute it."""
     require_owner_access(authorization)
-    if not _enabled():
-        raise HTTPException(status_code=503, detail="OpenAI API is not configured on the server")
+    if not _advisory_enabled():
+        raise HTTPException(status_code=503, detail="No AI provider is configured for command proposals")
     request_id = str(uuid.uuid4())
     _reserve_request(request_id)
     instructions = (
@@ -208,37 +208,48 @@ async def propose_operation(body: AIActionIntentRequest, authorization: str | No
         "target_priority, target_value, discovery_id, reason. Unsupported: action and all parameters null. "
         "Never include credentials, URLs, tokens or private data."
     )
-    payload = {"model": _model(), "instructions": instructions, "input": body.message.strip(),
-               "max_output_tokens": 300, "store": False}
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(35.0, connect=8.0), follow_redirects=False) as client:
-            response = await client.post(
-                "https://api.openai.com/v1/responses",
-                headers={"Authorization": f"Bearer {os.getenv('OPENAI_API_KEY', '').strip()}",
-                         "Content-Type": "application/json", "X-Client-Request-Id": request_id},
-                json=payload,
-            )
-    except httpx.TimeoutException:
-        _record(request_id, "action_plan_timeout")
-        raise HTTPException(status_code=504, detail="AI command interpretation timed out")
-    except httpx.HTTPError:
-        _record(request_id, "action_plan_network_error")
-        raise HTTPException(status_code=502, detail="AI provider connection failed")
-    if response.status_code == 429:
-        _record(request_id, "provider_rate_limited")
-        raise HTTPException(status_code=503, detail="AI provider is temporarily rate limited")
-    if response.status_code >= 500:
-        _record(request_id, "provider_error")
-        raise HTTPException(status_code=502, detail="AI provider is temporarily unavailable")
-    if response.status_code != 200:
-        _record(request_id, "provider_rejected")
-        raise HTTPException(status_code=502, detail="AI provider rejected the request")
-    try:
-        data = response.json()
-        plan = __import__("json").loads(_extract_text(data) if isinstance(data, dict) else "")
-    except (ValueError, TypeError):
-        _record(request_id, "invalid_action_plan")
-        raise HTTPException(status_code=502, detail="AI returned an invalid action proposal")
+    if _free_gemini_enabled():
+        try:
+            raw_plan, _provider_model = await _ask_gemini(instructions, body.message.strip(), 300)
+            plan = __import__("json").loads(raw_plan)
+        except HTTPException:
+            _record(request_id, "free_action_plan_error")
+            raise
+        except (ValueError, TypeError):
+            _record(request_id, "invalid_action_plan")
+            raise HTTPException(status_code=502, detail="Free AI returned an invalid action proposal")
+    else:
+        payload = {"model": _model(), "instructions": instructions, "input": body.message.strip(),
+                   "max_output_tokens": 300, "store": False}
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(35.0, connect=8.0), follow_redirects=False) as client:
+                response = await client.post(
+                    "https://api.openai.com/v1/responses",
+                    headers={"Authorization": f"Bearer {os.getenv('OPENAI_API_KEY', '').strip()}",
+                             "Content-Type": "application/json", "X-Client-Request-Id": request_id},
+                    json=payload,
+                )
+        except httpx.TimeoutException:
+            _record(request_id, "action_plan_timeout")
+            raise HTTPException(status_code=504, detail="AI command interpretation timed out")
+        except httpx.HTTPError:
+            _record(request_id, "action_plan_network_error")
+            raise HTTPException(status_code=502, detail="AI provider connection failed")
+        if response.status_code == 429:
+            _record(request_id, "provider_rate_limited")
+            raise HTTPException(status_code=503, detail="AI provider is temporarily rate limited")
+        if response.status_code >= 500:
+            _record(request_id, "provider_error")
+            raise HTTPException(status_code=502, detail="AI provider is temporarily unavailable")
+        if response.status_code != 200:
+            _record(request_id, "provider_rejected")
+            raise HTTPException(status_code=502, detail="AI provider rejected the request")
+        try:
+            data = response.json()
+            plan = __import__("json").loads(_extract_text(data) if isinstance(data, dict) else "")
+        except (ValueError, TypeError):
+            _record(request_id, "invalid_action_plan")
+            raise HTTPException(status_code=502, detail="AI returned an invalid action proposal")
     if not isinstance(plan, dict) or not isinstance(plan.get("supported"), bool):
         _record(request_id, "invalid_action_plan")
         raise HTTPException(status_code=502, detail="AI returned an invalid action proposal")
