@@ -189,6 +189,24 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
           ),
           const SizedBox(height: 12),
           _panel(
+            'Free AI Chat',
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _statusLine(
+                'Free AI status',
+                _aiStatus == null ? 'UNKNOWN' : (_aiStatus?['free_ai_ready'] == true ? 'READY' : 'NOT CONFIGURED'),
+                _aiStatus == null ? Colors.orangeAccent : (_aiStatus?['free_ai_ready'] == true ? Colors.greenAccent : Colors.orangeAccent),
+              ),
+              _statusLine('Provider', (_aiStatus?['free_ai_provider'] ?? 'Gemini').toString(), Colors.white70),
+              _statusLine('Model', (_aiStatus?['free_ai_ready'] == true ? (_aiStatus?['model'] ?? '—') : '—').toString(), Colors.white70),
+              const SizedBox(height: 8),
+              const Text(
+                'ফ্রি AI Chat চালু করতে Server-এর secure environment-এ CRICKET_GURU_AI_PROVIDER=gemini এবং GEMINI_API_KEY দিতে হবে। এটি শুধু read-only পরামর্শ দেয়; ম্যাচ যোগ, সেটিংস পরিবর্তন বা Deploy করতে পারে না। Free-tier-এ গোপন বা ব্যক্তিগত তথ্য পাঠাবেন না।',
+                style: TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 12),
+          _panel(
             'Temporary AI Developer Access',
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               _statusLine('Full Access Session', accessStatus,
