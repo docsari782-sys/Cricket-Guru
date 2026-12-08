@@ -72,8 +72,8 @@ async def _ask_gemini(instructions: str, message: str, max_tokens: int = 900) ->
     import re
     # Remove common credential-shaped strings before sending free-tier prompts.
     safe_message = re.sub(
-        r"(?i)(api[_ -]?key|access[_ -]?token|password|secret)\\s*[:=]\\s*[^\\s,;]+",
-        r"\\1=[REDACTED]", message[:4000],
+        r"(?i)(api[_ -]?key|access[_ -]?token|password|secret)\s*[:=]\s*[^\s,;]+",
+        r"\1=[REDACTED]", message[:4000],
     )
     model = _gemini_model()
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -176,7 +176,9 @@ def ai_status(authorization: str | None = Header(default=None)):
         "mode": "advisory_with_owner_approved_action_proposals",
         "tools_enabled": False,
         "privileged_actions_enabled": False,
-        "action_proposals_enabled": True,
+        "action_proposals_enabled": paid_ready,
+        "free_ai_mode": "chat_only_read_only" if free_ready else "not_configured",
+        "free_ai_can_execute": False,
         "owner_confirmation_required": True,
     }
 
