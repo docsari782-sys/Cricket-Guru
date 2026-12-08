@@ -952,6 +952,82 @@ def list_ai_runtime_proposals(authorization: str | None = Header(default=None)):
     return {"proposals": [dict(row) for row in rows]}
 
 
+@router.get("/v1/ai/developer-access/match-requests")
+def list_match_creation_requests(authorization: str | None = Header(default=None)):
+    require_owner_access(authorization)
+    with _db() as db:
+        _ensure_match_creation_table(db)
+        rows = db.execute(
+            """SELECT request_id,title,sport,match_status,scheduled_at,finished_at,
+                      request_status,created_at,expires_at,reviewed_at,match_id,review_reason
+               FROM ai_match_creation_requests ORDER BY created_at DESC LIMIT 50"""
+        ).fetchall()
+    return {"requests": [dict(row) for row in rows]}
+
+
+@router.post("/v1/ai/developer-access/match-requests/{request_id}/review")
+def review_match_creation_request(
+    request_id: str, body: MatchCreationReviewRequest,
+    authorization: str | None = Header(default=None),
+):
+    require_owner_access(authorization)
+    if len(request_id) > 64:
+        raise HTTPException(status_code=404, detail="Match request not found")
+    now = time.time()
+    with _db() as db:
+        _ensure_match_creation_table(db)
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(
+            "SELECT * FROM ai_match_creation_requests WHERE request_id=?", (request_id,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Match request not found")
+        if row["request_status"] != "pending_owner_review":
+            raise HTTPException(status_code=409, detail="Match request is no longer pending review")
+        if float(row["expires_at"]) <= now:
+            db.execute(
+                "UPDATE ai_match_creation_requests SET request_status='expired',reviewed_at=? WHERE request_id=?",
+                (now, request_id),
+            )
+            raise HTTPException(status_code=410, detail="Match request has expired")
+        if body.decision == "reject":
+            db.execute(
+                "UPDATE ai_match_creation_requests SET request_status='rejected',reviewed_at=?,review_reason=? WHERE request_id=?",
+                (now, body.reason, request_id),
+            )
+            _audit(db, row["session_id"], "match_creation_rejected", "request_id=" + request_id)
+            return {"request_id": request_id, "status": "rejected", "created": False}
+        match_id = "cg-ai-" + uuid.uuid4().hex[:20]
+        db.execute(
+            "UPDATE ai_match_creation_requests SET request_status='processing',reviewed_at=?,match_id=?,review_reason=? WHERE request_id=? AND request_status='pending_owner_review'",
+            (now, match_id, body.reason, request_id),
+        )
+        draft = dict(row)
+    try:
+        from . import main as app_main
+        payload = app_main.MatchInput(
+            id=match_id, title=draft["title"], sport=draft["sport"],
+            status=draft["match_status"], scheduled_at=draft["scheduled_at"],
+            finished_at=draft["finished_at"], stream_url="",
+        )
+        created = app_main.create_match_record(payload)
+    except Exception as exc:
+        with _db() as db:
+            db.execute(
+                "UPDATE ai_match_creation_requests SET request_status='failed',review_reason=? WHERE request_id=? AND request_status='processing'",
+                (str(getattr(exc, "detail", "Match creation failed"))[:300], request_id),
+            )
+            _audit(db, draft["session_id"], "match_creation_failed", "request_id=" + request_id)
+        raise
+    with _db() as db:
+        db.execute(
+            "UPDATE ai_match_creation_requests SET request_status='executed',match_id=?,review_reason=? WHERE request_id=? AND request_status='processing'",
+            (match_id, body.reason, request_id),
+        )
+        _audit(db, draft["session_id"], "match_creation_approved", "request_id=" + request_id + "; match_id=" + match_id)
+    return {"request_id": request_id, "status": "executed", "created": True, "match_id": created["id"]}
+
+
 def _oauth_base_url_status() -> dict:
     """Check URL syntax only; this does not prove DNS, TLS, or reachability."""
     configured = os.getenv("CRICKET_GURU_PUBLIC_BASE_URL", "").strip()
