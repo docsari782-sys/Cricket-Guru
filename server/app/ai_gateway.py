@@ -98,7 +98,7 @@ def _provider_request(payload: dict[str, Any], request_id: str) -> tuple[str, di
         if payload.get("json_output") is True:
             body["response_format"] = {"type": "json_object"}
         return (
-            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            os.getenv("CRICKET_GURU_GEMINI_PROXY_URL", "https://generativelanguage.googleapis.com").rstrip("/") + "/v1beta/openai/chat/completions",
             {"Authorization": f"Bearer {os.getenv('GEMINI_API_KEY', '').strip()}",
              "Content-Type": "application/json", "X-Client-Request-Id": request_id},
             body,
