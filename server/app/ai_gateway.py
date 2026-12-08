@@ -42,15 +42,57 @@ def _db():
     return db
 
 
+def _flag(name: str) -> bool:
+    return os.getenv(name, "false").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _provider() -> str | None:
+    """Select only an explicitly enabled provider with its own server-side key."""
+    if _flag("CRICKET_GURU_AI_FREE_API_ENABLED") and os.getenv("GEMINI_API_KEY", "").strip():
+        return "gemini"
+    if _flag("CRICKET_GURU_AI_PAID_API_ENABLED") and os.getenv("OPENAI_API_KEY", "").strip():
+        return "openai"
+    return None
+
+
 def _enabled() -> bool:
-    """Paid provider calls are OFF unless the Owner explicitly opts in."""
-    enabled = os.getenv("CRICKET_GURU_AI_PAID_API_ENABLED", "false").strip().lower()
-    return enabled in {"1", "true", "yes", "on"} and bool(os.getenv("OPENAI_API_KEY", "").strip())
+    return _provider() is not None
 
 
 def _model() -> str:
-    # Keep the model configurable so deployments can select an enabled model.
+    provider = _provider()
+    if provider == "gemini":
+        return os.getenv("CRICKET_GURU_GEMINI_MODEL", "gemini-3.1-flash-lite").strip() or "gemini-3.1-flash-lite"
     return os.getenv("CRICKET_GURU_OPENAI_MODEL", "gpt-6.2-astra").strip() or "gpt-6.2-astra"
+
+
+def _provider_request(payload: dict[str, Any], request_id: str) -> tuple[str, dict[str, str], dict[str, Any]]:
+    """Translate the internal request into the explicitly selected provider's API format."""
+    provider = _provider()
+    if provider == "gemini":
+        user_input = payload.get("input", "")
+        if not isinstance(user_input, str):
+            user_input = __import__("json").dumps(user_input, ensure_ascii=False, separators=(",", ":"))
+        body = {
+            "model": _model(),
+            "messages": [
+                {"role": "system", "content": str(payload.get("instructions", ""))},
+                {"role": "user", "content": user_input},
+            ],
+            "max_tokens": int(payload.get("max_output_tokens", 700)),
+        }
+        return (
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            {"Authorization": f"Bearer {os.getenv('GEMINI_API_KEY', '').strip()}",
+             "Content-Type": "application/json", "X-Client-Request-Id": request_id},
+            body,
+        )
+    return (
+        "https://api.openai.com/v1/responses",
+        {"Authorization": f"Bearer {os.getenv('OPENAI_API_KEY', '').strip()}",
+         "Content-Type": "application/json", "X-Client-Request-Id": request_id},
+        payload,
+    )
 
 
 def _record(request_id: str, outcome: str) -> None:
@@ -84,6 +126,21 @@ def _reserve_request(request_id: str) -> None:
 
 
 def _extract_text(payload: dict[str, Any]) -> str:
+    choices = payload.get("choices")
+    if isinstance(choices, list):
+        parts = []
+        for choice in choices:
+            if not isinstance(choice, dict):
+                continue
+            message = choice.get("message")
+            content = message.get("content") if isinstance(message, dict) else None
+            if isinstance(content, str) and content.strip():
+                parts.append(content.strip())
+            elif isinstance(content, list):
+                for block in content:
+                    if isinstance(block, dict) and isinstance(block.get("text"), str):
+                        parts.append(block["text"].strip())
+        return "\n".join(part for part in parts if part).strip()
     parts: list[str] = []
     output = payload.get("output")
     if isinstance(output, list):
@@ -104,11 +161,15 @@ def _extract_text(payload: dict[str, Any]) -> str:
 @router.get("/v1/ai/status")
 def ai_status(authorization: str | None = Header(default=None)):
     require_owner_access(authorization)
+    provider = _provider()
     return {
-        "configured": _enabled(),
-        "billing_mode": "paid_api_opt_in" if _enabled() else "zero_cost_manual",
-        "paid_api_enabled": _enabled(),
-        "api_calls_enabled": _enabled(),
+        "configured": provider is not None,
+        "billing_mode": "free_api_opt_in" if provider == "gemini" else ("paid_api_opt_in" if provider == "openai" else "zero_cost_manual"),
+        "provider": provider or "manual",
+        "provider_tier": "free_tier_requested" if provider == "gemini" else ("paid" if provider == "openai" else "none"),
+        "provider_data_notice": "Gemini Free tier may use submitted content to improve Google products; do not send secrets or personal data." if provider == "gemini" else None,
+        "paid_api_enabled": provider == "openai",
+        "api_calls_enabled": provider is not None,
         "model": _model(),
         "mode": "advisory_with_owner_approved_action_proposals",
         "tools_enabled": False,
@@ -147,12 +208,8 @@ async def propose_operation(body: AIActionIntentRequest, authorization: str | No
                "max_output_tokens": 300, "store": False}
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(35.0, connect=8.0), follow_redirects=False) as client:
-            response = await client.post(
-                "https://api.openai.com/v1/responses",
-                headers={"Authorization": f"Bearer {os.getenv('OPENAI_API_KEY', '').strip()}",
-                         "Content-Type": "application/json", "X-Client-Request-Id": request_id},
-                json=payload,
-            )
+            url, headers, provider_payload = _provider_request(payload, request_id)
+            response = await client.post(url, headers=headers, json=provider_payload)
     except httpx.TimeoutException:
         _record(request_id, "action_plan_timeout")
         raise HTTPException(status_code=504, detail="AI command interpretation timed out")
@@ -244,15 +301,8 @@ async def ask_ai(
             timeout=httpx.Timeout(45.0, connect=8.0),
             follow_redirects=False,
         ) as client:
-            response = await client.post(
-                "https://api.openai.com/v1/responses",
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                    "X-Client-Request-Id": request_id,
-                },
-                json=payload,
-            )
+            url, headers, provider_payload = _provider_request(payload, request_id)
+            response = await client.post(url, headers=headers, json=provider_payload)
     except httpx.TimeoutException:
         _record(request_id, "timeout")
         raise HTTPException(status_code=504, detail="AI provider request timed out")
@@ -365,15 +415,8 @@ async def analyze_match_streams(
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(45.0, connect=8.0), follow_redirects=False,
         ) as client:
-            response = await client.post(
-                "https://api.openai.com/v1/responses",
-                headers={
-                    "Authorization": f"Bearer {os.getenv('OPENAI_API_KEY', '').strip()}",
-                    "Content-Type": "application/json",
-                    "X-Client-Request-Id": request_id,
-                },
-                json=payload,
-            )
+            url, headers, provider_payload = _provider_request(payload, request_id)
+            response = await client.post(url, headers=headers, json=provider_payload)
     except httpx.TimeoutException:
         _record(request_id, "stream_analysis_timeout")
         raise HTTPException(status_code=504, detail="AI stream analysis timed out")
