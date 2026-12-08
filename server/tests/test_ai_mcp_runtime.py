@@ -232,6 +232,32 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
         )
         self.assertTrue(invalid.json()["result"]["isError"])
         self.assertIn("limit must be an integer", invalid.json()["result"]["content"][0]["text"])
+    def test_owner_app_can_submit_ai_draft_to_review_queue_without_creating_match(self):
+        response = self.client.post(
+            "/v1/ai/developer-access/match-requests",
+            headers=self.owner,
+            json={
+                "title": "Bangladesh vs India", "sport": "Cricket",
+                "status": "upcoming", "scheduled_at": "2026-12-10T19:00:00+06:00",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertFalse(result["created"])
+        self.assertTrue(result["requires_owner_approval"])
+        self.assertEqual(result["status"], "pending_owner_review")
+        queued = self.client.get("/v1/ai/developer-access/match-requests", headers=self.owner)
+        self.assertEqual(queued.status_code, 200)
+        self.assertEqual(queued.json()["requests"][0]["title"], "Bangladesh vs India")
+        denied = self.client.post(
+            "/v1/ai/developer-access/match-requests",
+            json={
+                "title": "Unauthorized Match", "sport": "Cricket",
+                "status": "upcoming", "scheduled_at": "2026-12-10T19:00:00+06:00",
+            },
+        )
+        self.assertIn(denied.status_code, (401, 403))
+
     def test_match_creation_request_waits_for_owner_approval_and_creates_without_upsert(self):
         grant = self._grant(["matches_read"])
         headers = {"Authorization": "Bearer " + grant["credential"]}
