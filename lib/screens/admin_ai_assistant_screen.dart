@@ -112,6 +112,27 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
     setState(() => _answer = (result['answer'] ?? '').toString());
   });
 
+  Future<void> _proposeFromConversation() => _run(() async {
+    final message = _question.text.trim();
+    if (message.length < 5) throw Exception('আগে AI-কে কাজটি বিস্তারিত লিখুন।');
+    final result = await _request('/v1/ai/operations/propose',
+        method: 'POST', body: {'message': message});
+    if (!mounted) return;
+    if (result['status'] == 'pending_owner_approval') {
+      setState(() {
+        _proposal = result;
+        _answer = 'আপনার অনুরোধটি যাচাই করে অনুমোদনের জন্য প্রস্তুত করেছি। নিচের তথ্য ভালোভাবে পরীক্ষা করুন।';
+        _confirmation.clear();
+      });
+      await _refreshRequests();
+    } else {
+      setState(() {
+        _answer = (result['message'] ?? 'এই কাজের জন্য আরও তথ্য প্রয়োজন।').toString();
+        _proposal = null;
+      });
+    }
+  });
+
   Future<void> _analyzeStreams() => _run(() async {
     final id = _matchId.text.trim();
     if (id.isEmpty) throw Exception('যে ম্যাচ বিশ্লেষণ করতে চান তার Match ID লিখুন।');
@@ -308,7 +329,11 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
                 decoration: _decoration('Ask about Cricket Guru operations...'),
               ),
               const SizedBox(height: 8),
-              _button('Ask AI', Icons.auto_awesome, _ask),
+              Row(children: [
+                Expanded(child: _button('Ask AI', Icons.auto_awesome, _ask)),
+                const SizedBox(width: 8),
+                Expanded(child: _button('Prepare Action', Icons.pending_actions, _proposeFromConversation)),
+              ]),
               if (_answer.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 SelectableText(_answer, style: const TextStyle(color: Colors.white, height: 1.45)),
@@ -421,6 +446,10 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
               if (_proposal != null) ...[
                 const Divider(color: Colors.white24, height: 24),
                 Text('Pending: ${_proposal!['action']}', style: const TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold)),
+                if (_proposal!['match_id'] != null)
+                  SelectableText('Match ID: ${_proposal!['match_id']}', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                if (_proposal!['target_value'] != null)
+                  SelectableText('Details: ${_proposal!['target_value']}', style: const TextStyle(color: Colors.white70, fontSize: 11)),
                 Text('Request ID: ${_proposal!['action_id']}', style: const TextStyle(color: Colors.white54, fontSize: 10)),
                 SelectableText('Confirmation: ${_proposal!['confirmation']}',
                     style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
