@@ -151,8 +151,8 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Submit match for Owner Review?'),
         content: Text(
-          'ম্যাচের তথ্য আবার যাচাই করুন। এটি শুধু Owner Review Queue-তে যাবে; এখনই Viewer-এ ম্যাচ তৈরি হবে না.\\n\\n'
-          '${draft['title']}\\nSport: ${draft['sport']}\\nStatus: ${draft['status']}\\n'
+          'ম্যাচের তথ্য আবার যাচাই করুন। এটি শুধু Owner Review Queue-তে যাবে; এখনই Viewer-এ ম্যাচ তৈরি হবে না.\n\n'
+          '${draft['title']}\nSport: ${draft['sport']}\nStatus: ${draft['status']}\n'
           'Kickoff (UTC): ${draft['scheduled_at'] ?? '—'}',
         ),
         actions: [
