@@ -16,7 +16,7 @@ from .database import connect_sqlite
 from .security import require_owner_access
 
 router = APIRouter()
-ACTIONS = {"bot_start", "bot_stop", "maintenance_on", "maintenance_off", "stream_priority_set", "stream_source_approve", "stream_source_enable", "stream_source_disable", "match_status_set", "match_schedule_set", "discovery_accept", "discovery_reject", "discovery_register"}
+ACTIONS = {"bot_start", "bot_stop", "maintenance_on", "maintenance_off", "stream_priority_set", "stream_source_approve", "stream_source_enable", "stream_source_disable", "match_status_set", "match_schedule_set", "match_create", "discovery_accept", "discovery_reject", "discovery_register"}
 TTL_SECONDS = 300
 
 
@@ -98,11 +98,11 @@ def _validate_source_state(match_id: str, source_id: str, *, approved=None, enab
 
 
 class ActionProposal(BaseModel):
-    action: Literal["bot_start", "bot_stop", "maintenance_on", "maintenance_off", "stream_priority_set", "stream_source_approve", "stream_source_enable", "stream_source_disable", "match_status_set", "match_schedule_set", "discovery_accept", "discovery_reject", "discovery_register"]
+    action: Literal["bot_start", "bot_stop", "maintenance_on", "maintenance_off", "stream_priority_set", "stream_source_approve", "stream_source_enable", "stream_source_disable", "match_status_set", "match_schedule_set", "match_create", "discovery_accept", "discovery_reject", "discovery_register"]
     match_id: str | None = Field(default=None, min_length=1, max_length=160)
     source_id: str | None = Field(default=None, min_length=1, max_length=160)
     target_priority: int | None = Field(default=None, ge=0, le=100000)
-    target_value: str | None = Field(default=None, max_length=100)
+    target_value: str | None = Field(default=None, max_length=4096)
     discovery_id: str | None = Field(default=None, min_length=32, max_length=32)
     reason: str = Field(min_length=5, max_length=500)
 
@@ -166,6 +166,34 @@ def propose_action(body: ActionProposal, authorization: str | None = Header(defa
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail="Schedule must be ISO-8601 with an explicit timezone") from exc
             expected_state = str(match["scheduled_at"] or "")
+    elif body.action == "match_create":
+        import json
+        from datetime import datetime
+        if not body.match_id or body.source_id or body.target_priority is not None or body.discovery_id or not body.target_value:
+            raise HTTPException(status_code=422, detail="New match ID and match details are required")
+        try:
+            details = json.loads(body.target_value)
+            if not isinstance(details, dict):
+                raise ValueError("match details must be an object")
+            title = str(details.get("title", "")).strip()
+            sport = str(details.get("sport", "Cricket")).strip()
+            scheduled_at = str(details.get("scheduled_at", "")).strip()
+            status = str(details.get("status", "upcoming")).strip()
+            if not title or len(title) > 240 or not sport or len(sport) > 80:
+                raise ValueError("title and sport are required")
+            if status != "upcoming":
+                raise ValueError("AI may only create upcoming matches")
+            parsed = datetime.fromisoformat(scheduled_at.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                raise ValueError("timezone is required")
+            details = {"title": title, "sport": sport, "status": "upcoming",
+                       "scheduled_at": parsed.isoformat(), "stream_url": ""}
+        except (ValueError, TypeError, KeyError) as exc:
+            raise HTTPException(status_code=422, detail="Match details must include title, sport and timezone-aware ISO-8601 scheduled_at") from exc
+        with _db() as db:
+            if db.execute("SELECT 1 FROM matches WHERE id=?", (body.match_id,)).fetchone():
+                raise HTTPException(status_code=409, detail="A match with this ID already exists")
+        expected_state = json.dumps(details, ensure_ascii=False, separators=(",", ":"))
     elif body.action in discovery_actions:
         if not body.discovery_id or body.match_id or body.source_id or body.target_priority is not None or body.target_value is not None:
             raise HTTPException(status_code=422, detail="A discovery ID is required for discovery actions")
@@ -313,6 +341,22 @@ def approve_action(action_id: str, body: ActionApproval, authorization: str | No
             match_row = db.execute("SELECT title FROM matches WHERE id=?", (row["match_id"],)).fetchone()
             notification = ("schedule", row["match_id"], match_row["title"] if match_row else row["match_id"],
                             row["expected_state"], target)
+        elif row["action"] == "match_create":
+            import json
+            from datetime import datetime, timezone
+            details = json.loads(row["expected_state"] or "{}")
+            if db.execute("SELECT 1 FROM matches WHERE id=?", (row["match_id"],)).fetchone():
+                raise HTTPException(status_code=409, detail="Match ID already exists; no match was created")
+            scheduled = datetime.fromisoformat(details["scheduled_at"].replace("Z", "+00:00"))
+            if scheduled.tzinfo is None or details.get("status") != "upcoming":
+                raise HTTPException(status_code=422, detail="Match proposal is invalid")
+            stamp = datetime.now(timezone.utc).isoformat()
+            db.execute(
+                "INSERT INTO matches(id,title,sport,status,scheduled_at,finished_at,stream_url,updated_at) "
+                "VALUES(?,?,?,'upcoming',?,NULL,'',?)",
+                (row["match_id"], details["title"], details["sport"], scheduled.isoformat(), stamp),
+            )
+            notification = ("created", row["match_id"], details["title"], "upcoming", scheduled.isoformat())
         elif row["action"] in {"discovery_accept", "discovery_reject"}:
             from datetime import datetime, timezone
             new_status = "accepted" if row["action"] == "discovery_accept" else "rejected"
@@ -377,7 +421,7 @@ def approve_action(action_id: str, body: ActionApproval, authorization: str | No
             if notification[0] == "status":
                 from .notifications import publish_match_status_change
                 publish_match_status_change(*notification[1:])
-            else:
+            elif notification[0] == "schedule":
                 from .notifications import publish_match_schedule_change
                 publish_match_schedule_change(*notification[1:])
         except Exception:
