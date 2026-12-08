@@ -38,6 +38,62 @@ class AIGatewayTests(unittest.TestCase):
         self.assertTrue(result["owner_confirmation_required"])
         self.assertNotIn("provider-secret", str(result))
 
+    def test_gemini_free_provider_requires_explicit_opt_in_and_server_key(self):
+        with patch.dict(os.environ, {
+            "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+            "CRICKET_GURU_AI_FREE_API_ENABLED": "false",
+            "GEMINI_API_KEY": "gemini-secret",
+        }):
+            self.assertIsNone(ai_gateway._provider())
+        with patch.dict(os.environ, {
+            "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+            "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+        }):
+            self.assertIsNone(ai_gateway._provider())
+        with patch.dict(os.environ, {
+            "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+            "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+            "GEMINI_API_KEY": "gemini-secret",
+            "CRICKET_GURU_GEMINI_MODEL": "gemini-test-free",
+        }):
+            self.assertEqual(ai_gateway._provider(), "gemini")
+            self.assertEqual(ai_gateway._model(), "gemini-test-free")
+            status = ai_gateway.ai_status("Bearer owner-ai-secret")
+            self.assertTrue(status["configured"])
+            self.assertEqual(status["provider"], "gemini")
+            self.assertEqual(status["billing_mode"], "free_api_opt_in")
+            self.assertFalse(status["paid_api_enabled"])
+            self.assertIn("improve Google products", status["provider_data_notice"])
+            self.assertNotIn("gemini-secret", str(status))
+
+    def test_gemini_adapter_uses_chat_completions_and_does_not_send_responses_fields(self):
+        with patch.dict(os.environ, {
+            "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+            "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+            "GEMINI_API_KEY": "gemini-secret",
+            "CRICKET_GURU_GEMINI_MODEL": "gemini-test-free",
+        }):
+            url, headers, body = ai_gateway._provider_request({
+                "instructions": "System rules",
+                "input": {"match_id": "safe-match"},
+                "max_output_tokens": 120,
+                "store": False,
+            }, "request-123")
+        self.assertEqual(url, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+        self.assertEqual(headers["Authorization"], "Bearer gemini-secret")
+        self.assertEqual(body["model"], "gemini-test-free")
+        self.assertEqual(body["messages"][0], {"role": "system", "content": "System rules"})
+        self.assertIn('"match_id":"safe-match"', body["messages"][1]["content"])
+        self.assertEqual(body["max_tokens"], 120)
+        self.assertNotIn("store", body)
+        self.assertNotIn("tools", body)
+
+    def test_extracts_gemini_chat_completion_text(self):
+        result = ai_gateway._extract_text({
+            "choices": [{"message": {"role": "assistant", "content": "বাংলায় উত্তর"}}]
+        })
+        self.assertEqual(result, "বাংলায় উত্তর")
+
     def test_paid_api_is_off_without_explicit_owner_opt_in(self):
         with patch.dict(os.environ, {"CRICKET_GURU_AI_PAID_API_ENABLED": "false"}):
             self.assertFalse(ai_gateway._enabled())
