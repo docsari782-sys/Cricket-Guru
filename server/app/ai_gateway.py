@@ -198,7 +198,7 @@ async def propose_operation(body: AIActionIntentRequest, authorization: str | No
         "Stream actions require exact match_id and source_id. stream_priority_set also requires integer target_priority 0..100000. "
         "match_status_set requires exact match_id and target_value exactly upcoming, live or finished. "
         "match_schedule_set requires exact match_id and an explicitly supplied ISO-8601 timestamp with timezone in target_value. "
-        "match_create requires a new unique match_id and target_value containing a JSON object with title, sport, "
+        "match_create may use a null match_id (the server generates a unique ID) and target_value containing a JSON object with title, sport, "
         "status='upcoming', and scheduled_at as an explicitly supplied ISO-8601 timestamp with timezone. "
         "Never invent IDs, teams, dates or kickoff times; if any required field is missing, return supported=false "
         "and explain which detail the Owner must provide. AI-created matches must always start as upcoming and have no stream URL. "
@@ -264,6 +264,8 @@ async def propose_operation(body: AIActionIntentRequest, authorization: str | No
                 "executed": False}
     from .approvals import ActionProposal, propose_action
     try:
+        if plan.get("action") == "match_create" and not plan.get("match_id"):
+            plan["match_id"] = "match_" + uuid.uuid4().hex[:20]
         proposal = ActionProposal(
             action=plan.get("action"), match_id=plan.get("match_id"), source_id=plan.get("source_id"),
             target_priority=plan.get("target_priority"),
