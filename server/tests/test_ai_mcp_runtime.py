@@ -230,6 +230,70 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
         )
         self.assertTrue(invalid.json()["result"]["isError"])
         self.assertIn("limit must be an integer", invalid.json()["result"]["content"][0]["text"])
+    def test_match_creation_request_waits_for_owner_approval_and_creates_without_upsert(self):
+        grant = self._grant(["matches_read"])
+        headers = {"Authorization": "Bearer " + grant["credential"]}
+        response = self.client.post(
+            "/v1/ai/developer-access/mcp", headers=headers,
+            json={"jsonrpc": "2.0", "id": 51, "method": "tools/call",
+                  "params": {"name": "submit_match_creation_request", "arguments": {
+                      "title": "Team E vs Team F", "sport": "Cricket", "status": "upcoming",
+                      "scheduled_at": "2026-12-10T19:00:00+06:00"
+                  }}}
+        )
+        self.assertFalse(response.json()["result"]["isError"])
+        result = response.json()["result"]["structuredContent"]
+        self.assertFalse(result["created"])
+        self.assertTrue(result["requires_owner_approval"])
+        request_id = result["request_id"]
+        queued = self.client.get("/v1/ai/developer-access/match-requests", headers=self.owner)
+        self.assertEqual(queued.status_code, 200)
+        self.assertEqual(queued.json()["requests"][0]["request_status"], "pending_owner_review")
+        with patch("app.main.create_match_record", return_value={"ok": True, "id": "cg-ai-test-id"}) as create:
+            approved = self.client.post(
+                f"/v1/ai/developer-access/match-requests/{request_id}/review",
+                headers=self.owner, json={"decision": "approve", "reason": "Owner confirmed exact match details"},
+            )
+        self.assertEqual(approved.status_code, 200)
+        self.assertTrue(approved.json()["created"])
+        self.assertEqual(approved.json()["status"], "executed")
+        payload = create.call_args.args[0]
+        self.assertEqual(payload.id, approved.json()["match_id"])
+        self.assertTrue(payload.id.startswith("cg-ai-"))
+        self.assertEqual(payload.title, "Team E vs Team F")
+        self.assertEqual(payload.scheduled_at, "2026-12-10T13:00:00Z")
+        self.assertEqual(payload.stream_url, "")
+        again = self.client.post(
+            f"/v1/ai/developer-access/match-requests/{request_id}/review",
+            headers=self.owner, json={"decision": "approve", "reason": "Repeated approval"},
+        )
+        self.assertEqual(again.status_code, 409)
+        create.assert_called_once()
+
+    def test_match_creation_request_can_be_rejected_without_creating(self):
+        grant = self._grant(["matches_read"])
+        response = self.client.post(
+            "/v1/ai/developer-access/mcp",
+            headers={"Authorization": "Bearer " + grant["credential"]},
+            json={"jsonrpc": "2.0", "id": 52, "method": "tools/call",
+                  "params": {"name": "submit_match_creation_request", "arguments": {
+                      "title": "Team G vs Team H", "sport": "Cricket", "status": "upcoming",
+                      "scheduled_at": "2026-12-10T19:00:00+06:00"
+                  }}}
+        )
+        request_id = response.json()["result"]["structuredContent"]["request_id"]
+        rejected = self.client.post(
+            f"/v1/ai/developer-access/match-requests/{request_id}/review",
+            headers=self.owner, json={"decision": "reject", "reason": "Details are incorrect"},
+        )
+        self.assertEqual(rejected.status_code, 200)
+        self.assertFalse(rejected.json()["created"])
+        self.assertEqual(rejected.json()["status"], "rejected")
+
+    def test_match_creation_review_requires_owner_authentication(self):
+        response = self.client.get("/v1/ai/developer-access/match-requests")
+        self.assertIn(response.status_code, (401, 403))
+
     def test_change_proposal_is_saved_for_owner_review_not_executed(self):
         grant = self._grant(["change_proposals"])
         headers = {"Authorization": "Bearer " + grant["credential"]}
