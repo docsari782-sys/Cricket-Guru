@@ -350,7 +350,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
         ).json()["result"]["tools"]
         self.assertEqual(
             {tool["name"] for tool in catalog_after},
-            {"get_app_diagnostics", "inspect_match_catalogue", "inspect_match"},
+            {"get_app_diagnostics"},
         )
 
         denied = self.client.post(
