@@ -168,3 +168,26 @@ The Admin Panel displays severity, file path, line range, category, description,
 - Emergency Lock is checked against live server state for every privileged tool call, including credentials issued before the lock was activated.
 - Automated tests cover both behaviors.
 - These controls do not imply that an OAuth connection, public deployment, or ChatGPT connector is active.
+
+
+## Free Gemini chat provider (development implementation)
+
+A separate free-tier chat path is available for the Owner's read-only AI assistant. It is opt-in and does not turn on paid OpenAI usage.
+
+Server environment:
+- `CRICKET_GURU_AI_PROVIDER=gemini`
+- `GEMINI_API_KEY` — create in Google AI Studio and store only as a Render secret/environment variable; never commit it or put it in either APK.
+- `CRICKET_GURU_GEMINI_MODEL=gemini-3.8-flash` (optional; defaults to this model).
+
+Safety and behavior:
+- The free provider is used only when the provider is explicitly set to `gemini` and the Gemini key is present.
+- There is no automatic fallback to OpenAI. `CRICKET_GURU_AI_PAID_API_ENABLED` remains false by default.
+- The current free provider supports conversational, read-only guidance only. It cannot inspect live database records, add/edit matches, operate Telegram, change settings, approve sources, modify code, or deploy.
+- The AI status response reports `billing_mode=free_gemini`, provider/model, and that free AI is chat-only. Owner approval and deterministic Admin workflows remain required for any action.
+- The gateway applies request rate limits and removes common credential-shaped key/value strings from the submitted message. This is only a safety filter, not a guarantee that all sensitive information is detected. Do not send passwords, API keys, tokens, personal information, private match data, or confidential operational details.
+- Google documents that free-tier Gemini prompts/responses may be used to improve its products. Use this free tier only for non-confidential questions; review Google's current terms and quota limits before enabling it.
+- Free-tier availability, models, and rate limits may change. A quota error is reported to the Owner; the service does not silently switch to a paid model.
+
+Future paid migration:
+- The existing OpenAI provider remains a separate, explicit opt-in path. A paid transition requires the Owner to deliberately configure `OPENAI_API_KEY` and set `CRICKET_GURU_AI_PAID_API_ENABLED=true`. No code path changes that setting automatically.
+- The free Gemini chat path and paid OpenAI path are kept separate so the Owner can choose deliberately. This development implementation does not enable either provider in Production by itself.
