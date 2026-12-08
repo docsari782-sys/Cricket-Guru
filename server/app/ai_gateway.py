@@ -378,8 +378,8 @@ async def analyze_match_streams(
 ):
     """Ask AI to explain sanitized, exact-match failover evidence; never changes sources."""
     require_owner_access(authorization)
-    if not _enabled():
-        raise HTTPException(status_code=503, detail="OpenAI API is not configured on the server")
+    if not _advisory_enabled():
+        raise HTTPException(status_code=503, detail="No AI provider is configured for stream analysis")
 
     # Reuse the existing server-side ranking and quality evidence for this exact match.
     from .streams import match_stream_recommendations, match_stream_quality_comparison
@@ -423,62 +423,80 @@ async def analyze_match_streams(
         "Give a concise summary, likely failure signals, and a ranked recommendation using only supplied source IDs. "
         "This is advisory only: do not change priorities, approve sources, or execute actions."
     )
-    payload = {
-        "model": _model(),
-        "instructions": instructions,
-        "input": {
-            "match_id": body.match_id,
-            "recommendation_order_is_advisory": True,
-            "candidates": safe_candidates,
-            "quality_evidence_last_12_hours": safe_quality,
-        },
-        "max_output_tokens": 700,
-        "store": False,
-    }
-    try:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(45.0, connect=8.0), follow_redirects=False,
-        ) as client:
-            response = await client.post(
-                "https://api.openai.com/v1/responses",
-                headers={
-                    "Authorization": f"Bearer {os.getenv('OPENAI_API_KEY', '').strip()}",
-                    "Content-Type": "application/json",
-                    "X-Client-Request-Id": request_id,
-                },
-                json=payload,
+    if _free_gemini_enabled():
+        import json
+        try:
+            answer, provider_model = await _ask_gemini(
+                instructions,
+                json.dumps({
+                    "match_id": body.match_id,
+                    "recommendation_order_is_advisory": True,
+                    "candidates": safe_candidates,
+                    "quality_evidence_last_12_hours": safe_quality,
+                }, ensure_ascii=False),
+                700,
             )
-    except httpx.TimeoutException:
-        _record(request_id, "stream_analysis_timeout")
-        raise HTTPException(status_code=504, detail="AI stream analysis timed out")
-    except httpx.HTTPError:
-        _record(request_id, "stream_analysis_network_error")
-        raise HTTPException(status_code=502, detail="AI provider connection failed")
-
-    if response.status_code == 429:
-        _record(request_id, "provider_rate_limited")
-        raise HTTPException(status_code=503, detail="AI provider is temporarily rate limited")
-    if response.status_code >= 500:
-        _record(request_id, "provider_error")
-        raise HTTPException(status_code=502, detail="AI provider is temporarily unavailable")
-    if response.status_code != 200:
-        _record(request_id, "provider_rejected")
-        raise HTTPException(status_code=502, detail="AI provider rejected the request")
-    try:
-        data = response.json()
-    except ValueError:
-        _record(request_id, "invalid_response")
-        raise HTTPException(status_code=502, detail="AI provider returned an invalid response")
-    answer = _extract_text(data) if isinstance(data, dict) else ""
-    if not answer:
-        _record(request_id, "empty_response")
-        raise HTTPException(status_code=502, detail="AI provider returned no text response")
+        except HTTPException:
+            _record(request_id, "stream_analysis_provider_error")
+            raise
+    else:
+        payload = {
+            "model": _model(),
+            "instructions": instructions,
+            "input": {
+                "match_id": body.match_id,
+                "recommendation_order_is_advisory": True,
+                "candidates": safe_candidates,
+                "quality_evidence_last_12_hours": safe_quality,
+            },
+            "max_output_tokens": 700,
+            "store": False,
+        }
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(45.0, connect=8.0), follow_redirects=False,
+            ) as client:
+                response = await client.post(
+                    "https://api.openai.com/v1/responses",
+                    headers={
+                        "Authorization": f"Bearer {os.getenv('OPENAI_API_KEY', '').strip()}",
+                        "Content-Type": "application/json",
+                        "X-Client-Request-Id": request_id,
+                    },
+                    json=payload,
+                )
+        except httpx.TimeoutException:
+            _record(request_id, "stream_analysis_timeout")
+            raise HTTPException(status_code=504, detail="AI stream analysis timed out")
+        except httpx.HTTPError:
+            _record(request_id, "stream_analysis_network_error")
+            raise HTTPException(status_code=502, detail="AI provider connection failed")
+        if response.status_code == 429:
+            _record(request_id, "provider_rate_limited")
+            raise HTTPException(status_code=503, detail="AI provider rate limit reached")
+        if response.status_code >= 500:
+            _record(request_id, "provider_error")
+            raise HTTPException(status_code=502, detail="AI provider is temporarily unavailable")
+        if response.status_code != 200:
+            _record(request_id, "provider_rejected")
+            raise HTTPException(status_code=502, detail="AI provider rejected the request")
+        try:
+            data = response.json()
+        except ValueError:
+            _record(request_id, "invalid_response")
+            raise HTTPException(status_code=502, detail="AI provider returned an invalid response")
+        answer = _extract_text(data) if isinstance(data, dict) else ""
+        provider_model = _model()
+        if not answer:
+            _record(request_id, "empty_response")
+            raise HTTPException(status_code=502, detail="AI provider returned no text response")
     _record(request_id, "stream_analysis_success")
     return {
         "ok": True,
         "request_id": request_id,
         "match_id": body.match_id,
-        "model": _model(),
+        "model": provider_model,
+        "provider": "gemini_free_tier" if _free_gemini_enabled() else "openai_paid",
         "mode": "read_only_exact_match_advisory",
         "candidate_count": len(safe_candidates),
         "viewer_eligible_count": recommendations.get("viewer_eligible_count", 0),
