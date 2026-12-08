@@ -259,6 +259,38 @@ class AIGatewayTests(unittest.TestCase):
             count = db.execute("SELECT COUNT(*) FROM ai_action_approvals").fetchone()[0]
         self.assertEqual(count, 0)
 
+    def test_ask_uses_gemini_chat_completions_when_free_provider_is_opted_in(self):
+        response = Mock(status_code=200, headers={"x-request-id": "gemini-request"})
+        response.json.return_value = {
+            "choices": [{"message": {"role": "assistant", "content": "বাংলায় Cricket Guru সহায়তা"}}]
+        }
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(return_value=response)
+
+        async def run():
+            with patch.dict(os.environ, {
+                "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+                "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+                "GEMINI_API_KEY": "gemini-secret",
+                "CRICKET_GURU_GEMINI_MODEL": "gemini-test-free",
+            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+                return await ai_gateway.ask_ai(
+                    ai_gateway.AIAskRequest(message="আমি ম্যাচ যোগ করতে চাই"),
+                    "Bearer owner-ai-secret",
+                )
+
+        import asyncio
+        result = asyncio.run(run())
+        self.assertEqual(result["answer"], "বাংলায় Cricket Guru সহায়তা")
+        self.assertEqual(result["model"], "gemini-test-free")
+        args, kwargs = client.post.call_args
+        self.assertEqual(args[0], "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer gemini-secret")
+        self.assertEqual(kwargs["json"]["messages"][1]["content"], "আমি ম্যাচ যোগ করতে চাই")
+        self.assertNotIn("gemini-secret", str(result))
+
     def test_ask_calls_responses_api_without_tools_or_persistent_storage(self):
         response = Mock(status_code=200, headers={"x-request-id": "provider-request"})
         response.json.return_value = {
