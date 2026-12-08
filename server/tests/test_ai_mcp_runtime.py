@@ -150,7 +150,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
             headers=headers,
             json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
         ).json()["result"]["tools"]
-        self.assertEqual({item["name"] for item in listed}, {"get_app_diagnostics", "submit_change_proposal", "inspect_match_catalogue", "inspect_match"})
+        self.assertEqual({item["name"] for item in listed}, {"get_app_diagnostics", "submit_change_proposal"})
 
     def test_match_read_tools_are_scoped_and_never_return_stream_urls(self):
         grant = self._grant(["matches_read"])
