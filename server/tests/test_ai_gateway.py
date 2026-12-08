@@ -291,6 +291,82 @@ class AIGatewayTests(unittest.TestCase):
         self.assertEqual(kwargs["json"]["messages"][1]["content"], "আমি ম্যাচ যোগ করতে চাই")
         self.assertNotIn("gemini-secret", str(result))
 
+    def test_guided_agent_turn_returns_match_draft_without_executing(self):
+        response = Mock(status_code=200, headers={})
+        response.json.return_value = {
+            "choices": [{"message": {"role": "assistant", "content":
+                '{"reply":"তথ্যগুলো ঠিক আছে। Owner Review-এ পাঠাব?","intent":"add_match",'
+                '"ready_for_owner_review":true,"match_draft":{"title":"Bangladesh vs India",'
+                '"sport":"Cricket","status":"upcoming","scheduled_at":"2026-12-10T19:00:00+06:00"}}'
+            }}]
+        }
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(return_value=response)
+
+        async def run():
+            with patch.dict(os.environ, {
+                "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+                "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+                "GEMINI_API_KEY": "gemini-secret",
+                "CRICKET_GURU_GEMINI_MODEL": "gemini-test-free",
+            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+                return await ai_gateway.ai_agent_turn(
+                    ai_gateway.AIAgentTurnRequest(messages=[
+                        ai_gateway.AIConversationMessage(role="user", content="একটি ম্যাচ যোগ করতে চাই"),
+                        ai_gateway.AIConversationMessage(role="assistant", content="ম্যাচের নাম কী?"),
+                        ai_gateway.AIConversationMessage(role="user", content="Bangladesh vs India"),
+                    ]),
+                    "Bearer owner-ai-secret",
+                )
+
+        import asyncio
+        result = asyncio.run(run())
+        self.assertTrue(result["ready_for_owner_review"])
+        self.assertFalse(result["executed"])
+        self.assertEqual(result["match_draft"]["title"], "Bangladesh vs India")
+        self.assertEqual(result["match_draft"]["scheduled_at"], "2026-12-10T13:00:00Z")
+        payload = client.post.call_args.kwargs["json"]
+        self.assertEqual(payload["response_format"], {"type": "json_object"})
+        self.assertEqual(payload["messages"][1]["role"], "user")
+        self.assertEqual(payload["messages"][2]["role"], "assistant")
+        self.assertEqual(payload["messages"][3]["role"], "user")
+
+    def test_guided_agent_turn_rejects_naive_kickoff_time_and_asks_for_timezone(self):
+        response = Mock(status_code=200, headers={})
+        response.json.return_value = {
+            "choices": [{"message": {"role": "assistant", "content":
+                '{"reply":"Ready","intent":"add_match","ready_for_owner_review":true,'
+                '"match_draft":{"title":"Team A vs Team B","sport":"Cricket",'
+                '"status":"upcoming","scheduled_at":"2026-12-10T19:00:00"}}'
+            }}]
+        }
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(return_value=response)
+
+        async def run():
+            with patch.dict(os.environ, {
+                "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+                "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+                "GEMINI_API_KEY": "gemini-secret",
+            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+                return await ai_gateway.ai_agent_turn(
+                    ai_gateway.AIAgentTurnRequest(messages=[
+                        ai_gateway.AIConversationMessage(role="user", content="Add this match")
+                    ]),
+                    "Bearer owner-ai-secret",
+                )
+
+        import asyncio
+        result = asyncio.run(run())
+        self.assertFalse(result["ready_for_owner_review"])
+        self.assertFalse(result["executed"])
+        self.assertNotIn("scheduled_at", result["match_draft"])
+        self.assertIn("টাইমজোন", result["reply"])
+
     def test_ask_calls_responses_api_without_tools_or_persistent_storage(self):
         response = Mock(status_code=200, headers={"x-request-id": "provider-request"})
         response.json.return_value = {
