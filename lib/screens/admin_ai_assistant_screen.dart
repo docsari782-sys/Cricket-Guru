@@ -176,7 +176,7 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
           'অনুরোধটি Owner Review Queue-তে পাঠানো হয়েছে। এখন AI Zero-Cost Control স্ক্রিনে গিয়ে তথ্য যাচাই করে Approve করতে হবে। এখনো কোনো ম্যাচ তৈরি হয়নি.'},
       ].take(16).toList();
     });
-    _message('Match request queued: ${result['request_id']}');
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Match request queued: ${result['request_id']}')));
   });
 
   void _clearAgentConversation() {
