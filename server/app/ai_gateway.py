@@ -147,26 +147,37 @@ def _reserve_request(request_id: str) -> None:
 
 
 def _log_provider_rejection(response: httpx.Response, request_id: str) -> None:
-    """Log bounded provider diagnostics; never log request payloads or credentials."""
+    """Log bounded provider error details only; never log request payloads or credentials."""
     provider_status = ""
     provider_code = ""
     provider_message = ""
+    raw_body = ""
     try:
         body = response.json()
-        error = body.get("error", {}) if isinstance(body, dict) else {}
-        if isinstance(error, dict):
-            provider_status = str(error.get("status") or "")[:80]
-            provider_code = str(error.get("code") or "")[:40]
-            provider_message = str(error.get("message") or "")[:240]
+        if isinstance(body, dict):
+            error = body.get("error")
+            if isinstance(error, dict):
+                provider_status = str(error.get("status") or body.get("status") or "")[:80]
+                provider_code = str(error.get("code") or body.get("code") or "")[:40]
+                provider_message = str(error.get("message") or body.get("message") or body.get("detail") or "")[:320]
+            elif error is not None:
+                provider_message = str(error)[:320]
+            else:
+                provider_status = str(body.get("status") or "")[:80]
+                provider_code = str(body.get("code") or "")[:40]
+                provider_message = str(body.get("message") or body.get("detail") or "")[:320]
+        else:
+            provider_message = "provider error JSON was not an object"
     except (ValueError, TypeError):
-        provider_message = "non-JSON provider error response"
+        raw_body = response.text[:320]
+        provider_message = raw_body or "empty non-JSON provider error response"
     key = os.getenv("GEMINI_API_KEY", "").strip()
     if key:
         provider_message = provider_message.replace(key, "[REDACTED]")
-    provider_message = provider_message.replace("\\n", " ").replace("\\r", " ")
+    provider_message = " ".join(provider_message.replace("\\n", " ").replace("\\r", " ").split())[:320]
     logging.getLogger("cricket_guru.ai").error(
         "Gemini request rejected request_id=%s http_status=%s provider_status=%s provider_code=%s provider_message=%s",
-        request_id, response.status_code, provider_status, provider_code, provider_message[:240],
+        request_id, response.status_code, provider_status, provider_code, provider_message,
     )
 
 
