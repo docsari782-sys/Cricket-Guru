@@ -87,14 +87,14 @@ class GrantRequest(BaseModel):
     duration_minutes: int = Field(default=30, ge=1, le=60)
     # Omit scopes for the single Owner-facing Full Project Access grant.
     # Explicit scopes remain accepted only for backwards-compatible API clients.
-    scopes: list[Literal["diagnostics_read", "change_proposals", "repository_review"]] | None = Field(
-        default=None, min_length=1, max_length=3
+    scopes: list[Literal["diagnostics_read", "change_proposals", "matches_read", "repository_review"]] | None = Field(
+        default=None, min_length=1, max_length=4
     )
 
 
 class PermissionUpdateRequest(BaseModel):
-    scopes: list[Literal["diagnostics_read", "change_proposals", "repository_review"]] = Field(
-        min_length=1, max_length=3
+    scopes: list[Literal["diagnostics_read", "change_proposals", "matches_read", "repository_review"]] = Field(
+        min_length=1, max_length=4
     )
 
 
