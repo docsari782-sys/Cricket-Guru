@@ -27,7 +27,7 @@ from .security import require_owner_access, emergency_lock_status
 
 router = APIRouter()
 MAX_TTL_SECONDS = 60 * 60
-BASE_SCOPES = {"diagnostics_read", "change_proposals"}
+BASE_SCOPES = {"diagnostics_read", "change_proposals", "matches_read"}
 ALLOWED_SCOPES = BASE_SCOPES | {"repository_review"}
 GITHUB_API = "https://api.github.com"
 
@@ -505,6 +505,25 @@ def _mcp_tool_catalog(scopes: list[str]) -> list[dict]:
                 }
             },
         ])
+    if "matches_read" in scopes:
+        tools.extend([
+            {
+                "name": "inspect_match_catalogue",
+                "description": "Read safe public match metadata. Read-only; never returns stream URLs.",
+                "inputSchema": {"type": "object", "properties": {
+                    "status": {"type": "string", "enum": ["upcoming", "live", "finished"]},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+                    "offset": {"type": "integer", "minimum": 0, "maximum": 5000}
+                }, "additionalProperties": False}
+            },
+            {
+                "name": "inspect_match",
+                "description": "Read safe public metadata for one exact match ID. Read-only; never returns stream URLs.",
+                "inputSchema": {"type": "object", "properties": {
+                    "match_id": {"type": "string", "minLength": 1, "maxLength": 128}
+                }, "required": ["match_id"], "additionalProperties": False}
+            }
+        ])
     if "diagnostics_read" in scopes:
         tools.append({
             "name": "get_app_diagnostics",
@@ -971,6 +990,29 @@ async def ai_developer_mcp_runtime(request: Request):
             elif name == "submit_repository_finding":
                 live = require_ai_developer_scope(authorization, "repository_review")
                 output = _create_repository_finding(arguments, live["session_id"])
+            elif name == "inspect_match_catalogue":
+                require_ai_developer_scope(authorization, "matches_read")
+                from . import main as app_main
+                status = arguments.get("status")
+                if status is not None and status not in {"upcoming", "live", "finished"}:
+                    raise ValueError("Invalid match status")
+                limit = arguments.get("limit", 100)
+                offset = arguments.get("offset", 0)
+                if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 200:
+                    raise ValueError("limit must be an integer from 1 to 200")
+                if isinstance(offset, bool) or not isinstance(offset, int) or not 0 <= offset <= 5000:
+                    raise ValueError("offset must be an integer from 0 to 5000")
+                result = app_main.viewer_matches(limit=limit, status=status, offset=offset)
+                output = {"matches": [{key: item.get(key) for key in ("id", "title", "sport", "status", "scheduled_at", "finished_at", "updated_at")} for item in result.get("matches", [])], "pagination": result.get("pagination", {}), "read_only": True, "stream_urls_included": False}
+            elif name == "inspect_match":
+                require_ai_developer_scope(authorization, "matches_read")
+                from . import main as app_main
+                match_id = arguments.get("match_id")
+                if not isinstance(match_id, str) or not match_id.strip() or len(match_id.strip()) > 128:
+                    raise ValueError("match_id must contain 1 to 128 characters")
+                output = app_main.viewer_match_detail(match_id.strip())
+                output["read_only"] = True
+                output["stream_urls_included"] = False
             elif name == "get_app_diagnostics":
                 require_ai_developer_scope(authorization, "diagnostics_read")
                 output = _mcp_diagnostics()
