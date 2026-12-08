@@ -164,6 +164,9 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
   @override
   Widget build(BuildContext context) {
     final paidEnabled = _aiStatus?['paid_api_enabled'] == true;
+    final freeProviderEnabled = _aiStatus?['provider'] == 'gemini';
+    final providerName = (_aiStatus?['provider'] ?? 'manual').toString();
+    final providerNotice = (_aiStatus?['provider_data_notice'] ?? '').toString();
     final accessEnabled = _developerStatus?['enabled'] == true;
     final paidStatus = _aiStatus == null ? 'UNKNOWN' : (paidEnabled ? 'ENABLED' : 'OFF');
     final accessStatus = _developerStatus == null ? 'UNKNOWN' : (accessEnabled ? 'ACTIVE' : 'OFF');
@@ -179,15 +182,25 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           _panel(
-            'Paid AI API',
+            'AI Provider & Billing Mode',
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               _statusLine('Operating mode', (_aiStatus?['billing_mode'] ?? 'Not connected').toString(),
                   paidEnabled ? Colors.orangeAccent : Colors.greenAccent),
+              _statusLine('Selected provider', providerName,
+                  freeProviderEnabled ? Colors.greenAccent : (paidEnabled ? Colors.orangeAccent : Colors.white70)),
+              _statusLine('Free-tier API', freeProviderEnabled ? 'ENABLED' : 'OFF',
+                  freeProviderEnabled ? Colors.greenAccent : Colors.white54),
               _statusLine('Paid API calls', paidStatus,
                   _aiStatus == null || paidEnabled ? Colors.orangeAccent : Colors.greenAccent),
+              _statusLine('Model', (_aiStatus?['model'] ?? '—').toString(), Colors.white70),
+              if (providerNotice.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(providerNotice,
+                    style: const TextStyle(color: Colors.orangeAccent, fontSize: 11)),
+              ],
               const SizedBox(height: 8),
               const Text(
-                'Zero-Cost Mode-এ Paid API কল বন্ধ থাকে। শুধু API key থাকা মানেই বিল হবে না; server-এ Owner-এর আলাদা opt-in প্রয়োজন।',
+                'Free-tier API চালু করতে Owner-এর আলাদা অনুমতি ও server-side secret key লাগে। Free quota সীমিত; provider-এর data policy প্রযোজ্য। Paid API আলাদাভাবে বন্ধ রাখা যায়।',
                 style: TextStyle(color: Colors.white70, fontSize: 12),
               ),
             ]),
