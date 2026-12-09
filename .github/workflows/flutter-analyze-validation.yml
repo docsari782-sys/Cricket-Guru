@@ -1,6 +1,9 @@
 name: Cricket Guru Flutter Analyze Validation
 
 on:
+  push:
+    branches:
+      - test/dependency-flutter-lints-6
   pull_request:
     branches:
       - ai/cricket-guru-autonomous-sports-operations
