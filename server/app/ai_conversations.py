@@ -91,6 +91,16 @@ def get_messages(conversation_id: str, authorization: str | None = Header(defaul
     return {"ok": True, "messages": [dict(row) for row in reversed(rows)]}
 
 
+@router.delete("/v1/ai/conversations/{conversation_id}")
+def delete_conversation(conversation_id: str, authorization: str | None = Header(default=None)):
+    require_owner_access(authorization)
+    with ai_gateway._db() as db:
+        _ensure_schema(db)
+        _conversation(db, conversation_id)
+        db.execute("DELETE FROM ai_conversations WHERE conversation_id=?", (conversation_id,))
+    return {"ok": True, "deleted": True, "conversation_id": conversation_id}
+
+
 async def _run_turn(conversation_id: str, message: str, authorization: str | None) -> dict[str, Any]:
     require_owner_access(authorization)
     with ai_gateway._db() as db:
