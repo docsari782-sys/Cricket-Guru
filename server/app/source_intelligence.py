@@ -322,7 +322,7 @@ def assess_playback_failure_pattern(switch_attempts: int, switch_failures: int,
     }
 
 
-def build_admin_review_proposals(candidates: list[dict], minimum_switch_attempts: int = 5) -> list[dict]:
+def build_admin_review_proposals(candidates: list[dict]) -> list[dict]:
     """Create explainable, read-only Admin review proposals from exact-match evidence."""
     proposals = []
     for item in candidates:
