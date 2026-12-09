@@ -117,22 +117,56 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
     setState(() => _answer = (result['answer'] ?? '').toString());
   });
 
+  bool _isTransientAiError(Object error) {
+    final message = error.toString().toLowerCase();
+    return message.contains('temporarily unavailable') ||
+        message.contains('temporarily rate limited') ||
+        message.contains('rate limit') ||
+        message.contains('too many requests') ||
+        message.contains('timeoutexception') ||
+        message.contains('timed out') ||
+        message.contains('connection failed') ||
+        message.contains('socketexception') ||
+        message.contains('connection reset') ||
+        message.contains('network is unreachable');
+  }
+
+  Future<Map<String, dynamic>> _requestAgentTurn(
+      List<Map<String, String>> history) async {
+    Object? lastError;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await _request('/v1/ai/agent/turn', method: 'POST', body: {
+          'messages': history,
+        });
+      } catch (error) {
+        lastError = error;
+        if (!_isTransientAiError(error) || attempt == 2) rethrow;
+        await Future.delayed(Duration(milliseconds: 800 * (1 << attempt)));
+      }
+    }
+    throw lastError ?? Exception('AI request failed. Please try again.');
+  }
+
   Future<void> _agentTurn() => _run(() async {
     final message = _agentInput.text.trim();
     if (message.isEmpty) return;
-    final history = [
-      ..._agentMessages,
-      {'role': 'user', 'content': message},
-    ].take(16).toList();
-    final result = await _request('/v1/ai/agent/turn', method: 'POST', body: {
-      'messages': history,
-    });
+    final history = [..._agentMessages];
+    // Keep the last unsent user message visible and avoid duplicating it on retry.
+    if (history.isEmpty ||
+        history.last['role'] != 'user' ||
+        history.last['content'] != message) {
+      history.add({'role': 'user', 'content': message});
+    }
+    final boundedHistory = history.take(16).toList();
+    if (mounted) setState(() => _agentMessages = boundedHistory);
+    final result = await _requestAgentTurn(boundedHistory);
     if (!mounted) return;
     final reply = (result['reply'] ?? '').toString();
     final rawDraft = result['match_draft'];
     setState(() {
       _agentMessages = [
-        ...history,
+        ...boundedHistory,
         {'role': 'assistant', 'content': reply},
       ].take(16).toList();
       _agentDraft = rawDraft is Map
@@ -433,7 +467,7 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
               ),
               const SizedBox(height: 8),
               Row(children: [
-                Expanded(child: _button('Send', Icons.send, _agentTurn)),
+                Expanded(child: _button(_error == null ? 'Send' : 'Retry Send', Icons.send, _agentTurn)),
                 const SizedBox(width: 8),
                 OutlinedButton(
                   onPressed: _busy ? null : _clearAgentConversation,
