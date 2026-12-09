@@ -367,6 +367,23 @@ def build_admin_review_proposals(candidates: list[dict]) -> list[dict]:
                 urgency = "high"
         if action is None:
             continue
+        error_text = str(item.get("last_error") or "").lower()
+        if any(token in error_text for token in ("timeout", "timed out")):
+            error_category = "timeout"
+        elif any(token in error_text for token in ("dns", "name resolution", "resolve host")):
+            error_category = "dns_or_network"
+        elif any(token in error_text for token in ("tls", "ssl", "certificate")):
+            error_category = "tls_certificate"
+        elif any(token in error_text for token in ("manifest", "m3u8", "mpd", "playlist")):
+            error_category = "manifest_validation"
+        elif any(token in error_text for token in ("http 4", "status 4", "403", "404")):
+            error_category = "upstream_client_error"
+        elif any(token in error_text for token in ("http 5", "status 5", "502", "503", "504")):
+            error_category = "upstream_server_error"
+        elif error_text:
+            error_category = "other_probe_error"
+        else:
+            error_category = None
         proposals.append({
             "source_id": str(item.get("source_id") or ""),
             "label": str(item.get("label") or item.get("source_id") or "Source"),
@@ -377,6 +394,8 @@ def build_admin_review_proposals(candidates: list[dict]) -> list[dict]:
             "approved": bool(item.get("approved")),
             "enabled": bool(item.get("enabled")),
             "checked_at": item.get("checked_at"),
+            "probe_evidence_status": "stale" if bool(item.get("probe_stale")) else ("fresh" if item.get("checked_at") else "missing"),
+            "last_probe_error_category": error_category,
             "consecutive_probe_failures": failures,
             "player_switch_attempts": int(assessment.get("switch_attempt_count") or 0),
             "player_switch_failures": int(assessment.get("switch_failure_count") or 0),
