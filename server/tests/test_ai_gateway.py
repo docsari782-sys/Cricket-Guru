@@ -415,6 +415,52 @@ class AIGatewayTests(unittest.TestCase):
         self.assertEqual(followup["messages"][-2]["tool_call_id"], "call-health")
         self.assertEqual(followup["messages"][-1]["tool_call_id"], "call-streams")
 
+    def test_agent_turn_preserves_openai_responses_function_call_history(self):
+        first = Mock(status_code=200, headers={})
+        first.json.return_value = {"output": [
+            {"type": "function_call", "call_id": "resp-health-call",
+             "name": "inspect_app_health", "arguments": "{}"}
+        ]}
+        final = Mock(status_code=200, headers={})
+        final.json.return_value = {"output": [{
+            "type": "message", "content": [{
+                "type": "output_text",
+                "text": '{"reply":"System diagnostic received.","intent":"none",'
+                        '"ready_for_owner_review":false,"match_draft":null,'
+                        '"operation_ready":false,"match_operation":null}',
+            }]
+        }]}
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(side_effect=[first, final])
+
+        async def run():
+            with patch("app.ai_gateway.httpx.AsyncClient", return_value=client), \
+                 patch("app.ai_agent_tools.execute_agent_tool", return_value={
+                     "tool": "inspect_app_health", "read_only": True, "overall": "healthy",
+                 }) as execute:
+                result = await ai_gateway.ai_agent_turn(
+                    ai_gateway.AIAgentTurnRequest(messages=[
+                        ai_gateway.AIConversationMessage(role="user", content="Is the system healthy?")
+                    ]),
+                    "Bearer owner-ai-secret",
+                )
+                execute.assert_called_once()
+                return result
+
+        import asyncio
+        result = asyncio.run(run())
+        self.assertEqual(result["tool_calls_executed"], 1)
+        self.assertEqual(result["tool_execution"]["tool"], "inspect_app_health")
+        self.assertIn("System diagnostic", result["reply"])
+        followup = client.post.await_args_list[1].kwargs["json"]
+        self.assertEqual(followup["input"][-2]["type"], "function_call")
+        self.assertEqual(followup["input"][-2]["call_id"], "resp-health-call")
+        self.assertEqual(followup["input"][-1]["type"], "function_call_output")
+        self.assertEqual(followup["input"][-1]["call_id"], "resp-health-call")
+        self.assertNotIn("tools", followup)
+
     def test_researched_match_is_queued_for_owner_approval_not_written(self):
         async def fake_research(*args, **kwargs):
             return ("Verified fixture from official source", [{"title": "Official fixture", "url": "https://example.org/fixture"}])
