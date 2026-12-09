@@ -207,7 +207,9 @@ An isolated test APK workflow was added at `.github/workflows/build-ai-admin-ope
 
 - CI run `48314784118` for the first 14-tool integration passed Docker and dependency audit but failed two Python assertions: stream-source output leaked an unexpected `url` field from a mocked row, and the capability test still expected three read-only tools.
 - The code and tests were corrected in `bb2ebcafc96c1bd76487f2825f05c49542bdcdb4` and `806ee2f570dd1cf60692e8e8f8fd3565d81b8e10`.
-- A follow-up server test run and isolated Admin APK build were queued after these changes. Do not mark the latest Testing branch green until the newest server test, Docker/security jobs, and Admin test APK build complete successfully.
+- Latest full server CI run `48316352605` completed successfully: 529 Python tests passed (1 skipped), Docker image build and production Compose validation passed, container smoke/authentication tests passed, OS package vulnerability scan passed, and Python dependency audit passed.
+- Isolated Admin AI test APK run `48315337464` completed successfully. The APK package ID `com.cricketguru.tv.admin.operator.test` was verified and the artifact was uploaded. Its API base URL was deliberately empty, so the test APK could not contact Production or an unverified staging backend.
+- Credential-shaped text redaction from the zero-cost Gemini candidate was selectively ported to the active provider adapter (`a17277b761d9034127eae9c5e7b436a987452fb6`) and covered by a new test. This is best-effort pattern redaction, not a guarantee that all secrets can be detected; users must still avoid sending confidential data to free-tier providers.
 
 ### Release protection
 
