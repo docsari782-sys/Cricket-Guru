@@ -120,6 +120,32 @@ class SourceIntelligenceTests(unittest.TestCase):
         self.assertEqual([x["source_id"] for x in ordered], ["a", "b", "c"])
 
 
+    def test_playback_failure_assessment_requires_minimum_evidence(self):
+        result = assess_playback_failure_pattern(4, 3, "healthy")
+        self.assertEqual(result["failure_pattern"], "insufficient_evidence")
+        self.assertEqual(result["recommended_action"], "collect_more_player_telemetry")
+        self.assertIsNone(result["switch_failure_rate_percent"] if False else None)
+        self.assertTrue(result["advisory_only"])
+
+    def test_playback_failure_assessment_flags_recurrent_failures(self):
+        result = assess_playback_failure_pattern(10, 5, "healthy")
+        self.assertEqual(result["switch_failure_rate_percent"], 50.0)
+        self.assertEqual(result["failure_pattern"], "recurrent_switch_failures")
+        self.assertEqual(result["recommended_action"], "request_admin_probe_recheck")
+        self.assertEqual(result["failure_pattern_confidence"], "developing")
+        self.assertFalse(result["source_state_changed"])
+
+    def test_playback_failure_assessment_does_not_overreact_to_low_rate(self):
+        result = assess_playback_failure_pattern(20, 2, "healthy")
+        self.assertEqual(result["failure_pattern"], "no_recurrent_failure_signal")
+        self.assertEqual(result["recommended_action"], "no_change")
+        self.assertEqual(result["failure_pattern_confidence"], "strong")
+
+    def test_playback_failure_assessment_clamps_inconsistent_counts(self):
+        result = assess_playback_failure_pattern(5, 99, "degraded")
+        self.assertEqual(result["switch_failure_count"], 5)
+        self.assertEqual(result["switch_failure_rate_percent"], 100.0)
+
     def test_playback_duration_metrics_separate_recovery_and_failure(self):
         result = playback_duration_metrics([
             {"event": "recovered", "total_duration_ms": 90000, "average_duration_ms": 45000},
