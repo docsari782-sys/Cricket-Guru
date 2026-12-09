@@ -9,7 +9,8 @@ def source_intelligence(probe_health: str, sample_count: int,
                         failed: int, stalled: int, recovered: int,
                         historical_domain_score: float | None = None,
                         historical_domain_sample_count: int = 0,
-                        historical_domain_match_count: int = 0) -> dict:
+                        historical_domain_match_count: int = 0,
+                        consecutive_probe_failures: int = 0) -> dict:
     """Return a bounded advisory score and recommendation from probe + telemetry."""
     health = (probe_health or "pending").lower()
     base = {
@@ -28,7 +29,11 @@ def source_intelligence(probe_health: str, sample_count: int,
             15 * min(1.0, failures / samples)
         )
     recovery_bonus = min(10, recoveries * 2) if samples >= 3 else 0
-    score = max(0, min(100, base - penalty + recovery_bonus))
+    probe_failure_streak = max(0, min(10, int(consecutive_probe_failures or 0)))
+    # A recent probe-failure streak is independent evidence from Viewer telemetry.
+    # It is deliberately bounded and never overrides current probe health.
+    streak_penalty = min(30, probe_failure_streak * 6)
+    score = max(0, min(100, base - penalty - streak_penalty + recovery_bonus))
     history_qualified = (
         historical_domain_score is not None
         and int(historical_domain_sample_count or 0) >= 20
@@ -59,6 +64,14 @@ def source_intelligence(probe_health: str, sample_count: int,
         "priority_is_advisory": True,
         "historical_domain_adjustment": history_adjustment,
         "historical_domain_used": history_qualified,
+        "consecutive_probe_failures": probe_failure_streak,
+        "probe_failure_streak_penalty": streak_penalty,
+        "reliability_confidence": (
+            "strong" if samples >= 20 else
+            "developing" if samples >= 5 else
+            "low"
+        ),
+        "reliability_evidence_sample_count": samples,
     }
 
 
