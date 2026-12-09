@@ -93,7 +93,9 @@ async def platform_capabilities(authorization: str | None = Header(default=None)
         "sports_intelligence": {
             "grounded_research": True,
             "live_cricket_adapter": True,
+            "fixture_provider_adapter": True,
             "live_football_adapter": True,
+            "autonomous_fixture_ingestion": True,
             "owner_m3u_playlist_import": True,
             "source_url_syntax_validation": True,
             "manual_hls_health_probe": True,
@@ -123,6 +125,7 @@ async def platform_tool_catalog(authorization: str | None = Header(default=None)
             {"name": "inspect_app_health", "risk": "read_only", "scope": "owner_session", "available": True},
             {"name": "inspect_match_monitoring", "risk": "read_only", "scope": "owner_session", "available": True},
             {"name": "inspect_match_catalogue", "risk": "read_only", "scope": "owner_session", "available": True},
+            {"name": "inspect_fixture_provider_status", "risk": "read_only", "scope": "owner_session", "available": True},
             {"name": "research_live_sports", "risk": "read_only", "scope": "research", "available": False},
             {"name": "propose_match_creation", "risk": "owner_confirmed_write", "scope": "owner_session", "available": True},
             {"name": "propose_match_status_change", "risk": "owner_confirmed_write", "scope": "owner_session", "available": True},
