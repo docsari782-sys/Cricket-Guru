@@ -590,6 +590,7 @@ def decide_after_probe_recheck(
     previous_health: str,
     consecutive_failures: int,
     error_category: str | None = None,
+    evidence_basis: str = "single_owner_requested_probe",
 ) -> dict:
     """Recommend a bounded next step from one measured probe; never mutate source state."""
     current = str(health or "unknown").lower()
@@ -626,7 +627,7 @@ def decide_after_probe_recheck(
         "previous_health": previous,
         "consecutive_failures": failures,
         "error_category": category,
-        "evidence_basis": "single_owner_requested_probe",
+        "evidence_basis": str(evidence_basis or "single_owner_requested_probe")[:80],
         "confidence": "low",
         "advisory_only": True,
         "requires_owner_decision_for_source_changes": True,
@@ -721,4 +722,27 @@ def summarize_ai_decision_trends(decisions: list[dict]) -> dict:
         "enabled_state_changed": False,
         "priority_changed": False,
     }
+
+def should_record_automated_probe_decision(
+    previous_decision: dict | None,
+    new_decision: dict,
+    last_recorded_at: str | None,
+    checked_at: str,
+    minimum_interval_seconds: int = 900,
+) -> bool:
+    """Persist worker decisions on material change or at a bounded 15-minute cadence."""
+    if not isinstance(previous_decision, dict) or not last_recorded_at:
+        return True
+    keys = ("decision", "urgency", "recommended_next_action", "current_health", "error_category")
+    if any(previous_decision.get(key) != new_decision.get(key) for key in keys):
+        return True
+    try:
+        from datetime import datetime
+        last = datetime.fromisoformat(str(last_recorded_at).replace("Z", "+00:00"))
+        current = datetime.fromisoformat(str(checked_at).replace("Z", "+00:00"))
+        if last.tzinfo is None or current.tzinfo is None:
+            return True
+        return (current - last).total_seconds() >= max(60, int(minimum_interval_seconds))
+    except (TypeError, ValueError, OverflowError):
+        return True
 
