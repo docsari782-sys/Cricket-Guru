@@ -583,3 +583,55 @@ def simulate_failover_decision(scenario: str, sources: list[dict]) -> dict:
         "dry_run": True,
         "mutations": False,
     }
+
+
+def decide_after_probe_recheck(
+    health: str,
+    previous_health: str,
+    consecutive_failures: int,
+    error_category: str | None = None,
+) -> dict:
+    """Recommend a bounded next step from one measured probe; never mutate source state."""
+    current = str(health or "unknown").lower()
+    previous = str(previous_health or "unknown").lower()
+    failures = max(0, int(consecutive_failures or 0))
+    category = str(error_category or "").lower() or None
+
+    if current == "healthy":
+        decision = "recovered" if previous in {"degraded", "unhealthy"} else "healthy"
+        action = "monitor_and_collect_playback_telemetry"
+        urgency = "normal"
+    elif current == "degraded":
+        decision = "degraded"
+        action = "schedule_owner_visible_recheck_after_backoff"
+        urgency = "high" if failures >= 2 else "normal"
+    elif current == "unhealthy":
+        decision = "unhealthy"
+        action = "request_owner_source_review"
+        urgency = "critical" if failures >= 3 else "high"
+    else:
+        decision = "inconclusive"
+        action = "collect_more_probe_evidence"
+        urgency = "normal"
+
+    if category in {"upstream_client_error", "upstream_server_error"}:
+        action = "request_owner_availability_and_rights_review"
+        urgency = "high" if current != "unhealthy" else urgency
+
+    return {
+        "decision": decision,
+        "recommended_next_action": action,
+        "urgency": urgency,
+        "current_health": current,
+        "previous_health": previous,
+        "consecutive_failures": failures,
+        "error_category": category,
+        "evidence_basis": "single_owner_requested_probe",
+        "confidence": "low",
+        "advisory_only": True,
+        "requires_owner_decision_for_source_changes": True,
+        "source_state_changed": False,
+        "approval_changed": False,
+        "enabled_state_changed": False,
+        "priority_changed": False,
+    }
