@@ -82,7 +82,8 @@ class SourceOrchestratorTests(unittest.TestCase):
             return True, ""
         with patch("app.source_orchestrator.probe_http_media", fake_probe) as probe:
             result = asyncio.run(source_orchestrator.probe_pending_sources(force=True))
-        self.assertEqual(result["skipped"], 1)
+        self.assertEqual(result["checked"], 1)
+        self.assertEqual(result["skipped"], 0)
         self.assertEqual(probe.call_count, 1)
         with main.connect() as db:
             row = db.execute(
