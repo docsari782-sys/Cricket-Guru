@@ -3,7 +3,7 @@ name: Build Cricket Guru release test APKs
 on:
   workflow_dispatch:
   push:
-    branches: [main, setup/cricket-guru-independent-app, release/cricket-guru-v1.0.0-build1]
+    branches: [test/release-no-api-startup-2026-12-10]
   pull_request:
     paths:
       - "lib/**"
@@ -24,7 +24,7 @@ jobs:
     name: Build Cricket Guru Viewer and Admin release test APKs
     runs-on: ubuntu-latest
     env:
-      CRICKET_GURU_API_BASE_URL: "https://cricket-guru-api-tdsc.onrender.com"
+      CRICKET_GURU_API_BASE_URL: "" # isolated startup test; no backend connection
     timeout-minutes: 60
     steps:
       - name: Checkout repository
