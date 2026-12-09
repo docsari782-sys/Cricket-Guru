@@ -313,6 +313,7 @@ class AIGatewayTests(unittest.TestCase):
                 "OPENAI_API_KEY": "provider-secret",
                 "CRICKET_GURU_OPENAI_MODEL": "fallback-test-model",
                 "CRICKET_GURU_GEMINI_PROXY_URL": "https://relay.example",
+                "CRICKET_GURU_AI_RELAY_TOKEN": "relay-test-token",
             }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
                 return await ai_gateway.ai_agent_turn(
                     ai_gateway.AIAgentTurnRequest(messages=[

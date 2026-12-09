@@ -51,7 +51,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
     def test_owner_can_grant_all_configured_project_tools_with_one_request(self):
         with patch.dict(os.environ, {"CRICKET_GURU_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"}):
             grant = access.grant_developer_access(access.GrantRequest(duration_minutes=20), "Bearer owner-test-secret")
-            expected = {"diagnostics_read", "change_proposals", "matches_read", "repository_review"}
+            expected = {"diagnostics_read", "change_proposals", "matches_read", "matches_write", "channels_manage", "repository_review"}
             self.assertEqual(set(grant["scopes"]), expected)
             self.assertTrue(grant["full_access"])
             self.assertEqual(grant["access_mode"], "full_project_access")

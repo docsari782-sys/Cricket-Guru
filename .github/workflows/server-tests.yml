@@ -5,9 +5,13 @@ on:
     branches:
       - main
       - setup/cricket-guru-independent-app
+      - feature/cricket-guru-ai-operator
+      - feature/cricket-guru-ai-complete-platform
+      - integration/cricket-guru-ai-prod-candidate
   pull_request:
     branches:
       - main
+      - setup/cricket-guru-independent-app
       - branding/cricket-guru-name-only
   workflow_dispatch:
 
@@ -16,7 +20,7 @@ permissions:
 
 concurrency:
   group: server-tests-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   python-tests:
