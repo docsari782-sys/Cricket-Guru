@@ -79,6 +79,8 @@ def _conversation_or_404(db: sqlite3.Connection, conversation_id: str):
 @router.get("/v1/ai/platform/capabilities")
 async def platform_capabilities(authorization: str | None = Header(default=None)):
     require_owner_access(authorization)
+    from .fixture_provider import fixture_provider_status
+    fixture_status = fixture_provider_status()
     return {
         "chat": {"persistent_history": True, "streaming": False, "safe_markdown_client_required": True},
         "agent_runtime": {
@@ -95,7 +97,8 @@ async def platform_capabilities(authorization: str | None = Header(default=None)
             "live_cricket_adapter": True,
             "fixture_provider_adapter": True,
             "live_football_adapter": True,
-            "autonomous_fixture_ingestion": True,
+            "autonomous_fixture_ingestion": fixture_status["runtime_ready"],
+            "fixture_provider_configured": fixture_status["configured"],
             "owner_m3u_playlist_import": True,
             "source_url_syntax_validation": True,
             "manual_hls_health_probe": True,
