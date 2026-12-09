@@ -486,7 +486,7 @@ class AIGatewayTests(unittest.TestCase):
                     ]
                 }
             }, "redaction-test", provider_override="gemini")
-        sent = payload["messages"][0]["content"]
+        sent = payload["messages"][1]["content"]
         self.assertIn("[REDACTED]", sent)
         self.assertNotIn("abc123", sent)
         self.assertNotIn("hunter2", sent)
