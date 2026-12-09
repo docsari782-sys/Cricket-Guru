@@ -187,3 +187,19 @@ The history is diagnostic memory for comparing future decisions. It does not
 schedule probes by itself and never approves, enables, disables, activates, or
 reprioritizes sources. SQLite persistence remains subject to the deployment
 filesystem's durability; ephemeral storage is not a durable long-term ledger.
+
+## AI decision trend intelligence
+
+The Owner-only decision-history API now returns a bounded trend summary alongside
+individual records. It groups outcomes by exact source, counts healthy/recovered/
+degraded/unhealthy/inconclusive decisions, and compares earlier versus more recent
+samples. Fewer than five usable decisions always yields `insufficient_evidence`;
+confidence is labelled developing at 5–9 samples and strong at 10 or more. The
+comparison requires at least two observations in each half and a failure-rate
+movement of at least 20 percentage points before reporting improving or worsening.
+
+The summary may recommend additional evidence collection, bounded monitoring,
+recovery monitoring, or Owner review of recurring failures. It is advisory only:
+it does not schedule probes, change source state, approve rights, or reprioritize
+a stream. Results are limited to the exact match and any requested exact-source
+filter, and are computed from the same bounded history returned by the API.
