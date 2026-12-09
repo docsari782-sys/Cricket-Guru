@@ -129,10 +129,31 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
         self.assertEqual(ids_a[0], "backup-good")
         self.assertIn("primary", ids_a)
         self.assertNotIn("other-match", ids_a)
+        self.assertEqual(response_a["primary_source_id"], "backup-good")
+        self.assertEqual(response_a["backup_source_ids"], ["primary", "backup-weak"])
+        self.assertEqual(response_a["failover_sequence"], ids_a)
+        self.assertTrue(response_a["failover_candidates_ready"])
+        self.assertEqual(
+            response_a["failover_policy"],
+            "ordered_approved_enabled_healthy_fresh_exact_match_sources",
+        )
 
         response_b = streams.viewer_streams("match-B")
         ids_b = [item["source_id"] for item in response_b["sources"]]
         self.assertEqual(ids_b, ["other-match"])
+
+    def test_failover_sequence_excludes_unapproved_disabled_unhealthy_and_stale_sources(self):
+        old = (datetime.now(timezone.utc) - __import__("datetime").timedelta(minutes=10)).isoformat()
+        with streams.db_connect() as db:
+            db.execute("UPDATE stream_sources SET approved=0 WHERE match_id='match-A' AND source_id='backup-weak'")
+            db.execute("UPDATE stream_sources SET enabled=0 WHERE match_id='match-A' AND source_id='backup-good'")
+            db.execute("UPDATE stream_sources SET checked_at=? WHERE match_id='match-A' AND source_id='primary'", (old,))
+        result = streams.viewer_streams("match-A")
+        self.assertEqual(result["sources"], [])
+        self.assertIsNone(result["primary_source_id"])
+        self.assertEqual(result["backup_source_ids"], [])
+        self.assertEqual(result["failover_sequence"], [])
+        self.assertFalse(result["failover_candidates_ready"])
 
     def test_runtime_events_are_match_scoped_and_visible_in_timeline(self):
         result = streams.playback_runtime_event(
