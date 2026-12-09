@@ -82,7 +82,9 @@ async def platform_capabilities(authorization: str | None = Header(default=None)
     from .fixture_provider import fixture_provider_status
     fixture_status = fixture_provider_status()
     from .source_orchestrator import source_probe_capability
+    from .web_search_discovery import web_search_discovery_status
     source_probe = source_probe_capability()
+    source_research = web_search_discovery_status()
     return {
         "chat": {"persistent_history": True, "streaming": False, "safe_markdown_client_required": True},
         "agent_runtime": {
@@ -106,6 +108,9 @@ async def platform_capabilities(authorization: str | None = Header(default=None)
             "manual_hls_health_probe": True,
             "autonomous_candidate_technical_triage": source_probe["automatic"],
             "candidate_manifest_and_segment_probe": source_probe["checks_manifest_and_referenced_media"],
+            "autonomous_web_source_research": source_research["configured"],
+            "source_research_provider": source_research["provider"],
+            "source_research_daily_queries_remaining": max(0, source_research["daily_query_limit"] - source_research["daily_query_count"]),
             "candidate_probe_auto_approval": source_probe["auto_approves"],
             "probe_dns_ip_pinning": True,
             "probe_redirect_following": False,
