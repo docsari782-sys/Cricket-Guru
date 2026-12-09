@@ -2773,6 +2773,23 @@ async def worker_loop() -> None:
                                 web_discovery_result.get("rejected", 0),
                             ),
                         )
+                    # Automatically test pending stream candidates for a valid manifest
+                    # and referenced media. This is technical triage only: it never approves
+                    # rights, registers sources, or makes candidates Viewer-eligible.
+                    from .source_orchestrator import probe_pending_sources
+                    probe_result = await run_worker_phase_resilient(
+                        'discovered_source_technical_triage', probe_pending_sources(), {}
+                    )
+                    if probe_result.get("checked") or probe_result.get("failed"):
+                        record_event(
+                            "INFO", "discovered_source_technical_triage_cycle",
+                            "checked={};healthy={};unhealthy={};failed={}".format(
+                                probe_result.get("checked", 0),
+                                probe_result.get("healthy", 0),
+                                probe_result.get("unhealthy", 0),
+                                probe_result.get("failed", 0),
+                            ),
+                        )
                     # Run the existing trusted finished-match verifier. Its own
                     # verification_checked_at gate enforces the configured retry interval.
                     await run_worker_phase_resilient(
