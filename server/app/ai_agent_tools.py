@@ -71,6 +71,38 @@ TOOL_DEFINITIONS = [
     {
         "type": "function",
         "function": {
+            "name": "inspect_channel_catalogue",
+            "description": "List channel IDs, names, countries, categories, enabled state and aggregate health. Never return stream URLs or headers.",
+            "parameters": {"type": "object", "properties": {
+                "search": {"type": ["string", "null"], "maxLength": 80},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50}
+            }, "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "inspect_match_stream_sources",
+            "description": "List stream source IDs and safe operational status for one exact match ID. Never return URLs, tokens or headers.",
+            "parameters": {"type": "object", "properties": {
+                "match_id": {"type": "string", "minLength": 1, "maxLength": 160}
+            }, "required": ["match_id"], "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "inspect_discovery_candidates",
+            "description": "List pending/accepted/rejected discovered source candidate IDs and safe metadata for owner review. Never return raw source URLs.",
+            "parameters": {"type": "object", "properties": {
+                "status": {"type": "string", "enum": ["pending", "accepted", "rejected", "all"]},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50}
+            }, "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "inspect_stream_health",
             "description": "Inspect enabled live-match stream source health by status counts only. Never return stream URLs, credentials, or private viewer data.",
             "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
@@ -220,6 +252,77 @@ def execute_read_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         from .ai_gateway import _build_match_monitoring_context
         snapshot = _build_match_monitoring_context(limit=limit)
         return {"tool": name, "read_only": True, "data": snapshot}
+    if name == "inspect_channel_catalogue":
+        if set(arguments) - {"search", "limit"}:
+            raise ValueError("Unsupported channel catalogue argument")
+        search = arguments.get("search")
+        if search is not None and (not isinstance(search, str) or len(search) > 80):
+            raise ValueError("search must be a string of at most 80 characters")
+        limit = arguments.get("limit", 30)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+            raise ValueError("limit must be an integer from 1 to 50")
+        from . import channels
+        channels.ensure_schema()
+        with channels.db_connect() as db:
+            if search:
+                term = "%" + search + "%"
+                rows = db.execute("""
+                    SELECT channel_id,name,country,category,enabled
+                    FROM channels WHERE name LIKE ? OR country LIKE ? OR category LIKE ?
+                    ORDER BY country,category,name LIMIT ?
+                """, (term, term, term, limit)).fetchall()
+            else:
+                rows = db.execute("""
+                    SELECT channel_id,name,country,category,enabled FROM channels
+                    ORDER BY country,category,name LIMIT ?
+                """, (limit,)).fetchall()
+        return {"tool": name, "read_only": True, "channels": [
+            {"channel_id": row["channel_id"], "name": row["name"], "country": row["country"],
+             "category": row["category"], "enabled": bool(row["enabled"])} for row in rows
+        ], "stream_urls_included": False}
+    if name == "inspect_match_stream_sources":
+        if set(arguments) != {"match_id"}:
+            raise ValueError("An exact match_id is required")
+        match_id = arguments.get("match_id")
+        if not isinstance(match_id, str) or not match_id.strip() or len(match_id) > 160:
+            raise ValueError("Invalid match_id")
+        from .streams import db_connect
+        with db_connect() as db:
+            rows = db.execute("""
+                SELECT source_id,label,priority,approved,enabled,health,checked_at,
+                       consecutive_failures,last_error
+                FROM stream_sources WHERE match_id=? ORDER BY priority,source_id LIMIT 50
+            """, (match_id.strip(),)).fetchall()
+        return {"tool": name, "read_only": True, "match_id": match_id.strip(),
+                "sources": [{**dict(row), "approved": bool(row["approved"]),
+                             "enabled": bool(row["enabled"])} for row in rows],
+                "stream_urls_included": False}
+    if name == "inspect_discovery_candidates":
+        if set(arguments) - {"status", "limit"}:
+            raise ValueError("Unsupported discovery argument")
+        status = arguments.get("status", "pending")
+        limit = arguments.get("limit", 30)
+        if status not in {"pending", "accepted", "rejected", "all"}:
+            raise ValueError("Invalid discovery status")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+            raise ValueError("limit must be an integer from 1 to 50")
+        from . import discovery
+        discovery.ensure_schema()
+        with discovery.db_connect() as db:
+            if status == "all":
+                rows = db.execute("""
+                    SELECT discovery_id,match_id,label,source_country,quality,discovery_method,
+                           status,submitted_at,reviewed_at,review_note,registered_source_id
+                    FROM discovered_stream_sources ORDER BY submitted_at DESC LIMIT ?
+                """, (limit,)).fetchall()
+            else:
+                rows = db.execute("""
+                    SELECT discovery_id,match_id,label,source_country,quality,discovery_method,
+                           status,submitted_at,reviewed_at,review_note,registered_source_id
+                    FROM discovered_stream_sources WHERE status=? ORDER BY submitted_at DESC LIMIT ?
+                """, (status, limit)).fetchall()
+        return {"tool": name, "read_only": True, "candidates": [dict(row) for row in rows],
+                "raw_urls_included": False}
     if name == "inspect_stream_health":
         if arguments:
             raise ValueError("inspect_stream_health takes no arguments")
@@ -271,7 +374,7 @@ def execute_read_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
 def execute_agent_tool(name: str, arguments: dict[str, Any], authorization: str | None = None) -> dict[str, Any]:
     """Dispatch one explicit tool; writes can only create an approval request."""
-    if name in {"inspect_app_health", "inspect_match_monitoring", "inspect_match_catalogue", "inspect_stream_health"}:
+    if name in {"inspect_app_health", "inspect_match_monitoring", "inspect_match_catalogue", "inspect_stream_health", "inspect_channel_catalogue", "inspect_match_stream_sources", "inspect_discovery_candidates"}:
         return execute_read_tool(name, arguments)
     mapping = {
         "propose_match_creation": "create_match",
