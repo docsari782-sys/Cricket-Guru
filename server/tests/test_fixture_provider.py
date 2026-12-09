@@ -111,29 +111,42 @@ class FixtureProviderTests(unittest.TestCase):
             self.assertFalse(fixture_provider.fixture_provider_status()["configured"])
 
 
-    def test_sportstats_status_mapping_and_rejects_unknown(self):
+    def test_cricketdata_status_mapping_and_rejects_unknown_or_finished(self):
         base = {
-            "id": 12345, "home_team": {"name": "Bangladesh"},
-            "away_team": {"name": "South Africa"},
-            "start_at": "2026-12-10T13:00:00Z",
+            "id": "c3c3d06a-5c48-4b5c-9a32-5d3efdd8d125",
+            "teams": ["Bangladesh", "South Africa"],
+            "dateTimeGMT": "2026-12-10T13:00:00",
         }
-        upcoming = fixture_provider._sportstats_event_to_normalized({**base, "status_code": "NS"})
-        live = fixture_provider._sportstats_event_to_normalized({**base, "status_code": "In Progress"})
-        finished = fixture_provider._sportstats_event_to_normalized({**base, "status_code": "Finished"})
+        upcoming = fixture_provider._cricketdata_event_to_normalized({
+            **base, "matchStarted": False, "matchEnded": False, "status": "Match not started"
+        })
+        live = fixture_provider._cricketdata_event_to_normalized({
+            **base, "matchStarted": True, "matchEnded": False, "status": "In progress"
+        })
+        finished = fixture_provider._cricketdata_event_to_normalized({
+            **base, "matchStarted": True, "matchEnded": True, "status": "Finished"
+        })
+        unknown = fixture_provider._cricketdata_event_to_normalized({
+            **base, "status": "Weather watch"
+        })
         self.assertEqual(upcoming["status"], "upcoming")
+        self.assertEqual(upcoming["scheduled_at"], "2026-12-10T13:00:00Z")
         self.assertEqual(live["status"], "live")
         self.assertIsNone(finished)
+        self.assertIsNone(unknown)
 
-    def test_sync_uses_dedicated_sportstats_bearer_key_and_api_envelope(self):
-        payload = {"success": True, "data": [{
-            "id": 99123,
-            "home_team": {"name": "Bangladesh"},
-            "away_team": {"name": "South Africa"},
-            "status_code": "NS",
-            "status": "Not Started",
-            "start_at": "2026-12-10T13:00:00Z",
-            "league_name": "International Test",
-        }], "meta": {}}
+    def test_sync_uses_cricketdata_query_key_and_api_envelope(self):
+        payload = {"status": "success", "data": [{
+            "id": "c3c3d06a-5c48-4b5c-9a32-5d3efdd8d125",
+            "name": "Bangladesh vs South Africa, 1st ODI",
+            "teams": ["Bangladesh", "South Africa"],
+            "matchStarted": False,
+            "matchEnded": False,
+            "status": "Match not started",
+            "dateTimeGMT": "2026-12-10T13:00:00",
+            "matchType": "odi",
+            "venue": "Example Ground",
+        }], "info": {"hitsToday": 1, "hitsLimit": 100}}
         captured = {}
         class Response:
             content = json.dumps(payload).encode()
@@ -144,23 +157,25 @@ class FixtureProviderTests(unittest.TestCase):
             async def __aenter__(self): return self
             async def __aexit__(self, *args): return False
             async def get(self, url, **kwargs):
+                captured["url"] = url
                 captured.update(kwargs)
                 return Response()
         with patch.dict(os.environ, {
             "CRICKET_GURU_FIXTURE_PROVIDER_URL": "",
             "CRICKET_GURU_FIXTURE_PROVIDER_KEY": "",
-            "CRICKET_GURU_SPORTSTATS_API_KEY": "private-test-secret",
+            "CRICKET_GURU_CRICKETDATA_API_KEY": "private-test-secret",
             "CRICKET_GURU_FIXTURE_PROVIDER_NAME": "",
             "CRICKET_GURU_FIXTURE_SYNC_ENABLED": "true",
         }, clear=False), patch("app.fixture_provider.httpx.AsyncClient", Client):
             result = asyncio.run(fixture_provider.sync_fixtures(force=True))
         self.assertTrue(result["ok"])
         self.assertEqual(result["inserted"], 1)
-        self.assertEqual(captured["headers"]["Authorization"], "Bearer private-test-secret")
-        self.assertEqual(captured["params"]["limit"], "100")
+        self.assertEqual(captured["params"]["apikey"], "private-test-secret")
+        self.assertEqual(captured["params"]["offset"], "0")
+        self.assertNotIn("Authorization", captured["headers"])
         with main.connect() as db:
             row = db.execute("SELECT title,status FROM matches WHERE title LIKE 'Bangladesh%'").fetchone()
-        self.assertEqual(row["title"], "Bangladesh vs South Africa")
+        self.assertEqual(row["title"], "Bangladesh vs South Africa, 1st ODI")
         self.assertEqual(row["status"], "upcoming")
 
 if __name__ == "__main__":

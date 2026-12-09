@@ -24,8 +24,7 @@ MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_EVENTS = 250
 # Hourly polling stays below the current and announced free-tier daily quotas.
 SYNC_INTERVAL_SECONDS = 3600
-SPORTSTATS_URL = "https://api.sportstatsapi.com/api/v1/cricket/matches"
-SPORTSTATS_ATTRIBUTION_URL = "https://sportstatsapi.com/"
+CRICKETDATA_URL = "https://api.cricapi.com/v1/cricScore"
 REQUEST_TIMEOUT = httpx.Timeout(12.0, connect=5.0)
 EVENT_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,160}$")
 SPORTS = {"cricket": "Cricket", "football": "Football"}
@@ -38,16 +37,16 @@ def _main():
 
 def _config() -> dict:
     raw_url = os.getenv("CRICKET_GURU_FIXTURE_PROVIDER_URL", "").strip()
-    sportstats_token = os.getenv("CRICKET_GURU_SPORTSTATS_API_KEY", "").strip()
-    sportstats_adapter = not raw_url and bool(sportstats_token)
-    if sportstats_adapter:
-        raw_url = SPORTSTATS_URL
+    cricketdata_token = os.getenv("CRICKET_GURU_CRICKETDATA_API_KEY", "").strip()
+    cricketdata_adapter = not raw_url and bool(cricketdata_token)
+    if cricketdata_adapter:
+        raw_url = CRICKETDATA_URL
     provider = os.getenv(
         "CRICKET_GURU_FIXTURE_PROVIDER_NAME",
-        "sportstatsapi" if sportstats_adapter else "configured_provider",
+        "cricketdata" if cricketdata_adapter else "configured_provider",
     ).strip()
     token = (
-        sportstats_token if sportstats_adapter
+        cricketdata_token if cricketdata_adapter
         else os.getenv("CRICKET_GURU_FIXTURE_PROVIDER_KEY", "").strip()
     )
     enabled = os.getenv("CRICKET_GURU_FIXTURE_SYNC_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
@@ -65,12 +64,7 @@ def _config() -> dict:
         "provider": provider[:80] or "configured_provider",
         "url": raw_url if valid_url else "",
         "token_configured": bool(token),
-        "adapter": "sportstatsapi" if sportstats_adapter else "normalized_json",
-        "attribution": {
-            "name": "SportStatsAPI",
-            "url": SPORTSTATS_ATTRIBUTION_URL,
-            "credit_required": bool(sportstats_adapter),
-        } if sportstats_adapter else None,
+        "adapter": "cricketdata" if cricketdata_adapter else "normalized_json",
         "interval_seconds": SYNC_INTERVAL_SECONDS,
     }
 
@@ -156,36 +150,45 @@ def _normalise_event(item: object) -> dict:
     }
 
 
-def _sportstats_event_to_normalized(item: object) -> dict | None:
-    """Map one SportStatsAPI event; unknown/finished statuses are never guessed."""
+def _cricketdata_event_to_normalized(item: object) -> dict | None:
+    """Map Cricket Data/CricAPI fixtures; reject finished or ambiguous states."""
     if not isinstance(item, dict):
-        raise ValueError("sportstats_event_not_object")
+        raise ValueError("cricketdata_event_not_object")
     external_id = item.get("id")
-    if isinstance(external_id, bool) or not isinstance(external_id, (str, int)):
-        raise ValueError("sportstats_invalid_event_id")
-    home_obj, away_obj = item.get("home_team"), item.get("away_team")
-    home = home_obj.get("name") if isinstance(home_obj, dict) else None
-    away = away_obj.get("name") if isinstance(away_obj, dict) else None
-    raw_status = str(item.get("status_code") or item.get("status") or "").strip().upper()
-    status_map = {
-        "NS": "upcoming", "SCHEDULED": "upcoming",
-        "NOT STARTED": "upcoming", "NOT_STARTED": "upcoming",
-        "IN PROGRESS": "live", "IN_PROGRESS": "live", "LIVE": "live",
-        "STUMPS": "live", "INNINGS BREAK": "live", "INNINGS_BREAK": "live",
-    }
-    status = status_map.get(raw_status)
-    if status is None:
-        status = status_map.get(str(item.get("status") or "").strip().upper())
-    if status is None:
+    if not isinstance(external_id, str) or not EVENT_ID_RE.fullmatch(external_id):
+        raise ValueError("cricketdata_invalid_event_id")
+    teams = item.get("teams")
+    if not isinstance(teams, list) or len(teams) != 2:
+        raise ValueError("cricketdata_invalid_teams")
+    home, away = teams
+    if not all(isinstance(team, str) and team.strip() for team in teams):
+        raise ValueError("cricketdata_invalid_team_names")
+    if item.get("matchEnded") is True:
         return None
+    if item.get("matchStarted") is True and item.get("matchEnded") is False:
+        status = "live"
+    elif item.get("matchStarted") is False and item.get("matchEnded") is False:
+        status = "upcoming"
+    else:
+        raw_status = str(item.get("status") or "").strip().lower()
+        if any(token in raw_status for token in ("live", "in progress", "stumps", "innings break")):
+            status = "live"
+        elif any(token in raw_status for token in ("not started", "yet to begin", "upcoming", "scheduled")):
+            status = "upcoming"
+        else:
+            return None
+    scheduled_at = item.get("dateTimeGMT")
+    if isinstance(scheduled_at, str) and not re.search(r"(?:Z|[+-]\\d{2}:?\\d{2})$", scheduled_at.strip()):
+        scheduled_at = scheduled_at.strip() + "Z"
     return {
-        "id": str(external_id),
+        "id": external_id,
         "sport": "cricket",
         "home_team": home,
         "away_team": away,
         "status": status,
-        "scheduled_at": item.get("start_at"),
-        "competition": item.get("league_name") or "",
+        "scheduled_at": scheduled_at,
+        "competition": "",
+        "title": item.get("name") or f"{home} vs {away}",
     }
 
 
@@ -212,12 +215,11 @@ def fixture_provider_status() -> dict:
         "provider": config["provider"],
         "token_configured": config["token_configured"],
         "adapter": config["adapter"],
-        "attribution": config["attribution"],
         "interval_seconds": config["interval_seconds"],
         "imported_fixture_count": int(totals["imported"]),
         "last_run": dict(last) if last else None,
         "runtime_ready": bool(config["enabled"] and config["configured"]),
-        "note": "Provider-owned fixtures refresh idempotently; Admin-created matches are never overwritten. SportStatsAPI free use requires visible attribution.",
+        "note": "Provider-owned fixtures refresh idempotently; Admin-created matches are never overwritten.",
     }
 
 
@@ -259,19 +261,19 @@ async def sync_fixtures(force: bool = False) -> dict:
     counts = {"fetched": 0, "inserted": 0, "duplicates": 0, "rejected": 0}
     headers = {"Accept": "application/json", "User-Agent": "CricketGuru-SportsOperations/1.0"}
     token = (
-        os.getenv("CRICKET_GURU_SPORTSTATS_API_KEY", "").strip()
-        if config["adapter"] == "sportstatsapi"
+        os.getenv("CRICKET_GURU_CRICKETDATA_API_KEY", "").strip()
+        if config["adapter"] == "cricketdata"
         else os.getenv("CRICKET_GURU_FIXTURE_PROVIDER_KEY", "").strip()
     )
-    if token:
-        headers["Authorization"] = "Bearer " + token
-    elif config["adapter"] == "sportstatsapi":
-        return {"ok": False, "skipped": True, "reason": "sportstats_api_key_missing"}
-    date_from = (now - timedelta(days=3)).date().isoformat()
-    date_to = (now + timedelta(days=3)).date().isoformat()
-    if config["adapter"] == "sportstatsapi":
-        params = {"date_from": date_from, "date_to": date_to, "limit": "100", "order": "asc"}
+    params = {}
+    if config["adapter"] == "cricketdata":
+        if not token:
+            return {"ok": False, "skipped": True, "reason": "cricketdata_api_key_missing"}
+        # CricAPI expects the API key as a query parameter; never log this URL.
+        params = {"apikey": token, "offset": "0"}
     else:
+        if token:
+            headers["Authorization"] = "Bearer " + token
         params = {
             "from": now.isoformat(timespec="seconds"),
             "to": (now + timedelta(days=30)).isoformat(timespec="seconds"),
@@ -285,14 +287,14 @@ async def sync_fixtures(force: bool = False) -> dict:
         if len(response.content) > MAX_RESPONSE_BYTES:
             raise ValueError("provider_response_too_large")
         payload = response.json()
-        if config["adapter"] == "sportstatsapi":
-            events = payload.get("data") if isinstance(payload, dict) and payload.get("success") is True else None
+        if config["adapter"] == "cricketdata":
+            events = payload.get("data") if isinstance(payload, dict) and payload.get("status") == "success" else None
             if not isinstance(events, list):
-                raise ValueError("sportstats_data_array_missing_or_unsuccessful")
+                raise ValueError("cricketdata_data_array_missing_or_unsuccessful")
             mapped_events = []
             for raw in events:
                 try:
-                    mapped = _sportstats_event_to_normalized(raw)
+                    mapped = _cricketdata_event_to_normalized(raw)
                     if mapped is None:
                         counts["rejected"] += 1
                     else:
