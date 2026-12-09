@@ -36,6 +36,7 @@ from .source_intelligence import (
     summarize_ai_decision_trends,
     should_record_automated_probe_decision,
     probe_schedule_interval_seconds,
+    advance_recovery_verification,
 )
 
 DB_PATH = os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3")
@@ -155,6 +156,23 @@ def ensure_feedback_schema(db):
     db.execute("""
         CREATE INDEX IF NOT EXISTS idx_stream_probe_schedules_due
         ON stream_probe_schedules(next_probe_at,match_id,source_id)
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS stream_recovery_verifications (
+          match_id TEXT NOT NULL,
+          source_id TEXT NOT NULL,
+          status TEXT NOT NULL,
+          successful_probes INTEGER NOT NULL DEFAULT 0,
+          required_successes INTEGER NOT NULL DEFAULT 2,
+          first_success_at TEXT,
+          last_checked_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY(match_id,source_id)
+        )
+    """)
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_stream_recovery_verifications_status
+        ON stream_recovery_verifications(status,updated_at DESC)
     """)
     db.execute("""
         CREATE TABLE IF NOT EXISTS stream_priority_proposals (
@@ -2294,6 +2312,52 @@ def stream_monitoring_schedule(
     }
 
 
+@router.get("/v1/streams/recovery-verifications")
+def stream_recovery_verifications(
+    limit: int = 100,
+    authorization: str | None = Header(default=None),
+):
+    """Owner-only read-only view of measured recovery verification outcomes."""
+    admin(authorization)
+    if limit < 1 or limit > 200:
+        raise HTTPException(422, detail="limit must be between 1 and 200")
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        rows = db.execute("""
+            SELECT v.match_id,m.title AS match_title,v.source_id,s.label,
+                   v.status,v.successful_probes,v.required_successes,
+                   v.first_success_at,v.last_checked_at,v.updated_at
+            FROM stream_recovery_verifications v
+            JOIN stream_sources s
+              ON s.match_id=v.match_id AND s.source_id=v.source_id
+            JOIN matches m ON m.id=v.match_id
+            WHERE s.approved=1 AND s.enabled=1
+            ORDER BY v.updated_at DESC LIMIT ?
+        """, (limit,)).fetchall()
+        counts = db.execute("""
+            SELECT COUNT(*) AS total,
+                   SUM(CASE WHEN v.status='pending_verification' THEN 1 ELSE 0 END) AS pending,
+                   SUM(CASE WHEN v.status='verified' THEN 1 ELSE 0 END) AS verified,
+                   SUM(CASE WHEN v.status='verification_failed' THEN 1 ELSE 0 END) AS failed
+            FROM stream_recovery_verifications v
+            JOIN stream_sources s
+              ON s.match_id=v.match_id AND s.source_id=v.source_id
+            WHERE s.approved=1 AND s.enabled=1
+        """).fetchone()
+    return {
+        "total": int(counts["total"] or 0),
+        "pending": int(counts["pending"] or 0),
+        "verified": int(counts["verified"] or 0),
+        "failed": int(counts["failed"] or 0),
+        "items": [dict(row) for row in rows],
+        "evidence_basis": "consecutive_server_worker_probes",
+        "source_urls_exposed": False,
+        "source_state_changed": False,
+        "approval_changed": False,
+        "priority_changed": False,
+    }
+
+
 @router.get("/v1/streams/health-summary")
 def stream_health_summary(authorization: str | None = Header(default=None)):
     """Authenticated cross-match overview for the admin dashboard."""
@@ -2532,6 +2596,20 @@ async def _check_live_sources_unlocked():
                 )
             )
         """)
+        db.execute("""
+            DELETE FROM stream_recovery_verifications
+            WHERE NOT EXISTS (
+              SELECT 1 FROM stream_sources s
+              JOIN matches m ON m.id=s.match_id
+              WHERE s.match_id=stream_recovery_verifications.match_id
+                AND s.source_id=stream_recovery_verifications.source_id
+                AND s.approved=1 AND s.enabled=1
+                AND (
+                  (m.status='live' AND s.source_type='live') OR
+                  (m.status='upcoming' AND s.source_type='preview')
+                )
+            )
+        """)
         schedule_seed_at = now()
         for eligible in eligible_rows:
             db.execute("""
@@ -2574,8 +2652,40 @@ async def _check_live_sources_unlocked():
                     if previous is None:
                         continue
                     old_health = str(previous["health"] or "pending")
+                    verification_row = db.execute("""
+                        SELECT status,successful_probes,first_success_at
+                        FROM stream_recovery_verifications
+                        WHERE match_id=? AND source_id=?
+                    """, (row["match_id"], row["source_id"])).fetchone()
                     failures = 0 if ok else int(previous["consecutive_failures"] or 0) + 1
                     health = "healthy" if ok else ("unhealthy" if failures >= 3 else "degraded")
+                    verification = advance_recovery_verification(
+                        verification_row["status"] if verification_row else None,
+                        verification_row["successful_probes"] if verification_row else 0,
+                        old_health, health, bool(ok),
+                    )
+                    if verification["status"] != "not_required":
+                        first_success_at = (
+                            stamp if verification["event"] == "recovery_detected"
+                            else (verification_row["first_success_at"] if verification_row else stamp)
+                        )
+                        db.execute("""
+                            INSERT INTO stream_recovery_verifications
+                            (match_id,source_id,status,successful_probes,required_successes,
+                             first_success_at,last_checked_at,updated_at)
+                            VALUES(?,?,?,?,?,?,?,?)
+                            ON CONFLICT(match_id,source_id) DO UPDATE SET
+                              status=excluded.status,
+                              successful_probes=excluded.successful_probes,
+                              required_successes=excluded.required_successes,
+                              first_success_at=excluded.first_success_at,
+                              last_checked_at=excluded.last_checked_at,
+                              updated_at=excluded.updated_at
+                        """, (
+                            row["match_id"], row["source_id"], verification["status"],
+                            verification["successful_probes"], verification["required_successes"],
+                            first_success_at, stamp, stamp,
+                        ))
                     db.execute("""
                         UPDATE stream_sources
                         SET health=?,consecutive_failures=?,checked_at=?,last_error=?,updated_at=?
