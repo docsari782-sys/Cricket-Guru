@@ -145,6 +145,62 @@ class AIAgentReadToolTests(unittest.TestCase):
         self.assertEqual(result["health_counts"]["healthy"], 3)
         self.assertFalse(result["stream_urls_included"])
 
+    def test_channel_catalogue_is_safe_and_bounded(self):
+        class FakeDB:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, query, params):
+                class Rows:
+                    def fetchall(self):
+                        return [{"channel_id": "ch-1", "name": "Sports HD", "country": "BD",
+                                 "category": "Sports", "enabled": 1,
+                                 "stream_url": "https://secret.invalid/live"}]
+                return Rows()
+        with patch("app.channels.ensure_schema"), patch("app.channels.db_connect", return_value=FakeDB()):
+            result = ai_agent_tools.execute_read_tool("inspect_channel_catalogue", {"search": "Sports"})
+        self.assertEqual(result["channels"][0]["channel_id"], "ch-1")
+        self.assertNotIn("stream_url", result["channels"][0])
+        self.assertFalse(result["stream_urls_included"])
+
+    def test_match_stream_sources_returns_ids_but_not_stream_urls(self):
+        class FakeDB:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, query, params):
+                class Rows:
+                    def fetchall(self):
+                        return [{"source_id": "src-1", "label": "Main feed", "priority": 1,
+                                 "approved": 1, "enabled": 1, "health": "healthy",
+                                 "checked_at": "2026-12-09T00:00:00Z", "consecutive_failures": 0,
+                                 "last_error": "", "url": "https://secret.invalid/live"}]
+                return Rows()
+        with patch("app.streams.db_connect", return_value=FakeDB()):
+            result = ai_agent_tools.execute_read_tool(
+                "inspect_match_stream_sources", {"match_id": "match-1"}
+            )
+        self.assertEqual(result["sources"][0]["source_id"], "src-1")
+        self.assertNotIn("url", result["sources"][0])
+        self.assertFalse(result["stream_urls_included"])
+
+    def test_discovery_candidates_returns_safe_ids_and_status_only(self):
+        class FakeDB:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, query, params):
+                class Rows:
+                    def fetchall(self):
+                        return [{"discovery_id": "a" * 32, "match_id": "match-1",
+                                 "label": "Sports feed", "source_country": "BD", "quality": "HD",
+                                 "discovery_method": "feed", "status": "pending",
+                                 "submitted_at": "2026-12-09T00:00:00Z", "reviewed_at": None,
+                                 "review_note": "", "registered_source_id": None}]
+                return Rows()
+        with patch("app.discovery.ensure_schema"), patch("app.discovery.db_connect", return_value=FakeDB()):
+            result = ai_agent_tools.execute_read_tool("inspect_discovery_candidates", {"status": "pending"})
+        self.assertEqual(result["candidates"][0]["discovery_id"], "a" * 32)
+        self.assertNotIn("url", result["candidates"][0])
+        self.assertFalse(result["raw_urls_included"])
+
     def test_unknown_agent_tool_is_rejected(self):
         with self.assertRaises(HTTPException):
             ai_agent_tools.execute_agent_tool("run_shell_command", {"command": "whoami"})
