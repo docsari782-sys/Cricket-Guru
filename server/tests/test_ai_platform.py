@@ -69,7 +69,7 @@ class AIPlatformTests(unittest.IsolatedAsyncioTestCase):
         caps = await ai_platform.platform_capabilities("Bearer owner")
         self.assertFalse(caps["voice"]["input"])
         self.assertTrue(caps["agent_runtime"]["model_tool_call_loop"])
-        self.assertEqual(caps["agent_runtime"]["read_only_tool_count"], 3)
+        self.assertEqual(caps["agent_runtime"]["read_only_tool_count"], 7)
         self.assertFalse(caps["developer_operations"]["autonomous_production_changes"])
         tools = await ai_platform.platform_tool_catalog("Bearer owner")
         deploy = next(item for item in tools["tools"] if item["name"] == "deploy_production")
