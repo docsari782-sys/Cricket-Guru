@@ -746,3 +746,18 @@ def should_record_automated_probe_decision(
     except (TypeError, ValueError, OverflowError):
         return True
 
+def probe_schedule_interval_seconds(decision: dict | None) -> int:
+    """Choose a conservative next probe interval from measured health evidence."""
+    item = decision if isinstance(decision, dict) else {}
+    category = str(item.get("error_category") or "").lower()
+    outcome = str(item.get("decision") or "inconclusive").lower()
+    if category in {"upstream_client_error", "upstream_server_error"}:
+        return 1800
+    if outcome in {"degraded", "recovered"}:
+        return 300
+    if outcome == "unhealthy":
+        return 600
+    if outcome == "inconclusive":
+        return 600
+    return 900
+
