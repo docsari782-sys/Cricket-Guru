@@ -239,14 +239,32 @@ class SourceIntelligenceTests(unittest.TestCase):
 
         observed = playback_runtime_metrics([
             {"event": "source_switch_start", "amount": 10},
-            {"event": "source_switch_success", "amount": 8},
+            {"event": "source_switch_success", "amount": 8,
+             "duration_samples": 7, "average_duration_ms": 2400.4,
+             "max_duration_ms": 5100},
             {"event": "source_switch_failure", "amount": 2},
             {"event": "buffering_start", "amount": 4},
             {"event": "quality_fallback", "amount": 1},
         ])
         self.assertEqual(observed["player_switch_success_rate_percent"], 80.0)
+        self.assertEqual(observed["player_switch_duration_sample_count"], 7)
+        self.assertEqual(observed["player_switch_average_duration_ms"], 2400)
+        self.assertEqual(observed["player_switch_max_duration_ms"], 5100)
+        self.assertEqual(observed["player_switch_duration_evidence"], "developing")
         self.assertEqual(observed["player_buffering_starts"], 4)
         self.assertEqual(observed["player_switch_evidence_confidence"], "developing")
+
+    def test_switch_duration_is_not_invented_without_success_event_samples(self):
+        result = playback_runtime_metrics([
+            {"event": "source_switch_start", "amount": 6},
+            {"event": "source_switch_success", "amount": 5,
+             "duration_samples": 0, "average_duration_ms": None,
+             "max_duration_ms": None},
+        ])
+        self.assertEqual(result["player_switch_duration_sample_count"], 0)
+        self.assertIsNone(result["player_switch_average_duration_ms"])
+        self.assertIsNone(result["player_switch_max_duration_ms"])
+        self.assertEqual(result["player_switch_duration_evidence"], "low")
 
     def test_quality_score_uses_player_switch_success_after_five_attempts(self):
         result = match_quality_metrics(
