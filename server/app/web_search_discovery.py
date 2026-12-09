@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qsl, urlsplit
 import uuid
@@ -100,6 +101,38 @@ def _candidate_url(value: object) -> str | None:
     except Exception:
         return None
     return url
+
+
+def _team_terms(title: str) -> tuple[set[str], set[str]]:
+    """Extract conservative team-name tokens from a conventional 'A vs B' title."""
+    parts = re.split(r"\\s+(?:vs?\\.?|versus)\\s+", str(title or ""), maxsplit=1, flags=re.IGNORECASE)
+    if len(parts) != 2:
+        return set(), set()
+    ignored = {"the", "fc", "sc", "club", "team", "women", "men", "u19", "u20", "u21", "u23"}
+    def terms(value: str) -> set[str]:
+        return {token for token in re.findall(r"[a-z0-9]+", value.lower())
+                if len(token) > 1 and token not in ignored}
+    return terms(parts[0]), terms(parts[1])
+
+
+def _match_identity_assessment(match_title: str, result_title: str, description: str) -> dict:
+    """Score visible team-name overlap; this is a review hint, never an approval."""
+    left, right = _team_terms(match_title)
+    haystack = set(re.findall(r"[a-z0-9]+", f"{result_title} {description}".lower()))
+    left_hit = bool(left and left.issubset(haystack))
+    right_hit = bool(right and right.issubset(haystack))
+    if left_hit and right_hit:
+        confidence, reason = "high", "both_team_names_found"
+    elif left_hit or right_hit:
+        confidence, reason = "medium", "one_team_name_found"
+    else:
+        confidence, reason = "low", "team_names_not_confirmed"
+    return {
+        "confidence": confidence,
+        "reason": reason,
+        "left_team_confirmed": left_hit,
+        "right_team_confirmed": right_hit,
+    }
 
 
 async def _search_match(client: httpx.AsyncClient, api_key: str, match: dict) -> list[dict]:
@@ -256,12 +289,23 @@ async def discover_web_candidates() -> dict:
                         continue
                     host = (urlsplit(url).hostname or "").lower()
                     discovery_id = uuid.uuid4().hex
+                    result_title = str(item.get("title") or "").strip()[:200]
+                    description = str(item.get("description") or "").strip()[:500]
+                    identity = _match_identity_assessment(
+                        str(match.get("title") or ""), result_title, description
+                    )
                     evidence = json.dumps({
                         "provider": "Brave Search API",
                         "channel": host[:200],
                         "event": str(match.get("title") or "")[:200],
                         "observed_at": started_at,
                         "content_type": "web_search_result",
+                        "result_title": result_title,
+                        "result_description": description,
+                        "match_identity": identity,
+                        "rights_status": "unknown",
+                        "requires_owner_review": True,
+                        "authorization_evidence": "not_provided_by_search_result",
                     }, ensure_ascii=False, separators=(",", ":"))
                     with db_connect() as db:
                         existing = db.execute(
