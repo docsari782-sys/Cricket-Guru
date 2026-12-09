@@ -216,7 +216,10 @@ def historical_domain_metrics(index: dict, domain: str | None,
 def match_quality_metrics(started: int, stalled: int, failed: int,
                           recovered: int, probe_health: str,
                           approved: bool, enabled: bool,
-                          checked_at: str | None, freshness_cutoff: str) -> dict:
+                          checked_at: str | None, freshness_cutoff: str,
+                          player_switch_attempts: int = 0,
+                          player_switch_successes: int = 0,
+                          player_switch_failures: int = 0) -> dict:
     """Compare source telemetry within one exact match; confidence-gate viewer evidence."""
     counts = {
         "started": max(0, int(started or 0)),
@@ -232,10 +235,28 @@ def match_quality_metrics(started: int, stalled: int, failed: int,
     health = str(probe_health or "pending").lower()
     health_score = {"healthy": 100, "degraded": 45, "pending": 30, "unhealthy": 0}.get(health, 20)
     confidence = "strong" if samples >= 20 else "developing" if samples >= 5 else "low"
-    quality_score = (
-        round(health_score * 0.65 + playback_score * 0.35)
-        if samples >= 5 and playback_score is not None else None
+    switch_attempts = max(0, int(player_switch_attempts or 0))
+    switch_successes = max(0, int(player_switch_successes or 0))
+    switch_failures = max(0, int(player_switch_failures or 0))
+    switch_rate = (
+        round(100.0 * switch_successes / switch_attempts, 1)
+        if switch_attempts else None
     )
+    # Player telemetry contributes only after five real switch attempts.
+    # Without that evidence, preserve the existing probe + feedback score.
+    if switch_attempts >= 5 and switch_rate is not None:
+        if samples >= 5 and playback_score is not None:
+            quality_score = round(
+                health_score * 0.50 + playback_score * 0.25 + switch_rate * 0.25
+            )
+        else:
+            quality_score = round(health_score * 0.70 + switch_rate * 0.30)
+    else:
+        quality_score = (
+            round(health_score * 0.65 + playback_score * 0.35)
+            if samples >= 5 and playback_score is not None else None
+        )
+    rank_evidence_samples = max(samples, switch_attempts if switch_attempts >= 5 else 0)
     fresh = bool(checked_at and checked_at >= freshness_cutoff)
     viewer_eligible = bool(approved and enabled and health == "healthy" and fresh)
     rankable = bool(viewer_eligible and quality_score is not None)
@@ -252,7 +273,45 @@ def match_quality_metrics(started: int, stalled: int, failed: int,
         "confidence": confidence,
         "probe_fresh": fresh,
         "viewer_eligible": viewer_eligible,
-        "rankable": rankable,
+        "rankable": bool(viewer_eligible and quality_score is not None),
+        "player_switch_attempts": switch_attempts,
+        "player_switch_successes": switch_successes,
+        "player_switch_failures": switch_failures,
+        "player_switch_success_rate_percent": switch_rate,
+        "player_switch_evidence_confidence": (
+            "strong" if switch_attempts >= 20 else
+            "developing" if switch_attempts >= 5 else "low"
+        ),
+        "quality_score_evidence": (
+            "probe_feedback_and_player_switches" if switch_attempts >= 5 and samples >= 5 else
+            "probe_and_player_switches" if switch_attempts >= 5 else
+            "probe_and_viewer_feedback" if samples >= 5 else "insufficient"
+        ),
+        "rank_evidence_sample_count": rank_evidence_samples,
+    }
+
+
+
+def playback_runtime_metrics(rows) -> dict:
+    """Summarize exact-match Player recovery events without inferring missing telemetry."""
+    events = {str(row["event"]): dict(row) for row in rows}
+    def amount(name):
+        return max(0, int((events.get(name) or {}).get("amount") or 0))
+    attempts = amount("source_switch_start")
+    successes = amount("source_switch_success")
+    failures = amount("source_switch_failure")
+    return {
+        "player_buffering_starts": amount("buffering_start"),
+        "player_switch_attempts": attempts,
+        "player_switch_successes": successes,
+        "player_switch_failures": failures,
+        "player_quality_fallbacks": amount("quality_fallback"),
+        "player_switch_success_rate_percent": (
+            round(successes * 100.0 / attempts, 1) if attempts else None
+        ),
+        "player_switch_evidence_confidence": (
+            "strong" if attempts >= 20 else "developing" if attempts >= 5 else "low"
+        ),
     }
 
 
