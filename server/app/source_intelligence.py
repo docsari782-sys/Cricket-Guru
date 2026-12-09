@@ -733,7 +733,7 @@ def should_record_automated_probe_decision(
     """Persist worker decisions on material change or at a bounded 15-minute cadence."""
     if not isinstance(previous_decision, dict) or not last_recorded_at:
         return True
-    keys = ("decision", "urgency", "recommended_next_action", "current_health", "error_category")
+    keys = ("decision", "urgency", "recommended_next_action", "current_health", "error_category", "evidence_basis")
     if any(previous_decision.get(key) != new_decision.get(key) for key in keys):
         return True
     try:
