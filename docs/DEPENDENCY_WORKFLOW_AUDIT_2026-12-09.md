@@ -48,3 +48,16 @@ Important: these CI results belong to the individual PR head commits, not to the
 - Treat #1, #4, #5, #6, #7, #8, #10, #11 as individually gated candidates, not approved upgrades.
 - Preserve #19 and #20 until the owner explicitly chooses to port or retire their unique intent.
 - No production deployment, release branch update, or app/backend behavior change was performed during this audit.
+
+
+## Follow-up: current Testing baseline Docker validation — 2026-12-09
+
+A fresh push-triggered workflow run was inspected on the current Testing branch head after the audit commit:
+- Commit: `81018d6b50a3091d3def5bb9acb7872559c09ebe`.
+- Workflow run: [48322253307](https://github.com/docsari782-sys/cricfy_tv/actions/runs/48322253307) — all three jobs succeeded: Python dependency vulnerability audit, Python 3.11 server test suite, and Docker image/production Compose validation.
+- Docker build upgraded the builder's setuptools from 79.0.1 to 84.2.1; the final runtime stage removes setuptools files. The final image scan reported: **No HIGH or CRITICAL vulnerabilities found.**
+- Container smoke checks passed: startup, public health, Firebase-required admin authentication (unauthenticated and bearer-only requests rejected), and background worker health.
+- The old PR-run scan finding was `setuptools 70.3.0`, CVE-2025-47273 (HIGH; fixed version 78.1.1). That finding is not present in the current Testing baseline image.
+
+### Updated interpretation
+The Docker scan blocker is cleared on the current Testing branch baseline. This does **not** automatically validate or merge Dependabot PRs #2, #3, or #9: their own head commits still need rebasing/retesting against the current branch and workflow compatibility review. PRs remain open and unchanged. No dependency proposal was merged; no Release or production resource was touched.
