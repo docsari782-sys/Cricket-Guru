@@ -71,6 +71,63 @@ TOOL_DEFINITIONS = [
     {
         "type": "function",
         "function": {
+            "name": "inspect_stream_health",
+            "description": "Inspect enabled live-match stream source health by status counts only. Never return stream URLs, credentials, or private viewer data.",
+            "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "propose_stream_source_action",
+            "description": "Prepare one exact stream-source approval, enable/disable, or priority change. Requires Owner approval.",
+            "parameters": {"type": "object", "properties": {
+                "action": {"type": "string", "enum": ["stream_source_approve", "stream_source_enable", "stream_source_disable", "stream_priority_set"]},
+                "match_id": {"type": "string", "minLength": 1, "maxLength": 160},
+                "source_id": {"type": "string", "minLength": 1, "maxLength": 160},
+                "target_priority": {"type": ["integer", "null"], "minimum": 0, "maximum": 100000},
+                "reason": {"type": "string", "minLength": 5, "maxLength": 500}
+            }, "required": ["action", "match_id", "source_id", "reason"], "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "propose_match_schedule_change",
+            "description": "Prepare a timezone-aware ISO-8601 schedule change for one exact match. Requires Owner approval.",
+            "parameters": {"type": "object", "properties": {
+                "match_id": {"type": "string", "minLength": 1, "maxLength": 160},
+                "scheduled_at": {"type": "string", "minLength": 20, "maxLength": 64},
+                "reason": {"type": "string", "minLength": 5, "maxLength": 500}
+            }, "required": ["match_id", "scheduled_at", "reason"], "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "propose_automation_control",
+            "description": "Prepare automation bot start/stop or maintenance mode changes. Always requires Owner approval.",
+            "parameters": {"type": "object", "properties": {
+                "action": {"type": "string", "enum": ["bot_start", "bot_stop", "maintenance_on", "maintenance_off"]},
+                "reason": {"type": "string", "minLength": 5, "maxLength": 500}
+            }, "required": ["action", "reason"], "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "propose_discovery_action",
+            "description": "Prepare accept/reject/register for one exact discovered source candidate. Registration requires prior acceptance and Owner approval.",
+            "parameters": {"type": "object", "properties": {
+                "action": {"type": "string", "enum": ["discovery_accept", "discovery_reject", "discovery_register"]},
+                "discovery_id": {"type": "string", "minLength": 32, "maxLength": 32},
+                "reason": {"type": "string", "minLength": 5, "maxLength": 500}
+            }, "required": ["action", "discovery_id", "reason"], "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "propose_channel_toggle",
             "description": "Prepare enable/disable of one exact channel ID for Owner approval. Never changes stream URLs or credentials.",
             "parameters": {"type": "object", "properties": {
