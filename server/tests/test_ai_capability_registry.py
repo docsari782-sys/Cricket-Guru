@@ -9,7 +9,7 @@ from app import ai_gateway
 
 
 class AICapabilityRegistryTests(unittest.TestCase):
-    def test_registry_lists_real_routes_but_does_not_grant_execution(self):
+    def test_registry_lists_real_routes_and_typed_agent_tools_separately(self):
         routes = [
             SimpleNamespace(path="/v1/channels", methods={"GET"}, endpoint=lambda: None),
             SimpleNamespace(path="/v1/channels", methods={"POST"}, endpoint=lambda: None),
@@ -22,7 +22,7 @@ class AICapabilityRegistryTests(unittest.TestCase):
         self.assertEqual(result["route_count"], 2)
         self.assertEqual(result["domains"], ["channels"])
         self.assertTrue(result["read_only"])
-        self.assertFalse(result["agent_execution_enabled"])
+        self.assertTrue(result["agent_execution_enabled"])\n        self.assertEqual(result["registry_version"], 2)\n        self.assertGreaterEqual(result["agent_tool_count"], 8)\n        tool_names = {item["name"] for item in result["agent_tools"]}\n        self.assertIn("inspect_stream_health", tool_names)\n        self.assertIn("propose_automation_control", tool_names)
         read_route = next(item for item in result["routes"] if item["method"] == "GET")
         write_route = next(item for item in result["routes"] if item["method"] == "POST")
         self.assertEqual(read_route["risk_class"], "read_only")
