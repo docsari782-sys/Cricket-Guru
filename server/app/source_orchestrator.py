@@ -101,7 +101,7 @@ async def probe_pending_sources(force: bool = False) -> dict:
             except Exception:
                 counts["failed"] += 1
     return {
-        "ok": counts["failed"] == 0,
+        "ok": counts["failed"] == 0 and page_extraction["ok"],
         **counts,
         "source_page_extraction": page_extraction,
         "viewer_eligible": 0,
