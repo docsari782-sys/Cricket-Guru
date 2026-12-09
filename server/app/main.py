@@ -33,6 +33,7 @@ from botocore.config import Config as BotoConfig
 from .database import connect_sqlite, enable_wal
 from .verifier import verify_with_provider
 from .live_scores import sync_live_scores, normalize_live_score_payload
+from .fixture_provider import sync_fixtures, router as fixture_provider_router
 from .provider_config import encrypt_provider_token, load_provider_config
 from .ai_gateway import router as ai_router
 from .ai_conversations import router as ai_conversations_router
@@ -2732,6 +2733,15 @@ async def worker_loop() -> None:
                     WORKER_STATE["cycle_started_at"] = utc_now()
                     WORKER_STATE["cycle_phase_duration_ms"] = 0
                     WORKER_STATE["cycle_timing_active"] = True
+                    # Import fixtures from the Owner-configured trusted data provider.
+                    fixture_result = await run_worker_phase_resilient(
+                        'fixture_provider_sync', sync_fixtures(), {}
+                    )
+                    if fixture_result.get('inserted') or fixture_result.get('rejected'):
+                        record_event('INFO', 'fixture_provider_sync_cycle',
+                            'fetched={};inserted={};duplicates={};rejected={}'.format(
+                                fixture_result.get('fetched', 0), fixture_result.get('inserted', 0),
+                                fixture_result.get('duplicates', 0), fixture_result.get('rejected', 0)))
                     # Fetch only Owner-configured public M3U/JSON sports feeds.
                     # Candidates enter the pending queue; none become player-eligible.
                     from .provider_feeds import discover_from_configured_feeds
@@ -2943,6 +2953,7 @@ app.include_router(channels_router)
 app.include_router(xtream_router)
 app.include_router(discovery_router)
 app.include_router(provider_feeds_router)
+app.include_router(fixture_provider_router)
 app.include_router(telegram_router)
 app.include_router(ai_router)
 app.include_router(ai_conversations_router)
