@@ -61,6 +61,12 @@ Owner workflow remains separate: inspect Pending candidate and evidence, accept/
 
 Runtime readiness is reported through the AI capability catalogue. The web search provider remains disabled when its server-side API key is absent. Search provider availability and technical probe success are not proof of licensed rights or production readiness.
 
+## Viewer primary/backup sequence
+
+The existing `GET /v1/matches/{match_id}/streams` response retains its ordered `sources` array for backward compatibility and now additionally exposes `primary_source_id`, `backup_source_ids`, `failover_sequence`, and `failover_candidates_ready`. The sequence is exact-match scoped and includes only approved, enabled, healthy live sources with a probe no older than 180 seconds. Recovery prediction remains advisory. This API publishes the ordered candidate sequence; actual playback switching and success must be performed and confirmed by the Viewer Player. It does not claim that an HTTP manifest probe guarantees playable video.
+
+The Owner-only operations status endpoint also reports per-live-match fresh approved source count and whether at least one backup candidate exists. Pending or unapproved candidates never count toward readiness.
+
 ## Grounded operations status for the in-app AI
 
 The Owner-authenticated `GET /v1/admin/sports/operations/status` endpoint returns a timestamped snapshot directly from the configured database: live/upcoming/finished match counts, stream-source totals and health, Pending/accepted/rejected source-review counts, and fixture/search provider readiness. The capability catalogue advertises this as a read-only AI inspection tool. The snapshot explicitly reports that technical candidate triage does not grant broadcast rights or activate unapproved sources. It is an API capability; the existing Admin/Viewer UI has not been changed in this development branch.
