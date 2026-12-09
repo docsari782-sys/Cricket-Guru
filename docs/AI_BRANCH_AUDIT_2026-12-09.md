@@ -214,3 +214,22 @@ An isolated test APK workflow was added at `.github/workflows/build-ai-admin-ope
 No commit, merge, deployment, APK signing, or configuration change has been made to `release/cricket-guru-v1.0.0-build1`, `backup/cricket-guru-final-2026-12-08`, the protected Viewer/Admin release, or the deployed production backend. The successful Final Release remains the reference baseline.
 
 Branch deletion remains deferred until every unique change has been classified and the latest CI/build checks pass. The current GitHub connector exposes no branch-delete operation; do not claim old branches have been deleted.
+
+
+### Historical Viewer/build/validation branches compared with the successful Final Release
+
+These branches were compared against `release/cricket-guru-v1.0.0-build1`; no Viewer/Admin release files were changed during this audit:
+
+- `fix/viewer-12h-match-cleanup-sync`: the 12-hour finished-match cleanup in `server/app/main.py` and Viewer finished-match handling in `lib/screens/home_screen.dart` match the Final Release behavior. The release branch already contains the 12-hour policy; no port is required.
+- `fix/viewer-fast-startup`: its older CRICFY `lib/main.dart` starts the app before optional push initialization. The Final Release already starts the Cricket Guru app before the unawaited push initialization. The remaining differences are branding/identifiers; no port is required.
+- `admin-firebase-build-guard`: its Codemagic workflow is an older CRICFY-namespaced version. The Final Release Codemagic configuration already uses Cricket Guru environment names, Viewer/Admin application IDs, separate signing identities, obfuscation, APK and Viewer AAB outputs, and Firebase configuration checks.
+- `fix/android-sdk-setup` and `setup/android-apk-build-workflow`: their CRICFY-era Android SDK/debug APK workflows are superseded by the Cricket Guru-specific build workflow on the Final Release branch.
+- `test/viewer-release-size-startup`: historical build/startup test workflow; no new Viewer feature was identified that is absent from the successful Final Release.
+- `validation/active-viewers-security-discovery` and `validation/final-admin-viewer-discovery`: historical CRICFY-branded safety documentation. The current Cricket Guru production safety runbook is on the Final Release branch; these old docs are not production code.
+- `branding/cricket-guru-name-only`, `main`, and `setup/cricket-guru-independent-app`: historical bases/snapshots; not suitable integration targets for current AI development.
+
+The dependency-update branches are individual Dependabot proposals, not feature branches. They must not be bulk-merged into the successful release or AI Testing branch without current compatibility/security review. They can be closed/removed as obsolete only after checking whether a specific package update is still needed.
+
+### Branch deletion readiness
+
+The code and documentation consolidation described above is on the Testing branch, while the successful Final Release remains unchanged. Branch deletion itself has not been performed. Do not remove any remaining branch until the latest server CI, isolated Admin APK build, and final per-branch unique-change inventory are complete. The GitHub connector available in this session has no branch-delete operation; branch removal must be done from GitHub after this audit is finalized.
