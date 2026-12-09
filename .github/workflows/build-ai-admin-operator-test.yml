@@ -3,7 +3,7 @@ name: Build Cricket Guru AI Operator isolated test APK
 
 on:
   push:
-    branches: [ai/cricket-guru-autonomous-sports-operations]
+    branches: [release/cricket-guru-v1.0.0-build1]
     paths:
       - ".github/workflows/build-ai-admin-operator-test.yml"
       - "lib/screens/admin_ai_assistant_screen.dart"
