@@ -43,6 +43,8 @@ def _evidence_with_probe(raw: str, result: dict) -> str:
 async def probe_pending_sources(force: bool = False) -> dict:
     """Probe a bounded batch of pending candidates; all remain pending for Owner review."""
     ensure_schema()
+    from .source_page_extractor import extract_pending_source_pages
+    page_extraction = await extract_pending_source_pages(force=force)
     now = datetime.now(timezone.utc)
     cutoff = (now.timestamp() - PROBE_INTERVAL_SECONDS)
     with db_connect() as db:
@@ -101,6 +103,7 @@ async def probe_pending_sources(force: bool = False) -> dict:
     return {
         "ok": counts["failed"] == 0,
         **counts,
+        "source_page_extraction": page_extraction,
         "viewer_eligible": 0,
         "auto_approved": 0,
         "note": "Technical reachability is not proof of broadcast rights; candidates remain pending Owner review.",
