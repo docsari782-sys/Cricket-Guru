@@ -24,7 +24,7 @@ jobs:
     name: Build Cricket Guru Viewer and Admin release test APKs
     runs-on: ubuntu-latest
     env:
-      CRICKET_GURU_API_BASE_URL: "" # isolated startup test; no backend connection
+      CRICKET_GURU_API_BASE_URL: "https://cricket-guru-api-tdsc.onrender.com"
     timeout-minutes: 60
     steps:
       - name: Checkout repository
@@ -102,7 +102,7 @@ jobs:
           candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
           build_file = next((p for p in candidates if p.exists()), None)
           if build_file is None:
-              raise SystemExit("Android app Gradle build file was not generated")
+              raise SystemExit("Android app build file was not generated")
           source = build_file.read_text()
           if build_file.suffix == ".kts":
               source, count = re.subn(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 36", source, count=1)
@@ -183,8 +183,6 @@ jobs:
       - name: Preserve WorkManager and Room reflective constructors in Admin release
         run: |
           cat > android/app/proguard-rules.pro <<'EOF'
-          # WorkManager loads its generated Room database implementation reflectively.
-          # Preserve the implementation and all generated constructors/members in release builds.
           -keep class androidx.work.impl.WorkDatabase_Impl { *; }
           -keep class androidx.work.impl.WorkDatabase { *; }
           -keep class * extends androidx.room.RoomDatabase { *; }
@@ -196,8 +194,7 @@ jobs:
           candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
           build_file = next((p for p in candidates if p.exists()), None)
           if build_file is None:
-              raise SystemExit("Android app Gradle build file not found")
-
+              raise SystemExit("Android app build file not found")
           source = build_file.read_text()
           start = source.find("release")
           if start < 0:
@@ -217,14 +214,12 @@ jobs:
                       break
           if closing < 0:
               raise SystemExit("Android release build type block is unterminated")
-
           block = source[opening:closing]
           if "proguard-rules.pro" not in block:
-              indent = "            "
               line = 'proguardFiles("proguard-rules.pro")' if build_file.suffix == ".kts" else "proguardFiles 'proguard-rules.pro'"
-              source = source[:closing] + indent + line + "\n" + source[closing:]
+              source = source[:closing] + "            " + line + "\n" + source[closing:]
               build_file.write_text(source)
-          print("Admin release build now includes WorkManager/Room keep rules")
+          print("Admin release build includes WorkManager/Room keep rules")
           PY
 
       - name: Build Admin release APKs split by ABI
@@ -237,7 +232,7 @@ jobs:
           set -e
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           for apk in artifacts/*.apk; do
-            package="$("$AAPT" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+            package="$("$AAPT" dump badging "$apk" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")"
             case "$(basename "$apk")" in
               viewer-*) expected="com.cricketguru.tv" ;;
               admin-*) expected="com.cricketguru.tv.admin" ;;
@@ -247,14 +242,13 @@ jobs:
               echo "Package mismatch in $apk: expected $expected, got $package"
               exit 1
             fi
-            printf '%s | %s | %s\n' "$apk" "$package" "$(du -h "$apk" | cut -f1)"
+            printf '%s | %s | %s\\n' "$apk" "$package" "$(du -h "$apk" | cut -f1)"
           done
 
       - name: Upload installable release test APKs
         uses: actions/upload-artifact@v4
         with:
           name: cricket-guru-release-test-apks
-          path: |
-            artifacts/*.apk
+          path: artifacts/*.apk
           if-no-files-found: error
           retention-days: 14
