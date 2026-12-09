@@ -358,7 +358,17 @@ async def sync_fixtures(force: bool = False) -> dict:
         )
         return {"ok": True, **counts, "provider": config["provider"]}
     except (httpx.HTTPError, ValueError, json.JSONDecodeError) as exc:
-        error_code = str(exc)[:80] or type(exc).__name__
+        # Never persist exception strings: Cricket Data sends its API key in the query string.
+        if isinstance(exc, httpx.HTTPStatusError):
+            error_code = f"http_status_{exc.response.status_code}"
+        elif isinstance(exc, httpx.TimeoutException):
+            error_code = "provider_timeout"
+        elif isinstance(exc, httpx.HTTPError):
+            error_code = "provider_http_error"
+        elif isinstance(exc, json.JSONDecodeError):
+            error_code = "provider_invalid_json"
+        else:
+            error_code = str(exc).split(":", 1)[0][:80] or type(exc).__name__
         _record_run(config["provider"], "error", counts, error_code, started)
         main.record_event("WARNING", "fixture_provider_sync_failed", f"provider={config['provider']};error={error_code}")
         return {"ok": False, **counts, "provider": config["provider"], "error_code": error_code}

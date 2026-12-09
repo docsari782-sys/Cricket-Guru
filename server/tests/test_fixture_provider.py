@@ -178,5 +178,29 @@ class FixtureProviderTests(unittest.TestCase):
         self.assertEqual(row["title"], "Bangladesh vs South Africa, 1st ODI")
         self.assertEqual(row["status"], "upcoming")
 
+    def test_cricketdata_api_key_is_not_leaked_in_http_error(self):
+        import httpx
+        secret = "do-not-leak-this-key"
+        class Client:
+            def __init__(self, *args, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def get(self, url, **kwargs):
+                request = httpx.Request("GET", url, params=kwargs.get("params"))
+                response = httpx.Response(403, request=request)
+                raise httpx.HTTPStatusError("forbidden", request=request, response=response)
+        with patch.dict(os.environ, {
+            "CRICKET_GURU_FIXTURE_PROVIDER_URL": "",
+            "CRICKET_GURU_CRICKETDATA_API_KEY": secret,
+            "CRICKET_GURU_FIXTURE_SYNC_ENABLED": "true",
+        }, clear=False), patch("app.fixture_provider.httpx.AsyncClient", Client):
+            result = asyncio.run(fixture_provider.sync_fixtures(force=True))
+        self.assertEqual(result["error_code"], "http_status_403")
+        self.assertNotIn(secret, json.dumps(result))
+        with main.connect() as db:
+            row = db.execute("SELECT error_code FROM fixture_provider_sync_runs ORDER BY id DESC LIMIT 1").fetchone()
+        self.assertEqual(row["error_code"], "http_status_403")
+        self.assertNotIn(secret, row["error_code"])
+
 if __name__ == "__main__":
     unittest.main()
