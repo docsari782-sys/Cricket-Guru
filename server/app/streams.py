@@ -125,6 +125,19 @@ def ensure_feedback_schema(db):
         ON stream_health_events(match_id, source_id, id DESC)
     """)
     db.execute("""
+        CREATE TABLE IF NOT EXISTS stream_ai_decisions (
+          decision_id TEXT PRIMARY KEY,
+          match_id TEXT NOT NULL,
+          source_id TEXT NOT NULL,
+          decision_json TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        )
+    """)
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_stream_ai_decisions_match_source
+        ON stream_ai_decisions(match_id, source_id, created_at DESC)
+    """)
+    db.execute("""
         CREATE TABLE IF NOT EXISTS stream_priority_proposals (
           proposal_id TEXT PRIMARY KEY,
           match_id TEXT NOT NULL,
@@ -2117,7 +2130,29 @@ async def recheck_approved_stream_source(
         error_category = "other_probe_error"
     else:
         error_category = None
+    decision = decide_after_probe_recheck(
+        checked.get("health"),
+        checked.get("previous_health"),
+        checked.get("consecutive_failures"),
+        error_category,
+    )
+    checked_at = checked.get("checked_at") or now()
+    decision_id = uuid.uuid4().hex
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        db.execute(
+            "INSERT INTO stream_ai_decisions(decision_id,match_id,source_id,decision_json,created_at) VALUES(?,?,?,?,?)",
+            (decision_id, match_id, source_id, json.dumps(decision, separators=(",", ":")), checked_at),
+        )
+        db.execute("""
+            DELETE FROM stream_ai_decisions
+            WHERE decision_id NOT IN (
+              SELECT decision_id FROM stream_ai_decisions
+              ORDER BY created_at DESC LIMIT 5000
+            )
+        """)
     return {
+        "decision_id": decision_id,
         "match_id": match_id,
         "source_id": source_id,
         "action": "owner_requested_probe_recheck",
@@ -2126,15 +2161,61 @@ async def recheck_approved_stream_source(
         "consecutive_failures": checked.get("consecutive_failures"),
         "checked_at": checked.get("checked_at"),
         "error_category": error_category,
-        "decision": decide_after_probe_recheck(
-            checked.get("health"),
-            checked.get("previous_health"),
-            checked.get("consecutive_failures"),
-            error_category,
-        ),
+        "decision": decision,
         "approval_changed": False,
         "enabled_state_changed": False,
         "priority_changed": False,
+        "source_state_changed": False,
+    }
+
+
+@router.get("/v1/matches/{match_id}/streams/ai-decisions")
+def get_stream_ai_decision_history(
+    match_id: str,
+    source_id: str | None = None,
+    limit: int = 50,
+    authorization: str | None = Header(default=None),
+):
+    """Return bounded, Owner-only decision history for one exact match."""
+    admin(authorization)
+    if limit < 1 or limit > 100:
+        raise HTTPException(422, detail="limit must be between 1 and 100")
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        if not db.execute("SELECT 1 FROM matches WHERE id=?", (match_id,)).fetchone():
+            raise HTTPException(404, detail="Match not found")
+        if source_id:
+            rows = db.execute(
+                """SELECT decision_id,source_id,decision_json,created_at
+                   FROM stream_ai_decisions WHERE match_id=? AND source_id=?
+                   ORDER BY created_at DESC LIMIT ?""",
+                (match_id, source_id, limit),
+            ).fetchall()
+        else:
+            rows = db.execute(
+                """SELECT decision_id,source_id,decision_json,created_at
+                   FROM stream_ai_decisions WHERE match_id=?
+                   ORDER BY created_at DESC LIMIT ?""",
+                (match_id, limit),
+            ).fetchall()
+    decisions = []
+    for row in rows:
+        try:
+            decision = json.loads(row["decision_json"])
+            if not isinstance(decision, dict):
+                continue
+        except (TypeError, ValueError):
+            continue
+        decisions.append({
+            "decision_id": row["decision_id"],
+            "source_id": row["source_id"],
+            "created_at": row["created_at"],
+            "decision": decision,
+        })
+    return {
+        "match_id": match_id,
+        "count": len(decisions),
+        "decisions": decisions,
         "source_state_changed": False,
     }
 
