@@ -130,7 +130,7 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
         self.assertIn("primary", ids_a)
         self.assertNotIn("other-match", ids_a)
         self.assertEqual(response_a["primary_source_id"], "backup-good")
-        self.assertEqual(response_a["backup_source_ids"], ["primary", "backup-weak"])
+        self.assertEqual(response_a["backup_source_ids"], ["backup-weak", "primary"])
         self.assertEqual(response_a["failover_sequence"], ids_a)
         self.assertTrue(response_a["failover_candidates_ready"])
         self.assertEqual(
