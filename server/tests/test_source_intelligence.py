@@ -17,6 +17,7 @@ from app.source_intelligence import (
     decide_after_probe_recheck,
     summarize_ai_decision_trends,
     should_record_automated_probe_decision,
+    probe_schedule_interval_seconds,
 )
 
 
@@ -613,6 +614,21 @@ class SourceIntelligenceTests(unittest.TestCase):
         self.assertTrue(should_record_automated_probe_decision(
             same, same, "2026-01-01T00:00:00+00:00", "2026-01-01T00:15:00+00:00"
         ))
+
+
+    def test_probe_schedule_is_faster_for_degraded_and_recovered_sources(self):
+        self.assertEqual(probe_schedule_interval_seconds({"decision": "degraded"}), 300)
+        self.assertEqual(probe_schedule_interval_seconds({"decision": "recovered"}), 300)
+        self.assertEqual(probe_schedule_interval_seconds({"decision": "healthy"}), 900)
+
+    def test_probe_schedule_backs_off_for_upstream_availability_errors(self):
+        self.assertEqual(probe_schedule_interval_seconds({
+            "decision": "unhealthy", "error_category": "upstream_client_error"
+        }), 1800)
+        self.assertEqual(probe_schedule_interval_seconds({
+            "decision": "unhealthy", "error_category": "upstream_server_error"
+        }), 1800)
+        self.assertEqual(probe_schedule_interval_seconds({"decision": "unhealthy"}), 600)
 
 
 if __name__ == "__main__":
