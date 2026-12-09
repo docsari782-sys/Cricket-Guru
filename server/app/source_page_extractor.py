@@ -96,6 +96,8 @@ def extract_manifest_urls(html: str, page_url: str) -> list[str]:
 
 async def _fetch_page(client: httpx.AsyncClient, url: str) -> tuple[str | None, str]:
     try:
+        if urlsplit(url).scheme != "https":
+            return None, "https_required"
         validate_public_url(url)
         async with client.stream("GET", url, headers={
             "Accept": "text/html,application/xhtml+xml,application/json;q=0.8",
@@ -166,7 +168,8 @@ async def extract_pending_source_pages(force: bool = False) -> dict:
                 break
             try:
                 evidence = json.loads(row["evidence_json"] or "{}")
-                previous = evidence.get("source_page_extraction", {}) if isinstance(evidence, dict) else {}
+                if not isinstance(evidence, dict):
+                    evidence = {}
                 checked_at = previous.get("checked_at") if isinstance(previous, dict) else None
                 if not force and checked_at:
                     try:
@@ -205,7 +208,7 @@ async def extract_pending_source_pages(force: bool = False) -> dict:
                             "requires_owner_review": True,
                             "source_page_url": row["url"][:2048],
                             "parent_discovery_id": row["discovery_id"],
-                            "match_identity": evidence.get("match_identity", {}),
+                            "match_identity": evidence.get("match_identity", {}) if isinstance(evidence.get("match_identity"), dict) else {},
                             "extraction_method": "bounded_html_attribute_and_text_scan",
                         }
                         existing = db.execute(
