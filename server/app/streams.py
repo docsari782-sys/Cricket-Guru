@@ -1472,7 +1472,10 @@ def match_stream_quality_comparison(
         item = dict(row)
         with db_connect() as db:
             runtime_rows = db.execute("""
-                SELECT event,COUNT(*) AS amount
+                SELECT event,COUNT(*) AS amount,
+                       COUNT(duration_ms) AS duration_samples,
+                       AVG(duration_ms) AS average_duration_ms,
+                       MAX(duration_ms) AS max_duration_ms
                 FROM playback_runtime_events
                 WHERE match_id=? AND source_id=? AND created_at>=?
                   AND event IN ('buffering_start','source_switch_start',
