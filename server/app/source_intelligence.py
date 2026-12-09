@@ -292,6 +292,29 @@ def match_quality_metrics(started: int, stalled: int, failed: int,
 
 
 
+
+def playback_buffering_metrics(rows) -> dict:
+    """Summarize client-measured buffering recovery; absent samples stay null."""
+    events = {str(row["event"]): dict(row) for row in rows}
+    ended = events.get("buffering_end") or {}
+    samples = max(0, int(ended.get("duration_samples") or 0))
+    average = ended.get("average_duration_ms")
+    maximum = ended.get("max_duration_ms")
+    return {
+        "player_buffering_recoveries": max(0, int(ended.get("amount") or 0)),
+        "player_buffering_duration_sample_count": samples,
+        "player_buffering_average_duration_ms": (
+            round(float(average)) if average is not None else None
+        ),
+        "player_buffering_max_duration_ms": (
+            int(maximum) if maximum is not None else None
+        ),
+        "player_buffering_duration_evidence": (
+            "developing" if samples >= 5 else "low"
+        ),
+    }
+
+
 def playback_runtime_metrics(rows) -> dict:
     """Summarize exact-match Player recovery events without inferring missing telemetry."""
     events = {str(row["event"]): dict(row) for row in rows}
