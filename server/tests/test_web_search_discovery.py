@@ -20,6 +20,7 @@ class FakeResponse:
             "web": {
                 "results": [
                     {"title": "Official match broadcast information", "url": "https://example.com/match.m3u8"},
+                    {"title": "Watch page result", "url": "https://example.com/watch-match"},
                     {"title": "Insecure result", "url": "http://example.com/live"},
                 ]
             }
@@ -73,9 +74,9 @@ class WebSearchDiscoveryTests(unittest.TestCase):
              patch.object(web_search_discovery, "validate_public_url"):
             result = asyncio.run(web_search_discovery.discover_web_candidates())
             self.assertEqual(result["last_status"], "success")
-            self.assertEqual(result["submitted"], 1)
+            self.assertEqual(result["submitted"], 2)
             self.assertEqual(result["rejected"], 3)
-            self.assertEqual(result["duplicates"], 2)
+            self.assertEqual(result["duplicates"], 4)
             self.assertEqual(len(fake_client.calls), 3)
             self.assertEqual(fake_client.calls[0][1]["country"], "ALL")
             self.assertEqual(fake_client.calls[0][2]["X-Subscription-Token"], "test-search-key")
@@ -83,11 +84,14 @@ class WebSearchDiscoveryTests(unittest.TestCase):
                 rows = db.execute(
                     "SELECT discovery_method,status,url,evidence_json FROM discovered_stream_sources"
                 ).fetchall()
-            self.assertEqual(len(rows), 1)
-            self.assertEqual(rows[0]["discovery_method"], "brave_web_search")
-            self.assertEqual(rows[0]["status"], "pending")
-            self.assertEqual(rows[0]["url"], "https://example.com/match.m3u8")
-            evidence = json.loads(rows[0]["evidence_json"])
+            self.assertEqual(len(rows), 2)
+            manifest_row = next(row for row in rows if row["url"] == "https://example.com/match.m3u8")
+            page_row = next(row for row in rows if row["url"] == "https://example.com/watch-match")
+            self.assertEqual(manifest_row["discovery_method"], "brave_web_search")
+            self.assertEqual(manifest_row["status"], "pending")
+            evidence = json.loads(manifest_row["evidence_json"])
+            self.assertEqual(evidence["candidate_kind"], "media_manifest")
+            self.assertEqual(json.loads(page_row["evidence_json"])["candidate_kind"], "source_page")
             self.assertEqual(evidence["provider"], "Brave Search API")
             self.assertEqual(evidence["match_identity"]["confidence"], "low")
             self.assertEqual(evidence["rights_status"], "unknown")
