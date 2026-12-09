@@ -108,6 +108,7 @@ def _provider_request(
             body,
         )
     openai_payload = dict(payload)
+    openai_payload["model"] = _model(provider)
     json_output = openai_payload.pop("json_output", False)
     if json_output:
         openai_payload["text"] = {"format": {"type": "json_object"}}
