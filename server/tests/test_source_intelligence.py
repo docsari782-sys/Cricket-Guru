@@ -18,6 +18,7 @@ from app.source_intelligence import (
     summarize_ai_decision_trends,
     should_record_automated_probe_decision,
     probe_schedule_interval_seconds,
+    advance_recovery_verification,
 )
 
 
@@ -629,6 +630,30 @@ class SourceIntelligenceTests(unittest.TestCase):
             "decision": "unhealthy", "error_category": "upstream_server_error"
         }), 1800)
         self.assertEqual(probe_schedule_interval_seconds({"decision": "unhealthy"}), 600)
+
+
+
+    def test_recovery_verification_requires_two_consecutive_successes(self):
+        first = advance_recovery_verification(None, 0, "unhealthy", "healthy", True)
+        self.assertEqual(first["status"], "pending_verification")
+        second = advance_recovery_verification(
+            first["status"], first["successful_probes"], "healthy", "healthy", True
+        )
+        self.assertEqual(second["status"], "verified")
+        self.assertTrue(second["verified"])
+
+    def test_recovery_verification_fails_when_followup_probe_fails(self):
+        first = advance_recovery_verification(None, 0, "degraded", "healthy", True)
+        failed = advance_recovery_verification(
+            first["status"], first["successful_probes"], "healthy", "degraded", False
+        )
+        self.assertEqual(failed["status"], "verification_failed")
+        self.assertFalse(failed["verified"])
+
+    def test_recovery_verification_does_not_start_without_recovery_transition(self):
+        result = advance_recovery_verification(None, 0, "healthy", "healthy", True)
+        self.assertEqual(result["status"], "not_required")
+        self.assertEqual(result["successful_probes"], 0)
 
 
 if __name__ == "__main__":
