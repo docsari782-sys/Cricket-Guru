@@ -14,6 +14,7 @@ on:
       - main
       - setup/cricket-guru-independent-app
       - branding/cricket-guru-name-only
+      - release/cricket-guru-v1.0.0-build1
   workflow_dispatch:
 
 permissions:
