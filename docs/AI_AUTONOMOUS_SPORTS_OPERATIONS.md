@@ -273,3 +273,12 @@ by scheduled time and stable match ID. A one-hour per-match rescan cooldown and
 the existing daily query budget remain in force. This prevents an early block of
 fixtures from repeatedly monopolizing the research batch. Status includes the
 candidate-pool size, eligible-match count, and selection strategy.
+
+## Due-only candidate batching
+
+The bounded media-probe and source-page extraction SQL queues now exclude candidates
+whose last check is still inside its cooldown before applying the batch limit.
+Missing or malformed timestamps remain eligible for recheck. This prevents a large
+backlog of recently checked older rows from occupying the first 500 media-probe
+slots or 200 page-extraction slots and starving unchecked candidates farther down
+the queue. Forced runs retain their existing bypass.
