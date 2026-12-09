@@ -163,6 +163,26 @@ def execute_read_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         from .ai_gateway import _build_match_monitoring_context
         snapshot = _build_match_monitoring_context(limit=limit)
         return {"tool": name, "read_only": True, "data": snapshot}
+    if name == "inspect_stream_health":
+        if arguments:
+            raise ValueError("inspect_stream_health takes no arguments")
+        from .streams import db_connect
+        with db_connect() as db:
+            rows = db.execute("""
+                SELECT s.health, COUNT(*) AS total
+                FROM stream_sources s JOIN matches m ON m.id=s.match_id
+                WHERE m.status='live' AND s.enabled=1
+                GROUP BY s.health
+            """).fetchall()
+            latest = db.execute("""
+                SELECT MAX(s.checked_at) AS latest_checked_at
+                FROM stream_sources s JOIN matches m ON m.id=s.match_id
+                WHERE m.status='live' AND s.enabled=1
+            """).fetchone()
+        counts = {str(row["health"] or "unknown"): int(row["total"]) for row in rows}
+        return {"tool": name, "read_only": True, "live_enabled_sources": sum(counts.values()),
+                "health_counts": counts, "latest_check_at": latest["latest_checked_at"] if latest else None,
+                "stream_urls_included": False}
     if name == "inspect_match_catalogue":
         if set(arguments) - {"status", "limit", "offset"}:
             raise ValueError("Unsupported catalogue argument")
@@ -192,15 +212,46 @@ def execute_read_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
 
 
-def execute_agent_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+def execute_agent_tool(name: str, arguments: dict[str, Any], authorization: str | None = None) -> dict[str, Any]:
     """Dispatch one explicit tool; writes can only create an approval request."""
-    if name in {"inspect_app_health", "inspect_match_monitoring", "inspect_match_catalogue"}:
+    if name in {"inspect_app_health", "inspect_match_monitoring", "inspect_match_catalogue", "inspect_stream_health"}:
         return execute_read_tool(name, arguments)
     mapping = {
         "propose_match_creation": "create_match",
         "propose_match_status_change": "set_match_status",
         "propose_channel_toggle": "set_channel_enabled",
     }
+    if name in {"propose_stream_source_action", "propose_match_schedule_change",
+                "propose_automation_control", "propose_discovery_action"}:
+        from . import approvals
+        from .approvals import ActionProposal
+        if not isinstance(arguments, dict):
+            raise ValueError("Tool arguments must be an object")
+        if name == "propose_stream_source_action":
+            allowed = {"action", "match_id", "source_id", "target_priority", "reason"}
+            if set(arguments) - allowed:
+                raise ValueError("Unsupported stream action fields")
+            body = ActionProposal(action=arguments.get("action"), match_id=arguments.get("match_id"),
+                                  source_id=arguments.get("source_id"),
+                                  target_priority=arguments.get("target_priority"),
+                                  reason=arguments.get("reason", "AI-proposed stream source action"))
+        elif name == "propose_match_schedule_change":
+            if set(arguments) != {"match_id", "scheduled_at", "reason"}:
+                raise ValueError("match_id, scheduled_at and reason are required")
+            body = ActionProposal(action="match_schedule_set", match_id=arguments["match_id"],
+                                  target_value=arguments["scheduled_at"], reason=arguments["reason"])
+        elif name == "propose_automation_control":
+            if set(arguments) != {"action", "reason"}:
+                raise ValueError("action and reason are required")
+            body = ActionProposal(action=arguments["action"], reason=arguments["reason"])
+        else:
+            if set(arguments) != {"action", "discovery_id", "reason"}:
+                raise ValueError("action, discovery_id and reason are required")
+            body = ActionProposal(action=arguments["action"], discovery_id=arguments["discovery_id"],
+                                  reason=arguments["reason"])
+        proposal = approvals.propose_action(body, authorization)
+        return {"tool": name, "proposal": proposal, "write_executed": False,
+                "requires_owner_confirmation": True}
     if name not in mapping:
         raise HTTPException(status_code=400, detail="Tool is not in the agent allow-list")
     if not isinstance(arguments, dict):
