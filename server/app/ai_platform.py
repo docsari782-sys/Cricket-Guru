@@ -80,7 +80,7 @@ def _conversation_or_404(db: sqlite3.Connection, conversation_id: str):
 async def platform_capabilities(authorization: str | None = Header(default=None)):
     require_owner_access(authorization)
     return {
-        "chat": {"persistent_history": True, "streaming": False, "safe_markdown_client_required": True},
+        "chat": {"persistent_history_api": True, "admin_client_integrated": False, "sse_delivery": True, "token_streaming": False, "safe_markdown_client_required": True},
         "agent_runtime": {
             "catalog_available": True,
             "model_tool_call_loop": True,
