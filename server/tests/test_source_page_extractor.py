@@ -105,5 +105,86 @@ class SourcePageExtractorTests(unittest.TestCase):
         self.assertFalse(capability["viewer_activation"])
 
 
+    def test_fetch_page_rejects_redirects_without_following_them(self):
+        class Response:
+            status = 302
+            headers = {"Content-Type": "text/html"}
+            content_length = 0
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+
+        class Session:
+            calls = 0
+            def get(self, url, **kwargs):
+                self.calls += 1
+                self.assert_no_redirect = kwargs.get("allow_redirects") is False
+                return Response()
+
+        session = Session()
+        html, error = asyncio.run(source_page_extractor._fetch_page(session, "https://pages.example/watch"))
+        self.assertIsNone(html)
+        self.assertEqual(error, "redirect_blocked")
+        self.assertEqual(session.calls, 1)
+        self.assertTrue(session.assert_no_redirect)
+
+    def test_fetch_page_rejects_unexpected_mime_type(self):
+        class Response:
+            status = 200
+            headers = {"Content-Type": "application/octet-stream"}
+            content_length = 0
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+
+        class Session:
+            def get(self, url, **kwargs):
+                return Response()
+
+        html, error = asyncio.run(source_page_extractor._fetch_page(Session(), "https://pages.example/watch"))
+        self.assertIsNone(html)
+        self.assertEqual(error, "not_html_or_json")
+
+    def test_fetch_page_enforces_streamed_body_size_limit(self):
+        class Content:
+            async def iter_chunked(self, size):
+                yield b"x" * 32
+
+        class Response:
+            status = 200
+            headers = {"Content-Type": "text/html"}
+            content_length = None
+            content = Content()
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+
+        class Session:
+            def get(self, url, **kwargs):
+                return Response()
+
+        with patch("app.source_page_extractor.MAX_PAGE_BYTES", 16):
+            html, error = asyncio.run(source_page_extractor._fetch_page(Session(), "https://pages.example/watch"))
+        self.assertIsNone(html)
+        self.assertEqual(error, "page_too_large")
+
+    def test_fetch_page_rejects_non_https_before_network_request(self):
+        class Session:
+            called = False
+            def get(self, url, **kwargs):
+                self.called = True
+                raise AssertionError("network request must not be made")
+
+        session = Session()
+        html, error = asyncio.run(source_page_extractor._fetch_page(session, "http://pages.example/watch"))
+        self.assertIsNone(html)
+        self.assertEqual(error, "https_required")
+        self.assertFalse(session.called)
+
+
+
 if __name__ == "__main__":
     unittest.main()
