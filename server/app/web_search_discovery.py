@@ -122,12 +122,29 @@ def _team_terms(title: str) -> tuple[set[str], set[str]]:
 
 
 def _match_identity_assessment(match_title: str, result_title: str, description: str) -> dict:
-    """Score visible team-name overlap; this is a review hint, never an approval."""
+    """Conservatively compare both expected teams and detect an explicit rival fixture."""
     left, right = _team_terms(match_title)
-    haystack = set(re.findall(r"[a-z0-9]+", f"{result_title} {description}".lower()))
+    text = f"{result_title} {description}".lower()
+    haystack = set(re.findall(r"[a-z0-9]+", text))
     left_hit = bool(left and left.issubset(haystack))
     right_hit = bool(right and right.issubset(haystack))
-    if left_hit and right_hit:
+
+    # A result that explicitly names another "A vs B" pairing is a strong
+    # mismatch signal, even if one expected team happens to appear in text.
+    pair_parts = re.split(r"\\s+(?:vs?\\.?|versus)\\s+", str(result_title or ""), maxsplit=1, flags=re.IGNORECASE)
+    conflicting_pair = False
+    if len(pair_parts) == 2 and left and right:
+        result_left, result_right = _team_terms(" vs ".join(pair_parts))
+        expected = (left, right)
+        actual = (result_left, result_right)
+        conflicting_pair = bool(
+            all(actual) and actual not in (expected, (right, left))
+        )
+
+    if conflicting_pair:
+        confidence, reason = "low", "conflicting_opponent_pair"
+        left_hit = right_hit = False
+    elif left_hit and right_hit:
         confidence, reason = "high", "both_team_names_found"
     elif left_hit or right_hit:
         confidence, reason = "medium", "one_team_name_found"
@@ -138,6 +155,8 @@ def _match_identity_assessment(match_title: str, result_title: str, description:
         "reason": reason,
         "left_team_confirmed": left_hit,
         "right_team_confirmed": right_hit,
+        "conflicting_team_pair_detected": conflicting_pair,
+        "matched_team_count": int(left_hit) + int(right_hit),
     }
 
 
