@@ -151,6 +151,55 @@ class PreviewStreamTests(unittest.TestCase):
         )
 
 
+    def test_worker_probe_schedule_skips_sources_until_due_and_excludes_unapproved(self):
+        with main.connect() as db:
+            db.execute(
+                """INSERT INTO stream_sources
+                   (match_id,source_id,label,url,priority,approved,enabled,health,checked_at,updated_at,source_type)
+                   VALUES(?,?,?,?,?,0,1,'pending',?,?, 'preview')""",
+                ("preview-1", "unapproved-worker", "Unapproved", "https://example.com/unapproved-worker.m3u8",
+                 2, self.checked, self.checked),
+            )
+            db.execute(
+                """INSERT INTO stream_sources
+                   (match_id,source_id,label,url,priority,approved,enabled,health,checked_at,updated_at,source_type)
+                   VALUES(?,?,?,?,?,1,0,'pending',?,?, 'preview')""",
+                ("preview-1", "disabled-worker", "Disabled", "https://example.com/disabled-worker.m3u8",
+                 3, self.checked, self.checked),
+            )
+        with patch("app.streams.probe_source", new_callable=unittest.mock.AsyncMock) as probe:
+            probe.return_value = (True, None)
+            asyncio.run(streams._check_live_sources_unlocked())
+            probe.assert_awaited_once_with("https://example.com/preview.m3u8", unittest.mock.ANY)
+        with main.connect() as db:
+            schedules = db.execute(
+                "SELECT source_id,interval_seconds,last_decision FROM stream_probe_schedules"
+            ).fetchall()
+            self.assertEqual([row["source_id"] for row in schedules], ["preview-a"])
+            self.assertEqual(schedules[0]["interval_seconds"], 900)
+            self.assertEqual(schedules[0]["last_decision"], "healthy")
+            db.execute(
+                "UPDATE stream_probe_schedules SET next_probe_at=? WHERE match_id=? AND source_id=?",
+                ((self.now + timedelta(hours=1)).isoformat(), "preview-1", "preview-a"),
+            )
+        with patch("app.streams.probe_source", new_callable=unittest.mock.AsyncMock) as probe:
+            asyncio.run(streams._check_live_sources_unlocked())
+            probe.assert_not_awaited()
+
+    def test_worker_probe_schedule_uses_shorter_interval_after_degraded_probe(self):
+        with patch("app.streams.probe_source", new_callable=unittest.mock.AsyncMock) as probe:
+            probe.return_value = (False, "manifest validation failed")
+            asyncio.run(streams._check_live_sources_unlocked())
+            probe.assert_awaited_once()
+        with main.connect() as db:
+            schedule = db.execute(
+                "SELECT interval_seconds,last_decision FROM stream_probe_schedules "
+                "WHERE match_id='preview-1' AND source_id='preview-a'"
+            ).fetchone()
+        self.assertEqual(schedule["interval_seconds"], 300)
+        self.assertEqual(schedule["last_decision"], "degraded")
+
+
 if __name__ == "__main__":
     unittest.main()
 
