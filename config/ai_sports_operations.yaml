@@ -27,6 +27,10 @@ ai:
 
 fixtures:
   enabled: false
+  sync_enabled_env: CRICKET_GURU_FIXTURE_SYNC_ENABLED
+  provider_url_env: CRICKET_GURU_FIXTURE_PROVIDER_URL
+  provider_name_env: CRICKET_GURU_FIXTURE_PROVIDER_NAME
+  provider_key_env: CRICKET_GURU_FIXTURE_PROVIDER_KEY
   provider_adapter_env: CRICKET_GURU_FIXTURE_PROVIDER
   api_key_env: SPORTS_DATA_API_KEY
   base_url_env: SPORTS_DATA_BASE_URL
