@@ -1388,7 +1388,7 @@ async def ai_agent_turn(
     from .ai_agent_tools import TOOL_DEFINITIONS
     payload = {
         "model": _model(), "instructions": instructions, "input": history,
-        "max_output_tokens": 500, "store": False, "json_output": False,
+        "max_output_tokens": 500, "store": False, "json_output": True,
         "tools": TOOL_DEFINITIONS,
     }
     response_provider = _provider()
