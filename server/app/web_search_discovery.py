@@ -131,7 +131,7 @@ def _match_identity_assessment(match_title: str, result_title: str, description:
 
     # A result that explicitly names another "A vs B" pairing is a strong
     # mismatch signal, even if one expected team happens to appear in text.
-    pair_parts = re.split(r"\\s+(?:vs?\\.?|versus)\\s+", str(result_title or ""), maxsplit=1, flags=re.IGNORECASE)
+    pair_parts = re.split(r"\s+(?:vs?\.?|versus)\s+", str(result_title or ""), maxsplit=1, flags=re.IGNORECASE)
     conflicting_pair = False
     if len(pair_parts) == 2 and left and right:
         result_left, result_right = _team_terms(" vs ".join(pair_parts))
