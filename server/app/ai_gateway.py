@@ -728,7 +728,9 @@ def _explicitly_disables_web_search(message: str) -> bool:
         "do not use online search", "don't use online search", "without online search",
         "no online search", "do not search the web", "don't search the web",
         "use only internal backend tools", "internal tools only",
-        "অনলাইন সার্চ করবে না", "অনলাইনে খুঁজবে না", "ইন্টারনেট সার্চ করবে না",
+        "অনলাইন সার্চ করবে না", "অনলাইন সার্চ ব্যবহার করবে না",
+        "অনলাইন সার্চ ব্যবহার করো না", "অনলাইন সার্চ ব্যবহার না করে",
+        "অনলাইনে সার্চ করবে না", "অনলাইনে খুঁজবে না", "ইন্টারনেট সার্চ করবে না",
         "শুধু অভ্যন্তরীণ", "শুধু backend tools", "শুধু ব্যাকএন্ড টুল",
     )
     return any(phrase in normalized for phrase in disable_phrases)
