@@ -95,11 +95,77 @@ class SourceOrchestratorTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(row["status"], "pending")
 
+
+    def test_probe_batch_round_robins_across_matches(self):
+        with main.connect() as db:
+            for index in range(1, 15):
+                db.execute(
+                    """INSERT INTO discovered_stream_sources
+                    (discovery_id,match_id,label,url,evidence_json,status,submitted_at)
+                    VALUES(?,?,?,?,?,'pending',?)""",
+                    (f"older-{index}", "match-1", f"Old {index}",
+                     f"https://media.example/old-{index}.m3u8",
+                     json.dumps({"candidate_kind": "media_manifest",
+                                 "match_identity": {"confidence": "high"}}),
+                     "2026-01-01T00:00:00+00:00"),
+                )
+            db.execute(
+                "INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",
+                ("match-2", "Australia vs England", "Cricket", "upcoming", main.utc_now()),
+            )
+            db.execute(
+                """INSERT INTO discovered_stream_sources
+                (discovery_id,match_id,label,url,evidence_json,status,submitted_at)
+                VALUES(?,?,?,?,?,'pending',?)""",
+                ("other-match", "match-2", "Other match", "https://other.example/live.m3u8",
+                 json.dumps({"candidate_kind": "media_manifest",
+                             "match_identity": {"confidence": "high"}}), main.utc_now()),
+            )
+        probed = []
+        async def fake_probe(client, url):
+            probed.append(url)
+            return True, ""
+        async def fake_extract(force=False):
+            return {"ok": True, "pages_checked": 0, "failed": 0}
+        with patch("app.source_orchestrator.probe_http_media", fake_probe):
+            with patch("app.source_page_extractor.extract_pending_source_pages", fake_extract):
+                result = asyncio.run(source_orchestrator.probe_pending_sources(force=True))
+        self.assertEqual(result["checked"], source_orchestrator.MAX_CANDIDATES_PER_CYCLE)
+        self.assertIn("https://other.example/live.m3u8", probed)
+        self.assertLess(probed.index("https://other.example/live.m3u8"), 12)
+
+    def test_source_pages_do_not_consume_candidate_query_batch(self):
+        with main.connect() as db:
+            for index in range(510):
+                db.execute(
+                    """INSERT INTO discovered_stream_sources
+                    (discovery_id,match_id,label,url,evidence_json,status,submitted_at)
+                    VALUES(?,?,?,?,?,'pending',?)""",
+                    (f"page-{index}", "match-1", "Watch page",
+                     f"https://pages.example/watch/{index}",
+                     json.dumps({"candidate_kind": "source_page"}),
+                     "2026-01-01T00:00:00+00:00"),
+                )
+        probed = []
+        async def fake_probe(client, url):
+            probed.append(url)
+            return True, ""
+        async def fake_extract(force=False):
+            return {"ok": True, "pages_checked": 0, "failed": 0}
+        with patch("app.source_orchestrator.probe_http_media", fake_probe):
+            with patch("app.source_page_extractor.extract_pending_source_pages", fake_extract):
+                result = asyncio.run(source_orchestrator.probe_pending_sources(force=True))
+        self.assertEqual(result["checked"], 1)
+        self.assertEqual(probed, ["https://media.example/live.m3u8"])
+
     def test_capability_explicitly_disables_auto_approval(self):
         capability = source_orchestrator.source_probe_capability()
         self.assertTrue(capability["automatic"])
         self.assertFalse(capability["auto_approves"])
         self.assertFalse(capability["viewer_activation"])
+        self.assertEqual(capability["scheduling_strategy"], "round_robin_by_match")
+        self.assertTrue(capability["match_fairness"])
+        self.assertTrue(capability["source_pages_excluded_before_batch_limit"])
 
 
 if __name__ == "__main__":
