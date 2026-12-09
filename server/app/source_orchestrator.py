@@ -50,8 +50,7 @@ async def probe_pending_sources(force: bool = False) -> dict:
         rows = db.execute(
             """SELECT discovery_id,url,evidence_json FROM discovered_stream_sources
                WHERE status='pending'
-               ORDER BY submitted_at ASC LIMIT ?""",
-            (MAX_CANDIDATES_PER_CYCLE,),
+               ORDER BY submitted_at ASC LIMIT 500"""
         ).fetchall()
 
     counts = {"checked": 0, "healthy": 0, "unhealthy": 0, "failed": 0, "skipped": 0}
@@ -60,6 +59,8 @@ async def probe_pending_sources(force: bool = False) -> dict:
         timeout=PROBE_TIMEOUT, limits=limits, follow_redirects=False, trust_env=False
     ) as client:
         for row in rows:
+            if counts["checked"] >= MAX_CANDIDATES_PER_CYCLE:
+                break
             try:
                 evidence = json.loads(row["evidence_json"] or "{}")
                 previous = evidence.get("technical_probe", {}) if isinstance(evidence, dict) else {}
