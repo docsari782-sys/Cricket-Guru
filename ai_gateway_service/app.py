@@ -75,3 +75,53 @@ async def gemini_chat(request: Request):
         headers=response_headers,
         media_type=upstream.headers.get("content-type"),
     )
+
+
+@app.post("/v1beta/models/{model_name}:generateContent")
+async def gemini_grounded_generate(model_name: str, request: Request):
+    """Relay Gemini native generateContent requests used by Google Search grounding."""
+    _authorize(request)
+    if not model_name.replace("-", "").replace(".", "").isalnum():
+        raise HTTPException(status_code=400, detail="Invalid Gemini model name")
+    body = await request.body()
+    if len(body) > 256_000:
+        raise HTTPException(status_code=413, detail="Request too large")
+
+    headers = {"Content-Type": "application/json"}
+    timeout = httpx.Timeout(45.0, connect=10.0)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+        upstream = None
+        for attempt in range(MAX_ATTEMPTS):
+            try:
+                upstream = await client.post(
+                    f"{UPSTREAM}/v1beta/models/{model_name}:generateContent",
+                    params={"key": GEMINI_API_KEY},
+                    headers=headers,
+                    content=body,
+                )
+            except httpx.TimeoutException:
+                raise HTTPException(status_code=504, detail="Gemini grounded search timed out")
+            except httpx.HTTPError:
+                raise HTTPException(status_code=502, detail="Gemini grounded search connection failed")
+
+            if upstream.status_code not in RETRYABLE_STATUSES or attempt == MAX_ATTEMPTS - 1:
+                break
+
+            retry_after = upstream.headers.get("retry-after", "")
+            try:
+                delay = min(max(float(retry_after), 0.0), 3.0) if retry_after else 0.8 * (2 ** attempt)
+            except ValueError:
+                delay = 0.8 * (2 ** attempt)
+            await asyncio.sleep(delay)
+
+    response_headers = {
+        name: upstream.headers[name]
+        for name in ("content-type", "retry-after")
+        if name in upstream.headers
+    }
+    return Response(
+        content=upstream.content,
+        status_code=upstream.status_code,
+        headers=response_headers,
+        media_type=upstream.headers.get("content-type"),
+    )
