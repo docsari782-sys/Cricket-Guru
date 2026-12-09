@@ -153,7 +153,8 @@ async def extract_pending_source_pages(force: bool = False) -> dict:
                WHERE status='pending'
                  AND CASE WHEN json_valid(evidence_json) THEN COALESCE(json_extract(evidence_json, '$.candidate_kind'), '') ELSE '' END='source_page'
                  AND (
-                   CASE WHEN json_valid(evidence_json)
+                   ? = 1
+                   OR CASE WHEN json_valid(evidence_json)
                      THEN json_extract(evidence_json, '$.source_page_extraction.checked_at')
                      ELSE NULL END IS NULL
                    OR julianday(CASE WHEN json_valid(evidence_json)
@@ -163,7 +164,7 @@ async def extract_pending_source_pages(force: bool = False) -> dict:
                      THEN json_extract(evidence_json, '$.source_page_extraction.checked_at')
                      ELSE NULL END) <= julianday(?)
                  )
-               ORDER BY submitted_at ASC LIMIT 200""", (datetime.fromtimestamp(cutoff, timezone.utc).isoformat(),)
+               ORDER BY submitted_at ASC LIMIT 200""", (int(force), datetime.fromtimestamp(cutoff, timezone.utc).isoformat())
         ).fetchall()
 
     counts = {"pages_checked": 0, "manifests_found": 0, "submitted": 0,
