@@ -115,6 +115,25 @@ class DiscoveryQueueTests(unittest.TestCase):
         self.assertFalse(result["automation"]["automatic_unapproved_source_activation"])
         self.assertIn("as_of", result)
 
+    def test_operations_snapshot_reports_pending_candidate_kinds(self):
+        with main.connect() as db:
+            db.executemany(
+                "INSERT INTO discovered_stream_sources"
+                "(discovery_id,match_id,label,url,evidence_json,status,submitted_at) "
+                "VALUES(?,?,?,?,?,'pending',?)",
+                [
+                    ("manifest-candidate", "live-1", "Manifest", "https://1.1.1.4/live.m3u8",
+                     '{"candidate_kind":"media_manifest"}', main.utc_now()),
+                    ("page-candidate", "live-1", "Watch page", "https://example.com/watch",
+                     '{"candidate_kind":"source_page"}', main.utc_now()),
+                ],
+            )
+        result = discovery.sports_operations_status(authorization="Bearer owner-secret")
+        self.assertEqual(result["source_review"]["pending"], 2)
+        self.assertEqual(result["source_review"]["pending_by_kind"], {
+            "media_manifest": 1, "source_page": 1,
+        })
+
     def test_operations_snapshot_reports_exact_live_match_backup_readiness(self):
         from datetime import datetime, timezone
         stamp = datetime.now(timezone.utc).isoformat()
