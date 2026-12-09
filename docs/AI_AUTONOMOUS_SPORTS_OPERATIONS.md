@@ -49,6 +49,18 @@ Owner-only diagnostics: `GET /v1/admin/sports/fixture-provider/status`. The AI c
 7. **Lifecycle** — show STARTING_SOON before kickoff; mark LIVE and FINISHED only from a trusted provider's event status. Keep a verified finished match for the configured 12-hour Viewer retention, then expire it while preserving audit history.
 8. **Self-healing** — retry transient provider/network failures with bounded exponential backoff, isolate failed jobs, alert on stale workers/provider auth failures, and expose diagnostics to Admin.
 
+## Implemented source research and technical triage
+
+When `CRICKET_GURU_BRAVE_SEARCH_API_KEY` is configured, the supervised worker searches up to eight exact upcoming/live matches per scan, at a 15-minute scan interval and a 60-minute per-match rescan interval, subject to a 120-query daily ceiling. The search adapter accepts only HTTPS public media-manifest URLs (`.m3u8`, `.m3u`, `.mpd`), rejects credential-bearing query parameters, and submits candidates to the private Pending queue.
+
+Each web candidate now stores bounded provenance: search result title/description, source host, match title, observation time, a conservative team-name overlap hint (`high`/`medium`/`low`), and explicit `rights_status=unknown` plus `requires_owner_review=true`. Identity scoring is only a review hint. It cannot prove that a stream belongs to the event or that the source is authorized.
+
+The worker then performs a bounded technical probe of up to 12 pending candidates per cycle. It checks the manifest and a referenced media resource using the existing SSRF-aware media probe, without following redirects. Technical results are stored as evidence. Healthy candidates remain Pending; this phase never approves rights, registers a source, or makes a candidate Viewer-eligible.
+
+Owner workflow remains separate: inspect Pending candidate and evidence, accept/reject it, then explicitly register accepted candidates into the stream registry. Registration creates an unapproved source; a separate authenticated source approval and health validation are still required before Viewer playback can use it.
+
+Runtime readiness is reported through the AI capability catalogue. The web search provider remains disabled when its server-side API key is absent. Search provider availability and technical probe success are not proof of licensed rights or production readiness.
+
 ## Autonomy boundary
 
 ### Runs without routine Admin involvement
@@ -109,6 +121,6 @@ Do not set `system.enabled: true` until all readiness checks in the YAML pass. I
 
 ## Current implementation status
 
-This document and YAML define the target operating policy only. The existing backend already has a supervised worker, configured provider-feed discovery, candidate intake, source health checks, live-score provider polling, AI gateway/conversation/approval modules and event reporting. A provider-neutral fixture ingestion adapter is wired into the worker; it imports normalized trusted-provider events, deduplicates on provider event ID, preserves existing Admin records, and remains disabled until explicitly configured. However, the current repository does not yet have a complete verified cricket+football upcoming-fixture ingestion adapter, durable production queue/database guarantees, or a confirmed end-to-end automated source-to-Viewer publishing path. The GitHub scheduled heartbeat calls only `/health`; it is not an automation scheduler.
+The backend includes a supervised worker, configured provider-feed discovery, optional Brave web-search candidate discovery, Owner Pending review APIs, bounded SSRF-aware manifest/media probing, live-score provider polling, AI gateway/conversation/approval modules and event reporting. A provider-neutral fixture ingestion adapter is wired into the worker; it imports normalized trusted-provider events, deduplicates on provider event ID, preserves existing Admin records, and remains disabled until explicitly configured. Search candidates carry conservative match-identity hints and explicit unknown-rights metadata; technical probe results never auto-approve or activate them. A complete verified cricket+football upcoming-fixture provider, durable production queue/database guarantees, Admin UI integration for the complete review workflow, and end-to-end automated source-to-Viewer publishing/failover still require configuration and validation. The GitHub scheduled heartbeat calls only `/health`; it is not an automation scheduler.
 
 No production deploy, release-branch change, Admin/Viewer UI change, or provider/API subscription is performed by this configuration commit.
