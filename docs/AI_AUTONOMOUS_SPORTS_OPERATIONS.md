@@ -154,3 +154,17 @@ Admin review proposals now classify probe errors into bounded categories (timeou
 ### Owner-triggered exact-source recheck
 
 The Owner may request a bounded recheck for one source using `POST /v1/matches/{match_id}/streams/{source_id}/recheck`. The endpoint requires Owner authentication, an existing source belonging to that exact match, and both Admin-approved and enabled state. It probes only that source (maximum one distinct URL), records ordinary health transitions, and returns a sanitized outcome category without raw error text or source URL. It cannot approve, enable, disable, reprioritize, or activate a source. Unapproved or disabled sources are rejected; source rights remain a separate Admin decision.
+
+
+## Post-probe decision intelligence
+
+The Owner-triggered exact-source recheck response includes a conservative decision
+summary derived from the measured health transition, consecutive failure count,
+and sanitized error category. A recovered source is monitored and playback
+telemetry is collected; degraded or unhealthy sources receive Owner-visible
+recheck/review recommendations. Upstream 4xx/5xx outcomes are routed to an
+availability and rights review rather than access-control bypass.
+
+This decision is advisory, uses low confidence for a single probe, and never
+approves, enables, disables, activates, or reprioritizes a source. Source changes
+remain Owner-controlled.
