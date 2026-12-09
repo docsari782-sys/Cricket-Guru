@@ -14,7 +14,7 @@ from html import unescape
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit, parse_qsl
 
-import httpx
+import aiohttp
 
 from .discovery import db_connect, ensure_schema
 from .streams import validate_public_url
@@ -23,7 +23,6 @@ MAX_PAGES_PER_CYCLE = 4
 MAX_PAGE_BYTES = 128 * 1024
 MAX_LINKS_PER_PAGE = 12
 EXTRACTION_INTERVAL_SECONDS = 6 * 60 * 60
-REQUEST_TIMEOUT = httpx.Timeout(8.0, connect=3.0)
 MEDIA_SUFFIXES = (".m3u8", ".m3u", ".mpd")
 SENSITIVE_QUERY_KEYS = {
     "token", "access_token", "auth", "authorization", "api_key", "apikey",
@@ -94,27 +93,26 @@ def extract_manifest_urls(html: str, page_url: str) -> list[str]:
     return found
 
 
-async def _fetch_page(client: httpx.AsyncClient, url: str) -> tuple[str | None, str]:
+async def _fetch_page(session, url: str) -> tuple[str | None, str]:
+    """Fetch public HTML using the existing DNS-pinned public-IP transport."""
     try:
         if urlsplit(url).scheme != "https":
             return None, "https_required"
-        validate_public_url(url)
-        async with client.stream("GET", url, headers={
+        async with session.get(url, allow_redirects=False, headers={
             "Accept": "text/html,application/xhtml+xml,application/json;q=0.8",
             "User-Agent": "CricketGuru-SourceResearch/1.0",
         }) as response:
-            if response.status_code in {301, 302, 303, 307, 308}:
+            if response.status in {301, 302, 303, 307, 308}:
                 return None, "redirect_blocked"
-            if response.status_code < 200 or response.status_code >= 300:
-                return None, f"http_{response.status_code}"
-            mime = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            if response.status < 200 or response.status >= 300:
+                return None, f"http_{response.status}"
+            mime = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
             if mime not in {"text/html", "application/xhtml+xml", "application/json"}:
                 return None, "not_html_or_json"
-            declared = response.headers.get("content-length")
-            if declared and declared.isdigit() and int(declared) > MAX_PAGE_BYTES:
+            if response.content_length and response.content_length > MAX_PAGE_BYTES:
                 return None, "page_too_large"
             data = bytearray()
-            async for chunk in response.aiter_bytes():
+            async for chunk in response.content.iter_chunked(16 * 1024):
                 data.extend(chunk)
                 if len(data) > MAX_PAGE_BYTES:
                     return None, "page_too_large"
@@ -159,10 +157,9 @@ async def extract_pending_source_pages(force: bool = False) -> dict:
 
     counts = {"pages_checked": 0, "manifests_found": 0, "submitted": 0,
               "duplicates": 0, "failed": 0, "skipped": 0}
-    limits = httpx.Limits(max_connections=2, max_keepalive_connections=1)
-    async with httpx.AsyncClient(
-        timeout=REQUEST_TIMEOUT, limits=limits, follow_redirects=False, trust_env=False
-    ) as client:
+    from .xtream import _pinned_session
+    timeout = aiohttp.ClientTimeout(total=8.0, sock_connect=3.0, sock_read=5.0)
+    async with _pinned_session(timeout) as session:
         for row in rows:
             if counts["pages_checked"] + counts["failed"] >= MAX_PAGES_PER_CYCLE:
                 break
@@ -182,7 +179,7 @@ async def extract_pending_source_pages(force: bool = False) -> dict:
                             continue
                     except ValueError:
                         pass
-                html, error = await _fetch_page(client, row["url"])
+                html, error = await _fetch_page(session, row["url"])
                 if html is None:
                     with db_connect() as db:
                         db.execute(
