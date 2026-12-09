@@ -1180,11 +1180,22 @@ def viewer_streams(match_id: str):
         -(item.get("recovery_prediction_score") or 0),
         int(item.get("priority") or 0),
     ))
+    # Preserve the existing ordered "sources" contract for older Viewer builds,
+    # while making the exact-match primary/backup sequence explicit for newer
+    # clients and the AI operations layer. This is a candidate order only:
+    # playback success is confirmed by the Player, not by this API.
+    failover_sequence = [item["source_id"] for item in sources]
     return {
         "match_id": match_id,
         "sources": sources,
         "ordering": "exact_match_recovery_prediction_then_admin_priority",
         "prediction_is_advisory": True,
+        "primary_source_id": failover_sequence[0] if failover_sequence else None,
+        "backup_source_ids": failover_sequence[1:],
+        "failover_sequence": failover_sequence,
+        "failover_candidates_ready": len(failover_sequence) >= 2,
+        "failover_policy": "ordered_approved_enabled_healthy_fresh_exact_match_sources",
+        "failover_note": "The Player must attempt sources in order and report source_switch_success; this API does not guarantee stream playback.",
     }
 
 
