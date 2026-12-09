@@ -28,7 +28,7 @@ from .security import require_owner_access, emergency_lock_status
 
 router = APIRouter()
 MAX_TTL_SECONDS = 60 * 60
-BASE_SCOPES = {"diagnostics_read", "change_proposals", "matches_read"}
+BASE_SCOPES = {"diagnostics_read", "change_proposals", "matches_read", "matches_write", "channels_manage"}
 ALLOWED_SCOPES = BASE_SCOPES | {"repository_review"}
 GITHUB_API = "https://api.github.com"
 
@@ -88,14 +88,14 @@ class GrantRequest(BaseModel):
     duration_minutes: int = Field(default=30, ge=1, le=60)
     # Omit scopes for the single Owner-facing Full Project Access grant.
     # Explicit scopes remain accepted only for backwards-compatible API clients.
-    scopes: list[Literal["diagnostics_read", "change_proposals", "matches_read", "repository_review"]] | None = Field(
-        default=None, min_length=1, max_length=4
+    scopes: list[Literal["diagnostics_read", "change_proposals", "matches_read", "matches_write", "channels_manage", "repository_review"]] | None = Field(
+        default=None, min_length=1, max_length=6
     )
 
 
 class PermissionUpdateRequest(BaseModel):
-    scopes: list[Literal["diagnostics_read", "change_proposals", "matches_read", "repository_review"]] = Field(
-        min_length=1, max_length=4
+    scopes: list[Literal["diagnostics_read", "change_proposals", "matches_read", "matches_write", "channels_manage", "repository_review"]] = Field(
+        min_length=1, max_length=6
     )
 
 
@@ -536,6 +536,13 @@ def _mcp_tool_catalog(scopes: list[str]) -> list[dict]:
                 }, "required": ["match_id"], "additionalProperties": False}
             },
             {
+                "name": "inspect_match_monitoring",
+                "description": "Read-only operational overview of upcoming/live/finished matches, live score freshness, trusted score/status provider health and worker heartbeat. Never returns stream URLs, tokens, credentials, or private viewer data.",
+                "inputSchema": {"type": "object", "properties": {
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 50}
+                }, "additionalProperties": False}
+            },
+            {
                 "name": "submit_match_creation_request",
                 "description": "Submit validated match details to the Owner approval queue. This never creates or updates a match; only the authenticated Owner can approve in the Admin App.",
                 "inputSchema": {"type": "object", "properties": {
@@ -556,6 +563,44 @@ def _mcp_tool_catalog(scopes: list[str]) -> list[dict]:
                     "scheduled_at": {"type": ["string", "null"], "maxLength": 64},
                     "finished_at": {"type": ["string", "null"], "maxLength": 64}
                 }, "required": ["title", "sport", "status"], "additionalProperties": False}
+            }
+        ])
+    if "matches_write" in scopes:
+        tools.extend([
+            {
+                "name": "create_match",
+                "description": "Prepare a new match action for explicit Owner approval. This tool never creates a match. Never invent teams, kickoff time, sport or status; upcoming requires timezone-aware scheduled_at.",
+                "inputSchema": {"type": "object", "properties": {
+                    "title": {"type": "string", "minLength": 1, "maxLength": 240},
+                    "sport": {"type": "string", "minLength": 1, "maxLength": 80},
+                    "status": {"type": "string", "enum": ["upcoming", "live", "finished"]},
+                    "scheduled_at": {"type": ["string", "null"], "maxLength": 64},
+                    "finished_at": {"type": ["string", "null"], "maxLength": 64}
+                }, "required": ["title", "sport", "status"], "additionalProperties": False}
+            },
+            {
+                "name": "set_match_status",
+                "description": "Prepare a status change for explicit Owner approval. Only upcoming-to-live and live-to-finished transitions are allowed; match_id must be exact. This tool never changes a match.",
+                "inputSchema": {"type": "object", "properties": {
+                    "match_id": {"type": "string", "minLength": 1, "maxLength": 128},
+                    "target_status": {"type": "string", "enum": ["live", "finished"]}
+                }, "required": ["match_id", "target_status"], "additionalProperties": False}
+            }
+        ])
+    if "channels_manage" in scopes:
+        tools.extend([
+            {
+                "name": "list_channels_safe",
+                "description": "List channel IDs, names, countries, categories and enabled state only. Never returns stream URLs, headers or credentials.",
+                "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}
+            },
+            {
+                "name": "set_channel_enabled",
+                "description": "Prepare enable/disable of one exact channel for explicit Owner approval. This tool never changes a channel or alters its stream URL.",
+                "inputSchema": {"type": "object", "properties": {
+                    "channel_id": {"type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[A-Za-z0-9._-]+$"},
+                    "enabled": {"type": "boolean"}
+                }, "required": ["channel_id", "enabled"], "additionalProperties": False}
             }
         ])
     if "diagnostics_read" in scopes:
@@ -1206,6 +1251,88 @@ async def ai_developer_mcp_runtime(request: Request):
                 output = app_main.viewer_match_detail(match_id.strip())
                 output["read_only"] = True
                 output["stream_urls_included"] = False
+            elif name == "inspect_match_monitoring":
+                require_ai_developer_scope(authorization, "matches_read")
+                from . import main as app_main
+                limit = arguments.get("limit", 30)
+                if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+                    raise ValueError("limit must be an integer from 1 to 50")
+                now = datetime.now(timezone.utc)
+                with app_main.connect() as db:
+                    counts = {
+                        row["status"]: int(row["total"])
+                        for row in db.execute(
+                            "SELECT status,COUNT(*) AS total FROM matches GROUP BY status"
+                        ).fetchall()
+                    }
+                    rows = db.execute(
+                        """SELECT m.id,m.title,m.sport,m.status,m.scheduled_at,m.finished_at,
+                                  m.updated_at,d.updated_at AS score_updated_at,d.provider_source
+                           FROM matches m LEFT JOIN match_details d ON d.match_id=m.id
+                           WHERE m.status IN ('upcoming','live')
+                           ORDER BY CASE m.status WHEN 'live' THEN 0 ELSE 1 END,
+                                    m.scheduled_at ASC LIMIT ?""",
+                        (limit,),
+                    ).fetchall()
+                    settings_rows = db.execute(
+                        "SELECT key,value FROM settings WHERE key IN "
+                        "('live_score_provider_sync_status','match_status_sync_status',"
+                        "'live_score_provider_quality_status')"
+                    ).fetchall()
+                settings = {row["key"]: row["value"] for row in settings_rows}
+                def safe_json(key):
+                    try:
+                        value = json.loads(settings.get(key, "{}"))
+                        return value if isinstance(value, dict) else {}
+                    except (TypeError, ValueError):
+                        return {}
+                matches = []
+                for row in rows:
+                    score_age = None
+                    if row["score_updated_at"]:
+                        try:
+                            updated = datetime.fromisoformat(str(row["score_updated_at"]).replace("Z", "+00:00"))
+                            if updated.tzinfo is None:
+                                updated = updated.replace(tzinfo=timezone.utc)
+                            score_age = max(0, int((now - updated.astimezone(timezone.utc)).total_seconds()))
+                        except (TypeError, ValueError):
+                            score_age = None
+                    matches.append({
+                        "id": row["id"], "title": row["title"], "sport": row["sport"],
+                        "status": row["status"], "scheduled_at": row["scheduled_at"],
+                        "finished_at": row["finished_at"], "updated_at": row["updated_at"],
+                        "score_updated_at": row["score_updated_at"],
+                        "score_age_seconds": score_age,
+                        "score_freshness": (
+                            "missing" if score_age is None else
+                            "fresh" if score_age <= 180 else
+                            "stale"
+                        ),
+                        "provider_source": row["provider_source"],
+                    })
+                worker = app_main.WORKER_STATE
+                output = {
+                    "counts": {
+                        "upcoming": counts.get("upcoming", 0),
+                        "live": counts.get("live", 0),
+                        "finished": counts.get("finished", 0),
+                    },
+                    "matches": matches,
+                    "live_score_provider": safe_json("live_score_provider_sync_status"),
+                    "match_status_provider": safe_json("match_status_sync_status"),
+                    "score_quality": safe_json("live_score_provider_quality_status"),
+                    "worker": {
+                        "running": bool(worker.get("running")),
+                        "heartbeat_at": worker.get("heartbeat_at"),
+                        "last_cycle_at": worker.get("last_cycle_at"),
+                        "cycle_count": int(worker.get("cycle_count", 0)),
+                        "current_phase": worker.get("current_phase"),
+                        "phase_errors": dict(worker.get("phase_errors", {})),
+                    },
+                    "read_only": True,
+                    "stream_urls_included": False,
+                    "generated_at": now.isoformat(),
+                }
             elif name == "submit_match_creation_request":
                 live = require_ai_developer_scope(authorization, "matches_read")
                 output = _create_match_creation_request(arguments, live["session_id"])
@@ -1246,6 +1373,37 @@ async def ai_developer_mcp_runtime(request: Request):
                     "write_executed": False, "match_id_generated": False, "stored": False,
                     "message": "Draft preview only. No match was created, updated, or stored."
                 }
+            elif name == "create_match":
+                require_ai_developer_scope(authorization, "matches_write")
+                from .ai_action_approvals import create_action_request
+                proposal = create_action_request("create_match", arguments)
+                output = {"action_proposal": proposal, "created": False,
+                          "requires_owner_confirmation": True,
+                          "message": "Match creation is queued for explicit Owner approval. No match has been created."}
+            elif name == "set_match_status":
+                require_ai_developer_scope(authorization, "matches_write")
+                from .ai_action_approvals import create_action_request
+                proposal = create_action_request("set_match_status", arguments)
+                output = {"action_proposal": proposal, "updated": False,
+                          "requires_owner_confirmation": True,
+                          "message": "Match status change is queued for explicit Owner approval. No match was changed."}
+            elif name == "list_channels_safe":
+                require_ai_developer_scope(authorization, "channels_manage")
+                from . import channels as channel_module
+                channel_module.ensure_schema()
+                with channel_module.db_connect() as channel_db:
+                    rows = channel_db.execute(
+                        "SELECT channel_id,name,country,category,enabled FROM channels ORDER BY country,category,name LIMIT 500"
+                    ).fetchall()
+                output = {"channels": [{**dict(row), "enabled": bool(row["enabled"])} for row in rows],
+                          "stream_urls_included": False, "credentials_included": False}
+            elif name == "set_channel_enabled":
+                require_ai_developer_scope(authorization, "channels_manage")
+                from .ai_action_approvals import create_action_request
+                proposal = create_action_request("set_channel_enabled", arguments)
+                output = {"action_proposal": proposal, "updated": False,
+                          "requires_owner_confirmation": True,
+                          "message": "Channel change is queued for explicit Owner approval. No channel was changed."}
             elif name == "get_app_diagnostics":
                 require_ai_developer_scope(authorization, "diagnostics_read")
                 output = _mcp_diagnostics()
