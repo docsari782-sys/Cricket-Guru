@@ -70,9 +70,9 @@ class WebSearchDiscoveryTests(unittest.TestCase):
 
     def test_web_results_enter_pending_queue_only_and_are_deduplicated(self):
         fake_client = FakeAsyncClient()
-        with patch.object(web_search_discovery.httpx, "AsyncClient", return_value=fake_client), \
-             patch.object(web_search_discovery, "validate_public_url"):
-            result = asyncio.run(web_search_discovery.discover_web_candidates())
+        with patch.object(web_search_discovery.httpx, "AsyncClient", return_value=fake_client):
+            with patch.object(web_search_discovery, "validate_public_url"):
+                result = asyncio.run(web_search_discovery.discover_web_candidates())
             self.assertEqual(result["last_status"], "success")
             self.assertEqual(result["submitted"], 2)
             self.assertEqual(result["rejected"], 3)
