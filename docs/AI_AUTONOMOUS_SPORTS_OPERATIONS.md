@@ -263,3 +263,13 @@ out in SQL before the bounded candidate batch is selected; they remain available
 for the separate page-extraction and Owner-review flow. The per-cycle probe cap,
 15-minute candidate recheck interval, technical-only probe behavior, and no
 auto-approval policy remain unchanged.
+
+## Fair match web-research rotation
+
+The web-search discovery scan now evaluates a bounded pool of up to 5,000 eligible
+live and next-24-hour upcoming matches, then selects the 12 least-recently-scanned
+matches first. Never-scanned matches are first; live fixtures win ties, followed
+by scheduled time and stable match ID. A one-hour per-match rescan cooldown and
+the existing daily query budget remain in force. This prevents an early block of
+fixtures from repeatedly monopolizing the research batch. Status includes the
+candidate-pool size, eligible-match count, and selection strategy.
