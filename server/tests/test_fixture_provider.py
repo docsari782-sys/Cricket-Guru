@@ -111,5 +111,57 @@ class FixtureProviderTests(unittest.TestCase):
             self.assertFalse(fixture_provider.fixture_provider_status()["configured"])
 
 
+    def test_sportstats_status_mapping_and_rejects_unknown(self):
+        base = {
+            "id": 12345, "home_team": {"name": "Bangladesh"},
+            "away_team": {"name": "South Africa"},
+            "start_at": "2026-12-10T13:00:00Z",
+        }
+        upcoming = fixture_provider._sportstats_event_to_normalized({**base, "status_code": "NS"})
+        live = fixture_provider._sportstats_event_to_normalized({**base, "status_code": "In Progress"})
+        finished = fixture_provider._sportstats_event_to_normalized({**base, "status_code": "Finished"})
+        self.assertEqual(upcoming["status"], "upcoming")
+        self.assertEqual(live["status"], "live")
+        self.assertIsNone(finished)
+
+    def test_sync_uses_dedicated_sportstats_bearer_key_and_api_envelope(self):
+        payload = {"success": True, "data": [{
+            "id": 99123,
+            "home_team": {"name": "Bangladesh"},
+            "away_team": {"name": "South Africa"},
+            "status_code": "NS",
+            "status": "Not Started",
+            "start_at": "2026-12-10T13:00:00Z",
+            "league_name": "International Test",
+        }], "meta": {}}
+        captured = {}
+        class Response:
+            content = json.dumps(payload).encode()
+            def raise_for_status(self): pass
+            def json(self): return payload
+        class Client:
+            def __init__(self, *args, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def get(self, url, **kwargs):
+                captured.update(kwargs)
+                return Response()
+        with patch.dict(os.environ, {
+            "CRICKET_GURU_FIXTURE_PROVIDER_URL": "",
+            "CRICKET_GURU_FIXTURE_PROVIDER_KEY": "",
+            "CRICKET_GURU_SPORTSTATS_API_KEY": "private-test-secret",
+            "CRICKET_GURU_FIXTURE_PROVIDER_NAME": "",
+            "CRICKET_GURU_FIXTURE_SYNC_ENABLED": "true",
+        }, clear=False), patch("app.fixture_provider.httpx.AsyncClient", Client):
+            result = asyncio.run(fixture_provider.sync_fixtures(force=True))
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["inserted"], 1)
+        self.assertEqual(captured["headers"]["Authorization"], "Bearer private-test-secret")
+        self.assertEqual(captured["params"]["limit"], "100")
+        with main.connect() as db:
+            row = db.execute("SELECT title,status FROM matches WHERE title LIKE 'Bangladesh%'").fetchone()
+        self.assertEqual(row["title"], "Bangladesh vs South Africa")
+        self.assertEqual(row["status"], "upcoming")
+
 if __name__ == "__main__":
     unittest.main()
