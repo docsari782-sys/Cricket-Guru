@@ -2123,12 +2123,28 @@ def ai_capability_registry(
             })
     routes.sort(key=lambda item: (item["domain"], item["path"], item["method"]))
     domains = sorted({item["domain"] for item in routes})
+    from .ai_agent_tools import TOOL_DEFINITIONS
+    agent_tools = []
+    for definition in TOOL_DEFINITIONS:
+        function = definition.get("function", {})
+        name = function.get("name")
+        if not isinstance(name, str):
+            continue
+        is_read = name.startswith("inspect_")
+        agent_tools.append({
+            "name": name,
+            "risk_class": "read_only" if is_read else "owner_confirmed_write",
+            "owner_approval_required": not is_read,
+            "available": True,
+        })
     return {
         "ok": True,
-        "registry_version": 1,
-        "inventory_mode": "live_fastapi_route_inspection",
+        "registry_version": 2,
+        "inventory_mode": "live_fastapi_route_and_typed_agent_tool_inspection",
         "read_only": True,
-        "agent_execution_enabled": False,
+        "agent_execution_enabled": bool(agent_tools),
+        "agent_tool_count": len(agent_tools),
+        "agent_tools": agent_tools,
         "domains": domains,
         "route_count": len(routes),
         "routes": routes,
