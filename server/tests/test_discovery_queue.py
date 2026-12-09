@@ -91,6 +91,8 @@ class DiscoveryQueueTests(unittest.TestCase):
         )
         item = next(x for x in listed["sources"] if x["discovery_id"] == result["discovery_id"])
         evidence = item["evidence"]
+        self.assertEqual(item["match_title"], "Bangladesh v India")
+        self.assertEqual(item["match_sport"], "Cricket")
         self.assertEqual(evidence["match_identity"]["confidence"], "high")
         self.assertTrue(evidence["match_identity"]["right_team_confirmed"])
         self.assertNotIn("unexpected", evidence["match_identity"])
