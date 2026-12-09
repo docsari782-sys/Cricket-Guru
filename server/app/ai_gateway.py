@@ -721,9 +721,22 @@ async def _build_live_match_context(message: str) -> dict[str, Any] | None:
     return context
 
 
+def _explicitly_disables_web_search(message: str) -> bool:
+    """Respect an owner's explicit request to keep this turn on internal tools only."""
+    normalized = " ".join((message or "").casefold().split())
+    disable_phrases = (
+        "do not use online search", "don't use online search", "without online search",
+        "no online search", "do not search the web", "don't search the web",
+        "use only internal backend tools", "internal tools only",
+        "অনলাইন সার্চ করবে না", "অনলাইনে খুঁজবে না", "ইন্টারনেট সার্চ করবে না",
+        "শুধু অভ্যন্তরীণ", "শুধু backend tools", "শুধু ব্যাকএন্ড টুল",
+    )
+    return any(phrase in normalized for phrase in disable_phrases)
+
+
 def _is_web_search_request(message: str) -> bool:
     """Route current sports questions to live web research, not stale model memory."""
-    if _is_match_monitoring_request(message):
+    if _is_match_monitoring_request(message) or _explicitly_disables_web_search(message):
         return False
     normalized = " ".join((message or "").casefold().split())
     sports_terms = (
@@ -1231,7 +1244,7 @@ async def ai_agent_turn(
     history = [{"role": item.role, "content": item.content} for item in body.messages[-16:]]
     latest_user_message = next((item.content for item in reversed(body.messages) if item.role == "user"), "")
     response_provider = _provider()
-    if _is_explicit_match_add_request(latest_user_message):
+    if _is_explicit_match_add_request(latest_user_message) and not _explicitly_disables_web_search(latest_user_message):
         if "gemini" not in _configured_providers():
             raise HTTPException(status_code=503, detail="Automatic researched match creation requires an explicitly enabled Gemini web-research provider")
         live_command = any(term in latest_user_message.casefold() for term in (
