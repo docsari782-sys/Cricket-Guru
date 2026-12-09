@@ -137,3 +137,24 @@ Together with the 19 branches in the first table, this is the complete 38-branch
 ## Audit coverage boundary
 
 All 38 branch names were enumerated and compared against the setup integration base. AI-bearing branches were additionally compared against the active AI development branch and their key source/docs were inspected. This pass did **not** execute every historical branch's own CI matrix or device tests. Historical/dependency branches require their own targeted validation only if a unique change is selected for reuse; they are not to be merged merely because they exist.
+
+
+## User-approved target branch model (2026-12-09)
+
+The intended steady state is exactly two active branches:
+
+1. **Testing / AI development:** `ai/cricket-guru-autonomous-sports-operations` — the single integration branch for all new backend AI, sports operations, test automation, and isolated Admin/backend validation. All feature work must be consolidated here; no parallel feature branches should be created for routine work.
+2. **Final release:** `release/cricket-guru-v1.0.0-build1` — protected production-candidate branch. Only tested, reviewed, explicitly approved changes are promoted here. No experimental commits or direct development.
+
+The existing Viewer/Admin final release and backup references remain protected during consolidation. They are preservation references, not additional active development branches.
+
+### Cleanup order
+
+- First capture every non-canonical branch's head SHA and its unique commits/files in the audit record.
+- Selectively port useful, non-duplicated code and tests into the testing branch.
+- Resolve, close, or merge open PRs only after their unique value is accounted for; do not merge every PR.
+- Run full CI and isolated acceptance on the testing branch.
+- Promote only approved commits to the final-release branch.
+- Then remove obsolete feature, fix, integration, automation, and historical test branches. Keep the canonical two active branches.
+
+No branch deletion has been performed in this audit pass. The available GitHub integration currently exposes branch creation and PR operations but no branch-delete operation, so branch deletion must be done through GitHub's branch settings/UI after the code/PR inventory is reconciled. Do not delete a branch that contains unported unique work.
