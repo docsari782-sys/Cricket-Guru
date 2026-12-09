@@ -33,6 +33,7 @@ from .source_intelligence import (
     playback_runtime_metrics,
     source_intelligence,
     simulate_failover_decision,
+    summarize_ai_decision_trends,
 )
 
 DB_PATH = os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3")
@@ -2216,6 +2217,7 @@ def get_stream_ai_decision_history(
         "match_id": match_id,
         "count": len(decisions),
         "decisions": decisions,
+        "trend_summary": summarize_ai_decision_trends(decisions),
         "source_state_changed": False,
     }
 
