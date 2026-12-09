@@ -109,6 +109,29 @@ class PreviewStreamTests(unittest.TestCase):
         self.assertFalse(result["preview_available"])
         self.assertEqual(result["sources"], [])
 
+    def test_source_specific_recheck_helper_only_selects_approved_enabled_source(self):
+        with main.connect() as db:
+            db.execute(
+                """INSERT INTO stream_sources
+                   (match_id,source_id,label,url,priority,approved,enabled,health,checked_at,updated_at,source_type)
+                   VALUES(?,?,?,?,?,0,1,'healthy',?,?, 'preview')""",
+                ("preview-1", "unapproved", "Unapproved", "https://example.com/unapproved.m3u8",
+                 2, self.checked, self.checked),
+            )
+            db.execute(
+                """INSERT INTO stream_sources
+                   (match_id,source_id,label,url,priority,approved,enabled,health,checked_at,updated_at,source_type)
+                   VALUES(?,?,?,?,?,1,0,'healthy',?,?, 'preview')""",
+                ("preview-1", "disabled", "Disabled", "https://example.com/disabled.m3u8",
+                 3, self.checked, self.checked),
+            )
+        with patch("app.streams.admin"), patch("app.streams.probe_source", new_callable=unittest.mock.AsyncMock) as probe:
+            probe.return_value = (True, None)
+            result = asyncio.run(streams._check_match_streams_now_unlocked("preview-1", "owner", "preview-a"))
+        self.assertEqual(result["checked"], 1)
+        self.assertEqual([item["source_id"] for item in result["sources"]], ["preview-a"])
+        probe.assert_awaited_once_with("https://example.com/preview.m3u8", unittest.mock.ANY)
+
     def test_probe_groups_duplicate_urls_per_match_but_keeps_source_ids(self):
         rows = [
             {"match_id": "preview-1", "source_id": "one", "url": "https://same.example/feed.m3u8"},
