@@ -124,7 +124,7 @@ class SourceIntelligenceTests(unittest.TestCase):
         result = assess_playback_failure_pattern(4, 3, "healthy")
         self.assertEqual(result["failure_pattern"], "insufficient_evidence")
         self.assertEqual(result["recommended_action"], "collect_more_player_telemetry")
-        self.assertIsNone(result["switch_failure_rate_percent"] if False else None)
+        self.assertEqual(result["switch_failure_rate_percent"], 75.0)
         self.assertTrue(result["advisory_only"])
 
     def test_playback_failure_assessment_flags_recurrent_failures(self):
