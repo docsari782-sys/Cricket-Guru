@@ -104,3 +104,36 @@ Do not merge all branches together. Several are divergent snapshots, and some co
 ## Current decision
 
 The repository contains many useful AI features, but they are distributed across divergent branches and several are only code-level or proposal-level. The correct path is selective consolidation and evidence-based verification—not merging every branch or claiming the platform is already fully autonomous.
+
+
+## Complete repository branch inventory (38 branches)
+
+The initial table above focuses on AI and protected-product branches. The remaining 19 repository branches were also enumerated and compared with `setup/cricket-guru-independent-app`:
+
+| Branch | Ahead | Behind | Classification |
+|---|---:|---:|---|
+| `admin-firebase-build-guard` | 2 | 250 | Historical Codemagic/Firebase build guard |
+| `dependabot/docker/server/python-3.15-slim` | 1 | 602 | Dependency automation; Docker base image |
+| `dependabot/github_actions/actions/checkout-7` | 1 | 615 | Dependency automation; GitHub workflow action |
+| `dependabot/github_actions/actions/setup-go-7` | 1 | 609 | Dependency automation; GitHub workflow action |
+| `dependabot/github_actions/actions/setup-python-7` | 1 | 615 | Dependency automation; GitHub workflow action |
+| `dependabot/pip/server/cryptography-gte-51.0.0-and-lt-52` | 1 | 363 | Dependency automation; Python package |
+| `dependabot/pip/server/firebase-admin-gte-7.8.0-and-lt-8` | 1 | 363 | Dependency automation; Python package |
+| `dependabot/pip/server/httpx-gte-0.29.0-and-lt-1.0` | 1 | 363 | Dependency automation; Python package |
+| `dependabot/pip/server/redis-gte-8.2.0-and-lt-9.0` | 1 | 445 | Dependency automation; Python package |
+| `dependabot/pip/server/uvicorn-gte-0.55.0-and-lt-1.0` | 1 | 363 | Dependency automation; Python package |
+| `dependabot/pub/connectivity_plus-7.3.2` | 1 | 612 | Dependency automation; Flutter package |
+| `dependabot/pub/flutter_lints-6.0.0` | 1 | 612 | Dependency automation; Flutter package |
+| `fix/android-sdk-setup` | 2 | 247 | Historical Android build workflow fix |
+| `fix/viewer-12h-match-cleanup-sync` | 9 | 249 | Historical Viewer/backend sync fix |
+| `fix/viewer-fast-startup` | 1 | 230 | Historical Viewer startup fix |
+| `setup/android-apk-build-workflow` | 4 | 248 | Historical APK workflow setup |
+| `test/viewer-release-size-startup` | 2 | 230 | Historical Viewer build/startup test |
+| `validation/active-viewers-security-discovery` | 1 | 493 | Historical production safety documentation |
+| `validation/final-admin-viewer-discovery` | 1 | 492 | Historical production safety documentation |
+
+Together with the 19 branches in the first table, this is the complete 38-branch inventory returned by the repository branch search at audit time. These remaining branches are not AI feature sources; their changes are limited to build workflows, dependency updates, Viewer/backend historical fixes, and safety documentation. Their large behind counts mean they must not be merged directly into the current integration base.
+
+## Audit coverage boundary
+
+All 38 branch names were enumerated and compared against the setup integration base. AI-bearing branches were additionally compared against the active AI development branch and their key source/docs were inspected. This pass did **not** execute every historical branch's own CI matrix or device tests. Historical/dependency branches require their own targeted validation only if a unique change is selected for reuse; they are not to be merged merely because they exist.
