@@ -35,6 +35,7 @@ from .source_intelligence import (
     simulate_failover_decision,
     summarize_ai_decision_trends,
     should_record_automated_probe_decision,
+    probe_schedule_interval_seconds,
 )
 
 DB_PATH = os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3")
@@ -138,6 +139,22 @@ def ensure_feedback_schema(db):
     db.execute("""
         CREATE INDEX IF NOT EXISTS idx_stream_ai_decisions_match_source
         ON stream_ai_decisions(match_id, source_id, created_at DESC)
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS stream_probe_schedules (
+          match_id TEXT NOT NULL,
+          source_id TEXT NOT NULL,
+          next_probe_at TEXT NOT NULL,
+          last_probe_at TEXT,
+          interval_seconds INTEGER NOT NULL DEFAULT 900,
+          last_decision TEXT NOT NULL DEFAULT 'pending',
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY(match_id,source_id)
+        )
+    """)
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_stream_probe_schedules_due
+        ON stream_probe_schedules(next_probe_at,match_id,source_id)
     """)
     db.execute("""
         CREATE TABLE IF NOT EXISTS stream_priority_proposals (
@@ -2231,6 +2248,44 @@ async def check_match_streams_now(match_id: str, authorization: str | None = Hea
     )
 
 
+@router.get("/v1/streams/monitoring-schedule")
+def stream_monitoring_schedule(
+    limit: int = 100,
+    authorization: str | None = Header(default=None),
+):
+    """Return bounded Owner-only adaptive source probe schedules without source URLs."""
+    admin(authorization)
+    if limit < 1 or limit > 200:
+        raise HTTPException(422, detail="limit must be between 1 and 200")
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        rows = db.execute("""
+            SELECT p.match_id,m.title AS match_title,p.source_id,s.label,s.health,
+                   s.consecutive_failures,p.interval_seconds,p.last_decision,
+                   p.last_probe_at,p.next_probe_at
+            FROM stream_probe_schedules p
+            JOIN stream_sources s
+              ON s.match_id=p.match_id AND s.source_id=p.source_id
+            JOIN matches m ON m.id=p.match_id
+            WHERE s.approved=1 AND s.enabled=1
+            ORDER BY p.next_probe_at,p.match_id,p.source_id LIMIT ?
+        """, (limit,)).fetchall()
+        summary = db.execute("""
+            SELECT COUNT(*) AS scheduled,
+                   SUM(CASE WHEN next_probe_at<=? THEN 1 ELSE 0 END) AS due,
+                   MIN(next_probe_at) AS next_probe_at
+            FROM stream_probe_schedules
+        """, (now(),)).fetchone()
+    return {
+        "scheduled_sources": int(summary["scheduled"] or 0),
+        "due_sources": int(summary["due"] or 0),
+        "next_probe_at": summary["next_probe_at"],
+        "items": [dict(row) for row in rows],
+        "source_urls_exposed": False,
+        "source_state_changed": False,
+    }
+
+
 @router.get("/v1/streams/health-summary")
 def stream_health_summary(authorization: str | None = Header(default=None)):
     """Authenticated cross-match overview for the admin dashboard."""
@@ -2444,8 +2499,8 @@ async def _check_live_sources_unlocked():
         preview_now = datetime.now(timezone.utc)
         preview_cutoff = (preview_now + timedelta(minutes=10)).isoformat()
         preview_grace_start = (preview_now - timedelta(minutes=10)).isoformat()
-        rows = db.execute("""
-            SELECT s.match_id,s.source_id,s.url,s.label,m.title AS match_title
+        eligible_rows = db.execute("""
+            SELECT s.match_id,s.source_id
             FROM stream_sources s JOIN matches m ON m.id=s.match_id
             WHERE s.enabled=1 AND s.approved=1 AND (
               (m.status='live' AND s.source_type='live') OR
@@ -2453,8 +2508,28 @@ async def _check_live_sources_unlocked():
                AND m.scheduled_at IS NOT NULL
                AND m.scheduled_at>=? AND m.scheduled_at<=?)
             )
-            ORDER BY s.priority LIMIT 200
         """, (preview_grace_start, preview_cutoff)).fetchall()
+        schedule_seed_at = now()
+        for eligible in eligible_rows:
+            db.execute("""
+                INSERT OR IGNORE INTO stream_probe_schedules
+                (match_id,source_id,next_probe_at,last_probe_at,interval_seconds,last_decision,updated_at)
+                VALUES(?,?,?,NULL,900,'pending',?)
+            """, (eligible["match_id"], eligible["source_id"], schedule_seed_at, schedule_seed_at))
+        rows = db.execute("""
+            SELECT s.match_id,s.source_id,s.url,s.label,m.title AS match_title
+            FROM stream_sources s
+            JOIN matches m ON m.id=s.match_id
+            JOIN stream_probe_schedules p
+              ON p.match_id=s.match_id AND p.source_id=s.source_id
+            WHERE s.enabled=1 AND s.approved=1 AND p.next_probe_at<=? AND (
+              (m.status='live' AND s.source_type='live') OR
+              (m.status='upcoming' AND s.source_type='preview'
+               AND m.scheduled_at IS NOT NULL
+               AND m.scheduled_at>=? AND m.scheduled_at<=?)
+            )
+            ORDER BY p.next_probe_at,s.priority LIMIT 200
+        """, (schedule_seed_at, preview_grace_start, preview_cutoff)).fetchall()
     grouped = {
         (group[0]["match_id"], str(group[0]["url"])): group
         for group in group_probe_rows_by_match_url(rows)
@@ -2564,6 +2639,25 @@ async def _check_live_sources_unlocked():
                                 ORDER BY created_at DESC LIMIT 5000
                             )
                         """)
+                    interval_seconds = probe_schedule_interval_seconds(decision)
+                    probe_stamp = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+                    next_probe_at = (
+                        probe_stamp + timedelta(seconds=interval_seconds)
+                    ).isoformat()
+                    db.execute("""
+                        INSERT INTO stream_probe_schedules
+                        (match_id,source_id,next_probe_at,last_probe_at,interval_seconds,last_decision,updated_at)
+                        VALUES(?,?,?,?,?,?,?)
+                        ON CONFLICT(match_id,source_id) DO UPDATE SET
+                          next_probe_at=excluded.next_probe_at,
+                          last_probe_at=excluded.last_probe_at,
+                          interval_seconds=excluded.interval_seconds,
+                          last_decision=excluded.last_decision,
+                          updated_at=excluded.updated_at
+                    """, (
+                        row["match_id"], row["source_id"], next_probe_at,
+                        stamp, interval_seconds, decision["decision"], stamp,
+                    ))
 
     async with httpx.AsyncClient(
         timeout=httpx.Timeout(8.0, connect=4.0),
