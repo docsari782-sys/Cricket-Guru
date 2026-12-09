@@ -251,3 +251,15 @@ Owner-only status is available at
 \`GET /v1/streams/recovery-verifications?limit=100\`. It exposes verification
 states and timestamps without stream URLs. Verification does not change source
 approval, enabled state, priority, or Viewer behavior.
+
+
+## Fair source-probe scheduling
+
+Pending media candidates are selected with a round-robin window across match IDs,
+rather than allowing one match's older queue to occupy the entire probe batch.
+Within each match, higher-confidence match identity is preferred, with direct media
+manifest candidates used as a tie-breaker. Public watch/source pages are filtered
+out in SQL before the bounded candidate batch is selected; they remain available
+for the separate page-extraction and Owner-review flow. The per-cycle probe cap,
+15-minute candidate recheck interval, technical-only probe behavior, and no
+auto-approval policy remain unchanged.
