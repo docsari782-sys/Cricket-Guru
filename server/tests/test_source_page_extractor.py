@@ -96,6 +96,29 @@ class SourcePageExtractorTests(unittest.TestCase):
         self.assertEqual(second["submitted"], 0)
         self.assertEqual(second["duplicates"], 1)
 
+    def test_recently_extracted_pages_do_not_starve_older_unchecked_pages(self):
+        recent = main.utc_now()
+        with main.connect() as db:
+            for index in range(205):
+                db.execute(
+                    """INSERT INTO discovered_stream_sources
+                    (discovery_id,match_id,label,url,evidence_json,status,submitted_at)
+                    VALUES(?,?,?,?,?,'pending',?)""",
+                    (f"recent-page-{index}", "match-1", "Recently extracted",
+                     f"https://pages.example/recent/{index}",
+                     json.dumps({"candidate_kind": "source_page",
+                                 "source_page_extraction": {"checked_at": recent}}),
+                     "2026-01-01T00:00:00+00:00"),
+                )
+        fetched = []
+        async def fake_fetch(client, url):
+            fetched.append(url)
+            return "<html>no manifests</html>", ""
+        with patch("app.source_page_extractor._fetch_page", fake_fetch):
+            result = asyncio.run(source_page_extractor.extract_pending_source_pages(force=False))
+        self.assertEqual(result["pages_checked"], 1)
+        self.assertEqual(fetched, ["https://pages.example/watch"])
+
     def test_capability_keeps_activation_disabled(self):
         capability = source_page_extractor.source_page_extraction_capability()
         self.assertTrue(capability["automatic"])
