@@ -158,3 +158,59 @@ The existing Viewer/Admin final release and backup references remain protected d
 - Then remove obsolete feature, fix, integration, automation, and historical test branches. Keep the canonical two active branches.
 
 No branch deletion has been performed in this audit pass. The available GitHub integration currently exposes branch creation and PR operations but no branch-delete operation, so branch deletion must be done through GitHub's branch settings/UI after the code/PR inventory is reconciled. Do not delete a branch that contains unported unique work.
+
+
+## Selective consolidation status — 2026-12-09
+
+### PR #27 operational tools — ported to the single Testing branch
+
+The eight additional operational tools from `feature/cricket-guru-ai-operations-tooling` have been selectively ported into `ai/cricket-guru-autonomous-sports-operations`:
+
+- `inspect_channel_catalogue`
+- `inspect_match_stream_sources`
+- `inspect_discovery_candidates`
+- `inspect_stream_health`
+- `propose_stream_source_action`
+- `propose_match_schedule_change`
+- `propose_automation_control`
+- `propose_discovery_action`
+
+The original six tools remain. The tool registry now contains 14 unique definitions, and the Owner capability catalog reports seven read-only tools. Tool write operations create expiring Owner approval requests; they do not directly change stream, match, bot, maintenance, or discovery state.
+
+The PR #27 source implementation initially allowed a mocked/extra `url` field to pass through the stream-source inspection result. This was corrected by strict field whitelisting in `server/app/ai_agent_tools.py`; the output no longer copies unknown row fields. The test suite now asserts all eight added tools are present and expects seven read-only tools.
+
+Relevant Testing-branch commits:
+- `4762781b0ed2450e48f0cc2e8d343b0980cf7246` — operational tools module and tests
+- `6fe7de21030bbc2f6b62d1b8a84421f103ab6cf7` — authenticated tool dispatch and capability registry
+- `e9b3decca41311a9d4ad94d7f17d2e1b6b60d9ae` — capability catalog integration
+- `bb2ebcafc96c1bd76487f2825f05c49542bdcdb4` — stream-source response redaction
+- `806ee2f570dd1cf60692e8e8f8fd3565d81b8e10` — capability-count test correction
+- `b92995f4dbd25e1642d7fc14bd5ef8d525cc6fc4` — complete 14-tool registry assertion
+
+### Isolated Admin AI screen
+
+The richer Admin AI Assistant screen from `feature/cricket-guru-ai-complete-platform` was copied to the Testing branch only (`7114805b467bd5892a2cb3f56d82926a28d8f94d`). It adds persistent conversation history, pending Owner-action review, provider status/health inspection, source-queue operations, playlist import, source probing/review, and clearer AI tool receipts. It does not modify the protected Final Release branch.
+
+An isolated test APK workflow was added at `.github/workflows/build-ai-admin-operator-test.yml` (`ca889fe2599a96a1b423c2e1aebfc650d8d7c2cb`). It builds a distinct test package `com.cricketguru.tv.admin.operator.test` and deliberately sets the API base URL to empty, preventing the test APK from contacting the protected production API or an unverified staging API.
+
+### Other candidate branches reviewed
+
+- `feature/cricket-guru-ai-complete-platform`: its action-approval, sports-provider, source-registry, developer-access and related test files match the active Testing branch or are older versions. Its richer Admin AI screen was the notable UI delta and is now on Testing. Do not wholesale merge the branch.
+- `feature/cricket-guru-ai-operator`: provider code/tests match the active branch; source-registry code is older/smaller. Its developer-access implementation contains direct match/channel write paths. Those direct-write paths were not imported because the active implementation requires explicit Owner-approved proposals.
+- `ai-agent-zero-cost-dev-2026-12-08`: the active gateway already supports explicitly opted-in free Gemini and Groq providers, and current gateway tests cover free-provider opt-in, server-side keys, and paid-fallback policy. The alternate `match_create` action implementation is superseded by the existing typed `create_match` Owner-action proposal flow. Its separate zero-cost control screen is not wired into the Admin navigation and is not copied as an unnecessary extra panel.
+- `feature/cricket-guru-ai-capability-registry` and `integration/cricket-guru-ai-registry-prod-candidate`: older capability-registry work is superseded by the current Owner-authenticated route/tool registry. The historical capability-gap assessment is preserved in `docs/AI_CAPABILITY_GAP_ASSESSMENT.md` with a note that later work supersedes some statements.
+- `integration/cricket-guru-ai-prod-candidate`: action approvals, typed tools, provider adapters, and source registry are already present in the active Testing branch; no wholesale merge is needed.
+- `feature/cricket-guru-ai-persistent-conversations`: PR #26 already merged; its conversation/SSE work is retained through the merged implementation.
+- `automation/cricket-guru-sports-cron-foundation`: its health-heartbeat workflow is already represented in the active autonomous-operations line; it is not a separate sports-discovery worker and must not be described as a 24/7 guarantee.
+
+### CI status and required re-check
+
+- CI run `48314784118` for the first 14-tool integration passed Docker and dependency audit but failed two Python assertions: stream-source output leaked an unexpected `url` field from a mocked row, and the capability test still expected three read-only tools.
+- The code and tests were corrected in `bb2ebcafc96c1bd76487f2825f05c49542bdcdb4` and `806ee2f570dd1cf60692e8e8f8fd3565d81b8e10`.
+- A follow-up server test run and isolated Admin APK build were queued after these changes. Do not mark the latest Testing branch green until the newest server test, Docker/security jobs, and Admin test APK build complete successfully.
+
+### Release protection
+
+No commit, merge, deployment, APK signing, or configuration change has been made to `release/cricket-guru-v1.0.0-build1`, `backup/cricket-guru-final-2026-12-08`, the protected Viewer/Admin release, or the deployed production backend. The successful Final Release remains the reference baseline.
+
+Branch deletion remains deferred until every unique change has been classified and the latest CI/build checks pass. The current GitHub connector exposes no branch-delete operation; do not claim old branches have been deleted.
