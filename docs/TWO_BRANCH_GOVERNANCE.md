@@ -28,10 +28,10 @@ For now, use selective, minimal promotion of independently verified commits only
 
 ## Current topology — checked 2026-12-09
 
-- Testing head: `dc15418e382d9bae13b8f6e4e36c9430970ee7e2` (governance + PR checklist commits included).
+- Testing head at last verification: `702f5824c4c4a34b6106ea1a4cfe6f120ccfcb58`.
 - Release head: `8946c4c8aa6393ca72915ddb665af0f0916fbd64`.
 - Common ancestor: `0bf4a3ba61e580a34ad6a0e0d559e7b331597827`.
-- GitHub compare on 2026-12-09 reports Testing is 265 commits ahead and 1 commit behind Release (diverged).
+- GitHub compare on 2026-12-09 reports Testing is 266 commits ahead and 1 commit behind Release (diverged).
 - Therefore, the two branches are related by ancestry but are NOT currently in a clean fast-forward relationship. A whole-branch merge is not approved.
 - The Testing Codemagic Viewer APK/AAB workflow block was aligned to the Release configuration in Testing commit `5c94ae1b938d8c8487a97a25b8cbaccc3f91deec`; this was a configuration edit, not proof that a new Codemagic APK/AAB build passed.
 - The repository default branch is still `main`; changing the default branch to Testing is a separate repository-admin setting and has not been done.
