@@ -69,16 +69,20 @@ def _enabled() -> bool:
     return _provider() is not None
 
 
-def _model() -> str:
-    provider = _provider()
+def _model(provider_override: str | None = None) -> str:
+    provider = provider_override or _provider()
     if provider == "gemini":
         return os.getenv("CRICKET_GURU_GEMINI_MODEL", "gemini-3.1-flash-lite").strip() or "gemini-3.1-flash-lite"
     return os.getenv("CRICKET_GURU_OPENAI_MODEL", "gpt-6.2-astra").strip() or "gpt-6.2-astra"
 
 
-def _provider_request(payload: dict[str, Any], request_id: str) -> tuple[str, dict[str, str], dict[str, Any]]:
-    """Translate the internal request into the explicitly selected provider's API format."""
-    provider = _provider()
+def _provider_request(
+    payload: dict[str, Any],
+    request_id: str,
+    provider_override: str | None = None,
+) -> tuple[str, dict[str, str], dict[str, Any]]:
+    """Translate the internal request into an explicitly selected provider's API format."""
+    provider = provider_override or _provider()
     if provider == "gemini":
         user_input = payload.get("input", "")
         if isinstance(user_input, list):
@@ -91,7 +95,7 @@ def _provider_request(payload: dict[str, Any], request_id: str) -> tuple[str, di
                 user_input = __import__("json").dumps(user_input, ensure_ascii=False, separators=(",", ":"))
             conversation = [{"role": "user", "content": user_input}]
         body = {
-            "model": _model(),
+            "model": _model(provider),
             "messages": [{"role": "system", "content": str(payload.get("instructions", ""))}, *conversation],
             "max_tokens": int(payload.get("max_output_tokens", 700)),
         }
@@ -359,10 +363,25 @@ async def ai_agent_turn(
         "model": _model(), "instructions": instructions, "input": history,
         "max_output_tokens": 500, "store": False, "json_output": True,
     }
+    response_provider = _provider()
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(40.0, connect=8.0), follow_redirects=False) as client:
-            url, headers, provider_payload = _provider_request(payload, request_id)
+            url, headers, provider_payload = _provider_request(payload, request_id, provider_override=response_provider)
             response = await client.post(url, headers=headers, json=provider_payload)
+            # Paid fallback is strictly opt-in; it requires an explicit flag and a server-side key.
+            if (
+                response_provider == "gemini"
+                and response.status_code in {429, 500, 502, 503, 504}
+                and _flag("CRICKET_GURU_AI_PAID_API_FALLBACK_ENABLED")
+                and os.getenv("OPENAI_API_KEY", "").strip()
+            ):
+                response_provider = "openai"
+                fallback_url, fallback_headers, fallback_payload = _provider_request(
+                    payload, request_id, provider_override="openai"
+                )
+                response = await client.post(
+                    fallback_url, headers=fallback_headers, json=fallback_payload
+                )
     except httpx.TimeoutException:
         _record(request_id, "agent_turn_timeout")
         raise HTTPException(status_code=504, detail="AI assistant timed out")
@@ -434,7 +453,8 @@ async def ai_agent_turn(
         result["match_draft"] = draft
     _record(request_id, "agent_turn_success")
     return {
-        "ok": True, "request_id": request_id, "model": _model(),
+        "ok": True, "request_id": request_id, "model": _model(response_provider),
+        "provider": response_provider,
         "reply": result["reply"][:2000], "intent": intent,
         "match_draft": draft,
         "ready_for_owner_review": bool(result.get("ready_for_owner_review")) if draft is not None else False,
