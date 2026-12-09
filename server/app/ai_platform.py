@@ -81,6 +81,8 @@ async def platform_capabilities(authorization: str | None = Header(default=None)
     require_owner_access(authorization)
     from .fixture_provider import fixture_provider_status
     fixture_status = fixture_provider_status()
+    from .source_orchestrator import source_probe_capability
+    source_probe = source_probe_capability()
     return {
         "chat": {"persistent_history": True, "streaming": False, "safe_markdown_client_required": True},
         "agent_runtime": {
@@ -102,6 +104,9 @@ async def platform_capabilities(authorization: str | None = Header(default=None)
             "owner_m3u_playlist_import": True,
             "source_url_syntax_validation": True,
             "manual_hls_health_probe": True,
+            "autonomous_candidate_technical_triage": source_probe["automatic"],
+            "candidate_manifest_and_segment_probe": source_probe["checks_manifest_and_referenced_media"],
+            "candidate_probe_auto_approval": source_probe["auto_approves"],
             "probe_dns_ip_pinning": True,
             "probe_redirect_following": False,
             "source_activation": False,
