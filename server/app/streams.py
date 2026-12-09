@@ -27,6 +27,7 @@ from .source_intelligence import (
     match_quality_metrics,
     predict_source_recovery,
     playback_duration_metrics,
+    playback_runtime_metrics,
     source_intelligence,
     simulate_failover_decision,
 )
