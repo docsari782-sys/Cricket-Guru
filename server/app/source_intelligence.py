@@ -300,6 +300,10 @@ def playback_runtime_metrics(rows) -> dict:
     attempts = amount("source_switch_start")
     successes = amount("source_switch_success")
     failures = amount("source_switch_failure")
+    successful_switch = events.get("source_switch_success") or {}
+    duration_samples = max(0, int(successful_switch.get("duration_samples") or 0))
+    average_duration = successful_switch.get("average_duration_ms")
+    maximum_duration = successful_switch.get("max_duration_ms")
     return {
         "player_buffering_starts": amount("buffering_start"),
         "player_switch_attempts": attempts,
@@ -308,6 +312,16 @@ def playback_runtime_metrics(rows) -> dict:
         "player_quality_fallbacks": amount("quality_fallback"),
         "player_switch_success_rate_percent": (
             round(successes * 100.0 / attempts, 1) if attempts else None
+        ),
+        "player_switch_duration_sample_count": duration_samples,
+        "player_switch_average_duration_ms": (
+            round(float(average_duration)) if average_duration is not None else None
+        ),
+        "player_switch_max_duration_ms": (
+            int(maximum_duration) if maximum_duration is not None else None
+        ),
+        "player_switch_duration_evidence": (
+            "developing" if duration_samples >= 5 else "low"
         ),
         "player_switch_evidence_confidence": (
             "strong" if attempts >= 20 else "developing" if attempts >= 5 else "low"
