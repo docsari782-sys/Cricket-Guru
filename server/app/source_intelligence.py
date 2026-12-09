@@ -51,6 +51,8 @@ def source_intelligence(probe_health: str, sample_count: int,
         advice = "avoid_until_probe_recovers"
     elif health == "degraded":
         advice = "monitor_and_recheck"
+    elif probe_failure_streak >= 2:
+        advice = "recheck_after_probe_failure_streak"
     elif samples >= 5 and failures / max(samples, 1) >= 0.6:
         advice = "viewer_reports_weak_monitor"
     elif health == "healthy":
