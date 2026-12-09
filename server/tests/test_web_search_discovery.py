@@ -120,6 +120,28 @@ class WebSearchDiscoveryTests(unittest.TestCase):
         )
         self.assertEqual(low["confidence"], "low")
 
+    def test_explicitly_different_opponent_pair_is_flagged_as_mismatch(self):
+        result = web_search_discovery._match_identity_assessment(
+            "Bangladesh vs South Africa",
+            "Bangladesh vs India T20 live stream",
+            "Coverage of Bangladesh against India",
+        )
+        self.assertEqual(result["confidence"], "low")
+        self.assertEqual(result["reason"], "conflicting_opponent_pair")
+        self.assertTrue(result["conflicting_team_pair_detected"])
+        self.assertFalse(result["left_team_confirmed"])
+        self.assertFalse(result["right_team_confirmed"])
+
+    def test_reversed_expected_opponent_pair_is_not_flagged_as_mismatch(self):
+        result = web_search_discovery._match_identity_assessment(
+            "Bangladesh vs South Africa",
+            "South Africa vs Bangladesh official live",
+            "",
+        )
+        self.assertEqual(result["confidence"], "high")
+        self.assertFalse(result["conflicting_team_pair_detected"])
+        self.assertEqual(result["matched_team_count"], 2)
+
     def test_unstructured_match_title_never_receives_high_identity_confidence(self):
         result = web_search_discovery._match_identity_assessment(
             "T20 World Cup Final", "T20 World Cup Final official stream", ""
