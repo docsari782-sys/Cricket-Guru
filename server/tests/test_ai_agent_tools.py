@@ -124,7 +124,7 @@ class AIAgentReadToolTests(unittest.TestCase):
                 "Bearer owner-session",
             )
         self.assertEqual(propose.call_count, 2)
-        self.assertEqual(propose.call_args_list[0].args[0].action, "discovery_accept")
+        self.assertEqual(propose.call_args_list[1].args[0].action, "discovery_accept")
         self.assertEqual(bot["proposal"]["action_id"], "approval-test")
         self.assertFalse(bot["write_executed"])
         self.assertFalse(discovery["write_executed"])
