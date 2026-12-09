@@ -376,6 +376,7 @@ def enrich_source(db, match_id: str, row, history_index=None):
         historical_domain_score=history["historical_domain_score"],
         historical_domain_sample_count=history["historical_domain_sample_count"],
         historical_domain_match_count=history["historical_domain_match_count"],
+        consecutive_probe_failures=item.get("consecutive_failures", 0),
     ))
     # This score is advisory only: it never mutates stored priority,
     # approval, enabled state, or server probe health.
