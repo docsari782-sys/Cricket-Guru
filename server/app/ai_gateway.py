@@ -1170,7 +1170,11 @@ async def ai_agent_turn(
         "before answering. When they ask for match counts, statuses or stale scores, call "
         "inspect_match_monitoring or inspect_match_catalogue. Do not claim you cannot inspect the app "
         "or that no health-check option exists; report the actual diagnostic evidence and clearly label "
-        "anything that cannot be checked from this backend."
+        "anything that cannot be checked from this backend. When asked about live stream source health, "
+        "call inspect_stream_health; use inspect_channel_catalogue, inspect_match_stream_sources and inspect_discovery_candidates to retrieve exact IDs and safe status before proposing changes. Never reveal stream URLs. When asked to change a match schedule, "
+        "stream source approval/enabled state/priority, automation bot state, maintenance mode, or a discovered "
+        "source candidate, use the matching propose_* tool. These tools only create expiring Owner approval "
+        "requests; never claim the operation is complete until the separate Owner approval endpoint confirms it."
     )
     history = [{"role": item.role, "content": item.content} for item in body.messages[-16:]]
     latest_user_message = next((item.content for item in reversed(body.messages) if item.role == "user"), "")
@@ -1463,7 +1467,7 @@ async def ai_agent_turn(
                 raise ValueError("Invalid tool call envelope")
             tool_arguments = __import__("json").loads(raw_arguments)
             from .ai_agent_tools import execute_agent_tool
-            tool_execution = execute_agent_tool(tool_name, tool_arguments)
+            tool_execution = execute_agent_tool(tool_name, tool_arguments, authorization)
             tool_call_id = str(call.get("id") or "")[:128]
             if not tool_call_id:
                 raise ValueError("Tool call is missing its provider call ID")
@@ -2119,12 +2123,28 @@ def ai_capability_registry(
             })
     routes.sort(key=lambda item: (item["domain"], item["path"], item["method"]))
     domains = sorted({item["domain"] for item in routes})
+    from .ai_agent_tools import TOOL_DEFINITIONS
+    agent_tools = []
+    for definition in TOOL_DEFINITIONS:
+        function = definition.get("function", {})
+        name = function.get("name")
+        if not isinstance(name, str):
+            continue
+        is_read = name.startswith("inspect_")
+        agent_tools.append({
+            "name": name,
+            "risk_class": "read_only" if is_read else "owner_confirmed_write",
+            "owner_approval_required": not is_read,
+            "available": True,
+        })
     return {
         "ok": True,
-        "registry_version": 1,
-        "inventory_mode": "live_fastapi_route_inspection",
+        "registry_version": 2,
+        "inventory_mode": "live_fastapi_route_and_typed_agent_tool_inspection",
         "read_only": True,
-        "agent_execution_enabled": False,
+        "agent_execution_enabled": bool(agent_tools),
+        "agent_tool_count": len(agent_tools),
+        "agent_tools": agent_tools,
         "domains": domains,
         "route_count": len(routes),
         "routes": routes,
