@@ -58,8 +58,7 @@ class SourcePageExtractorTests(unittest.TestCase):
             self.assertEqual(url, "https://pages.example/watch")
             return '<video data-hls="https://cdn.example/live.m3u8"></video>', ""
 
-        with patch("app.source_page_extractor._fetch_page", fake_fetch), \\
-             patch("app.source_page_extractor.validate_public_url"):
+        with patch("app.source_page_extractor._fetch_page", fake_fetch), , patch("app.source_page_extractor.validate_public_url"):
             result = asyncio.run(source_page_extractor.extract_pending_source_pages(force=True))
 
         self.assertEqual(result["pages_checked"], 1)
@@ -86,8 +85,7 @@ class SourcePageExtractorTests(unittest.TestCase):
     def test_extraction_is_idempotent(self):
         async def fake_fetch(client, url):
             return '<a href="https://cdn.example/live.m3u8">watch</a>', ""
-        with patch("app.source_page_extractor._fetch_page", fake_fetch), \\
-             patch("app.source_page_extractor.validate_public_url"):
+        with patch("app.source_page_extractor._fetch_page", fake_fetch), , patch("app.source_page_extractor.validate_public_url"):
             first = asyncio.run(source_page_extractor.extract_pending_source_pages(force=True))
             second = asyncio.run(source_page_extractor.extract_pending_source_pages(force=True))
         self.assertEqual(first["submitted"], 1)
