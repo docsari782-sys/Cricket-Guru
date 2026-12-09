@@ -79,6 +79,128 @@ class AIAgentReadToolTests(unittest.TestCase):
         self.assertTrue(result["requires_owner_confirmation"])
         self.assertEqual(result["proposal"]["action_id"], "cga-test")
 
+    def test_stream_source_proposal_uses_owner_approval_endpoint(self):
+        proposal = {"action_id": "stream-test", "status": "pending", "confirmation": "one-time-code"}
+        with patch("app.approvals.propose_action", return_value=proposal) as propose:
+            result = ai_agent_tools.execute_agent_tool(
+                "propose_stream_source_action",
+                {"action": "stream_source_disable", "match_id": "match-1",
+                 "source_id": "source-1", "reason": "Disable the failed source"},
+                "Bearer owner-session",
+            )
+        body = propose.call_args.args[0]
+        self.assertEqual(body.action, "stream_source_disable")
+        self.assertEqual(body.match_id, "match-1")
+        self.assertEqual(body.source_id, "source-1")
+        self.assertEqual(propose.call_args.args[1], "Bearer owner-session")
+        self.assertFalse(result["write_executed"])
+        self.assertTrue(result["requires_owner_confirmation"])
+
+    def test_schedule_proposal_requires_timezone_and_owner_confirmation(self):
+        proposal = {"action_id": "schedule-test", "status": "pending"}
+        with patch("app.approvals.propose_action", return_value=proposal) as propose:
+            result = ai_agent_tools.execute_agent_tool(
+                "propose_match_schedule_change",
+                {"match_id": "match-2", "scheduled_at": "2026-12-10T19:00:00+06:00",
+                 "reason": "Owner asked to correct kickoff time"},
+                "Bearer owner-session",
+            )
+        self.assertEqual(propose.call_args.args[0].action, "match_schedule_set")
+        self.assertEqual(propose.call_args.args[0].target_value, "2026-12-10T19:00:00+06:00")
+        self.assertTrue(result["requires_owner_confirmation"])
+
+    def test_automation_and_discovery_tools_only_create_approval_requests(self):
+        proposal = {"action_id": "approval-test", "status": "pending"}
+        with patch("app.approvals.propose_action", return_value=proposal) as propose:
+            bot = ai_agent_tools.execute_agent_tool(
+                "propose_automation_control",
+                {"action": "bot_stop", "reason": "Owner requested automation pause"},
+                "Bearer owner-session",
+            )
+            discovery = ai_agent_tools.execute_agent_tool(
+                "propose_discovery_action",
+                {"action": "discovery_accept", "discovery_id": "a" * 32,
+                 "reason": "Candidate reviewed by Owner"},
+                "Bearer owner-session",
+            )
+        self.assertEqual(propose.call_count, 2)
+        self.assertEqual(propose.call_args_list[1].args[0].action, "discovery_accept")
+        self.assertEqual(bot["proposal"]["action_id"], "approval-test")
+        self.assertFalse(bot["write_executed"])
+        self.assertFalse(discovery["write_executed"])
+
+    def test_stream_health_tool_returns_counts_without_urls(self):
+        class FakeDB:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, query):
+                class Rows:
+                    def fetchall(self):
+                        return [{"health": "healthy", "total": 3}, {"health": "failed", "total": 1}]
+                    def fetchone(self): return {"latest_checked_at": "2026-12-09T00:00:00Z"}
+                return Rows()
+        with patch("app.streams.db_connect", return_value=FakeDB()):
+            result = ai_agent_tools.execute_read_tool("inspect_stream_health", {})
+        self.assertEqual(result["live_enabled_sources"], 4)
+        self.assertEqual(result["health_counts"]["healthy"], 3)
+        self.assertFalse(result["stream_urls_included"])
+
+    def test_channel_catalogue_is_safe_and_bounded(self):
+        class FakeDB:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, query, params):
+                class Rows:
+                    def fetchall(self):
+                        return [{"channel_id": "ch-1", "name": "Sports HD", "country": "BD",
+                                 "category": "Sports", "enabled": 1,
+                                 "stream_url": "https://secret.invalid/live"}]
+                return Rows()
+        with patch("app.channels.ensure_schema"), patch("app.channels.db_connect", return_value=FakeDB()):
+            result = ai_agent_tools.execute_read_tool("inspect_channel_catalogue", {"search": "Sports"})
+        self.assertEqual(result["channels"][0]["channel_id"], "ch-1")
+        self.assertNotIn("stream_url", result["channels"][0])
+        self.assertFalse(result["stream_urls_included"])
+
+    def test_match_stream_sources_returns_ids_but_not_stream_urls(self):
+        class FakeDB:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, query, params):
+                class Rows:
+                    def fetchall(self):
+                        return [{"source_id": "src-1", "label": "Main feed", "priority": 1,
+                                 "approved": 1, "enabled": 1, "health": "healthy",
+                                 "checked_at": "2026-12-09T00:00:00Z", "consecutive_failures": 0,
+                                 "last_error": "", "url": "https://secret.invalid/live"}]
+                return Rows()
+        with patch("app.streams.db_connect", return_value=FakeDB()):
+            result = ai_agent_tools.execute_read_tool(
+                "inspect_match_stream_sources", {"match_id": "match-1"}
+            )
+        self.assertEqual(result["sources"][0]["source_id"], "src-1")
+        self.assertNotIn("url", result["sources"][0])
+        self.assertFalse(result["stream_urls_included"])
+
+    def test_discovery_candidates_returns_safe_ids_and_status_only(self):
+        class FakeDB:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, query, params):
+                class Rows:
+                    def fetchall(self):
+                        return [{"discovery_id": "a" * 32, "match_id": "match-1",
+                                 "label": "Sports feed", "source_country": "BD", "quality": "HD",
+                                 "discovery_method": "feed", "status": "pending",
+                                 "submitted_at": "2026-12-09T00:00:00Z", "reviewed_at": None,
+                                 "review_note": "", "registered_source_id": None}]
+                return Rows()
+        with patch("app.discovery.ensure_schema"), patch("app.discovery.db_connect", return_value=FakeDB()):
+            result = ai_agent_tools.execute_read_tool("inspect_discovery_candidates", {"status": "pending"})
+        self.assertEqual(result["candidates"][0]["discovery_id"], "a" * 32)
+        self.assertNotIn("url", result["candidates"][0])
+        self.assertFalse(result["raw_urls_included"])
+
     def test_unknown_agent_tool_is_rejected(self):
         with self.assertRaises(HTTPException):
             ai_agent_tools.execute_agent_tool("run_shell_command", {"command": "whoami"})
