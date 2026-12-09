@@ -3,12 +3,24 @@ from __future__ import annotations
 
 import asyncio
 import os
+import hmac
 import httpx
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import Response
 
 app = FastAPI(title="Cricket Guru AI Relay", docs_url=None, redoc_url=None)
 UPSTREAM = "https://generativelanguage.googleapis.com"
+RELAY_TOKEN = os.getenv("CRICKET_GURU_AI_RELAY_TOKEN", "").strip()
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+
+
+def _authorize(request: Request) -> None:
+    supplied = request.headers.get("authorization", "")
+    expected = f"Bearer {RELAY_TOKEN}" if RELAY_TOKEN else ""
+    if not expected or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="Relay authentication failed")
+    if not GEMINI_API_KEY:
+        raise HTTPException(status_code=503, detail="Gemini provider is not configured")
 RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
 MAX_ATTEMPTS = 3
 
@@ -18,9 +30,8 @@ async def health():
 
 @app.post("/v1beta/openai/chat/completions")
 async def gemini_chat(request: Request):
-    authorization = request.headers.get("authorization", "")
-    if not authorization.startswith("Bearer ") or len(authorization) < 24:
-        raise HTTPException(status_code=401, detail="A valid provider bearer key is required")
+    _authorize(request)
+    authorization = f"Bearer {GEMINI_API_KEY}"
     body = await request.body()
     if len(body) > 256_000:
         raise HTTPException(status_code=413, detail="Request too large")
