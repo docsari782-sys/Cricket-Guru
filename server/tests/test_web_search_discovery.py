@@ -111,7 +111,7 @@ class WebSearchDiscoveryTests(unittest.TestCase):
             )
         main.set_setting(
             "web_search_match_last_scan:match-web-1",
-            (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat(),
+            (datetime.now(timezone.utc) - timedelta(minutes=90)).isoformat(),
         )
         fake_client = FakeAsyncClient()
         with patch.object(web_search_discovery.httpx, "AsyncClient", return_value=fake_client), \
@@ -121,6 +121,25 @@ class WebSearchDiscoveryTests(unittest.TestCase):
         self.assertIn("Team Gamma vs Team Delta", fake_client.calls[0][1]["q"])
         self.assertEqual(result["selection_strategy"], "oldest_scan_first_live_tiebreak")
         self.assertEqual(result["eligible_matches_available"], 2)
+
+    def test_recently_scanned_match_is_skipped_during_one_hour_cooldown(self):
+        scheduled = (datetime.now(timezone.utc) + timedelta(hours=3)).isoformat()
+        with main.connect() as db:
+            db.execute(
+                "INSERT INTO matches(id,title,sport,status,scheduled_at,updated_at) VALUES(?,?,?,?,?,?)",
+                ("match-web-2", "Team Gamma vs Team Delta", "Cricket", "upcoming", scheduled, main.utc_now()),
+            )
+        main.set_setting(
+            "web_search_match_last_scan:match-web-1",
+            (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat(),
+        )
+        fake_client = FakeAsyncClient()
+        with patch.object(web_search_discovery.httpx, "AsyncClient", return_value=fake_client), \\
+             patch.object(web_search_discovery, "validate_public_url"):
+            result = asyncio.run(web_search_discovery.discover_web_candidates())
+        self.assertEqual(result["matches_checked"], 1)
+        self.assertEqual(result["eligible_matches_available"], 1)
+        self.assertIn("Team Gamma vs Team Delta", fake_client.calls[0][1]["q"])
 
     def test_scan_timestamp_parser_normalizes_offsets_and_rejects_invalid_values(self):
         parsed = web_search_discovery._parse_scan_timestamp("2026-12-09T12:00:00+06:00")
