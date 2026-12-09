@@ -761,3 +761,35 @@ def probe_schedule_interval_seconds(decision: dict | None) -> int:
         return 600
     return 900
 
+
+
+def advance_recovery_verification(
+    previous_status: str | None,
+    previous_successful_probes: int,
+    previous_health: str,
+    current_health: str,
+    probe_succeeded: bool,
+    required_successes: int = 2,
+) -> dict:
+    """Require consecutive measured worker successes before recovery is verified."""
+    required = max(2, min(3, int(required_successes or 2)))
+    status = str(previous_status or "not_required").lower()
+    count = max(0, int(previous_successful_probes or 0))
+    old_health = str(previous_health or "unknown").lower()
+    new_health = str(current_health or "unknown").lower()
+    if probe_succeeded and old_health in {"degraded", "unhealthy"} and new_health == "healthy":
+        return {"status": "pending_verification", "successful_probes": 1,
+                "required_successes": required, "event": "recovery_detected", "verified": False}
+    if status == "pending_verification":
+        if not probe_succeeded:
+            return {"status": "verification_failed", "successful_probes": 0,
+                    "required_successes": required, "event": "verification_probe_failed",
+                    "verified": False}
+        count += 1
+        verified = count >= required
+        return {"status": "verified" if verified else "pending_verification",
+                "successful_probes": count, "required_successes": required,
+                "event": "recovery_verified" if verified else "verification_probe_succeeded",
+                "verified": verified}
+    return {"status": status, "successful_probes": count, "required_successes": required,
+            "event": "no_recovery_verification_change", "verified": status == "verified"}
