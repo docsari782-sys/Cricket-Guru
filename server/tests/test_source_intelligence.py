@@ -45,6 +45,32 @@ class SourceIntelligenceTests(unittest.TestCase):
         self.assertGreaterEqual(low["reliability_score"], 0)
         self.assertLessEqual(high["reliability_score"], 100)
 
+    def test_probe_failure_streak_reduces_score_independently_of_viewer_reports(self):
+        clean = source_intelligence("healthy", 0, 0, 0, 0)
+        repeated = source_intelligence(
+            "healthy", 0, 0, 0, 0, consecutive_probe_failures=3,
+        )
+        self.assertEqual(clean["reliability_score"], 85)
+        self.assertEqual(repeated["reliability_score"], 67)
+        self.assertEqual(repeated["probe_failure_streak_penalty"], 18)
+        self.assertEqual(repeated["consecutive_probe_failures"], 3)
+
+    def test_probe_failure_streak_penalty_is_bounded(self):
+        result = source_intelligence(
+            "healthy", 0, 0, 0, 0, consecutive_probe_failures=99,
+        )
+        self.assertEqual(result["probe_failure_streak_penalty"], 30)
+        self.assertGreaterEqual(result["reliability_score"], 0)
+
+    def test_reliability_confidence_reflects_actual_feedback_sample_count(self):
+        low = source_intelligence("healthy", 0, 0, 0, 0)
+        developing = source_intelligence("healthy", 5, 0, 0, 0)
+        strong = source_intelligence("healthy", 20, 0, 0, 0)
+        self.assertEqual(low["reliability_confidence"], "low")
+        self.assertEqual(developing["reliability_confidence"], "developing")
+        self.assertEqual(strong["reliability_confidence"], "strong")
+        self.assertEqual(low["reliability_evidence_sample_count"], 0)
+
 
     def test_only_approved_enabled_fresh_healthy_source_is_viewer_eligible(self):
         cutoff = "2026-12-05T00:00:00+00:00"
