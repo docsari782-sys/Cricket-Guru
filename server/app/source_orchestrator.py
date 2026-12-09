@@ -62,6 +62,11 @@ async def probe_pending_sources(force: bool = False) -> dict:
                 break
             try:
                 evidence = json.loads(row["evidence_json"] or "{}")
+                # Keep public watch/source pages in the Owner queue, but never
+                # treat an HTML page as a media manifest endpoint.
+                if isinstance(evidence, dict) and evidence.get("candidate_kind") == "source_page":
+                    counts["skipped"] += 1
+                    continue
                 previous = evidence.get("technical_probe", {}) if isinstance(evidence, dict) else {}
                 checked_at = previous.get("checked_at") if isinstance(previous, dict) else None
                 if not force and checked_at:
