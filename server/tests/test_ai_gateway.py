@@ -306,7 +306,7 @@ class AIGatewayTests(unittest.TestCase):
 
         async def run():
             with patch.dict(os.environ, {
-                "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+                "CRICKET_GURU_AI_PAID_API_ENABLED": "true",
                 "CRICKET_GURU_AI_PAID_API_FALLBACK_ENABLED": "true",
                 "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
                 "GEMINI_API_KEY": "gemini-secret",
