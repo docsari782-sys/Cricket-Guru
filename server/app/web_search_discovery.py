@@ -105,7 +105,7 @@ def _candidate_url(value: object) -> str | None:
 
 def _team_terms(title: str) -> tuple[set[str], set[str]]:
     """Extract conservative team-name tokens from a conventional 'A vs B' title."""
-    parts = re.split(r"\\s+(?:vs?\\.?|versus)\\s+", str(title or ""), maxsplit=1, flags=re.IGNORECASE)
+    parts = re.split(r"\s+(?:vs?\.?|versus)\s+", str(title or ""), maxsplit=1, flags=re.IGNORECASE)
     if len(parts) != 2:
         return set(), set()
     ignored = {"the", "fc", "sc", "club", "team", "women", "men", "u19", "u20", "u21", "u23"}
