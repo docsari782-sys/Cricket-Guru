@@ -253,6 +253,7 @@ def source_page_extraction_capability() -> dict:
         "max_page_bytes": MAX_PAGE_BYTES,
         "max_manifests_per_page": MAX_LINKS_PER_PAGE,
         "follows_redirects": False,
+        "dns_pinned_public_ip_transport": True,
         "executes_page_scripts": False,
         "auto_approves": False,
         "viewer_activation": False,
