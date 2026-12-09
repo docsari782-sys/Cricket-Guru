@@ -134,14 +134,14 @@ class _AdminAiAssistantScreenState extends State<AdminAiAssistantScreen> {
   Future<Map<String, dynamic>> _requestAgentTurn(
       List<Map<String, String>> history) async {
     Object? lastError;
-    for (var attempt = 0; attempt < 3; attempt++) {
+    for (var attempt = 0; attempt < 2; attempt++) {
       try {
         return await _request('/v1/ai/agent/turn', method: 'POST', body: {
           'messages': history,
         });
       } catch (error) {
         lastError = error;
-        if (!_isTransientAiError(error) || attempt == 2) rethrow;
+        if (!_isTransientAiError(error) || attempt == 1) rethrow;
         await Future.delayed(Duration(milliseconds: 800 * (1 << attempt)));
       }
     }
