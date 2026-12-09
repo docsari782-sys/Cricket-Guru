@@ -218,3 +218,22 @@ separately from Owner-requested manual rechecks. Probe decisions remain advisory
 they do not approve, enable, disable, reprioritize, or activate sources. The worker
 still runs only when the existing backend worker process is alive and its automation
 cycle is enabled; this does not create an always-on uptime guarantee.
+
+## Adaptive source probe scheduling
+
+The existing worker now keeps a per-match/per-source probe schedule for approved,
+enabled sources within its existing live and near-kickoff preview scope. Newly
+eligible sources are scheduled immediately. Subsequent checks use measured AI
+probe outcomes: degraded/recovered sources after 5 minutes, unhealthy/inconclusive
+sources after 10 minutes, healthy sources after 15 minutes, and upstream 4xx/5xx
+availability or rights-review signals after 30 minutes. The worker checks at most
+200 due sources per cycle with its existing concurrency bound; sources not yet due
+are skipped rather than re-probed every worker cycle.
+
+Owner-only read-only visibility is available at
+`GET /v1/streams/monitoring-schedule?limit=100`. It returns schedule timestamps,
+intervals, source health and decision labels without exposing source URLs. This
+scheduler only controls when an existing approved source is probed; it does not
+approve, enable, disable, activate, or reprioritize sources. It depends on the
+existing backend worker process and its configured automation cycle, and is not
+an always-on guarantee.
