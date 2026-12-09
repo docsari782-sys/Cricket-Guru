@@ -1983,17 +1983,29 @@ def group_probe_rows_by_match_url(rows):
     return list(grouped.values())
 
 
-async def _check_match_streams_now_unlocked(match_id: str, authorization: str | None = Header(default=None)):
-    """Run a bounded, authenticated health recheck for one exact match."""
+async def _check_match_streams_now_unlocked(
+    match_id: str,
+    authorization: str | None = Header(default=None),
+    source_id: str | None = None,
+):
+    """Run a bounded, authenticated health recheck for one exact match or source."""
     admin(authorization)
     with db_connect() as db:
         ensure_feedback_schema(db)
-        rows = db.execute("""
-            SELECT source_id,url,health,consecutive_failures
-            FROM stream_sources
-            WHERE match_id=? AND enabled=1
-            ORDER BY priority LIMIT 20
-        """, (match_id,)).fetchall()
+        if source_id is None:
+            rows = db.execute("""
+                SELECT source_id,url,health,consecutive_failures
+                FROM stream_sources
+                WHERE match_id=? AND enabled=1
+                ORDER BY priority LIMIT 20
+            """, (match_id,)).fetchall()
+        else:
+            rows = db.execute("""
+                SELECT source_id,url,health,consecutive_failures
+                FROM stream_sources
+                WHERE match_id=? AND source_id=? AND enabled=1 AND approved=1
+                LIMIT 1
+            """, (match_id, source_id)).fetchall()
     if not rows:
         with db_connect() as db:
             exists = db.execute("SELECT 1 FROM matches WHERE id=?", (match_id,)).fetchone()
@@ -2056,6 +2068,68 @@ async def _check_match_streams_now_unlocked(match_id: str, authorization: str | 
     counts = {state: sum(1 for item in sources if item.get("health") == state)
               for state in ("healthy", "degraded", "unhealthy")}
     return {"match_id": match_id, "checked": len(sources), **counts, "sources": sources}
+
+
+@router.post("/v1/matches/{match_id}/streams/{source_id}/recheck")
+async def recheck_approved_stream_source(
+    match_id: str,
+    source_id: str,
+    authorization: str | None = Header(default=None),
+):
+    """Owner-triggered, exact-source probe; never approves or enables a source."""
+    admin(authorization)
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        exists = db.execute(
+            "SELECT approved,enabled FROM stream_sources WHERE match_id=? AND source_id=?",
+            (match_id, source_id),
+        ).fetchone()
+        if exists is None:
+            match_exists = db.execute("SELECT 1 FROM matches WHERE id=?", (match_id,)).fetchone()
+            if not match_exists:
+                raise HTTPException(404, detail="Match not found")
+            raise HTTPException(404, detail="Source not found for this match")
+        if not bool(exists["approved"]):
+            raise HTTPException(409, detail="Source requires Owner approval before probing")
+        if not bool(exists["enabled"]):
+            raise HTTPException(409, detail="Disabled source cannot be rechecked")
+    result = await run_exclusive_source_health_check(
+        lambda: _check_match_streams_now_unlocked(match_id, authorization, source_id)
+    )
+    checked = next((item for item in result.get("sources", []) if item.get("source_id") == source_id), None)
+    if checked is None:
+        raise HTTPException(503, detail="Source probe did not produce a result")
+    error_text = str(checked.get("last_error") or "").lower()
+    if any(token in error_text for token in ("timeout", "timed out")):
+        error_category = "timeout"
+    elif any(token in error_text for token in ("dns", "name resolution", "resolve host")):
+        error_category = "dns_or_network"
+    elif any(token in error_text for token in ("tls", "ssl", "certificate")):
+        error_category = "tls_certificate"
+    elif any(token in error_text for token in ("manifest", "m3u8", "mpd", "playlist")):
+        error_category = "manifest_validation"
+    elif any(token in error_text for token in ("http 4", "status 4", "403", "404")):
+        error_category = "upstream_client_error"
+    elif any(token in error_text for token in ("http 5", "status 5", "502", "503", "504")):
+        error_category = "upstream_server_error"
+    elif error_text:
+        error_category = "other_probe_error"
+    else:
+        error_category = None
+    return {
+        "match_id": match_id,
+        "source_id": source_id,
+        "action": "owner_requested_probe_recheck",
+        "health": checked.get("health"),
+        "previous_health": checked.get("previous_health"),
+        "consecutive_failures": checked.get("consecutive_failures"),
+        "checked_at": checked.get("checked_at"),
+        "error_category": error_category,
+        "approval_changed": False,
+        "enabled_state_changed": False,
+        "priority_changed": False,
+        "source_state_changed": False,
+    }
 
 
 @router.post("/v1/matches/{match_id}/streams/check-now")
