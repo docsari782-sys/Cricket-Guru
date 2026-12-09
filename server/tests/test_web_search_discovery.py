@@ -134,9 +134,9 @@ class WebSearchDiscoveryTests(unittest.TestCase):
             (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat(),
         )
         fake_client = FakeAsyncClient()
-        with patch.object(web_search_discovery.httpx, "AsyncClient", return_value=fake_client), \\
-             patch.object(web_search_discovery, "validate_public_url"):
-            result = asyncio.run(web_search_discovery.discover_web_candidates())
+        with patch.object(web_search_discovery.httpx, "AsyncClient", return_value=fake_client):
+            with patch.object(web_search_discovery, "validate_public_url"):
+                result = asyncio.run(web_search_discovery.discover_web_candidates())
         self.assertEqual(result["matches_checked"], 1)
         self.assertEqual(result["eligible_matches_available"], 1)
         self.assertIn("Team Gamma vs Team Delta", fake_client.calls[0][1]["q"])
