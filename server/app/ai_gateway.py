@@ -1174,7 +1174,7 @@ async def ai_agent_turn(
         "call inspect_stream_health; use inspect_channel_catalogue, inspect_match_stream_sources and inspect_discovery_candidates to retrieve exact IDs and safe status before proposing changes. Never reveal stream URLs. When asked to change a match schedule, "
         "stream source approval/enabled state/priority, automation bot state, maintenance mode, or a discovered "
         "source candidate, use the matching propose_* tool. These tools only create expiring Owner approval "
-        requests; never claim the operation is complete until the separate Owner approval endpoint confirms it."
+        "requests; never claim the operation is complete until the separate Owner approval endpoint confirms it."
     )
     history = [{"role": item.role, "content": item.content} for item in body.messages[-16:]]
     latest_user_message = next((item.content for item in reversed(body.messages) if item.role == "user"), "")
