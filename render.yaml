@@ -1,12 +1,12 @@
-# Temporary Cricket Guru test deployment on Render Free.
-# Single Docker Web Service; no Redis, paid database, persistent disk, or paid resources.
+# Cricket Guru API Render deployment.
+# Single Docker Web Service; no paid database or additional services.
 services:
   - type: web
     name: cricket-guru-api
     runtime: docker
     plan: free
     region: singapore
-    branch: setup/cricket-guru-independent-app
+    branch: release/cricket-guru-v1.0.0-build1
     dockerfilePath: ./server/Dockerfile
     dockerContext: .
     healthCheckPath: /health
