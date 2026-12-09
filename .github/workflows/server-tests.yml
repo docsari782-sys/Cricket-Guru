@@ -8,6 +8,7 @@ on:
       - feature/cricket-guru-ai-operator
       - feature/cricket-guru-ai-complete-platform
       - integration/cricket-guru-ai-prod-candidate
+      - ai/cricket-guru-autonomous-sports-operations
   pull_request:
     branches:
       - main
