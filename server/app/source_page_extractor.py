@@ -48,7 +48,7 @@ class _PageLinks(HTMLParser):
 
     def handle_data(self, data):
         if data and len(self.values) < 200:
-            self.values.extend(URL_PATTERN.findall(data.replace("\\\\/", "/")[:MAX_PAGE_BYTES]))
+            self.values.extend(URL_PATTERN.findall(data.replace("\\/", "/")[:MAX_PAGE_BYTES]))
 
 
 def _safe_manifest_url(raw: str, page_url: str) -> str | None:
