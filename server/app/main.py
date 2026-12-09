@@ -35,6 +35,7 @@ from .verifier import verify_with_provider
 from .live_scores import sync_live_scores, normalize_live_score_payload
 from .provider_config import encrypt_provider_token, load_provider_config
 from .ai_gateway import router as ai_router
+from .ai_conversations import router as ai_conversations_router
 from .ai_developer_access import router as ai_developer_access_router
 from .ai_platform import router as ai_platform_router
 from .ai_action_approvals import router as ai_action_approvals_router
@@ -2944,6 +2945,7 @@ app.include_router(discovery_router)
 app.include_router(provider_feeds_router)
 app.include_router(telegram_router)
 app.include_router(ai_router)
+app.include_router(ai_conversations_router)
 app.include_router(ai_developer_access_router)
 app.include_router(ai_platform_router)
 app.include_router(ai_action_approvals_router)
