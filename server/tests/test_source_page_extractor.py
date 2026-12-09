@@ -186,5 +186,12 @@ class SourcePageExtractorTests(unittest.TestCase):
 
 
 
+    def test_extracts_escaped_manifest_urls_from_static_script_text(self):
+        html = r'<script>const playlist = "https:\\/\\/cdn.example\\/live.m3u8";</script>'
+        with patch("app.source_page_extractor.validate_public_url"):
+            found = source_page_extractor.extract_manifest_urls(html, "https://pages.example/watch")
+        self.assertEqual(found, ["https://cdn.example/live.m3u8"])
+
+
 if __name__ == "__main__":
     unittest.main()
