@@ -235,3 +235,71 @@ The dependency-update branches are individual Dependabot proposals, not feature 
 ### Branch deletion readiness
 
 The code and documentation consolidation described above is on the Testing branch, while the successful Final Release remains unchanged. Branch deletion itself has not been performed. Do not remove any remaining branch until the latest server CI, isolated Admin APK build, and final per-branch unique-change inventory are complete. The GitHub connector available in this session has no branch-delete operation; branch removal must be done from GitHub after this audit is finalized.
+
+
+## Second exhaustive pre-deletion audit — 2026-12-09
+
+### Scope and branch inventory
+
+A fresh GitHub branch search returned 38 branch names (including the two intended active branches). The search cursor was exhausted and returned no further branches. Each of the other 36 branches was compared against both:
+- Testing: `ai/cricket-guru-autonomous-sports-operations`
+- Protected Final Release: `release/cricket-guru-v1.0.0-build1`
+
+This is a second audit; it supersedes any earlier blanket statement that every unique branch change had already been consolidated. Compare metadata alone is not proof that a file is missing: files were also fetched and exact content/implementation was checked for the important candidate branches.
+
+### New preservation actions from this audit
+
+- `docs/AI_AUTONOMOUS_CAPABILITY_ARCHITECTURE.md` from `feature/cricket-guru-ai-capability-registry` was preserved in Testing at commit `f02224f54a660e48265e6e426354657c53b706a9`. It is explicitly labelled a design specification, not proof of live capability.
+- The two Final Release backup record files from `backup/cricket-guru-final-2026-12-08` were copied into Testing:
+  - `BACKUP/CRICKET_GURU_FINAL_RELEASE_BACKUP_2026-12-08.md` — `b65aa5353f55386af0b93fe5fbc5fe42d26578f0`
+  - `BACKUP/FINAL_RELEASE_BACKUP_MANIFEST.md` — `6f39870728baaceaa611bac0fa9ca8c6e7736517`
+  These are archival records only; the actual protected Release branch remains the canonical code snapshot.
+- Verified active-viewer heartbeat/count semantics and Emergency Lock recovery details from the protected Release source were added to Testing's `docs/production-safety-operations.md` at commit `629b0b69c6e9db7b4327aacda6dcbdda85a4b30a`.
+
+### Candidate-branch feature verification
+
+- `feature/cricket-guru-ai-complete-platform`: the complete Admin AI Assistant screen is byte-for-byte identical on Testing. Its five unique design/reference documents were copied into Testing with historical-status notes. Its action-approval, provider, source-registry and tool implementation files are present in Testing in expanded/current forms. Full server CI passed after consolidation.
+- `feature/cricket-guru-ai-operations-tooling`: its `docs/AI_AUTONOMY_MASTER_PLAN.md` is byte-for-byte present in Testing. The eight additional operations tools are present with the original six (14 total); the Testing tool tests include a registry assertion for all eight additions and the full suite passes.
+- `feature/cricket-guru-ai-operator`: `sports_live_providers.py` and its tests are byte-for-byte present; source registry implementation/tests on Testing are expanded; provider connection documentation is preserved.
+- `feature/cricket-guru-ai-persistent-conversations`: `ai_conversations.py` and `test_ai_conversations.py` are byte-for-byte present in Testing.
+- `integration/cricket-guru-ai-grounded-relay-candidate`: relay service code and `test_ai_relay.py` are byte-for-byte present in Testing.
+- `integration/cricket-guru-ai-prod-candidate`: action approvals module is byte-for-byte present; tools/platform modules in Testing are expanded.
+- `ai-agent-zero-cost-dev-2026-12-08`: `ai_zero_cost_control_screen.dart` exists in Testing in an expanded version and is linked from the Testing Admin Panel. The free-provider and match-creation tests were superseded by current gateway/Owner-approval tests. The current suite includes explicit free-provider opt-in, server-side key, paid-fallback gating, timezone validation, and credential-redaction coverage. Its free-provider source test file is not retained under the same filename; equivalent assertions are integrated into current tests.
+- `feature/cricket-guru-ai-capability-registry`: architecture spec preserved as above. Its older isolated-build workflow was deliberately not copied: it hardcodes the production API URL while labelling the build as an isolated test. Testing instead has `build-ai-admin-operator-test.yml`, which uses a separate package ID and an empty API base URL.
+- `main` and `test/cricket-guru-ai-admin-isolated`: their old isolated Admin workflow also hardcodes the protected production API URL. Do not copy or run it as a test workflow.
+- `fix/cricket-guru-ai-reliability`: the old gateway/UI candidate is superseded by the current implementation; the compared legacy workflow paths were not present at that branch's current tree when fetched. No extra runtime feature was identified in the inspected source.
+- `integration/cricket-guru-ai-registry-prod-candidate`: older capability-registry code/tests are superseded by the current typed registry and 14-tool tests.
+- `automation/cricket-guru-sports-cron-foundation`: no commits ahead of Testing; its earlier health-heartbeat work is already represented. It is not an independent live fixture-discovery worker.
+- `fix/viewer-12h-match-cleanup-sync`: the protected Release already implements the same 12-hour retention rule for explicitly finished matches with valid finish timestamps. Viewer and backend source differences inspected were CRICFY-to-Cricket-Guru branding/environment renames; worker supervision tests were identical. No port is needed.
+- `validation/active-viewers-security-discovery` and `validation/final-admin-viewer-discovery`: their unique operational facts are now preserved in Testing's safety runbook. The corresponding active-viewer heartbeat/count and Owner Emergency Lock recovery routes are present in protected Release code.
+- `backup/cricket-guru-final-2026-12-08`: compare against Release showed only the two backup record documents as additional files; both are now copied to Testing. No application-code delta was found.
+- `backup/cricket-guru-final-2026-12-07`, `branding/cricket-guru-name-only`, and `setup/cricket-guru-independent-app`: no commits ahead of the relevant protected/current base; no unique code delta was identified.
+
+### Explicitly NOT cleared for deletion
+
+1. **`fix/viewer-fast-startup`** — contains a unique Viewer startup optimization not present in protected Release. Candidate starts the Viewer before optional Crash Reporting and Push setup; protected Release currently awaits Crash Reporting initialization before `runApp`. This is a real behavior difference, not just branding. It has not been ported because the verified Viewer must remain unchanged without explicit approval. Keep this branch until the Owner decides whether to preserve/discard this optimization.
+2. **`test/viewer-release-size-startup`** — contains the same unique Viewer startup candidate and a Viewer ABI split/size test workflow. The workflow uses an obsolete CRICFY API endpoint and old package identity/test-signing assumptions. Do not run or port it unchanged. Keep until the startup candidate and useful size-test intent are explicitly resolved.
+3. **11 Dependabot branches** — each contains a distinct one-commit dependency proposal (Docker Python image; GitHub Actions checkout/setup-go/setup-python; Python cryptography/firebase-admin/httpx/redis/uvicorn; Flutter connectivity_plus/flutter_lints). These are not product features, but they are unreviewed dependency changes. Do not bulk-merge. Check the associated PR state and compatibility/security CI before closing/deleting these branches.
+4. **`setup/android-apk-build-workflow`** — contains a legacy CRICFY debug APK workflow with obsolete package IDs. It is superseded by Cricket Guru Codemagic release workflows and the isolated Admin AI test workflow; no direct port is justified. Confirm no open PR depends on it before deletion.
+5. **`fix/android-sdk-setup`** — old Android build workflow changes; superseded by the current Cricket Guru build configuration. Confirm no open PR depends on it before deletion.
+6. **`admin-firebase-build-guard`** — legacy CRICFY-namespaced Codemagic workflow. The protected Release uses Cricket Guru app IDs, Firebase group and signing identities. Do not copy the old CRICFY config.
+7. **`main`, `feature/cricket-guru-ai-capability-registry`, and `test/cricket-guru-ai-admin-isolated`** — contain older isolated Admin workflows that point to the production API. They are unsafe as isolated test workflows and are superseded by the new API-disabled test workflow. Confirm PR references before deletion.
+8. **`test/viewer-release-size-startup`** — its workflow is also an old test-only build pipeline; do not treat its artifact as the signed Final Release.
+
+### Final Release baseline and build workflow
+
+- Protected Release commit `8946c4c8aa6393ca72915ddb665af0f0916fbd64` is the successful first-release APK/AAB workflow commit. Its Codemagic change builds both the obfuscated Viewer APK and Android App Bundle and uploads both artifacts. This commit is one commit ahead of the common base `0bf4a3ba61e580a34ad6a0e0d559e7b331597827`.
+- Testing is based on that common base and has not merged the single Release-only Codemagic commit. This does not mean the protected release is missing anything; it means Testing's Codemagic file is not byte-for-byte synchronized with the final APK/AAB release workflow. Do not alter Release. Consider syncing that one Release commit into Testing before future release-pipeline work.
+- The two protected app packages, successful match-sync evidence, signing configuration and production service are not to be changed by this branch cleanup.
+
+### CI evidence
+
+- Latest full server CI for code commit `91d8ab76cdbc0fc888ec87b14f83d34addd4d32f`: run `48316352605`, success. Python: 529 tests, 1 skipped; Docker image/Compose/smoke/auth checks and dependency/OS vulnerability audits passed.
+- Isolated Admin AI test APK run `48315337464`: successful; package ID `com.cricketguru.tv.admin.operator.test` verified; artifact uploaded. API base URL was empty. This is a test artifact, not the signed production Admin APK.
+- Documentation-only commits after the CI run do not change the tested application code. A fresh CI should run after any further code changes.
+
+### PR and deletion gate
+
+The branch list contains PR-linked branches from the earlier audit (including #29 Testing, #28 automation, #27 operations tooling, #22 zero-cost AI, #21 independent app, #20 Viewer build/size, #19 Viewer startup, #18 branding, #13 validation and dependency-update PRs). The current connector did not return a usable open-PR search result in this audit, so the live PR states and exact head/base references have NOT been freshly verified. Do not delete any branch that is the head or base of an open PR until that PR is explicitly retargeted or closed after review.
+
+**Audit conclusion: NOT READY for blanket branch deletion.** The two intended active branches remain Testing and protected Final Release, but the unique Viewer startup candidate, dependency proposals, old build workflows, backup preservation and PR references must be resolved first. No branch was deleted, no PR was closed/merged, no release commit was changed, and no production deployment was performed.
