@@ -8,6 +8,7 @@ from app.source_intelligence import (
     match_quality_metrics,
     predict_source_recovery,
     playback_duration_metrics,
+    playback_runtime_metrics,
     source_intelligence,
     simulate_failover_decision,
 )
@@ -229,6 +230,46 @@ class SourceIntelligenceTests(unittest.TestCase):
         self.assertEqual(qualified["quality_score"], 93)
         self.assertTrue(qualified["rankable"])
         self.assertEqual(qualified["confidence"], "developing")
+
+    def test_player_runtime_metrics_report_switch_success_only_when_observed(self):
+        empty = playback_runtime_metrics([])
+        self.assertEqual(empty["player_switch_attempts"], 0)
+        self.assertIsNone(empty["player_switch_success_rate_percent"])
+        self.assertEqual(empty["player_switch_evidence_confidence"], "low")
+
+        observed = playback_runtime_metrics([
+            {"event": "source_switch_start", "amount": 10},
+            {"event": "source_switch_success", "amount": 8},
+            {"event": "source_switch_failure", "amount": 2},
+            {"event": "buffering_start", "amount": 4},
+            {"event": "quality_fallback", "amount": 1},
+        ])
+        self.assertEqual(observed["player_switch_success_rate_percent"], 80.0)
+        self.assertEqual(observed["player_buffering_starts"], 4)
+        self.assertEqual(observed["player_switch_evidence_confidence"], "developing")
+
+    def test_quality_score_uses_player_switch_success_after_five_attempts(self):
+        result = match_quality_metrics(
+            0, 0, 0, 0, "healthy", True, True,
+            "2026-12-05T00:01:00+00:00", "2026-12-05T00:00:00+00:00",
+            player_switch_attempts=10, player_switch_successes=8,
+            player_switch_failures=2,
+        )
+        self.assertEqual(result["quality_score"], 94)
+        self.assertTrue(result["rankable"])
+        self.assertEqual(result["quality_score_evidence"], "probe_and_player_switches")
+        self.assertEqual(result["rank_evidence_sample_count"], 10)
+
+    def test_player_switch_data_is_ignored_below_five_attempts(self):
+        result = match_quality_metrics(
+            0, 0, 0, 0, "healthy", True, True,
+            "2026-12-05T00:01:00+00:00", "2026-12-05T00:00:00+00:00",
+            player_switch_attempts=4, player_switch_successes=4,
+        )
+        self.assertIsNone(result["quality_score"])
+        self.assertFalse(result["rankable"])
+        self.assertEqual(result["player_switch_success_rate_percent"], 100.0)
+        self.assertEqual(result["quality_score_evidence"], "insufficient")
 
     def test_match_quality_never_ranks_stale_unapproved_or_unhealthy_sources(self):
         common = ("2026-12-05T00:01:00+00:00", "2026-12-05T00:00:00+00:00")
