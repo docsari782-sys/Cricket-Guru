@@ -293,10 +293,16 @@ def execute_read_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
                        consecutive_failures,last_error
                 FROM stream_sources WHERE match_id=? ORDER BY priority,source_id LIMIT 50
             """, (match_id.strip(),)).fetchall()
+        safe_fields = ("source_id", "label", "priority", "health", "checked_at",
+                       "consecutive_failures", "last_error")
+        safe_sources = []
+        for row in rows:
+            item = {key: row[key] for key in safe_fields if key in row.keys()}
+            item["approved"] = bool(row["approved"])
+            item["enabled"] = bool(row["enabled"])
+            safe_sources.append(item)
         return {"tool": name, "read_only": True, "match_id": match_id.strip(),
-                "sources": [{**dict(row), "approved": bool(row["approved"]),
-                             "enabled": bool(row["enabled"])} for row in rows],
-                "stream_urls_included": False}
+                "sources": safe_sources, "stream_urls_included": False}
     if name == "inspect_discovery_candidates":
         if set(arguments) - {"status", "limit"}:
             raise ValueError("Unsupported discovery argument")
