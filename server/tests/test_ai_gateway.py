@@ -459,7 +459,7 @@ class AIGatewayTests(unittest.TestCase):
         self.assertEqual(followup["input"][-2]["call_id"], "resp-health-call")
         self.assertEqual(followup["input"][-1]["type"], "function_call_output")
         self.assertEqual(followup["input"][-1]["call_id"], "resp-health-call")
-        self.assertNotIn("tools", followup)
+        self.assertEqual(followup["tools"][0]["name"], "inspect_match_monitoring")
 
     def test_researched_match_is_queued_for_owner_approval_not_written(self):
         async def fake_research(*args, **kwargs):
