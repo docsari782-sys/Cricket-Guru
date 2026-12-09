@@ -130,12 +130,37 @@ def _model(provider_override: str | None = None) -> str:
     return os.getenv("CRICKET_GURU_OPENAI_MODEL", "gpt-6.2-astra").strip() or "gpt-6.2-astra"
 
 
+def _redact_credential_text(value: str) -> str:
+    """Best-effort redaction of common credential-shaped text before provider submission."""
+    import re
+    value = re.sub(
+        r"""(?i)(["']?(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|secret|client[_ -]?secret)["']?\s*[:=]\s*["']?)[^"'\s,;}{]+""",
+        r"\1[REDACTED]",
+        value,
+    )
+    return re.sub(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{12,}", "Bearer [REDACTED]", value)
+
+
+def _redact_provider_input(value: Any) -> Any:
+    """Recursively redact common credential patterns in user-supplied provider input."""
+    if isinstance(value, str):
+        return _redact_credential_text(value)
+    if isinstance(value, list):
+        return [_redact_provider_input(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _redact_provider_input(item) for key, item in value.items()}
+    return value
+
+
 def _provider_request(
     payload: dict[str, Any],
     request_id: str,
     provider_override: str | None = None,
 ) -> tuple[str, dict[str, str], dict[str, Any]]:
     """Translate the internal request into an explicitly selected provider's API format."""
+    safe_payload = dict(payload)
+    safe_payload["input"] = _redact_provider_input(payload.get("input", ""))
+    payload = safe_payload
     provider = provider_override or _provider()
     if provider in {"gemini", "groq"}:
         user_input = payload.get("input", "")
