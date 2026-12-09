@@ -22,6 +22,7 @@ from .telegram import (build_daily_recovery_report_message, build_recovery_notif
 from .source_intelligence import (
     annotate_failover_candidate,
     assess_playback_failure_pattern,
+    build_admin_review_proposals,
     build_priority_proposal,
     failover_recommendation_key,
     historical_domain_metrics,
@@ -1692,6 +1693,68 @@ def match_recovery_quality_report(
         "quality_score_is_advisory": True,
         "stored_priorities_changed": False,
         "note": "Exact-match report only. Runtime telemetry is best-effort and may undercount offline sessions. Quality and switch metrics are diagnostic; no source state or priority is changed.",
+    }
+
+
+@router.get("/v1/matches/{match_id}/streams/admin-review-proposals")
+def get_stream_admin_review_proposals(
+    match_id: str,
+    hours: int = 12,
+    authorization: str | None = Header(default=None),
+):
+    """Return evidence-backed Admin review suggestions; this endpoint is read-only."""
+    admin(authorization)
+    if hours < 1 or hours > 12:
+        raise HTTPException(422, detail="hours must be between 1 and 12")
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    freshness_cutoff = (datetime.now(timezone.utc) - timedelta(seconds=180)).isoformat()
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        if not db.execute("SELECT 1 FROM matches WHERE id=?", (match_id,)).fetchone():
+            raise HTTPException(404, detail="Match not found")
+        rows = db.execute("""
+            SELECT source_id,label,priority,approved,enabled,health,
+                   consecutive_failures,checked_at,last_error
+            FROM stream_sources WHERE match_id=?
+            ORDER BY priority ASC LIMIT 50
+        """, (match_id,)).fetchall()
+        runtime_rows = db.execute("""
+            SELECT source_id,
+              SUM(CASE WHEN event='source_switch_start' THEN 1 ELSE 0 END) AS switch_attempts,
+              SUM(CASE WHEN event='source_switch_failure' THEN 1 ELSE 0 END) AS switch_failures,
+              SUM(CASE WHEN event='source_switch_success' THEN 1 ELSE 0 END) AS switch_successes,
+              MAX(created_at) AS last_runtime_event_at
+            FROM playback_runtime_events
+            WHERE match_id=? AND created_at>=?
+            GROUP BY source_id
+        """, (match_id, cutoff)).fetchall()
+        runtime_by_source = {row["source_id"]: dict(row) for row in runtime_rows}
+        candidates = []
+        for row in rows:
+            item = dict(row)
+            runtime = runtime_by_source.get(item["source_id"], {})
+            item["player_switch_attempts"] = int(runtime.get("switch_attempts") or 0)
+            item["player_switch_failures"] = int(runtime.get("switch_failures") or 0)
+            item["player_switch_successes"] = int(runtime.get("switch_successes") or 0)
+            item["last_runtime_event_at"] = runtime.get("last_runtime_event_at")
+            item["probe_stale"] = not bool(
+                item.get("checked_at") and item["checked_at"] >= freshness_cutoff
+            )
+            item["playback_failure_assessment"] = assess_playback_failure_pattern(
+                item["player_switch_attempts"], item["player_switch_failures"],
+                item.get("health") or "unknown",
+            )
+            candidates.append(item)
+    proposals = build_admin_review_proposals(candidates)
+    return {
+        "match_id": match_id,
+        "window_hours": hours,
+        "proposal_count": len(proposals),
+        "proposals": proposals,
+        "evidence_scope": "exact_match_only",
+        "review_only": True,
+        "source_state_changed": False,
+        "note": "Suggestions are based on available probe and Player telemetry. They do not prove stream rights or authorize source changes; Owner review is required.",
     }
 
 
