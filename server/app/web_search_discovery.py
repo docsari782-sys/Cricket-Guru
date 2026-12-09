@@ -56,6 +56,16 @@ def _daily_usage() -> dict:
     return {"day": day, "queries": max(0, int(saved.get("queries", 0) or 0))}
 
 
+
+def _parse_scan_timestamp(value: str) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
 def web_search_discovery_status() -> dict:
     main = _main()
     configured = bool(os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip())
@@ -239,7 +249,7 @@ async def discover_web_candidates() -> dict:
         candidate_rows = db.execute(
             "SELECT id,title,sport,status,scheduled_at FROM matches "
             "WHERE status='live' OR (status='upcoming' AND scheduled_at IS NOT NULL AND scheduled_at<=?) "
-            "ORDER BY CASE WHEN status='live' THEN 0 ELSE 1 END,scheduled_at ASC LIMIT 50",
+            "ORDER BY id ASC LIMIT 5000",
             (upcoming_cutoff,),
         ).fetchall()
     matches = []
@@ -247,18 +257,22 @@ async def discover_web_candidates() -> dict:
         last_match_scan = main.get_setting(
             "web_search_match_last_scan:" + str(candidate["id"]), ""
         )
-        if last_match_scan:
-            try:
-                parsed_last = datetime.fromisoformat(last_match_scan.replace("Z", "+00:00"))
-                if parsed_last.tzinfo is None:
-                    parsed_last = parsed_last.replace(tzinfo=timezone.utc)
-                if (now - parsed_last).total_seconds() < MATCH_RESCAN_INTERVAL_SECONDS:
-                    continue
-            except Exception:
-                pass
-        matches.append(dict(candidate))
-        if len(matches) >= MAX_MATCHES_PER_SCAN:
-            break
+        parsed_last = _parse_scan_timestamp(last_match_scan)
+        if parsed_last is not None:
+            age = (now - parsed_last).total_seconds()
+            if age < MATCH_RESCAN_INTERVAL_SECONDS:
+                continue
+        matches.append((parsed_last or datetime.min.replace(tzinfo=timezone.utc), dict(candidate)))
+    eligible_matches_available = len(matches)
+    # Oldest/never-scanned matches are served first; live matches win ties.
+    # This prevents the first scheduled fixtures from monopolizing the search budget.
+    matches.sort(key=lambda item: (
+        item[0],
+        0 if item[1].get("status") == "live" else 1,
+        str(item[1].get("scheduled_at") or ""),
+        str(item[1].get("id") or ""),
+    ))
+    matches = [item[1] for item in matches[:MAX_MATCHES_PER_SCAN]]
 
     usage = _daily_usage()
     if usage["queries"] >= MAX_DAILY_QUERIES:
@@ -271,7 +285,10 @@ async def discover_web_candidates() -> dict:
             "matches_checked": 0,
         }
 
-    totals = {"matches_checked": 0, "results_seen": 0, "submitted": 0, "duplicates": 0, "rejected": 0}
+    totals = {"matches_checked": 0, "results_seen": 0, "submitted": 0, "duplicates": 0, "rejected": 0,
+              "candidate_pool_size": len(candidate_rows),
+              "eligible_matches_available": eligible_matches_available,
+              "selection_strategy": "oldest_scan_first_live_tiebreak"}
     error_code = ""
     try:
         limits = httpx.Limits(max_connections=2, max_keepalive_connections=1)
