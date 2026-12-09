@@ -2,6 +2,7 @@ import unittest
 
 from app.source_intelligence import (
     annotate_failover_candidate,
+    assess_playback_failure_pattern,
     build_priority_proposal,
     failover_recommendation_key,
     historical_domain_metrics,
