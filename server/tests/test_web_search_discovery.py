@@ -115,6 +115,13 @@ class WebSearchDiscoveryTests(unittest.TestCase):
         )
         self.assertEqual(low["confidence"], "low")
 
+    def test_unstructured_match_title_never_receives_high_identity_confidence(self):
+        result = web_search_discovery._match_identity_assessment(
+            "T20 World Cup Final", "T20 World Cup Final official stream", ""
+        )
+        self.assertEqual(result["confidence"], "low")
+        self.assertEqual(result["reason"], "team_names_not_confirmed")
+
     def test_daily_query_budget_stops_external_search(self):
         usage = {
             "day": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
