@@ -11,6 +11,7 @@ on:
   pull_request:
     branches:
       - main
+      - setup/cricket-guru-independent-app
       - branding/cricket-guru-name-only
   workflow_dispatch:
 
