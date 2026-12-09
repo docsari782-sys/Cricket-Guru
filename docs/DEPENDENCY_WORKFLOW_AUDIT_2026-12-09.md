@@ -61,3 +61,38 @@ A fresh push-triggered workflow run was inspected on the current Testing branch 
 
 ### Updated interpretation
 The Docker scan blocker is cleared on the current Testing branch baseline. This does **not** automatically validate or merge Dependabot PRs #2, #3, or #9: their own head commits still need rebasing/retesting against the current branch and workflow compatibility review. PRs remain open and unchanged. No dependency proposal was merged; no Release or production resource was touched.
+
+## Follow-up: Flutter Lints 6 APK artifact and signing audit — 2026-12-09
+
+Candidate branch: `test/dependency-flutter-lints-6`  
+Candidate commit: `1d3c941fb5ac85343fa5a472ff5b2df0e0abc59c`  
+Draft PR: [#30](https://github.com/docsari782-sys/cricfy_tv/pull/30)
+
+### CI results
+- Flutter Analyze Validation run [48338080472](https://github.com/docsari782-sys/cricfy_tv/actions/runs/48338080472): success with `flutter analyze --no-pub --no-fatal-infos`; 64 info-level findings remain. This is not a zero-info result.
+- Debug APK run [48338080426](https://github.com/docsari782-sys/cricfy_tv/actions/runs/48338080426): success; Viewer and Admin debug APKs uploaded as artifact ID `16302419516`.
+- Release Test APK run [48338080713](https://github.com/docsari782-sys/cricfy_tv/actions/runs/48338080713): success; six split-ABI APKs uploaded as artifact ID `16302114928`.
+- Workflow package-ID verification passed for all six APKs:
+  - Viewer: `com.cricketguru.tv` (arm64-v8a, armeabi-v7a, x86_64).
+  - Admin: `com.cricketguru.tv.admin` (arm64-v8a, armeabi-v7a, x86_64).
+- Native library inspection confirmed each APK contains only its corresponding ABI.
+
+### Direct APK signature inspection
+The six Release Test APKs were downloaded from artifact `16302114928` and inspected directly:
+- All six contain an APK Signature Scheme v2 signing block.
+- All six are signed by the same certificate with subject `C=US, O=Android, CN=Android Debug`.
+- SHA-256 certificate fingerprint: `077b4e6ce1e0336131e38106dae30501566d603ea0d510f16da89dd8651ccf8f`.
+- Certificate validity shown in the APK: 2026-12-09 through 2056-12-01.
+- Therefore these are validly signed **test APKs**, but they are **not signed with the dedicated Codemagic Viewer/Admin release identities** and must not be treated as production-signed deliverables. Do not install over the protected Final Release apps or publish these test APKs.
+
+### Protected Codemagic release-path review
+- The Testing branch and protected Release branch `codemagic.yaml` files were compared. They are identical except for one Viewer signing-fingerprint log message.
+- The protected Release configuration references separate signing identities: `cricket_guru_viewer_release_keystore` and `cricket_guru_admin_release_keystore`.
+- The configuration includes explicit Gradle release signing from Codemagic keystore environment variables, fingerprint reporting, Viewer APK/AAB builds, and a dedicated Admin APK build.
+- This is a source/configuration review only. No Codemagic build was triggered, no keystore or secret was read, and no production signing result was verified in this audit.
+
+### Decision / next gate
+- Keep PR #30 Draft; do not merge or promote Flutter Lints 6 yet.
+- Next safe gate is a separately authorized Codemagic test build from the Testing branch using the intended dedicated test/release identities, with certificate fingerprints compared to the expected owner-held fingerprints. If no separate test identity exists, do not use the production keystores for this experiment.
+- Then perform installation and runtime checks on a spare/test device only: Viewer cold start, Admin launch/login, API connectivity, and basic navigation. Do not overwrite either protected Final Release installation.
+- No Release branch, production backend, Firebase configuration, Codemagic identity, or production app was changed.
