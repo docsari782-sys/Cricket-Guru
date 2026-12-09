@@ -650,6 +650,11 @@ class SourceIntelligenceTests(unittest.TestCase):
         self.assertEqual(failed["status"], "verification_failed")
         self.assertFalse(failed["verified"])
 
+    def test_verified_recovery_is_marked_regressed_after_later_failure(self):
+        result = advance_recovery_verification("verified", 2, "healthy", "degraded", False)
+        self.assertEqual(result["status"], "regressed")
+        self.assertFalse(result["verified"])
+
     def test_recovery_verification_does_not_start_without_recovery_transition(self):
         result = advance_recovery_verification(None, 0, "healthy", "healthy", True)
         self.assertEqual(result["status"], "not_required")
