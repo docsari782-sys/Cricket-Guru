@@ -28,10 +28,10 @@ For now, use selective, minimal promotion of independently verified commits only
 
 ## Current topology — checked 2026-12-09
 
-- Testing head: `10e087c6d8319598b1d0f8a01beb4197d85068a5`.
+- Testing head: `dc15418e382d9bae13b8f6e4e36c9430970ee7e2` (governance + PR checklist commits included).
 - Release head: `8946c4c8aa6393ca72915ddb665af0f0916fbd64`.
 - Common ancestor: `0bf4a3ba61e580a34ad6a0e0d559e7b331597827`.
-- GitHub compare reports Testing is 263 commits ahead and 1 commit behind Release (diverged).
+- GitHub compare on 2026-12-09 reports Testing is 265 commits ahead and 1 commit behind Release (diverged).
 - Therefore, the two branches are related by ancestry but are NOT currently in a clean fast-forward relationship. A whole-branch merge is not approved.
 - The Testing Codemagic Viewer APK/AAB workflow block was aligned to the Release configuration in Testing commit `5c94ae1b938d8c8487a97a25b8cbaccc3f91deec`; this was a configuration edit, not proof that a new Codemagic APK/AAB build passed.
 - The repository default branch is still `main`; changing the default branch to Testing is a separate repository-admin setting and has not been done.
@@ -58,7 +58,8 @@ For `ai/cricket-guru-autonomous-sports-operations`:
 Do not delete a branch while an open PR references it. As checked 2026-12-09, open PRs include:
 - #19 Viewer cold-start optimization — unique Viewer startup behavior; owner decision required; do not merge without explicit approval.
 - #20 Viewer APK size/startup testing — draft, test signing only, obsolete CRICFY API URL; do not use as a production build.
-- #29 autonomous sports operations, #27 AI operations tooling, #28 scheduled heartbeat, #22 zero-cost AI, and #21 independent app identities — review/retarget/close individually only after their unique changes and checks are reconciled.
+- Closed as superseded after consolidation review: #18 branding, #21 independent app identities, #22 zero-cost AI, #27 AI operations tooling, #28 scheduled heartbeat, and #29 autonomous sports operations PR to the obsolete setup base. Closure did not delete source branches, merge code, or modify Release.
+- Still open: #19 Viewer cold-start optimization (unique Viewer behavior; owner decision required), #20 Viewer APK size/startup testing (draft, test signing only, obsolete CRICFY API URL), and #13 Viewer/Admin security and discovery validation (review its exact diff before closing).
 - Dependabot PRs #1–#11 — review compatibility and CI individually; do not bulk merge or delete.
 
 The full inventory and feature consolidation record is maintained in `docs/AI_BRANCH_AUDIT_2026-12-09.md`.
@@ -72,7 +73,7 @@ A non-target branch may be removed only after all of the following are true:
 - It is not the protected backup/recovery reference.
 - The owner has approved the cleanup.
 
-Do not delete the two target branches, the Final Release backup branch, or any unresolved branch listed above. Deleting branches is a separate action and must not be represented as completed unless GitHub confirms it.
+Do not delete the two target branches, the Final Release backup branch, or any unresolved branch listed above. The current GitHub connection exposes no branch-delete or repository-admin/default-branch/branch-protection write action. Therefore no branch has been deleted and no protection/default-branch setting has been changed. The repository currently has 38 branches; only the two named above are the intended long-lived branches. An owner/admin must complete branch protection, default-branch selection, and deletion of individually cleared branches in GitHub Settings/Branches.
 
 ## Non-negotiable product safety
 
