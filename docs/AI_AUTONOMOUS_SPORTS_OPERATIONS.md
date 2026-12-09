@@ -168,3 +168,22 @@ availability and rights review rather than access-control bypass.
 This decision is advisory, uses low confidence for a single probe, and never
 approves, enables, disables, activates, or reprioritizes a source. Source changes
 remain Owner-controlled.
+
+
+## Persisted AI decision history
+
+Every Owner-triggered approved-source probe recheck stores its sanitized, advisory
+decision in `stream_ai_decisions`. The record contains the exact match/source,
+decision category, recommended next action, evidence scope, and probe timestamp;
+it does not store raw source URLs, credentials, or upstream response bodies.
+History is bounded to the newest 5,000 decisions.
+
+Owner-only API:
+- `GET /v1/matches/{match_id}/streams/ai-decisions?limit=50`
+- Optional exact-source filter: `&source_id={source_id}`
+- Limit is constrained to 1–100 records.
+
+The history is diagnostic memory for comparing future decisions. It does not
+schedule probes by itself and never approves, enables, disables, activates, or
+reprioritizes sources. SQLite persistence remains subject to the deployment
+filesystem's durability; ephemeral storage is not a durable long-term ledger.
