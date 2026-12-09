@@ -167,6 +167,28 @@ class SourceIntelligenceTests(unittest.TestCase):
         self.assertIsNone(result["feedback_failure_average_duration_ms"])
 
 
+    def test_admin_review_proposal_exposes_safe_probe_error_category_not_raw_error(self):
+        proposals = build_admin_review_proposals([{
+            "source_id": "timeout", "approved": True, "enabled": True,
+            "health": "degraded", "checked_at": "fresh", "probe_stale": False,
+            "last_error": "Request timed out for https://secret.example/live.m3u8?token=abc",
+        }])
+        self.assertEqual(proposals[0]["last_probe_error_category"], "timeout")
+        self.assertEqual(proposals[0]["probe_evidence_status"], "fresh")
+        self.assertNotIn("secret.example", str(proposals[0]))
+        self.assertNotIn("token=abc", str(proposals[0]))
+
+    def test_admin_review_proposal_categorizes_manifest_and_upstream_errors(self):
+        proposals = build_admin_review_proposals([
+            {"source_id": "manifest", "approved": True, "enabled": True,
+             "health": "unhealthy", "last_error": "invalid m3u8 manifest"},
+            {"source_id": "upstream", "approved": True, "enabled": True,
+             "health": "degraded", "last_error": "HTTP 503 upstream unavailable"},
+        ])
+        categories = {item["source_id"]: item["last_probe_error_category"] for item in proposals}
+        self.assertEqual(categories["manifest"], "manifest_validation")
+        self.assertEqual(categories["upstream"], "upstream_server_error")
+
     def test_admin_review_proposal_flags_unapproved_source_without_approving_it(self):
         proposals = build_admin_review_proposals([{
             "source_id": "pending", "label": "Pending source", "approved": False,
