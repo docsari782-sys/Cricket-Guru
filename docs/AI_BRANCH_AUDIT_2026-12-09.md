@@ -13,24 +13,24 @@ The following 19 relevant branches were found. Ahead/behind values below compare
 | Branch | Ahead | Behind | Initial classification |
 |---|---:|---:|---|
 | `ai/cricket-guru-autonomous-sports-operations` | 172 | 0 | Active sports-operations integration branch |
-| `ai-agent-zero-cost-dev-2026-12-08` | 19 | 52 | Free-tier provider and Owner-approved match creation; diverged |
+| `ai-agent-zero-cost-dev-2026-12-08` | 19 | 52 | Free Gemini path already in active gateway; credential redaction safety ported; alternate UI not wired |
 | `automation/cricket-guru-sports-cron-foundation` | 2 | 0 | Scheduled health heartbeat and setup docs |
 | `backup/cricket-guru-final-2026-12-07` | 0 | 52 | Historical protected backup |
 | `backup/cricket-guru-final-2026-12-08` | 3 | 52 | Protected final-release backup/manifest |
 | `branding/cricket-guru-name-only` | 0 | 230 | Historical branding branch |
 | `feature/cricket-guru-ai-capability-registry` | 12 | 21 | Capability registry and gap assessment |
-| `feature/cricket-guru-ai-complete-platform` | 180 | 5 | Broad AI platform candidate; substantially diverged |
-| `feature/cricket-guru-ai-operations-tooling` | 19 | 0 | Expanded operational agent tools; PR #27 candidate |
-| `feature/cricket-guru-ai-operator` | 95 | 5 | Provider/MCP operator candidate |
+| `feature/cricket-guru-ai-complete-platform` | 180 | 5 | Diverged candidate; unique Admin AI screen/docs selectively integrated; no wholesale merge |
+| `feature/cricket-guru-ai-operations-tooling` | 19 | 0 | Eight additional tools selectively integrated into Testing; source branch no longer needed for active development |
+| `feature/cricket-guru-ai-operator` | 95 | 5 | Older provider/MCP candidate; direct-write path intentionally not imported |
 | `feature/cricket-guru-ai-persistent-conversations` | 5 | 1 | Conversation/SSE candidate; PR #26 has since merged |
-| `fix/cricket-guru-ai-reliability` | 14 | 21 | Older AI reliability/UI candidate; diverged |
+| `fix/cricket-guru-ai-reliability` | 14 | 21 | Older AI gateway/UI candidate superseded by active implementation |
 | `integration/cricket-guru-ai-grounded-relay-candidate` | 3 | 2 | Grounded Gemini relay candidate; overlaps merged PR #25 |
-| `integration/cricket-guru-ai-prod-candidate` | 19 | 4 | Integrated AI production candidate; diverged |
-| `integration/cricket-guru-ai-registry-prod-candidate` | 2 | 3 | Capability registry integration candidate |
+| `integration/cricket-guru-ai-prod-candidate` | 19 | 4 | Overlapping provider/action code; active Testing branch contains the current implementation |
+| `integration/cricket-guru-ai-registry-prod-candidate` | 2 | 3 | Older registry tests superseded by current typed-tool registry |
 | `main` | 1 | 247 | Historical base; not a safe integration target |
 | `release/cricket-guru-v1.0.0-build1` | 1 | 52 | Protected release branch |
 | `setup/cricket-guru-independent-app` | 0 | 0 | Backend integration base |
-| `test/cricket-guru-ai-admin-isolated` | 12 | 21 | Isolated Admin AI test branch |
+| `test/cricket-guru-ai-admin-isolated` | 12 | 21 | Older isolated Admin UI candidate superseded by the richer Testing-branch Admin AI screen |
 
 Do not merge all branches together. Several are divergent snapshots, and some contain overlapping implementations of the same AI gateway, conversation, provider, and Admin-screen code.
 
@@ -41,7 +41,7 @@ Do not merge all branches together. Several are divergent snapshots, and some co
 - Owner-authenticated AI gateway with explicitly enabled providers.
 - Gemini secure relay support in the integrated backend history.
 - Bounded provider tool-call round trip. The current gateway allows at most one tool call per user turn; this is not a multi-step autonomous planning loop.
-- Current tool set: match monitoring, app health, match catalogue, match creation proposal, match status proposal, and channel toggle proposal.
+- Current tool set: 14 typed tools, including match monitoring, app health, match/channel catalogue inspection, exact-match stream-source inspection, discovery-candidate inspection, aggregate stream-health inspection, and Owner-approved proposals for match creation/status/schedule, channel state, stream-source operations, bot/maintenance controls, and discovery review.
 - Owner-confirmed action proposals and capability inventory.
 - Generic fixture-provider adapter for Cricket/Football, disabled by default and requiring an explicitly configured HTTPS provider.
 - Optional Brave web research, Pending-only candidate intake, match-identity evidence, source-page extraction, safe media manifest probing, source reliability/recovery intelligence, and Admin review proposals.
@@ -50,7 +50,7 @@ Do not merge all branches together. Several are divergent snapshots, and some co
 
 ### Important additional capabilities found on separate branches
 
-- `feature/cricket-guru-ai-operations-tooling` expands the tool catalogue from 6 to 14 definitions. It adds:
+- `feature/cricket-guru-ai-operations-tooling` was selectively integrated into the Testing branch. The eight added tools are listed in the consolidation-status section below.
   - channel catalogue inspection;
   - exact-match stream-source inspection;
   - discovery-candidate inspection;
@@ -66,9 +66,9 @@ Do not merge all branches together. Several are divergent snapshots, and some co
 
 ## Confirmed gaps / release blockers
 
-1. **Tool coverage:** the active branch's tool set is smaller than the expanded operations-tooling branch. The eight additional operations listed above need selective integration and test coverage.
+1. **Tool coverage:** the 14-tool set is integrated and has automated coverage. Additional typed tools may still be needed for remaining channel CRUD/import, live-score provider configuration, and infrastructure diagnostics; these must be added with Owner approval and tests.
 2. **Autonomy depth:** the current gateway executes a single bounded tool call per turn. It is not yet a multi-step plan → inspect → act/propose → verify → report loop.
-3. **Conversation integration:** persistent backend history exists in the merged work, but true provider-native token streaming is not implemented. The current SSE delivery waits for the provider response. The Admin client integration is not verified.
+3. **Conversation integration:** persistent backend history exists and the richer Admin AI client is integrated into Testing. True provider-native token streaming is not implemented; the current SSE delivery waits for the provider response. The isolated Admin APK build is still being validated; no production client rollout has occurred.
 4. **Conversation schema/API consolidation:** multiple branches contain overlapping conversation schemas/routes. Select one canonical API and migrate/test it before adding more UI work.
 5. **Durable state and worker:** current deployment assumptions include SQLite on Render Free. Durable conversation/task/audit state and a separately supervised always-on worker are not proven. GitHub cron heartbeat calls only `/health`; it is not a sports-operations scheduler or a 24/7 guarantee.
 6. **Trusted fixtures:** the generic provider adapter is opt-in and no real licensed global Cricket + Football fixture provider was verified as configured. Gemini must not be used as fixture/score truth.
@@ -86,7 +86,7 @@ Do not merge all branches together. Several are divergent snapshots, and some co
 - Fair Source Probe Scheduling run `48311239534`: Python tests, Docker/Compose validation, and dependency audit all succeeded.
 - Due-Only Queue Scheduling run `48311474495`: Python tests failed because a research-rotation test expected a match inside the new one-hour rescan cooldown to be scanned again. Docker and dependency audit succeeded.
 - The test was updated on the active AI branch to use a 90-minute-old timestamp for the rotation test and to add a separate assertion that a 20-minute-old match is skipped. The first follow-up run exposed a syntax error in the newly added test context manager; the final correction is commit `3922ecc4bdbb2b5e8b04b112eeec18ec13e51de6`.
-- A fresh CI run for the corrected commit had not yet appeared at the time this audit note was written. Do not call the latest Due-Only change green until that run passes.
+- The corrected Due-Only scheduling code was included in subsequent full server CI runs. The latest follow-up runs for the new 14-tool integration must still be checked separately; see the selective-consolidation CI status below.
 
 ## Safe consolidation sequence
 
