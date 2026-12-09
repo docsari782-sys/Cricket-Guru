@@ -15,6 +15,7 @@ from app.source_intelligence import (
     source_intelligence,
     simulate_failover_decision,
     decide_after_probe_recheck,
+    summarize_ai_decision_trends,
 )
 
 
@@ -550,6 +551,46 @@ class SourceIntelligenceTests(unittest.TestCase):
         self.assertEqual(result["decision"], "inconclusive")
         self.assertEqual(result["recommended_next_action"], "collect_more_probe_evidence")
         self.assertEqual(result["confidence"], "low")
+
+
+    def test_decision_trends_require_minimum_samples(self):
+        result = summarize_ai_decision_trends([
+            {"source_id": "s1", "created_at": "2026-01-01T00:00:00Z",
+             "decision": {"decision": "unhealthy", "urgency": "high"}}
+        ])
+        self.assertEqual(result["trend"], "insufficient_evidence")
+        self.assertEqual(result["confidence"], "low")
+        self.assertEqual(result["recommended_next_action"], "collect_more_decision_evidence")
+        self.assertFalse(result["source_state_changed"])
+
+    def test_decision_trends_detect_worsening_only_with_enough_samples(self):
+        outcomes = ["healthy", "healthy", "healthy", "degraded", "unhealthy", "unhealthy"]
+        rows = [
+            {"source_id": "s1", "created_at": f"2026-01-01T00:0{i}:00Z",
+             "decision": {"decision": outcome, "urgency": "critical" if outcome == "unhealthy" else "normal"}}
+            for i, outcome in enumerate(outcomes)
+        ]
+        result = summarize_ai_decision_trends(rows)
+        self.assertEqual(result["trend"], "worsening")
+        self.assertEqual(result["confidence"], "developing")
+        self.assertEqual(result["decision_counts"]["unhealthy"], 2)
+        self.assertEqual(result["recommended_next_action"], "prioritize_owner_review_of_recurring_failures")
+        self.assertFalse(result["approval_changed"])
+        self.assertFalse(result["priority_changed"])
+
+    def test_decision_trends_detect_improvement_and_group_sources(self):
+        outcomes = ["unhealthy", "degraded", "unhealthy", "healthy", "recovered", "healthy"]
+        rows = [
+            {"source_id": "source-a" if i < 4 else "source-b",
+             "created_at": f"2026-01-01T00:0{i}:00Z",
+             "decision": {"decision": outcome, "urgency": "high" if outcome in {"unhealthy", "degraded"} else "normal"}}
+            for i, outcome in enumerate(outcomes)
+        ]
+        result = summarize_ai_decision_trends(rows)
+        self.assertEqual(result["trend"], "improving")
+        self.assertEqual(result["sample_count"], 6)
+        self.assertEqual(len(result["sources"]), 2)
+        self.assertFalse(result["enabled_state_changed"])
 
 
 if __name__ == "__main__":
