@@ -1,6 +1,7 @@
 """Tests for the CRICKET_GURU AI Developer MCP Streamable HTTP runtime."""
 import base64
 import os
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +11,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from app import ai_developer_access as access
+from app import main as app_main
 from app import security
 
 
@@ -49,7 +51,7 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
     def test_owner_can_grant_all_configured_project_tools_with_one_request(self):
         with patch.dict(os.environ, {"CRICKET_GURU_AI_GITHUB_PUBLIC_REPOSITORY": "docsari782-sys/cricfy_tv"}):
             grant = access.grant_developer_access(access.GrantRequest(duration_minutes=20), "Bearer owner-test-secret")
-            expected = {"diagnostics_read", "change_proposals", "repository_review"}
+            expected = {"diagnostics_read", "change_proposals", "matches_read", "matches_write", "channels_manage", "repository_review"}
             self.assertEqual(set(grant["scopes"]), expected)
             self.assertTrue(grant["full_access"])
             self.assertEqual(grant["access_mode"], "full_project_access")
@@ -151,6 +153,202 @@ class AIDeveloperMCPRuntimeTests(unittest.TestCase):
             json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
         ).json()["result"]["tools"]
         self.assertEqual({item["name"] for item in listed}, {"get_app_diagnostics", "submit_change_proposal"})
+
+    def test_match_read_tools_are_scoped_and_never_return_stream_urls(self):
+        grant = self._grant(["matches_read"])
+        headers = {"Authorization": "Bearer " + grant["credential"]}
+        with patch("app.main.viewer_matches", return_value={
+            "matches": [{"id": "m1", "title": "A vs B", "sport": "Cricket",
+                        "status": "upcoming", "scheduled_at": "2026-12-09T12:00:00+00:00",
+                        "finished_at": None, "updated_at": "2026-12-08T10:00:00+00:00",
+                        "stream_url": "https://private.example/live"}],
+            "pagination": {"limit": 10, "offset": 0, "has_more": False}
+        }) as catalogue:
+            response = self.client.post(
+                "/v1/ai/developer-access/mcp", headers=headers,
+                json={"jsonrpc": "2.0", "id": 41, "method": "tools/call",
+                      "params": {"name": "inspect_match_catalogue",
+                                 "arguments": {"status": "upcoming", "limit": 10, "offset": 0}}}
+            )
+        self.assertFalse(response.json()["result"]["isError"])
+        output = response.json()["result"]["structuredContent"]
+        self.assertEqual(output["matches"][0]["id"], "m1")
+        self.assertNotIn("'stream_url':", str(output))
+        catalogue.assert_called_once_with(limit=10, status="upcoming", offset=0)
+
+        with patch("app.main.viewer_match_detail", return_value={"match": {"id": "m1", "title": "A vs B"}}) as detail:
+            detail_response = self.client.post(
+                "/v1/ai/developer-access/mcp", headers=headers,
+                json={"jsonrpc": "2.0", "id": 42, "method": "tools/call",
+                      "params": {"name": "inspect_match", "arguments": {"match_id": "m1"}}}
+            )
+        self.assertFalse(detail_response.json()["result"]["isError"])
+        self.assertTrue(detail_response.json()["result"]["structuredContent"]["read_only"])
+        detail.assert_called_once_with("m1")
+
+        draft = self.client.post(
+            "/v1/ai/developer-access/mcp", headers=headers,
+            json={"jsonrpc": "2.0", "id": 45, "method": "tools/call",
+                  "params": {"name": "prepare_match_draft", "arguments": {
+                      "title": "Team C vs Team D", "sport": "Cricket", "status": "upcoming",
+                      "scheduled_at": "2026-12-09T18:30:00+06:00"
+                  }}}
+        )
+        self.assertFalse(draft.json()["result"]["isError"])
+        draft_output = draft.json()["result"]["structuredContent"]
+        self.assertEqual(draft_output["draft"]["scheduled_at"], "2026-12-09T12:30:00Z")
+        self.assertTrue(draft_output["requires_owner_confirmation"])
+        self.assertFalse(draft_output["write_executed"])
+        self.assertFalse(draft_output["stored"])
+
+        naive = self.client.post(
+            "/v1/ai/developer-access/mcp", headers=headers,
+            json={"jsonrpc": "2.0", "id": 46, "method": "tools/call",
+                  "params": {"name": "prepare_match_draft", "arguments": {
+                      "title": "Team C vs Team D", "sport": "Cricket", "status": "upcoming",
+                      "scheduled_at": "2026-12-09T18:30:00"
+                  }}}
+        )
+        self.assertTrue(naive.json()["result"]["isError"])
+        self.assertIn("timezone offset", naive.json()["result"]["content"][0]["text"])
+
+    def test_match_read_tools_require_scope_and_validate_arguments(self):
+        grant = self._grant(["diagnostics_read"])
+        headers = {"Authorization": "Bearer " + grant["credential"]}
+        denied = self.client.post(
+            "/v1/ai/developer-access/mcp", headers=headers,
+            json={"jsonrpc": "2.0", "id": 43, "method": "tools/call",
+                  "params": {"name": "inspect_match_catalogue", "arguments": {}}}
+        )
+        self.assertTrue(denied.json()["result"]["isError"])
+        self.assertIn("permission scope not granted", denied.json()["result"]["content"][0]["text"])
+
+        grant2 = self._grant(["matches_read"])
+        invalid = self.client.post(
+            "/v1/ai/developer-access/mcp",
+            headers={"Authorization": "Bearer " + grant2["credential"]},
+            json={"jsonrpc": "2.0", "id": 44, "method": "tools/call",
+                  "params": {"name": "inspect_match_catalogue", "arguments": {"limit": True}}}
+        )
+        self.assertTrue(invalid.json()["result"]["isError"])
+        self.assertIn("limit must be an integer", invalid.json()["result"]["content"][0]["text"])
+    def test_owner_app_can_submit_ai_draft_to_review_queue_without_creating_match(self):
+        response = self.client.post(
+            "/v1/ai/developer-access/match-requests",
+            headers=self.owner,
+            json={
+                "title": "Bangladesh vs India", "sport": "Cricket",
+                "status": "upcoming", "scheduled_at": "2026-12-10T19:00:00+06:00",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertFalse(result["created"])
+        self.assertTrue(result["requires_owner_approval"])
+        self.assertEqual(result["status"], "pending_owner_review")
+        queued = self.client.get("/v1/ai/developer-access/match-requests", headers=self.owner)
+        self.assertEqual(queued.status_code, 200)
+        self.assertEqual(queued.json()["requests"][0]["title"], "Bangladesh vs India")
+        denied = self.client.post(
+            "/v1/ai/developer-access/match-requests",
+            json={
+                "title": "Unauthorized Match", "sport": "Cricket",
+                "status": "upcoming", "scheduled_at": "2026-12-10T19:00:00+06:00",
+            },
+        )
+        self.assertIn(denied.status_code, (401, 403))
+
+    def test_match_creation_request_waits_for_owner_approval_and_creates_without_upsert(self):
+        grant = self._grant(["matches_read"])
+        headers = {"Authorization": "Bearer " + grant["credential"]}
+        response = self.client.post(
+            "/v1/ai/developer-access/mcp", headers=headers,
+            json={"jsonrpc": "2.0", "id": 51, "method": "tools/call",
+                  "params": {"name": "submit_match_creation_request", "arguments": {
+                      "title": "Team E vs Team F", "sport": "Cricket", "status": "upcoming",
+                      "scheduled_at": "2026-12-10T19:00:00+06:00"
+                  }}}
+        )
+        self.assertFalse(response.json()["result"]["isError"])
+        result = response.json()["result"]["structuredContent"]
+        self.assertFalse(result["created"])
+        self.assertTrue(result["requires_owner_approval"])
+        request_id = result["request_id"]
+        queued = self.client.get("/v1/ai/developer-access/match-requests", headers=self.owner)
+        self.assertEqual(queued.status_code, 200)
+        self.assertEqual(queued.json()["requests"][0]["request_status"], "pending_owner_review")
+        with patch("app.main.create_match_record", side_effect=lambda payload: {"ok": True, "id": payload.id}) as create:
+            approved = self.client.post(
+                f"/v1/ai/developer-access/match-requests/{request_id}/review",
+                headers=self.owner, json={"decision": "approve", "reason": "Owner confirmed exact match details"},
+            )
+        self.assertEqual(approved.status_code, 200)
+        self.assertTrue(approved.json()["created"])
+        self.assertEqual(approved.json()["status"], "executed")
+        payload = create.call_args.args[0]
+        self.assertEqual(payload.id, approved.json()["match_id"])
+        self.assertTrue(payload.id.startswith("cg-ai-"))
+        self.assertEqual(payload.title, "Team E vs Team F")
+        self.assertEqual(payload.scheduled_at, "2026-12-10T13:00:00Z")
+        self.assertEqual(payload.stream_url, "")
+        again = self.client.post(
+            f"/v1/ai/developer-access/match-requests/{request_id}/review",
+            headers=self.owner, json={"decision": "approve", "reason": "Repeated approval"},
+        )
+        self.assertEqual(again.status_code, 409)
+        create.assert_called_once()
+
+    def test_match_creation_request_can_be_rejected_without_creating(self):
+        grant = self._grant(["matches_read"])
+        response = self.client.post(
+            "/v1/ai/developer-access/mcp",
+            headers={"Authorization": "Bearer " + grant["credential"]},
+            json={"jsonrpc": "2.0", "id": 52, "method": "tools/call",
+                  "params": {"name": "submit_match_creation_request", "arguments": {
+                      "title": "Team G vs Team H", "sport": "Cricket", "status": "upcoming",
+                      "scheduled_at": "2026-12-10T19:00:00+06:00"
+                  }}}
+        )
+        request_id = response.json()["result"]["structuredContent"]["request_id"]
+        rejected = self.client.post(
+            f"/v1/ai/developer-access/match-requests/{request_id}/review",
+            headers=self.owner, json={"decision": "reject", "reason": "Details are incorrect"},
+        )
+        self.assertEqual(rejected.status_code, 200)
+        self.assertFalse(rejected.json()["created"])
+        self.assertEqual(rejected.json()["status"], "rejected")
+
+    def test_create_match_record_never_overwrites_existing_match_id(self):
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        db.execute("""CREATE TABLE matches (
+            id TEXT PRIMARY KEY, title TEXT NOT NULL, sport TEXT NOT NULL,
+            status TEXT NOT NULL, scheduled_at TEXT, finished_at TEXT,
+            stream_url TEXT NOT NULL, updated_at TEXT NOT NULL
+        )""")
+        with patch("app.main.connect", return_value=db), \
+             patch("app.main._clear_match_catalogue_cache"), \
+             patch("app.main.record_event"):
+            payload = app_main.MatchInput(
+                id="cg-ai-fixed-id", title="Original Match", sport="Cricket",
+                status="upcoming", scheduled_at="2026-12-10T13:00:00Z",
+                finished_at=None, stream_url="",
+            )
+            created = app_main.create_match_record(payload)
+            self.assertEqual(created["id"], "cg-ai-fixed-id")
+            with self.assertRaises(HTTPException) as caught:
+                app_main.create_match_record(app_main.MatchInput(
+                    id="cg-ai-fixed-id", title="Changed Match", sport="Football",
+                    status="live", scheduled_at=None, finished_at=None, stream_url="",
+                ))
+            self.assertEqual(caught.exception.status_code, 409)
+            row = db.execute("SELECT title,sport,status FROM matches WHERE id='cg-ai-fixed-id'").fetchone()
+            self.assertEqual(tuple(row), ("Original Match", "Cricket", "upcoming"))
+        db.close()
+
+    def test_match_creation_review_requires_owner_authentication(self):
+        response = self.client.get("/v1/ai/developer-access/match-requests")
+        self.assertIn(response.status_code, (401, 403))
 
     def test_change_proposal_is_saved_for_owner_review_not_executed(self):
         grant = self._grant(["change_proposals"])

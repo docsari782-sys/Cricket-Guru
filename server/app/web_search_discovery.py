@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qsl, urlsplit
 import uuid
@@ -16,11 +17,12 @@ import httpx
 from .streams import validate_public_url
 
 BRAVE_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
-MAX_MATCHES_PER_SCAN = 8
-MAX_RESULTS_PER_MATCH = 8
+MAX_MATCHES_PER_SCAN = 12
+MAX_RESULTS_PER_MATCH = 20
+QUERIES_PER_MATCH = 3
 SCAN_INTERVAL_SECONDS = 900
 MATCH_RESCAN_INTERVAL_SECONDS = 3600
-MAX_DAILY_QUERIES = 120
+MAX_DAILY_QUERIES = 240
 REQUEST_TIMEOUT = httpx.Timeout(8.0, connect=4.0)
 MAX_RESPONSE_BYTES = 512 * 1024
 
@@ -54,6 +56,16 @@ def _daily_usage() -> dict:
     return {"day": day, "queries": max(0, int(saved.get("queries", 0) or 0))}
 
 
+
+def _parse_scan_timestamp(value: str) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
 def web_search_discovery_status() -> dict:
     main = _main()
     configured = bool(os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip())
@@ -82,18 +94,23 @@ def web_search_discovery_status() -> dict:
     }
 
 
+def _candidate_kind(url: str) -> str:
+    return "media_manifest" if urlsplit(url).path.lower().endswith((".m3u8", ".m3u", ".mpd")) else "source_page"
+
+
 def _candidate_url(value: object) -> str | None:
+    """Retain direct media manifests and public HTTPS source pages for Owner review."""
     if not isinstance(value, str) or len(value) > 2048:
         return None
     url = value.strip()
     parsed = urlsplit(url)
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username
-            or parsed.password or parsed.fragment):
+            or parsed.password or parsed.fragment or not parsed.path):
         return None
     sensitive = {"token", "key", "api_key", "apikey", "auth", "password", "signature", "sig"}
     if any(key.lower() in sensitive for key, _ in parse_qsl(parsed.query, keep_blank_values=True)):
         return None
-    if not parsed.path.lower().endswith((".m3u8", ".m3u", ".mpd")):
+    if parsed.path.lower().endswith((".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".woff", ".woff2")):
         return None
     try:
         validate_public_url(url)
@@ -102,26 +119,67 @@ def _candidate_url(value: object) -> str | None:
     return url
 
 
-async def _search_match(client: httpx.AsyncClient, api_key: str, match: dict) -> list[dict]:
-    title = str(match.get("title") or "").strip()
-    sport = str(match.get("sport") or "").strip()
-    if not title:
-        return []
-    query = f'"{title}" {sport} official live stream M3U8 M3U'.strip()
+def _team_terms(title: str) -> tuple[set[str], set[str]]:
+    """Extract conservative team-name tokens from a conventional 'A vs B' title."""
+    parts = re.split(r"\s+(?:vs?\.?|versus)\s+", str(title or ""), maxsplit=1, flags=re.IGNORECASE)
+    if len(parts) != 2:
+        return set(), set()
+    ignored = {"the", "fc", "sc", "club", "team", "women", "men", "u19", "u20", "u21", "u23"}
+    def terms(value: str) -> set[str]:
+        return {token for token in re.findall(r"[a-z0-9]+", value.lower())
+                if len(token) > 1 and token not in ignored}
+    return terms(parts[0]), terms(parts[1])
+
+
+def _match_identity_assessment(match_title: str, result_title: str, description: str) -> dict:
+    """Conservatively compare both expected teams and detect an explicit rival fixture."""
+    left, right = _team_terms(match_title)
+    text = f"{result_title} {description}".lower()
+    haystack = set(re.findall(r"[a-z0-9]+", text))
+    left_hit = bool(left and left.issubset(haystack))
+    right_hit = bool(right and right.issubset(haystack))
+
+    # A result that explicitly names another "A vs B" pairing is a strong
+    # mismatch signal, even if one expected team happens to appear in text.
+    pair_parts = re.split(r"\s+(?:vs?\.?|versus)\s+", str(result_title or ""), maxsplit=1, flags=re.IGNORECASE)
+    conflicting_pair = False
+    if len(pair_parts) == 2 and left and right:
+        result_left, result_right = _team_terms(" vs ".join(pair_parts))
+        actual = (result_left, result_right)
+        expected_order = left.issubset(result_left) and right.issubset(result_right)
+        reversed_order = right.issubset(result_left) and left.issubset(result_right)
+        conflicting_pair = bool(
+            all(actual) and not (expected_order or reversed_order)
+        )
+
+    if conflicting_pair:
+        confidence, reason = "low", "conflicting_opponent_pair"
+        left_hit = right_hit = False
+    elif left_hit and right_hit:
+        confidence, reason = "high", "both_team_names_found"
+    elif left_hit or right_hit:
+        confidence, reason = "medium", "one_team_name_found"
+    else:
+        confidence, reason = "low", "team_names_not_confirmed"
+    return {
+        "confidence": confidence,
+        "reason": reason,
+        "left_team_confirmed": left_hit,
+        "right_team_confirmed": right_hit,
+        "conflicting_team_pair_detected": conflicting_pair,
+        "matched_team_count": int(left_hit) + int(right_hit),
+    }
+
+
+async def _search_match(client: httpx.AsyncClient, api_key: str, query: str) -> list[dict]:
     response = await client.get(
         BRAVE_SEARCH_URL,
         params={
-            "q": query[:600],
-            "country": "ALL",
-            "search_lang": "en",
-            "count": MAX_RESULTS_PER_MATCH,
-            "safesearch": "strict",
+            "q": query[:600], "country": "ALL", "search_lang": "en",
+            "count": MAX_RESULTS_PER_MATCH, "safesearch": "strict",
             "text_decorations": "false",
         },
-        headers={
-            "Accept": "application/json",
-            "X-Subscription-Token": api_key,
-        },
+        headers={"Accept": "application/json", "X-Subscription-Token": api_key},
     )
     if response.status_code == 429:
         raise RuntimeError("provider_rate_limited")
@@ -134,6 +192,19 @@ async def _search_match(client: httpx.AsyncClient, api_key: str, match: dict) ->
     payload = response.json()
     results = payload.get("web", {}).get("results", []) if isinstance(payload, dict) else []
     return results if isinstance(results, list) else []
+
+
+def _match_queries(match: dict) -> list[str]:
+    """Use multiple search intents to avoid relying on one query formulation."""
+    title = str(match.get("title") or "").strip()
+    sport = str(match.get("sport") or "").strip()
+    if not title:
+        return []
+    return [
+        f'"{title}" {sport} live stream watch online',
+        f'"{title}" {sport} broadcast stream links',
+        f'"{title}" {sport} m3u8 OR m3u OR mpd live',
+    ][:QUERIES_PER_MATCH]
 
 
 async def discover_web_candidates() -> dict:
@@ -178,7 +249,7 @@ async def discover_web_candidates() -> dict:
         candidate_rows = db.execute(
             "SELECT id,title,sport,status,scheduled_at FROM matches "
             "WHERE status='live' OR (status='upcoming' AND scheduled_at IS NOT NULL AND scheduled_at<=?) "
-            "ORDER BY CASE WHEN status='live' THEN 0 ELSE 1 END,scheduled_at ASC LIMIT 50",
+            "ORDER BY id ASC LIMIT 5000",
             (upcoming_cutoff,),
         ).fetchall()
     matches = []
@@ -186,18 +257,22 @@ async def discover_web_candidates() -> dict:
         last_match_scan = main.get_setting(
             "web_search_match_last_scan:" + str(candidate["id"]), ""
         )
-        if last_match_scan:
-            try:
-                parsed_last = datetime.fromisoformat(last_match_scan.replace("Z", "+00:00"))
-                if parsed_last.tzinfo is None:
-                    parsed_last = parsed_last.replace(tzinfo=timezone.utc)
-                if (now - parsed_last).total_seconds() < MATCH_RESCAN_INTERVAL_SECONDS:
-                    continue
-            except Exception:
-                pass
-        matches.append(dict(candidate))
-        if len(matches) >= MAX_MATCHES_PER_SCAN:
-            break
+        parsed_last = _parse_scan_timestamp(last_match_scan)
+        if parsed_last is not None:
+            age = (now - parsed_last).total_seconds()
+            if age < MATCH_RESCAN_INTERVAL_SECONDS:
+                continue
+        matches.append((parsed_last or datetime.min.replace(tzinfo=timezone.utc), dict(candidate)))
+    eligible_matches_available = len(matches)
+    # Oldest/never-scanned matches are served first; live matches win ties.
+    # This prevents the first scheduled fixtures from monopolizing the search budget.
+    matches.sort(key=lambda item: (
+        item[0],
+        0 if item[1].get("status") == "live" else 1,
+        str(item[1].get("scheduled_at") or ""),
+        str(item[1].get("id") or ""),
+    ))
+    matches = [item[1] for item in matches[:MAX_MATCHES_PER_SCAN]]
 
     usage = _daily_usage()
     if usage["queries"] >= MAX_DAILY_QUERIES:
@@ -210,7 +285,10 @@ async def discover_web_candidates() -> dict:
             "matches_checked": 0,
         }
 
-    totals = {"matches_checked": 0, "results_seen": 0, "submitted": 0, "duplicates": 0, "rejected": 0}
+    totals = {"matches_checked": 0, "results_seen": 0, "submitted": 0, "duplicates": 0, "rejected": 0,
+              "candidate_pool_size": len(candidate_rows),
+              "eligible_matches_available": eligible_matches_available,
+              "selection_strategy": "oldest_scan_first_live_tiebreak"}
     error_code = ""
     try:
         limits = httpx.Limits(max_connections=2, max_keepalive_connections=1)
@@ -227,60 +305,71 @@ async def discover_web_candidates() -> dict:
                 totals["matches_checked"] += 1
                 usage["queries"] += 1
                 main.set_setting("web_search_daily_usage", json.dumps(usage, separators=(",", ":")))
-                try:
-                    results = await _search_match(client, api_key, match)
-                except RuntimeError as exc:
-                    error_code = str(exc)[:80]
-                    if error_code in {"provider_rate_limited", "provider_auth_failed"}:
+                query_errors = 0
+                for query in _match_queries(match):
+                    if usage["queries"] >= MAX_DAILY_QUERIES:
+                        error_code = "daily_query_budget_reached"
                         break
-                    totals["rejected"] += 1
-                    continue
-                except Exception:
-                    totals["rejected"] += 1
-                    error_code = "provider_request_failed"
-                    continue
-
-                main.set_setting(
-                    "web_search_match_last_scan:" + str(match["id"]),
-                    started_at,
-                )
-                totals["results_seen"] += len(results)
-                for item in results[:MAX_RESULTS_PER_MATCH]:
-                    if not isinstance(item, dict):
-                        totals["rejected"] += 1
+                    usage["queries"] += 1
+                    main.set_setting("web_search_daily_usage", json.dumps(usage, separators=(",", ":")))
+                    try:
+                        results = await _search_match(client, api_key, query)
+                    except RuntimeError as exc:
+                        error_code = str(exc)[:80]
+                        query_errors += 1
+                        if error_code in {"provider_rate_limited", "provider_auth_failed"}:
+                            break
                         continue
-                    url = _candidate_url(item.get("url"))
-                    label = str(item.get("title") or "").strip()[:160]
-                    if not url or not label:
-                        totals["rejected"] += 1
+                    except Exception:
+                        error_code = "provider_request_failed"
+                        query_errors += 1
                         continue
-                    host = (urlsplit(url).hostname or "").lower()
-                    discovery_id = uuid.uuid4().hex
-                    evidence = json.dumps({
-                        "provider": "Brave Search API",
-                        "channel": host[:200],
-                        "event": str(match.get("title") or "")[:200],
-                        "observed_at": started_at,
-                        "content_type": "web_search_result",
-                    }, ensure_ascii=False, separators=(",", ":"))
-                    with db_connect() as db:
-                        existing = db.execute(
-                            "SELECT discovery_id FROM discovered_stream_sources WHERE match_id=? AND url=?",
-                            (match["id"], url),
-                        ).fetchone()
-                        if existing:
-                            totals["duplicates"] += 1
+                    totals["results_seen"] += len(results)
+                    for item in results[:MAX_RESULTS_PER_MATCH]:
+                        if not isinstance(item, dict):
+                            totals["rejected"] += 1
                             continue
-                        db.execute(
-                            "INSERT INTO discovered_stream_sources("
-                            "discovery_id,match_id,label,url,source_country,quality,discovery_method,"
-                            "evidence_json,status,submitted_at) VALUES(?,?,?,?,?,?,?,?, 'pending',?)",
-                            (
-                                discovery_id, match["id"], label, url, "", "",
-                                "brave_web_search", evidence, started_at,
-                            ),
+                        url = _candidate_url(item.get("url"))
+                        label = str(item.get("title") or "").strip()[:160]
+                        if not url or not label:
+                            totals["rejected"] += 1
+                            continue
+                        host = (urlsplit(url).hostname or "").lower()
+                        discovery_id = uuid.uuid4().hex
+                        result_title = str(item.get("title") or "").strip()[:200]
+                        description = str(item.get("description") or "").strip()[:500]
+                        identity = _match_identity_assessment(
+                            str(match.get("title") or ""), result_title, description
                         )
-                    totals["submitted"] += 1
+                        evidence = json.dumps({
+                            "provider": "Brave Search API", "channel": host[:200],
+                            "event": str(match.get("title") or "")[:200],
+                            "observed_at": started_at, "content_type": "web_search_result",
+                            "candidate_kind": _candidate_kind(url),
+                            "result_title": result_title, "result_description": description,
+                            "match_identity": identity, "rights_status": "unknown",
+                            "requires_owner_review": True,
+                            "authorization_evidence": "not_provided_by_search_result",
+                        }, ensure_ascii=False, separators=(",", ":"))
+                        with db_connect() as db:
+                            existing = db.execute(
+                                "SELECT discovery_id FROM discovered_stream_sources WHERE match_id=? AND url=?",
+                                (match["id"], url),
+                            ).fetchone()
+                            if existing:
+                                totals["duplicates"] += 1
+                                continue
+                            db.execute(
+                                "INSERT INTO discovered_stream_sources("
+                                "discovery_id,match_id,label,url,source_country,quality,discovery_method,"
+                                "evidence_json,status,submitted_at) VALUES(?,?,?,?,?,?,?,?, 'pending',?)",
+                                (discovery_id, match["id"], label, url, "", "",
+                                 "brave_web_search", evidence, started_at),
+                            )
+                        totals["submitted"] += 1
+                main.set_setting("web_search_match_last_scan:" + str(match["id"]), started_at)
+                if query_errors == len(_match_queries(match)):
+                    totals["rejected"] += 1
     except Exception:
         error_code = error_code or "provider_request_failed"
 

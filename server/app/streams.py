@@ -21,14 +21,22 @@ from .media_probe import probe_http_media
 from .telegram import (build_daily_recovery_report_message, build_recovery_notification_message, build_reliability_alert_message, send_telegram_message, telegram_status)
 from .source_intelligence import (
     annotate_failover_candidate,
+    assess_playback_failure_pattern,
+    build_admin_review_proposals,
     build_priority_proposal,
+    decide_after_probe_recheck,
     failover_recommendation_key,
     historical_domain_metrics,
     match_quality_metrics,
     predict_source_recovery,
     playback_duration_metrics,
+    playback_runtime_metrics,
     source_intelligence,
     simulate_failover_decision,
+    summarize_ai_decision_trends,
+    should_record_automated_probe_decision,
+    probe_schedule_interval_seconds,
+    advance_recovery_verification,
 )
 
 DB_PATH = os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3")
@@ -119,6 +127,52 @@ def ensure_feedback_schema(db):
     db.execute("""
         CREATE INDEX IF NOT EXISTS idx_stream_health_events_source
         ON stream_health_events(match_id, source_id, id DESC)
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS stream_ai_decisions (
+          decision_id TEXT PRIMARY KEY,
+          match_id TEXT NOT NULL,
+          source_id TEXT NOT NULL,
+          decision_json TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        )
+    """)
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_stream_ai_decisions_match_source
+        ON stream_ai_decisions(match_id, source_id, created_at DESC)
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS stream_probe_schedules (
+          match_id TEXT NOT NULL,
+          source_id TEXT NOT NULL,
+          next_probe_at TEXT NOT NULL,
+          last_probe_at TEXT,
+          interval_seconds INTEGER NOT NULL DEFAULT 900,
+          last_decision TEXT NOT NULL DEFAULT 'pending',
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY(match_id,source_id)
+        )
+    """)
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_stream_probe_schedules_due
+        ON stream_probe_schedules(next_probe_at,match_id,source_id)
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS stream_recovery_verifications (
+          match_id TEXT NOT NULL,
+          source_id TEXT NOT NULL,
+          status TEXT NOT NULL,
+          successful_probes INTEGER NOT NULL DEFAULT 0,
+          required_successes INTEGER NOT NULL DEFAULT 2,
+          first_success_at TEXT,
+          last_checked_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY(match_id,source_id)
+        )
+    """)
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_stream_recovery_verifications_status
+        ON stream_recovery_verifications(status,updated_at DESC)
     """)
     db.execute("""
         CREATE TABLE IF NOT EXISTS stream_priority_proposals (
@@ -376,6 +430,7 @@ def enrich_source(db, match_id: str, row, history_index=None):
         historical_domain_score=history["historical_domain_score"],
         historical_domain_sample_count=history["historical_domain_sample_count"],
         historical_domain_match_count=history["historical_domain_match_count"],
+        consecutive_probe_failures=item.get("consecutive_failures", 0),
     ))
     # This score is advisory only: it never mutates stored priority,
     # approval, enabled state, or server probe health.
@@ -1180,11 +1235,22 @@ def viewer_streams(match_id: str):
         -(item.get("recovery_prediction_score") or 0),
         int(item.get("priority") or 0),
     ))
+    # Preserve the existing ordered "sources" contract for older Viewer builds,
+    # while making the exact-match primary/backup sequence explicit for newer
+    # clients and the AI operations layer. This is a candidate order only:
+    # playback success is confirmed by the Player, not by this API.
+    failover_sequence = [item["source_id"] for item in sources]
     return {
         "match_id": match_id,
         "sources": sources,
         "ordering": "exact_match_recovery_prediction_then_admin_priority",
         "prediction_is_advisory": True,
+        "primary_source_id": failover_sequence[0] if failover_sequence else None,
+        "backup_source_ids": failover_sequence[1:],
+        "failover_sequence": failover_sequence,
+        "failover_candidates_ready": len(failover_sequence) >= 2,
+        "failover_policy": "ordered_approved_enabled_healthy_fresh_exact_match_sources",
+        "failover_note": "The Player must attempt sources in order and report source_switch_success; this API does not guarantee stream playback.",
     }
 
 
@@ -1457,10 +1523,27 @@ def match_stream_quality_comparison(
     comparisons = []
     for row in rows:
         item = dict(row)
+        with db_connect() as db:
+            runtime_rows = db.execute("""
+                SELECT event,COUNT(*) AS amount,
+                       COUNT(duration_ms) AS duration_samples,
+                       AVG(duration_ms) AS average_duration_ms,
+                       MAX(duration_ms) AS max_duration_ms
+                FROM playback_runtime_events
+                WHERE match_id=? AND source_id=? AND created_at>=?
+                  AND event IN ('buffering_start','source_switch_start',
+                                'source_switch_success','source_switch_failure',
+                                'quality_fallback')
+                GROUP BY event
+            """, (match_id, item["source_id"], cutoff)).fetchall()
+        runtime = playback_runtime_metrics(runtime_rows)
         metrics = match_quality_metrics(
             item["started"], item["stalled"], item["failed"], item["recovered"],
             item["health"], bool(item["approved"]), bool(item["enabled"]),
             item["checked_at"], freshness_cutoff,
+            runtime["player_switch_attempts"],
+            runtime["player_switch_successes"],
+            runtime["player_switch_failures"],
         )
         comparisons.append({
             "source_id": item["source_id"],
@@ -1480,6 +1563,7 @@ def match_stream_quality_comparison(
                 round(float(item["average_failure_ms"]))
                 if item["average_failure_ms"] is not None else None
             ),
+            **runtime,
             **metrics,
         })
     comparisons.sort(key=lambda item: (
@@ -1529,7 +1613,11 @@ def match_recovery_quality_report(
               SUM(CASE WHEN event='retry_scheduled' THEN 1 ELSE 0 END) AS retries,
               SUM(CASE WHEN event='retry_exhausted' THEN 1 ELSE 0 END) AS exhausted,
               SUM(CASE WHEN event='network_recovered' THEN 1 ELSE 0 END) AS network_recovered,
-              AVG(CASE WHEN event='source_switch_success' THEN duration_ms END) AS avg_switch_ms
+              AVG(CASE WHEN event='source_switch_success' THEN duration_ms END) AS avg_switch_ms,
+              SUM(CASE WHEN event='buffering_end' THEN 1 ELSE 0 END) AS buffering_recoveries,
+              COUNT(CASE WHEN event='buffering_end' AND duration_ms IS NOT NULL THEN 1 END) AS buffering_duration_samples,
+              AVG(CASE WHEN event='buffering_end' THEN duration_ms END) AS avg_buffering_ms,
+              MAX(CASE WHEN event='buffering_end' THEN duration_ms END) AS max_buffering_ms
             FROM playback_runtime_events
             WHERE match_id=? AND created_at>=?
         """, (match_id, cutoff)).fetchone()
@@ -1545,6 +1633,10 @@ def match_recovery_quality_report(
               SUM(CASE WHEN event='retry_exhausted' THEN 1 ELSE 0 END) AS exhausted,
               SUM(CASE WHEN event='network_recovered' THEN 1 ELSE 0 END) AS network_recovered,
               AVG(CASE WHEN event='source_switch_success' THEN duration_ms END) AS avg_switch_ms,
+              SUM(CASE WHEN event='buffering_end' THEN 1 ELSE 0 END) AS buffering_recoveries,
+              COUNT(CASE WHEN event='buffering_end' AND duration_ms IS NOT NULL THEN 1 END) AS buffering_duration_samples,
+              AVG(CASE WHEN event='buffering_end' THEN duration_ms END) AS avg_buffering_ms,
+              MAX(CASE WHEN event='buffering_end' THEN duration_ms END) AS max_buffering_ms,
               MAX(created_at) AS last_event_at
             FROM playback_runtime_events
             WHERE match_id=? AND created_at>=?
@@ -1557,7 +1649,10 @@ def match_recovery_quality_report(
               SUM(CASE WHEN event='source_switch_success' THEN 1 ELSE 0 END) AS switch_success,
               SUM(CASE WHEN event='source_switch_failure' THEN 1 ELSE 0 END) AS switch_failed,
               SUM(CASE WHEN event='quality_fallback' THEN 1 ELSE 0 END) AS quality_fallbacks,
-              SUM(CASE WHEN event='retry_scheduled' THEN 1 ELSE 0 END) AS retries
+              SUM(CASE WHEN event='retry_scheduled' THEN 1 ELSE 0 END) AS retries,
+              SUM(CASE WHEN event='buffering_end' THEN 1 ELSE 0 END) AS buffering_recoveries,
+              COUNT(CASE WHEN event='buffering_end' AND duration_ms IS NOT NULL THEN 1 END) AS buffering_duration_samples,
+              AVG(CASE WHEN event='buffering_end' THEN duration_ms END) AS avg_buffering_ms
             FROM playback_runtime_events
             WHERE match_id=? AND created_at>=?
             GROUP BY substr(created_at,1,13) ORDER BY hour LIMIT 168
@@ -1570,8 +1665,14 @@ def match_recovery_quality_report(
     sources = []
     for source in quality["sources"]:
         runtime = runtime_by_source.get(source["source_id"], {})
+        failure_assessment = assess_playback_failure_pattern(
+            runtime.get("switch_started") or 0,
+            runtime.get("switch_failed") or 0,
+            source.get("health") or "unknown",
+        )
         sources.append({
             **source,
+            "playback_failure_assessment": failure_assessment,
             "runtime_events": int(runtime.get("runtime_events") or 0),
             "runtime_buffering": int(runtime.get("buffering") or 0),
             "runtime_switch_started": int(runtime.get("switch_started") or 0),
@@ -1585,6 +1686,16 @@ def match_recovery_quality_report(
                 round(float(runtime["avg_switch_ms"]))
                 if runtime.get("avg_switch_ms") is not None else None
             ),
+            "buffering_recoveries": int(runtime.get("buffering_recoveries") or 0),
+            "buffering_duration_sample_count": int(runtime.get("buffering_duration_samples") or 0),
+            "average_buffering_recovery_ms": (
+                round(float(runtime["avg_buffering_ms"]))
+                if runtime.get("avg_buffering_ms") is not None else None
+            ),
+            "max_buffering_recovery_ms": (
+                int(runtime["max_buffering_ms"])
+                if runtime.get("max_buffering_ms") is not None else None
+            ),
             "last_runtime_event_at": runtime.get("last_event_at"),
         })
     return {
@@ -1597,6 +1708,9 @@ def match_recovery_quality_report(
             "source_switch_started": switch_started,
             "source_switch_success": switch_success,
             "source_switch_failed": number("switch_failed"),
+            "playback_failure_assessment": assess_playback_failure_pattern(
+                switch_started, number("switch_failed"), "aggregate"
+            ),
             "source_switch_success_rate_percent": (
                 round(switch_success * 100 / switch_started, 1)
                 if switch_started else None
@@ -1609,6 +1723,19 @@ def match_recovery_quality_report(
                 round(float(totals["avg_switch_ms"]))
                 if totals["avg_switch_ms"] is not None else None
             ),
+            "buffering_recoveries": number("buffering_recoveries"),
+            "buffering_duration_sample_count": number("buffering_duration_samples"),
+            "average_buffering_recovery_ms": (
+                round(float(totals["avg_buffering_ms"]))
+                if totals["avg_buffering_ms"] is not None else None
+            ),
+            "max_buffering_recovery_ms": (
+                int(totals["max_buffering_ms"])
+                if totals["max_buffering_ms"] is not None else None
+            ),
+            "buffering_duration_evidence": (
+                "developing" if number("buffering_duration_samples") >= 5 else "low"
+            ),
             "ranked_source_count": quality["ranked_source_count"],
             "source_count": quality["source_count"],
         },
@@ -1617,6 +1744,68 @@ def match_recovery_quality_report(
         "quality_score_is_advisory": True,
         "stored_priorities_changed": False,
         "note": "Exact-match report only. Runtime telemetry is best-effort and may undercount offline sessions. Quality and switch metrics are diagnostic; no source state or priority is changed.",
+    }
+
+
+@router.get("/v1/matches/{match_id}/streams/admin-review-proposals")
+def get_stream_admin_review_proposals(
+    match_id: str,
+    hours: int = 12,
+    authorization: str | None = Header(default=None),
+):
+    """Return evidence-backed Admin review suggestions; this endpoint is read-only."""
+    admin(authorization)
+    if hours < 1 or hours > 12:
+        raise HTTPException(422, detail="hours must be between 1 and 12")
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    freshness_cutoff = (datetime.now(timezone.utc) - timedelta(seconds=180)).isoformat()
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        if not db.execute("SELECT 1 FROM matches WHERE id=?", (match_id,)).fetchone():
+            raise HTTPException(404, detail="Match not found")
+        rows = db.execute("""
+            SELECT source_id,label,priority,approved,enabled,health,
+                   consecutive_failures,checked_at,last_error
+            FROM stream_sources WHERE match_id=?
+            ORDER BY priority ASC LIMIT 50
+        """, (match_id,)).fetchall()
+        runtime_rows = db.execute("""
+            SELECT source_id,
+              SUM(CASE WHEN event='source_switch_start' THEN 1 ELSE 0 END) AS switch_attempts,
+              SUM(CASE WHEN event='source_switch_failure' THEN 1 ELSE 0 END) AS switch_failures,
+              SUM(CASE WHEN event='source_switch_success' THEN 1 ELSE 0 END) AS switch_successes,
+              MAX(created_at) AS last_runtime_event_at
+            FROM playback_runtime_events
+            WHERE match_id=? AND created_at>=?
+            GROUP BY source_id
+        """, (match_id, cutoff)).fetchall()
+        runtime_by_source = {row["source_id"]: dict(row) for row in runtime_rows}
+        candidates = []
+        for row in rows:
+            item = dict(row)
+            runtime = runtime_by_source.get(item["source_id"], {})
+            item["player_switch_attempts"] = int(runtime.get("switch_attempts") or 0)
+            item["player_switch_failures"] = int(runtime.get("switch_failures") or 0)
+            item["player_switch_successes"] = int(runtime.get("switch_successes") or 0)
+            item["last_runtime_event_at"] = runtime.get("last_runtime_event_at")
+            item["probe_stale"] = not bool(
+                item.get("checked_at") and item["checked_at"] >= freshness_cutoff
+            )
+            item["playback_failure_assessment"] = assess_playback_failure_pattern(
+                item["player_switch_attempts"], item["player_switch_failures"],
+                item.get("health") or "unknown",
+            )
+            candidates.append(item)
+    proposals = build_admin_review_proposals(candidates)
+    return {
+        "match_id": match_id,
+        "window_hours": hours,
+        "proposal_count": len(proposals),
+        "proposals": proposals,
+        "evidence_scope": "exact_match_only",
+        "review_only": True,
+        "source_state_changed": False,
+        "note": "Suggestions are based on available probe and Player telemetry. They do not prove stream rights or authorize source changes; Owner review is required.",
     }
 
 
@@ -1845,17 +2034,29 @@ def group_probe_rows_by_match_url(rows):
     return list(grouped.values())
 
 
-async def _check_match_streams_now_unlocked(match_id: str, authorization: str | None = Header(default=None)):
-    """Run a bounded, authenticated health recheck for one exact match."""
+async def _check_match_streams_now_unlocked(
+    match_id: str,
+    authorization: str | None = Header(default=None),
+    source_id: str | None = None,
+):
+    """Run a bounded, authenticated health recheck for one exact match or source."""
     admin(authorization)
     with db_connect() as db:
         ensure_feedback_schema(db)
-        rows = db.execute("""
-            SELECT source_id,url,health,consecutive_failures
-            FROM stream_sources
-            WHERE match_id=? AND enabled=1
-            ORDER BY priority LIMIT 20
-        """, (match_id,)).fetchall()
+        if source_id is None:
+            rows = db.execute("""
+                SELECT source_id,url,health,consecutive_failures
+                FROM stream_sources
+                WHERE match_id=? AND enabled=1
+                ORDER BY priority LIMIT 20
+            """, (match_id,)).fetchall()
+        else:
+            rows = db.execute("""
+                SELECT source_id,url,health,consecutive_failures
+                FROM stream_sources
+                WHERE match_id=? AND source_id=? AND enabled=1 AND approved=1
+                LIMIT 1
+            """, (match_id, source_id)).fetchall()
     if not rows:
         with db_connect() as db:
             exists = db.execute("SELECT 1 FROM matches WHERE id=?", (match_id,)).fetchone()
@@ -1898,6 +2099,7 @@ async def _check_match_streams_now_unlocked(match_id: str, authorization: str | 
                         DELETE FROM stream_health_events
                         WHERE id NOT IN (SELECT id FROM stream_health_events ORDER BY id DESC LIMIT 5000)
                     """)
+
                 checked.append({"source_id": row["source_id"], "health": health,
                     "previous_health": old_health, "last_error": error or None,
                     "consecutive_failures": failures, "checked_at": stamp})
@@ -1920,11 +2122,240 @@ async def _check_match_streams_now_unlocked(match_id: str, authorization: str | 
     return {"match_id": match_id, "checked": len(sources), **counts, "sources": sources}
 
 
+@router.post("/v1/matches/{match_id}/streams/{source_id}/recheck")
+async def recheck_approved_stream_source(
+    match_id: str,
+    source_id: str,
+    authorization: str | None = Header(default=None),
+):
+    """Owner-triggered, exact-source probe; never approves or enables a source."""
+    admin(authorization)
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        exists = db.execute(
+            "SELECT approved,enabled FROM stream_sources WHERE match_id=? AND source_id=?",
+            (match_id, source_id),
+        ).fetchone()
+        if exists is None:
+            match_exists = db.execute("SELECT 1 FROM matches WHERE id=?", (match_id,)).fetchone()
+            if not match_exists:
+                raise HTTPException(404, detail="Match not found")
+            raise HTTPException(404, detail="Source not found for this match")
+        if not bool(exists["approved"]):
+            raise HTTPException(409, detail="Source requires Owner approval before probing")
+        if not bool(exists["enabled"]):
+            raise HTTPException(409, detail="Disabled source cannot be rechecked")
+    result = await run_exclusive_source_health_check(
+        lambda: _check_match_streams_now_unlocked(match_id, authorization, source_id)
+    )
+    checked = next((item for item in result.get("sources", []) if item.get("source_id") == source_id), None)
+    if checked is None:
+        raise HTTPException(503, detail="Source probe did not produce a result")
+    error_text = str(checked.get("last_error") or "").lower()
+    if any(token in error_text for token in ("timeout", "timed out")):
+        error_category = "timeout"
+    elif any(token in error_text for token in ("dns", "name resolution", "resolve host")):
+        error_category = "dns_or_network"
+    elif any(token in error_text for token in ("tls", "ssl", "certificate")):
+        error_category = "tls_certificate"
+    elif any(token in error_text for token in ("manifest", "m3u8", "mpd", "playlist")):
+        error_category = "manifest_validation"
+    elif any(token in error_text for token in ("http 4", "status 4", "403", "404")):
+        error_category = "upstream_client_error"
+    elif any(token in error_text for token in ("http 5", "status 5", "502", "503", "504")):
+        error_category = "upstream_server_error"
+    elif error_text:
+        error_category = "other_probe_error"
+    else:
+        error_category = None
+    decision = decide_after_probe_recheck(
+        checked.get("health"),
+        checked.get("previous_health"),
+        checked.get("consecutive_failures"),
+        error_category,
+    )
+    checked_at = checked.get("checked_at") or now()
+    decision_id = uuid.uuid4().hex
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        db.execute(
+            "INSERT INTO stream_ai_decisions(decision_id,match_id,source_id,decision_json,created_at) VALUES(?,?,?,?,?)",
+            (decision_id, match_id, source_id, json.dumps(decision, separators=(",", ":")), checked_at),
+        )
+        db.execute("""
+            DELETE FROM stream_ai_decisions
+            WHERE decision_id NOT IN (
+              SELECT decision_id FROM stream_ai_decisions
+              ORDER BY created_at DESC LIMIT 5000
+            )
+        """)
+    return {
+        "decision_id": decision_id,
+        "match_id": match_id,
+        "source_id": source_id,
+        "action": "owner_requested_probe_recheck",
+        "health": checked.get("health"),
+        "previous_health": checked.get("previous_health"),
+        "consecutive_failures": checked.get("consecutive_failures"),
+        "checked_at": checked.get("checked_at"),
+        "error_category": error_category,
+        "decision": decision,
+        "approval_changed": False,
+        "enabled_state_changed": False,
+        "priority_changed": False,
+        "source_state_changed": False,
+    }
+
+
+@router.get("/v1/matches/{match_id}/streams/ai-decisions")
+def get_stream_ai_decision_history(
+    match_id: str,
+    source_id: str | None = None,
+    limit: int = 50,
+    authorization: str | None = Header(default=None),
+):
+    """Return bounded, Owner-only decision history for one exact match."""
+    admin(authorization)
+    if limit < 1 or limit > 100:
+        raise HTTPException(422, detail="limit must be between 1 and 100")
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        if not db.execute("SELECT 1 FROM matches WHERE id=?", (match_id,)).fetchone():
+            raise HTTPException(404, detail="Match not found")
+        if source_id:
+            rows = db.execute(
+                """SELECT decision_id,source_id,decision_json,created_at
+                   FROM stream_ai_decisions WHERE match_id=? AND source_id=?
+                   ORDER BY created_at DESC LIMIT ?""",
+                (match_id, source_id, limit),
+            ).fetchall()
+        else:
+            rows = db.execute(
+                """SELECT decision_id,source_id,decision_json,created_at
+                   FROM stream_ai_decisions WHERE match_id=?
+                   ORDER BY created_at DESC LIMIT ?""",
+                (match_id, limit),
+            ).fetchall()
+    decisions = []
+    for row in rows:
+        try:
+            decision = json.loads(row["decision_json"])
+            if not isinstance(decision, dict):
+                continue
+        except (TypeError, ValueError):
+            continue
+        decisions.append({
+            "decision_id": row["decision_id"],
+            "source_id": row["source_id"],
+            "created_at": row["created_at"],
+            "decision": decision,
+        })
+    return {
+        "match_id": match_id,
+        "count": len(decisions),
+        "decisions": decisions,
+        "trend_summary": summarize_ai_decision_trends(decisions),
+        "source_state_changed": False,
+    }
+
+
 @router.post("/v1/matches/{match_id}/streams/check-now")
 async def check_match_streams_now(match_id: str, authorization: str | None = Header(default=None)):
     return await run_exclusive_source_health_check(
         lambda: _check_match_streams_now_unlocked(match_id, authorization)
     )
+
+
+@router.get("/v1/streams/monitoring-schedule")
+def stream_monitoring_schedule(
+    limit: int = 100,
+    authorization: str | None = Header(default=None),
+):
+    """Return bounded Owner-only adaptive source probe schedules without source URLs."""
+    admin(authorization)
+    if limit < 1 or limit > 200:
+        raise HTTPException(422, detail="limit must be between 1 and 200")
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        rows = db.execute("""
+            SELECT p.match_id,m.title AS match_title,p.source_id,s.label,s.health,
+                   s.consecutive_failures,p.interval_seconds,p.last_decision,
+                   p.last_probe_at,p.next_probe_at
+            FROM stream_probe_schedules p
+            JOIN stream_sources s
+              ON s.match_id=p.match_id AND s.source_id=p.source_id
+            JOIN matches m ON m.id=p.match_id
+            WHERE s.approved=1 AND s.enabled=1
+            ORDER BY p.next_probe_at,p.match_id,p.source_id LIMIT ?
+        """, (limit,)).fetchall()
+        summary = db.execute("""
+            SELECT COUNT(*) AS scheduled,
+                   SUM(CASE WHEN p.next_probe_at<=? THEN 1 ELSE 0 END) AS due,
+                   MIN(p.next_probe_at) AS next_probe_at
+            FROM stream_probe_schedules p
+            JOIN stream_sources s
+              ON s.match_id=p.match_id AND s.source_id=p.source_id
+            JOIN matches m ON m.id=p.match_id
+            WHERE s.approved=1 AND s.enabled=1
+              AND (
+                (m.status='live' AND s.source_type='live') OR
+                (m.status='upcoming' AND s.source_type='preview')
+              )
+        """, (now(),)).fetchone()
+    return {
+        "scheduled_sources": int(summary["scheduled"] or 0),
+        "due_sources": int(summary["due"] or 0),
+        "next_probe_at": summary["next_probe_at"],
+        "items": [dict(row) for row in rows],
+        "source_urls_exposed": False,
+        "source_state_changed": False,
+    }
+
+
+@router.get("/v1/streams/recovery-verifications")
+def stream_recovery_verifications(
+    limit: int = 100,
+    authorization: str | None = Header(default=None),
+):
+    """Owner-only read-only view of measured recovery verification outcomes."""
+    admin(authorization)
+    if limit < 1 or limit > 200:
+        raise HTTPException(422, detail="limit must be between 1 and 200")
+    with db_connect() as db:
+        ensure_feedback_schema(db)
+        rows = db.execute("""
+            SELECT v.match_id,m.title AS match_title,v.source_id,s.label,
+                   v.status,v.successful_probes,v.required_successes,
+                   v.first_success_at,v.last_checked_at,v.updated_at
+            FROM stream_recovery_verifications v
+            JOIN stream_sources s
+              ON s.match_id=v.match_id AND s.source_id=v.source_id
+            JOIN matches m ON m.id=v.match_id
+            WHERE s.approved=1 AND s.enabled=1
+            ORDER BY v.updated_at DESC LIMIT ?
+        """, (limit,)).fetchall()
+        counts = db.execute("""
+            SELECT COUNT(*) AS total,
+                   SUM(CASE WHEN v.status='pending_verification' THEN 1 ELSE 0 END) AS pending,
+                   SUM(CASE WHEN v.status='verified' THEN 1 ELSE 0 END) AS verified,
+                   SUM(CASE WHEN v.status='verification_failed' THEN 1 ELSE 0 END) AS failed
+            FROM stream_recovery_verifications v
+            JOIN stream_sources s
+              ON s.match_id=v.match_id AND s.source_id=v.source_id
+            WHERE s.approved=1 AND s.enabled=1
+        """).fetchone()
+    return {
+        "total": int(counts["total"] or 0),
+        "pending": int(counts["pending"] or 0),
+        "verified": int(counts["verified"] or 0),
+        "failed": int(counts["failed"] or 0),
+        "items": [dict(row) for row in rows],
+        "evidence_basis": "consecutive_server_worker_probes",
+        "source_urls_exposed": False,
+        "source_state_changed": False,
+        "approval_changed": False,
+        "priority_changed": False,
+    }
 
 
 @router.get("/v1/streams/health-summary")
@@ -2140,17 +2571,66 @@ async def _check_live_sources_unlocked():
         preview_now = datetime.now(timezone.utc)
         preview_cutoff = (preview_now + timedelta(minutes=10)).isoformat()
         preview_grace_start = (preview_now - timedelta(minutes=10)).isoformat()
-        rows = db.execute("""
-            SELECT s.match_id,s.source_id,s.url,s.label,m.title AS match_title
+        eligible_rows = db.execute("""
+            SELECT s.match_id,s.source_id
             FROM stream_sources s JOIN matches m ON m.id=s.match_id
-            WHERE s.enabled=1 AND (
+            WHERE s.enabled=1 AND s.approved=1 AND (
               (m.status='live' AND s.source_type='live') OR
               (m.status='upcoming' AND s.source_type='preview'
                AND m.scheduled_at IS NOT NULL
                AND m.scheduled_at>=? AND m.scheduled_at<=?)
             )
-            ORDER BY s.priority LIMIT 200
         """, (preview_grace_start, preview_cutoff)).fetchall()
+        # Remove schedules for deleted, disabled, unapproved or terminal-match sources.
+        db.execute("""
+            DELETE FROM stream_probe_schedules
+            WHERE NOT EXISTS (
+              SELECT 1 FROM stream_sources s
+              JOIN matches m ON m.id=s.match_id
+              WHERE s.match_id=stream_probe_schedules.match_id
+                AND s.source_id=stream_probe_schedules.source_id
+                AND s.approved=1 AND s.enabled=1
+                AND (
+                  (m.status='live' AND s.source_type='live') OR
+                  (m.status='upcoming' AND s.source_type='preview')
+                )
+            )
+        """)
+        db.execute("""
+            DELETE FROM stream_recovery_verifications
+            WHERE NOT EXISTS (
+              SELECT 1 FROM stream_sources s
+              JOIN matches m ON m.id=s.match_id
+              WHERE s.match_id=stream_recovery_verifications.match_id
+                AND s.source_id=stream_recovery_verifications.source_id
+                AND s.approved=1 AND s.enabled=1
+                AND (
+                  (m.status='live' AND s.source_type='live') OR
+                  (m.status='upcoming' AND s.source_type='preview')
+                )
+            )
+        """)
+        schedule_seed_at = now()
+        for eligible in eligible_rows:
+            db.execute("""
+                INSERT OR IGNORE INTO stream_probe_schedules
+                (match_id,source_id,next_probe_at,last_probe_at,interval_seconds,last_decision,updated_at)
+                VALUES(?,?,?,NULL,900,'pending',?)
+            """, (eligible["match_id"], eligible["source_id"], schedule_seed_at, schedule_seed_at))
+        rows = db.execute("""
+            SELECT s.match_id,s.source_id,s.url,s.label,m.title AS match_title
+            FROM stream_sources s
+            JOIN matches m ON m.id=s.match_id
+            JOIN stream_probe_schedules p
+              ON p.match_id=s.match_id AND p.source_id=s.source_id
+            WHERE s.enabled=1 AND s.approved=1 AND p.next_probe_at<=? AND (
+              (m.status='live' AND s.source_type='live') OR
+              (m.status='upcoming' AND s.source_type='preview'
+               AND m.scheduled_at IS NOT NULL
+               AND m.scheduled_at>=? AND m.scheduled_at<=?)
+            )
+            ORDER BY p.next_probe_at,s.priority LIMIT 200
+        """, (schedule_seed_at, preview_grace_start, preview_cutoff)).fetchall()
     grouped = {
         (group[0]["match_id"], str(group[0]["url"])): group
         for group in group_probe_rows_by_match_url(rows)
@@ -2172,8 +2652,40 @@ async def _check_live_sources_unlocked():
                     if previous is None:
                         continue
                     old_health = str(previous["health"] or "pending")
+                    verification_row = db.execute("""
+                        SELECT status,successful_probes,first_success_at
+                        FROM stream_recovery_verifications
+                        WHERE match_id=? AND source_id=?
+                    """, (row["match_id"], row["source_id"])).fetchone()
                     failures = 0 if ok else int(previous["consecutive_failures"] or 0) + 1
                     health = "healthy" if ok else ("unhealthy" if failures >= 3 else "degraded")
+                    verification = advance_recovery_verification(
+                        verification_row["status"] if verification_row else None,
+                        verification_row["successful_probes"] if verification_row else 0,
+                        old_health, health, bool(ok),
+                    )
+                    if verification["status"] != "not_required":
+                        first_success_at = (
+                            stamp if verification["event"] == "recovery_detected"
+                            else (verification_row["first_success_at"] if verification_row else stamp)
+                        )
+                        db.execute("""
+                            INSERT INTO stream_recovery_verifications
+                            (match_id,source_id,status,successful_probes,required_successes,
+                             first_success_at,last_checked_at,updated_at)
+                            VALUES(?,?,?,?,?,?,?,?)
+                            ON CONFLICT(match_id,source_id) DO UPDATE SET
+                              status=excluded.status,
+                              successful_probes=excluded.successful_probes,
+                              required_successes=excluded.required_successes,
+                              first_success_at=excluded.first_success_at,
+                              last_checked_at=excluded.last_checked_at,
+                              updated_at=excluded.updated_at
+                        """, (
+                            row["match_id"], row["source_id"], verification["status"],
+                            verification["successful_probes"], verification["required_successes"],
+                            first_success_at, stamp, stamp,
+                        ))
                     db.execute("""
                         UPDATE stream_sources
                         SET health=?,consecutive_failures=?,checked_at=?,last_error=?,updated_at=?
@@ -2206,6 +2718,79 @@ async def _check_live_sources_unlocked():
                         DELETE FROM stream_health_events
                         WHERE id NOT IN (SELECT id FROM stream_health_events ORDER BY id DESC LIMIT 5000)
                     """)
+                    # Persist measured automated-worker probe outcomes as advisory AI decisions.
+                    # Material changes are immediate; unchanged results are sampled every 15 minutes.
+                    error_text = str(error or "").lower()
+                    if any(token in error_text for token in ("timeout", "timed out")):
+                        error_category = "timeout"
+                    elif any(token in error_text for token in ("dns", "resolve", "network")):
+                        error_category = "dns_or_network"
+                    elif any(token in error_text for token in ("tls", "ssl", "certificate")):
+                        error_category = "tls_certificate"
+                    elif any(token in error_text for token in ("manifest", "m3u8", "mpd", "playlist")):
+                        error_category = "manifest_validation"
+                    elif any(token in error_text for token in ("http 4", "status 4", "403", "404")):
+                        error_category = "upstream_client_error"
+                    elif any(token in error_text for token in ("http 5", "status 5", "502", "503", "504")):
+                        error_category = "upstream_server_error"
+                    elif error_text:
+                        error_category = "other_probe_error"
+                    else:
+                        error_category = None
+                    decision = decide_after_probe_recheck(
+                        health, old_health, failures, error_category,
+                        evidence_basis="automated_worker_probe",
+                    )
+                    last_decision_row = db.execute("""
+                        SELECT decision_json,created_at FROM stream_ai_decisions
+                        WHERE match_id=? AND source_id=?
+                        ORDER BY created_at DESC LIMIT 1
+                    """, (row["match_id"], row["source_id"])).fetchone()
+                    previous_decision = None
+                    if last_decision_row is not None:
+                        try:
+                            parsed_decision = json.loads(last_decision_row["decision_json"])
+                            previous_decision = parsed_decision if isinstance(parsed_decision, dict) else None
+                        except (TypeError, ValueError):
+                            previous_decision = None
+                    last_recorded_at = last_decision_row["created_at"] if last_decision_row else None
+                    if should_record_automated_probe_decision(
+                        previous_decision, decision, last_recorded_at, stamp
+                    ):
+                        db.execute("""
+                            INSERT INTO stream_ai_decisions
+                            (decision_id,match_id,source_id,decision_json,created_at)
+                            VALUES(?,?,?,?,?)
+                        """, (
+                            uuid.uuid4().hex, row["match_id"], row["source_id"],
+                            json.dumps(decision, ensure_ascii=False), stamp,
+                        ))
+                        db.execute("""
+                            DELETE FROM stream_ai_decisions
+                            WHERE decision_id NOT IN (
+                                SELECT decision_id FROM stream_ai_decisions
+                                ORDER BY created_at DESC LIMIT 5000
+                            )
+                        """)
+                    interval_seconds = probe_schedule_interval_seconds(decision)
+                    probe_stamp = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+                    next_probe_at = (
+                        probe_stamp + timedelta(seconds=interval_seconds)
+                    ).isoformat()
+                    db.execute("""
+                        INSERT INTO stream_probe_schedules
+                        (match_id,source_id,next_probe_at,last_probe_at,interval_seconds,last_decision,updated_at)
+                        VALUES(?,?,?,?,?,?,?)
+                        ON CONFLICT(match_id,source_id) DO UPDATE SET
+                          next_probe_at=excluded.next_probe_at,
+                          last_probe_at=excluded.last_probe_at,
+                          interval_seconds=excluded.interval_seconds,
+                          last_decision=excluded.last_decision,
+                          updated_at=excluded.updated_at
+                    """, (
+                        row["match_id"], row["source_id"], next_probe_at,
+                        stamp, interval_seconds, decision["decision"], stamp,
+                    ))
 
     async with httpx.AsyncClient(
         timeout=httpx.Timeout(8.0, connect=4.0),

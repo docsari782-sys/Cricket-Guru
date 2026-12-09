@@ -22,6 +22,7 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
   Map<String, dynamic>? _oauthReadiness;
   List<dynamic> _proposals = const [];
   List<dynamic> _findings = const [];
+  List<dynamic> _matchRequests = const [];
   bool _busy = false;
   String? _error;
 
@@ -82,6 +83,7 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
         _request('/v1/ai/developer-access/status'),
         _request('/v1/ai/developer-access/proposals'),
         _request('/v1/ai/developer-access/findings'),
+        _request('/v1/ai/developer-access/match-requests'),
         _request('/v1/ai/developer-access/oauth-readiness').catchError((Object _) => <String, dynamic>{}),
       ]);
       if (!mounted) return;
@@ -90,7 +92,8 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
         _developerStatus = results[1];
         _proposals = results[2]['proposals'] is List ? results[2]['proposals'] as List : const [];
         _findings = results[3]['findings'] is List ? results[3]['findings'] as List : const [];
-        _oauthReadiness = results[4];
+        _matchRequests = results[4]['requests'] is List ? results[4]['requests'] as List : const [];
+        _oauthReadiness = results[5];
       });
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
@@ -133,6 +136,7 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
       _request('/v1/ai/developer-access/status'),
       _request('/v1/ai/developer-access/proposals'),
       _request('/v1/ai/developer-access/findings'),
+      _request('/v1/ai/developer-access/match-requests'),
       _request('/v1/ai/developer-access/oauth-readiness').catchError((Object _) => <String, dynamic>{}),
     ]);
     if (!mounted) return;
@@ -141,7 +145,8 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
       _developerStatus = results[1];
       _proposals = results[2]['proposals'] is List ? results[2]['proposals'] as List : const [];
       _findings = results[3]['findings'] is List ? results[3]['findings'] as List : const [];
-      _oauthReadiness = results[4];
+      _matchRequests = results[4]['requests'] is List ? results[4]['requests'] as List : const [];
+      _oauthReadiness = results[5];
     });
   }
 
@@ -159,6 +164,9 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
   @override
   Widget build(BuildContext context) {
     final paidEnabled = _aiStatus?['paid_api_enabled'] == true;
+    final freeProviderEnabled = _aiStatus?['provider'] == 'gemini';
+    final providerName = (_aiStatus?['provider'] ?? 'manual').toString();
+    final providerNotice = (_aiStatus?['provider_data_notice'] ?? '').toString();
     final accessEnabled = _developerStatus?['enabled'] == true;
     final paidStatus = _aiStatus == null ? 'UNKNOWN' : (paidEnabled ? 'ENABLED' : 'OFF');
     final accessStatus = _developerStatus == null ? 'UNKNOWN' : (accessEnabled ? 'ACTIVE' : 'OFF');
@@ -174,15 +182,25 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           _panel(
-            'Paid AI API',
+            'AI Provider & Billing Mode',
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               _statusLine('Operating mode', (_aiStatus?['billing_mode'] ?? 'Not connected').toString(),
                   paidEnabled ? Colors.orangeAccent : Colors.greenAccent),
+              _statusLine('Selected provider', providerName,
+                  freeProviderEnabled ? Colors.greenAccent : (paidEnabled ? Colors.orangeAccent : Colors.white70)),
+              _statusLine('Free-tier API', freeProviderEnabled ? 'ENABLED' : 'OFF',
+                  freeProviderEnabled ? Colors.greenAccent : Colors.white54),
               _statusLine('Paid API calls', paidStatus,
                   _aiStatus == null || paidEnabled ? Colors.orangeAccent : Colors.greenAccent),
+              _statusLine('Model', (_aiStatus?['model'] ?? '—').toString(), Colors.white70),
+              if (providerNotice.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(providerNotice,
+                    style: const TextStyle(color: Colors.orangeAccent, fontSize: 11)),
+              ],
               const SizedBox(height: 8),
               const Text(
-                'Zero-Cost Mode-এ Paid API কল বন্ধ থাকে। শুধু API key থাকা মানেই বিল হবে না; server-এ Owner-এর আলাদা opt-in প্রয়োজন।',
+                'Free-tier API চালু করতে Owner-এর আলাদা অনুমতি ও server-side secret key লাগে। Free quota সীমিত; provider-এর data policy প্রযোজ্য। Paid API আলাদাভাবে বন্ধ রাখা যায়।',
                 style: TextStyle(color: Colors.white70, fontSize: 12),
               ),
             ]),
@@ -271,6 +289,11 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
           ),
           const SizedBox(height: 12),
           _panel(
+            'AI Match Requests • Owner Approval Required',
+            _buildMatchRequestList(),
+          ),
+          const SizedBox(height: 12),
+          _panel(
             'Safety Rules',
             const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               _Bullet('No paid API calls by default'),
@@ -300,6 +323,52 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
   }
 
 
+
+  Future<void> _reviewMatchRequest(Map item, bool approve) async {
+    if (_busy) return;
+    final title = (item['title'] ?? '').toString();
+    final sport = (item['sport'] ?? '').toString();
+    final status = (item['match_status'] ?? '').toString();
+    final scheduled = (item['scheduled_at'] ?? 'Not set').toString();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(approve ? 'Create this match?' : 'Reject match request?'),
+        content: Text(approve
+            ? 'This will create a NEW match in Cricket Guru and make it available to the Viewer.\n\n$title\nSport: $sport\nStatus: $status\nKickoff (UTC): $scheduled\n\nA new server-generated ID will be used. Existing matches will not be overwritten.'
+            : 'Reject this AI match request? No match will be created.\n\n$title'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(approve ? 'Confirm & Create Match' : 'Reject'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      final id = Uri.encodeComponent((item['request_id'] ?? '').toString());
+      if (id.isEmpty) throw Exception('Match request ID is missing.');
+      final result = await _request('/v1/ai/developer-access/match-requests/$id/review',
+          method: 'POST',
+          body: {
+            'decision': approve ? 'approve' : 'reject',
+            'reason': approve ? 'Owner confirmed match details in Admin App' : 'Owner rejected in Admin App',
+          });
+      await _refreshAfterAction();
+      if (mounted) {
+        _message(approve
+            ? 'Match created successfully. ID: ${result['match_id']}'
+            : 'AI match request rejected.');
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   Future<void> _reviewProposal(Map item, bool approve) async {
     if (_busy) return;
@@ -483,6 +552,58 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
             style: const TextStyle(color: Colors.white54, fontSize: 10)),
         trailing: Text(_date(item['created_at']),
             style: const TextStyle(color: Colors.white38, fontSize: 9)),
+      );
+    }).toList());
+  }
+
+  Widget _buildMatchRequestList() {
+    if (_matchRequests.isEmpty) {
+      return const Text('কোনো pending AI match request নেই।',
+          style: TextStyle(color: Colors.white54, fontSize: 12));
+    }
+    return Column(children: _matchRequests.take(50).map((item) {
+      if (item is! Map) return const SizedBox.shrink();
+      final status = (item['request_status'] ?? 'unknown').toString();
+      final pending = status == 'pending_owner_review';
+      return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: const Color(0xFF10151e),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text((item['title'] ?? 'Untitled match').toString(),
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13)),
+          const SizedBox(height: 5),
+          Text('Sport: ${item['sport']} • Status: ${item['match_status']}',
+              style: const TextStyle(color: Colors.white70, fontSize: 11)),
+          Text('Kickoff (UTC): ${item['scheduled_at'] ?? '—'}',
+              style: const TextStyle(color: Colors.white70, fontSize: 11)),
+          Text('Request: ${item['request_id']}',
+              style: const TextStyle(color: Colors.white38, fontSize: 9)),
+          Text('State: ${status.toUpperCase()} • Expires: ${_date(item['expires_at'])}',
+              style: TextStyle(color: pending ? Colors.orangeAccent : Colors.white54, fontSize: 10)),
+          if (pending) ...[
+            const SizedBox(height: 8),
+            const Text('শুধু Approve করলে নতুন Match ID দিয়ে ম্যাচ তৈরি হবে।',
+                style: TextStyle(color: Colors.orangeAccent, fontSize: 10)),
+            Wrap(spacing: 8, children: [
+              ElevatedButton.icon(
+                onPressed: _busy ? null : () => _reviewMatchRequest(item, true),
+                icon: const Icon(Icons.check, size: 14),
+                label: const Text('Review & Create'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : () => _reviewMatchRequest(item, false),
+                icon: const Icon(Icons.close, size: 14),
+                label: const Text('Reject'),
+              ),
+            ]),
+          ],
+        ]),
       );
     }).toList());
   }

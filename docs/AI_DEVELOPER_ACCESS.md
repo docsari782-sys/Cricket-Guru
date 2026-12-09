@@ -168,3 +168,21 @@ The Admin Panel displays severity, file path, line range, category, description,
 - Emergency Lock is checked against live server state for every privileged tool call, including credentials issued before the lock was activated.
 - Automated tests cover both behaviors.
 - These controls do not imply that an OAuth connection, public deployment, or ChatGPT connector is active.
+
+
+## Free-provider privacy and billing policy — current Testing branch
+
+- Gemini is available only when `CRICKET_GURU_AI_FREE_API_ENABLED=true` and either a server-side `GEMINI_API_KEY` or both the configured Gemini proxy URL and relay token are present.
+- Groq is separately opt-in through `CRICKET_GURU_AI_GROQ_API_ENABLED` and a server-side `GROQ_API_KEY`.
+- OpenAI paid usage is separately opt-in through `CRICKET_GURU_AI_PAID_API_ENABLED` and a server-side `OPENAI_API_KEY`. Paid fallback is permitted only when the paid provider is explicitly enabled; it is never silently enabled by the free provider.
+- Provider preference is controlled by `CRICKET_GURU_AI_PROVIDER_ORDER`; default order is Gemini, Groq, then OpenAI, filtered to providers that are explicitly enabled and configured.
+- Keys remain server-side and must never be placed in APKs, prompts, logs, or repository files.
+- Free-tier provider terms and quotas can change. Google may use free-tier prompts and responses to improve its products under its applicable terms. Do not send passwords, API keys, private stream credentials, personal data, or confidential operational information through a free-tier provider. Review the provider's current terms before enabling it.
+- Current backend tests cover explicit free-provider opt-in, server-side credentials, Gemini request translation, and paid-fallback gating. These are code/test capabilities; runtime provider configuration must still be checked separately.
+
+## Owner-approved match creation — current tool workflow
+
+- The AI may prepare a `propose_match_creation` tool request with title, sport, status and timezone-aware ISO-8601 timestamps.
+- The proposal is validated server-side and stored as a bounded, expiring Owner-action request. Creating the proposal does not insert a match.
+- The Owner reviews the exact proposal and explicitly approves it through the authenticated approval endpoint. Only then does the server execute and verify the match creation.
+- The AI must not invent team names, competition, kickoff time, timezone, status, or stream URL. Upcoming matches require an explicit timezone-aware kickoff; an AI-created match must not receive a fabricated stream URL.

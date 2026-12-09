@@ -109,6 +109,29 @@ class PreviewStreamTests(unittest.TestCase):
         self.assertFalse(result["preview_available"])
         self.assertEqual(result["sources"], [])
 
+    def test_source_specific_recheck_helper_only_selects_approved_enabled_source(self):
+        with main.connect() as db:
+            db.execute(
+                """INSERT INTO stream_sources
+                   (match_id,source_id,label,url,priority,approved,enabled,health,checked_at,updated_at,source_type)
+                   VALUES(?,?,?,?,?,0,1,'healthy',?,?, 'preview')""",
+                ("preview-1", "unapproved", "Unapproved", "https://example.com/unapproved.m3u8",
+                 2, self.checked, self.checked),
+            )
+            db.execute(
+                """INSERT INTO stream_sources
+                   (match_id,source_id,label,url,priority,approved,enabled,health,checked_at,updated_at,source_type)
+                   VALUES(?,?,?,?,?,1,0,'healthy',?,?, 'preview')""",
+                ("preview-1", "disabled", "Disabled", "https://example.com/disabled.m3u8",
+                 3, self.checked, self.checked),
+            )
+        with patch("app.streams.admin"), patch("app.streams.probe_source", new_callable=unittest.mock.AsyncMock) as probe:
+            probe.return_value = (True, None)
+            result = asyncio.run(streams._check_match_streams_now_unlocked("preview-1", "owner", "preview-a"))
+        self.assertEqual(result["checked"], 1)
+        self.assertEqual([item["source_id"] for item in result["sources"]], ["preview-a"])
+        probe.assert_awaited_once_with("https://example.com/preview.m3u8", unittest.mock.ANY)
+
     def test_probe_groups_duplicate_urls_per_match_but_keeps_source_ids(self):
         rows = [
             {"match_id": "preview-1", "source_id": "one", "url": "https://same.example/feed.m3u8"},
@@ -126,6 +149,115 @@ class PreviewStreamTests(unittest.TestCase):
             {item["source_id"] for item in same_match_duplicate},
             {"one", "two"},
         )
+
+
+    def test_worker_probe_schedule_skips_sources_until_due_and_excludes_unapproved(self):
+        with main.connect() as db:
+            db.execute(
+                """INSERT INTO stream_sources
+                   (match_id,source_id,label,url,priority,approved,enabled,health,checked_at,updated_at,source_type)
+                   VALUES(?,?,?,?,?,0,1,'pending',?,?, 'preview')""",
+                ("preview-1", "unapproved-worker", "Unapproved", "https://example.com/unapproved-worker.m3u8",
+                 2, self.checked, self.checked),
+            )
+            db.execute(
+                """INSERT INTO stream_sources
+                   (match_id,source_id,label,url,priority,approved,enabled,health,checked_at,updated_at,source_type)
+                   VALUES(?,?,?,?,?,1,0,'pending',?,?, 'preview')""",
+                ("preview-1", "disabled-worker", "Disabled", "https://example.com/disabled-worker.m3u8",
+                 3, self.checked, self.checked),
+            )
+        with patch("app.streams.probe_source", new_callable=unittest.mock.AsyncMock) as probe:
+            probe.return_value = (True, None)
+            asyncio.run(streams._check_live_sources_unlocked())
+            probe.assert_awaited_once_with("https://example.com/preview.m3u8", unittest.mock.ANY)
+        with main.connect() as db:
+            schedules = db.execute(
+                "SELECT source_id,interval_seconds,last_decision FROM stream_probe_schedules"
+            ).fetchall()
+            self.assertEqual([row["source_id"] for row in schedules], ["preview-a"])
+            self.assertEqual(schedules[0]["interval_seconds"], 900)
+            self.assertEqual(schedules[0]["last_decision"], "healthy")
+            db.execute(
+                "UPDATE stream_probe_schedules SET next_probe_at=? WHERE match_id=? AND source_id=?",
+                ((self.now + timedelta(hours=1)).isoformat(), "preview-1", "preview-a"),
+            )
+        with patch("app.streams.probe_source", new_callable=unittest.mock.AsyncMock) as probe:
+            asyncio.run(streams._check_live_sources_unlocked())
+            probe.assert_not_awaited()
+
+    def test_worker_probe_schedule_uses_shorter_interval_after_degraded_probe(self):
+        with patch("app.streams.probe_source", new_callable=unittest.mock.AsyncMock) as probe:
+            probe.return_value = (False, "manifest validation failed")
+            asyncio.run(streams._check_live_sources_unlocked())
+            probe.assert_awaited_once()
+        with main.connect() as db:
+            schedule = db.execute(
+                "SELECT interval_seconds,last_decision FROM stream_probe_schedules "
+                "WHERE match_id='preview-1' AND source_id='preview-a'"
+            ).fetchone()
+        self.assertEqual(schedule["interval_seconds"], 300)
+        self.assertEqual(schedule["last_decision"], "degraded")
+
+
+
+    def test_worker_recovery_requires_second_successful_probe(self):
+        with main.connect() as db:
+            db.execute(
+                "UPDATE stream_sources SET health='unhealthy',consecutive_failures=3 "
+                "WHERE match_id='preview-1' AND source_id='preview-a'"
+            )
+        with patch("app.streams.probe_source", new_callable=unittest.mock.AsyncMock) as probe:
+            probe.return_value = (True, None)
+            asyncio.run(streams._check_live_sources_unlocked())
+        with main.connect() as db:
+            state = db.execute(
+                "SELECT status,successful_probes FROM stream_recovery_verifications "
+                "WHERE match_id='preview-1' AND source_id='preview-a'"
+            ).fetchone()
+            self.assertEqual(state["status"], "pending_verification")
+            self.assertEqual(state["successful_probes"], 1)
+            db.execute(
+                "UPDATE stream_probe_schedules SET next_probe_at=? "
+                "WHERE match_id='preview-1' AND source_id='preview-a'",
+                ((self.now - timedelta(minutes=1)).isoformat(),),
+            )
+        with patch("app.streams.probe_source", new_callable=unittest.mock.AsyncMock) as probe:
+            probe.return_value = (True, None)
+            asyncio.run(streams._check_live_sources_unlocked())
+        with main.connect() as db:
+            state = db.execute(
+                "SELECT status,successful_probes FROM stream_recovery_verifications "
+                "WHERE match_id='preview-1' AND source_id='preview-a'"
+            ).fetchone()
+        self.assertEqual(state["status"], "verified")
+        self.assertEqual(state["successful_probes"], 2)
+
+    def test_worker_recovery_verification_fails_if_followup_probe_fails(self):
+        with main.connect() as db:
+            db.execute(
+                "UPDATE stream_sources SET health='degraded',consecutive_failures=1 "
+                "WHERE match_id='preview-1' AND source_id='preview-a'"
+            )
+        with patch("app.streams.probe_source", new_callable=unittest.mock.AsyncMock) as probe:
+            probe.return_value = (True, None)
+            asyncio.run(streams._check_live_sources_unlocked())
+        with main.connect() as db:
+            db.execute(
+                "UPDATE stream_probe_schedules SET next_probe_at=? "
+                "WHERE match_id='preview-1' AND source_id='preview-a'",
+                ((self.now - timedelta(minutes=1)).isoformat(),),
+            )
+        with patch("app.streams.probe_source", new_callable=unittest.mock.AsyncMock) as probe:
+            probe.return_value = (False, "manifest validation failed")
+            asyncio.run(streams._check_live_sources_unlocked())
+        with main.connect() as db:
+            state = db.execute(
+                "SELECT status,successful_probes FROM stream_recovery_verifications "
+                "WHERE match_id='preview-1' AND source_id='preview-a'"
+            ).fetchone()
+        self.assertEqual(state["status"], "verification_failed")
+        self.assertEqual(state["successful_probes"], 0)
 
 
 if __name__ == "__main__":

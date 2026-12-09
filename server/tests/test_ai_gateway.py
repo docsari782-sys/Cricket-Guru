@@ -38,6 +38,62 @@ class AIGatewayTests(unittest.TestCase):
         self.assertTrue(result["owner_confirmation_required"])
         self.assertNotIn("provider-secret", str(result))
 
+    def test_gemini_free_provider_requires_explicit_opt_in_and_server_key(self):
+        with patch.dict(os.environ, {
+            "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+            "CRICKET_GURU_AI_FREE_API_ENABLED": "false",
+            "GEMINI_API_KEY": "gemini-secret",
+        }):
+            self.assertIsNone(ai_gateway._provider())
+        with patch.dict(os.environ, {
+            "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+            "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+        }):
+            self.assertIsNone(ai_gateway._provider())
+        with patch.dict(os.environ, {
+            "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+            "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+            "GEMINI_API_KEY": "gemini-secret",
+            "CRICKET_GURU_GEMINI_MODEL": "gemini-test-free",
+        }):
+            self.assertEqual(ai_gateway._provider(), "gemini")
+            self.assertEqual(ai_gateway._model(), "gemini-test-free")
+            status = ai_gateway.ai_status("Bearer owner-ai-secret")
+            self.assertTrue(status["configured"])
+            self.assertEqual(status["provider"], "gemini")
+            self.assertEqual(status["billing_mode"], "free_api_opt_in")
+            self.assertFalse(status["paid_api_enabled"])
+            self.assertIn("improve Google products", status["provider_data_notice"])
+            self.assertNotIn("gemini-secret", str(status))
+
+    def test_gemini_adapter_uses_chat_completions_and_does_not_send_responses_fields(self):
+        with patch.dict(os.environ, {
+            "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+            "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+            "GEMINI_API_KEY": "gemini-secret",
+            "CRICKET_GURU_GEMINI_MODEL": "gemini-test-free",
+        }):
+            url, headers, body = ai_gateway._provider_request({
+                "instructions": "System rules",
+                "input": {"match_id": "safe-match"},
+                "max_output_tokens": 120,
+                "store": False,
+            }, "request-123")
+        self.assertEqual(url, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+        self.assertEqual(headers["Authorization"], "Bearer gemini-secret")
+        self.assertEqual(body["model"], "gemini-test-free")
+        self.assertEqual(body["messages"][0], {"role": "system", "content": "System rules"})
+        self.assertIn('"match_id":"safe-match"', body["messages"][1]["content"])
+        self.assertEqual(body["max_tokens"], 120)
+        self.assertNotIn("store", body)
+        self.assertNotIn("tools", body)
+
+    def test_extracts_gemini_chat_completion_text(self):
+        result = ai_gateway._extract_text({
+            "choices": [{"message": {"role": "assistant", "content": "বাংলায় উত্তর"}}]
+        })
+        self.assertEqual(result, "বাংলায় উত্তর")
+
     def test_paid_api_is_off_without_explicit_owner_opt_in(self):
         with patch.dict(os.environ, {"CRICKET_GURU_AI_PAID_API_ENABLED": "false"}):
             self.assertFalse(ai_gateway._enabled())
@@ -203,6 +259,186 @@ class AIGatewayTests(unittest.TestCase):
             count = db.execute("SELECT COUNT(*) FROM ai_action_approvals").fetchone()[0]
         self.assertEqual(count, 0)
 
+    def test_ask_uses_gemini_chat_completions_when_free_provider_is_opted_in(self):
+        response = Mock(status_code=200, headers={"x-request-id": "gemini-request"})
+        response.json.return_value = {
+            "choices": [{"message": {"role": "assistant", "content": "বাংলায় Cricket Guru সহায়তা"}}]
+        }
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(return_value=response)
+
+        async def run():
+            with patch.dict(os.environ, {
+                "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+                "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+                "GEMINI_API_KEY": "gemini-secret",
+                "CRICKET_GURU_GEMINI_MODEL": "gemini-test-free",
+            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+                return await ai_gateway.ask_ai(
+                    ai_gateway.AIAskRequest(message="আমি ম্যাচ যোগ করতে চাই"),
+                    "Bearer owner-ai-secret",
+                )
+
+        import asyncio
+        result = asyncio.run(run())
+        self.assertEqual(result["answer"], "বাংলায় Cricket Guru সহায়তা")
+        self.assertEqual(result["model"], "gemini-test-free")
+        args, kwargs = client.post.call_args
+        self.assertEqual(args[0], "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer gemini-secret")
+        self.assertEqual(kwargs["json"]["messages"][1]["content"], "আমি ম্যাচ যোগ করতে চাই")
+        self.assertNotIn("gemini-secret", str(result))
+
+    def test_guided_agent_turn_uses_paid_fallback_only_when_explicitly_enabled(self):
+        gemini_failure = Mock(status_code=503, headers={})
+        openai_success = Mock(status_code=200, headers={})
+        openai_success.json.return_value = {
+            "output": [{"type": "message", "content": [
+                {"type": "output_text", "text": '{"reply":"Fallback answer","intent":"none","ready_for_owner_review":false,"match_draft":null}'}
+            ]}]
+        }
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(side_effect=[gemini_failure, openai_success])
+
+        async def run():
+            with patch.dict(os.environ, {
+                "CRICKET_GURU_AI_PAID_API_ENABLED": "true",
+                "CRICKET_GURU_AI_PAID_API_FALLBACK_ENABLED": "true",
+                "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+                "GEMINI_API_KEY": "gemini-secret",
+                "OPENAI_API_KEY": "provider-secret",
+                "CRICKET_GURU_OPENAI_MODEL": "fallback-test-model",
+                "CRICKET_GURU_GEMINI_PROXY_URL": "https://relay.example",
+                "CRICKET_GURU_AI_RELAY_TOKEN": "relay-test-token",
+            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+                return await ai_gateway.ai_agent_turn(
+                    ai_gateway.AIAgentTurnRequest(messages=[
+                        ai_gateway.AIConversationMessage(role="user", content="হ্যালো")
+                    ]),
+                    "Bearer owner-ai-secret",
+                )
+
+        import asyncio
+        result = asyncio.run(run())
+        self.assertEqual(result["provider"], "openai")
+        self.assertEqual(result["model"], "fallback-test-model")
+        self.assertEqual(result["reply"], "Fallback answer")
+        self.assertEqual(client.post.await_count, 2)
+        first_call, second_call = client.post.await_args_list
+        self.assertEqual(first_call.args[0], "https://relay.example/v1beta/openai/chat/completions")
+        self.assertEqual(second_call.args[0], "https://api.openai.com/v1/responses")
+        self.assertEqual(second_call.kwargs["headers"]["Authorization"], "Bearer provider-secret")
+        self.assertEqual(second_call.kwargs["json"]["model"], "fallback-test-model")
+
+    def test_guided_agent_turn_does_not_use_paid_fallback_without_opt_in(self):
+        gemini_failure = Mock(status_code=503, headers={})
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(return_value=gemini_failure)
+
+        async def run():
+            with patch.dict(os.environ, {
+                "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+                "CRICKET_GURU_AI_PAID_API_FALLBACK_ENABLED": "false",
+                "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+                "GEMINI_API_KEY": "gemini-secret",
+                "OPENAI_API_KEY": "provider-secret",
+                "CRICKET_GURU_GEMINI_PROXY_URL": "https://relay.example",
+            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+                with self.assertRaises(HTTPException) as unavailable:
+                    await ai_gateway.ai_agent_turn(
+                        ai_gateway.AIAgentTurnRequest(messages=[
+                            ai_gateway.AIConversationMessage(role="user", content="হ্যালো")
+                        ]),
+                        "Bearer owner-ai-secret",
+                    )
+                self.assertEqual(unavailable.exception.status_code, 502)
+
+        import asyncio
+        asyncio.run(run())
+        client.post.assert_awaited_once()
+
+    def test_guided_agent_turn_returns_match_draft_without_executing(self):
+        response = Mock(status_code=200, headers={})
+        response.json.return_value = {
+            "choices": [{"message": {"role": "assistant", "content":
+                '{"reply":"তথ্যগুলো ঠিক আছে। Owner Review-এ পাঠাব?","intent":"add_match",'
+                '"ready_for_owner_review":true,"match_draft":{"title":"Bangladesh vs India",'
+                '"sport":"Cricket","status":"upcoming","scheduled_at":"2026-12-10T19:00:00+06:00"}}'
+            }}]
+        }
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(return_value=response)
+
+        async def run():
+            with patch.dict(os.environ, {
+                "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+                "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+                "GEMINI_API_KEY": "gemini-secret",
+                "CRICKET_GURU_GEMINI_MODEL": "gemini-test-free",
+            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+                return await ai_gateway.ai_agent_turn(
+                    ai_gateway.AIAgentTurnRequest(messages=[
+                        ai_gateway.AIConversationMessage(role="user", content="একটি ম্যাচ যোগ করতে চাই"),
+                        ai_gateway.AIConversationMessage(role="assistant", content="ম্যাচের নাম কী?"),
+                        ai_gateway.AIConversationMessage(role="user", content="Bangladesh vs India"),
+                    ]),
+                    "Bearer owner-ai-secret",
+                )
+
+        import asyncio
+        result = asyncio.run(run())
+        self.assertTrue(result["ready_for_owner_review"])
+        self.assertFalse(result["executed"])
+        self.assertEqual(result["match_draft"]["title"], "Bangladesh vs India")
+        self.assertEqual(result["match_draft"]["scheduled_at"], "2026-12-10T13:00:00Z")
+        payload = client.post.call_args.kwargs["json"]
+        self.assertEqual(payload["response_format"], {"type": "json_object"})
+        self.assertEqual(payload["messages"][1]["role"], "user")
+        self.assertEqual(payload["messages"][2]["role"], "assistant")
+        self.assertEqual(payload["messages"][3]["role"], "user")
+
+    def test_guided_agent_turn_rejects_naive_kickoff_time_and_asks_for_timezone(self):
+        response = Mock(status_code=200, headers={})
+        response.json.return_value = {
+            "choices": [{"message": {"role": "assistant", "content":
+                '{"reply":"Ready","intent":"add_match","ready_for_owner_review":true,'
+                '"match_draft":{"title":"Team A vs Team B","sport":"Cricket",'
+                '"status":"upcoming","scheduled_at":"2026-12-10T19:00:00"}}'
+            }}]
+        }
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(return_value=response)
+
+        async def run():
+            with patch.dict(os.environ, {
+                "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+                "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+                "GEMINI_API_KEY": "gemini-secret",
+            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+                return await ai_gateway.ai_agent_turn(
+                    ai_gateway.AIAgentTurnRequest(messages=[
+                        ai_gateway.AIConversationMessage(role="user", content="Add this match")
+                    ]),
+                    "Bearer owner-ai-secret",
+                )
+
+        import asyncio
+        result = asyncio.run(run())
+        self.assertFalse(result["ready_for_owner_review"])
+        self.assertFalse(result["executed"])
+        self.assertNotIn("scheduled_at", result["match_draft"])
+        self.assertIn("টাইমজোন", result["reply"])
+
     def test_ask_calls_responses_api_without_tools_or_persistent_storage(self):
         response = Mock(status_code=200, headers={"x-request-id": "provider-request"})
         response.json.return_value = {
@@ -233,6 +469,30 @@ class AIGatewayTests(unittest.TestCase):
         self.assertFalse(kwargs["json"]["store"])
         self.assertNotIn("tools", kwargs["json"])
         self.assertNotIn("provider-secret", str(result))
+
+
+    def test_provider_request_redacts_common_credentials_from_user_input(self):
+        with patch.dict(os.environ, {
+            "GEMINI_API_KEY": "server-only-gemini-key",
+            "CRICKET_GURU_GEMINI_PROXY_URL": "",
+            "CRICKET_GURU_AI_RELAY_TOKEN": "",
+        }, clear=False):
+            _, headers, payload = ai_gateway._provider_request({
+                "input": {
+                    "messages": [
+                        {"role": "user", "content":
+                            'API_KEY: abc123 password="hunter2" access_token=token-value '
+                            'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.signature'}
+                    ]
+                }
+            }, "redaction-test", provider_override="gemini")
+        sent = payload["messages"][1]["content"]
+        self.assertIn("[REDACTED]", sent)
+        self.assertNotIn("abc123", sent)
+        self.assertNotIn("hunter2", sent)
+        self.assertNotIn("token-value", sent)
+        self.assertNotIn("eyJhbGciOiJIUzI1NiJ9.signature", sent)
+        self.assertEqual(headers["Authorization"], "Bearer server-only-gemini-key")
 
 
 if __name__ == "__main__":

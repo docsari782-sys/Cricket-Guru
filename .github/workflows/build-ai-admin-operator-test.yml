@@ -1,0 +1,165 @@
+name: Build Cricket Guru AI Operator isolated test APK
+# Rebuild isolated test APK after Admin-session authentication UI correction
+
+on:
+  push:
+    branches: [ai/cricket-guru-autonomous-sports-operations]
+    paths:
+      - ".github/workflows/build-ai-admin-operator-test.yml"
+      - "lib/screens/admin_ai_assistant_screen.dart"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-admin-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CRICKET_GURU_API_BASE_URL: "" # Deliberately disabled: test APK cannot contact production or an unverified staging host
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+      - name: Install Android SDK 36
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Generate Android project files when absent
+        run: |
+          if [ ! -d android ]; then
+            flutter create --platforms=android --no-pub .
+          fi
+      - name: Configure isolated test identity and SDK
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          build_file = next((p for p in candidates if p.exists()), None)
+          if build_file is None:
+              raise SystemExit("Android app Gradle build file not found")
+          lines = build_file.read_text().splitlines()
+          app_changed = sdk_changed = False
+          for index, line in enumerate(lines):
+              if "applicationId" in line:
+                  prefix = line[:line.find("=") + 1] if "=" in line else line[:line.find("applicationId") + len("applicationId")]
+                  lines[index] = prefix + ' "com.cricketguru.tv.admin.operator.test"'
+                  app_changed = True
+              if "compileSdk" in line and "flutter.compileSdkVersion" in line:
+                  lines[index] = line.replace("flutter.compileSdkVersion", "36")
+                  sdk_changed = True
+              elif "compileSdk" in line and "compileSdkVersion" in line and not sdk_changed:
+                  lines[index] = line.replace("flutter.compileSdkVersion", "36")
+                  sdk_changed = True
+              elif "compileSdk" in line and "=" in line and not sdk_changed:
+                  lines[index] = line[:line.find("=") + 1] + " 36"
+                  sdk_changed = True
+          if not app_changed or not sdk_changed:
+              raise SystemExit(f"Could not set isolated Admin package ID or compileSdk (app={app_changed}, sdk={sdk_changed})")
+          build_file.write_text("\n".join(lines) + "\n")
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          lines = manifest.read_text().splitlines()
+          for index, line in enumerate(lines):
+              if "android:label=" in line:
+                  before, after = line.split("android:label=", 1)
+                  quote = after[0]
+                  rest = after[1:]
+                  tail = rest[rest.find(quote):]
+                  lines[index] = before + 'android:label=' + quote + "Cricket Guru AI Operator Test" + tail
+                  break
+          else:
+              raise SystemExit("Could not set test launcher label")
+          manifest.write_text("\n".join(lines) + "\n")
+          PY
+      - name: Install Flutter dependencies and configure player plugin SDK
+        run: |
+          flutter pub get
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+          package_dirs = sorted(cache.glob("better_player_enhanced-*"))
+          if not package_dirs:
+              raise SystemExit("better_player_enhanced package was not found")
+          changed = []
+          for package_dir in package_dirs:
+              for gradle_file in (package_dir / "android" / "build.gradle", package_dir / "android" / "build.gradle.kts"):
+                  if not gradle_file.exists():
+                      continue
+                  source = gradle_file.read_text()
+                  updated, matches = re.subn(r"compileSdkVersion\s+(?:flutter\.compileSdkVersion|\d+)", "compileSdkVersion 36", source)
+                  if matches == 0:
+                      updated, matches = re.subn(r"compileSdk\s*=\s*(?:flutter\.compileSdkVersion|\d+)", "compileSdk = 36", source)
+                  if matches:
+                      gradle_file.write_text(updated)
+                      changed.append(str(gradle_file))
+          if not changed:
+              raise SystemExit("Could not configure better_player_enhanced compileSdk")
+          PY
+      - name: Preserve WorkManager and Room reflective constructors
+        run: |
+          cat > android/app/proguard-rules.pro <<'EOF'
+          -keep class androidx.work.impl.WorkDatabase_Impl { *; }
+          -keep class androidx.work.impl.WorkDatabase { *; }
+          -keep class * extends androidx.room.RoomDatabase { *; }
+          -keep class * extends androidx.work.InputMerger { <init>(); }
+          EOF
+          python3 - <<'PY'
+          from pathlib import Path
+          build_file = next((p for p in (Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")) if p.exists()), None)
+          if build_file is None:
+              raise SystemExit("Gradle build file not found")
+          source = build_file.read_text()
+          start = source.find("release")
+          opening = source.find("{", start)
+          depth = 0
+          closing = -1
+          for index in range(opening, len(source)):
+              if source[index] == "{":
+                  depth += 1
+              elif source[index] == "}":
+                  depth -= 1
+                  if depth == 0:
+                      closing = index
+                      break
+          if closing < 0:
+              raise SystemExit("Release build block not found")
+          block = source[opening:closing]
+          if "proguard-rules.pro" not in block:
+              line = 'proguardFiles("proguard-rules.pro")' if build_file.suffix == ".kts" else "proguardFiles 'proguard-rules.pro'"
+              source = source[:closing] + "            " + line + "\n" + source[closing:]
+              build_file.write_text(source)
+          PY
+      - name: Verify isolated test API target
+        run: |
+          if [ -n "$CRICKET_GURU_API_BASE_URL" ]; then
+            echo "This isolated UI test must not target any backend."
+            exit 1
+          fi
+          echo "Building with API access disabled; protected production backend cannot be contacted."
+      - name: Build isolated Admin test APK
+        run: |
+          flutter build apk --release --target lib/main_admin.dart --dart-define=CRICKET_GURU_API_BASE_URL="$CRICKET_GURU_API_BASE_URL"
+          mkdir -p artifacts
+          cp build/app/outputs/flutter-apk/app-release.apk artifacts/cricket-guru-ai-operator-test.apk
+      - name: Verify package ID
+        run: |
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          "$AAPT" dump badging artifacts/cricket-guru-ai-operator-test.apk | grep "package: name='com.cricketguru.tv.admin.operator.test'"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cricket-guru-ai-operator-test
+          path: artifacts/cricket-guru-ai-operator-test.apk
+          retention-days: 14
+
+# Re-run after workflow file creation so GitHub Actions registers the isolated test workflow.

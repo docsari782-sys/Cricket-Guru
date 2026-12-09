@@ -1,0 +1,204 @@
+# Cricket Guru autonomous sports operations policy.
+# This file defines the intended policy contract. It is NOT runtime-enabled until
+# the backend loads it, validates it, and the provider/queue adapters are deployed.
+version: 1
+system:
+  name: cricket_guru_sports_operations
+  enabled: false
+  operating_mode: supervised_autonomy
+  timezone: UTC
+  default_sport: cricket
+  supported_sports: [cricket, football]
+  owner_control_required: true
+  emergency_stop_setting: sports_automation_enabled
+  maintenance_setting: maintenance_mode
+
+ai:
+  provider: gemini
+  api_key_env: GEMINI_API_KEY
+  model_env: GEMINI_MODEL
+  role: research_and_normalization_only
+  may_invent_fixtures: false
+  may_invent_scores_or_status: false
+  may_invent_stream_urls: false
+  may_override_provider_facts: false
+  redact_credentials_from_logs: true
+  output_must_be_schema_validated: true
+
+fixtures:
+  enabled: false
+  sync_enabled_env: CRICKET_GURU_FIXTURE_SYNC_ENABLED
+  provider_url_env: CRICKET_GURU_FIXTURE_PROVIDER_URL
+  provider_name_env: CRICKET_GURU_FIXTURE_PROVIDER_NAME
+  provider_key_env: CRICKET_GURU_FIXTURE_PROVIDER_KEY
+  provider_adapter_env: CRICKET_GURU_FIXTURE_PROVIDER
+  api_key_env: SPORTS_DATA_API_KEY
+  base_url_env: SPORTS_DATA_BASE_URL
+  require_documented_provider: true
+  require_provider_event_id: true
+  require_utc_kickoff: true
+  require_two_team_identity_match: true
+  idempotency_key: [provider, sport, provider_event_id]
+  poll_interval_seconds: 300
+  upcoming_horizon_days: 30
+  max_events_per_poll: 250
+  never_create_from_gemini_only: true
+  preserve_admin_edits: true
+  duplicate_policy: merge_only_on_strong_identity_match
+  status_authority: trusted_fixture_provider
+
+source_discovery:
+  enabled: false
+  discovery_interval_seconds: 300
+  permitted_protocols: [https]
+  source_types: [hls, m3u8]
+  collect_all_candidates: true
+  require_match_identity: true
+  max_candidates_per_match: 30
+  max_redirects: 2
+  max_response_bytes: 2097152
+  max_playlist_lines: 20000
+  max_playlist_entries: 1000
+  reject_private_network_targets: true
+  reject_loopback_link_local_reserved_ips: true
+  revalidate_dns_after_redirect: true
+  reject_embedded_credentials: true
+  do_not_bypass_paywalls_or_access_controls: true
+  do_not_extract_drm_keys_or_tokens: true
+  do_not_publish_unlicensed_sources: true
+  default_candidate_state: pending_review
+  store_source_page_and_rights_evidence: true
+
+source_verification:
+  enabled: false
+  probe_interval_seconds: 300
+  require_http_success: true
+  require_valid_hls_playlist: true
+  require_at_least_one_reachable_media_segment: true
+  require_match_metadata_consistency: true
+  probe_timeout_seconds: 8
+  segment_timeout_seconds: 8
+  max_probe_bytes: 2097152
+  classify_failures: [timeout, http_error, invalid_playlist, missing_segment, mismatch, rights_unknown]
+  health_states: [unknown, healthy, degraded, unhealthy]
+  healthy_checks_required: 2
+  unhealthy_checks_required: 2
+  never_treat_http_200_alone_as_playable: true
+
+approval:
+  queue_enabled: true
+  admin_owner_only: true
+  queue_all_unverified_candidates: true
+  queue_rights_unknown: true
+  queue_match_identity_uncertain: true
+  queue_policy_or_safety_flags: true
+  admin_can_add_source_manually: true
+  admin_actions: [approve, reject, request_more_evidence, defer]
+  require_reason_for_reject: true
+  require_audit_trail: true
+  approved_source_must_still_pass_health_checks: true
+  approval_does_not_replace_rights_evidence: true
+  auto_approve_only_if:
+    - provider_is_preconfigured_and_allowlisted
+    - documented_rights_or_authorization_is_verified
+    - match_identity_is_verified
+    - hls_playlist_and_segment_probe_pass
+    - no_security_or_policy_flags
+  otherwise: admin_review
+
+playback:
+  enabled: false
+  publish_only_approved_sources: true
+  require_healthy_source_at_publish: true
+  max_active_sources_per_match: 5
+  primary_source_selection: highest_verified_health_then_priority
+  backup_switching: automatic
+  backup_must_be_approved: true
+  backup_must_be_healthy: true
+  require_match_id_consistency: true
+  record_every_switch: true
+  notify_admin_after_repeated_failover: true
+  never_publish_candidate_state: true
+
+match_lifecycle:
+  enabled: false
+  pre_start_state: starting_soon
+  pre_start_window_minutes: 5
+  mark_live_only_from_trusted_provider: true
+  mark_finished_only_from_trusted_provider: true
+  allow_ai_to_infer_live_or_finished: false
+  require_provider_event_id_match: true
+  completed_match_retention_hours: 12
+  delete_only_after_finished_state_verified: true
+  keep_audit_record_after_viewer_expiry: true
+
+automation:
+  worker_required: true
+  durable_queue_required: true
+  durable_database_required: true
+  database_url_env: DATABASE_URL
+  sqlite_ephemeral_storage_allowed_for_production: false
+  scheduler_mode: durable_worker_or_managed_cron
+  scheduler_must_be_idempotent: true
+  max_concurrent_jobs: 4
+  retry:
+    max_attempts: 5
+    initial_delay_seconds: 10
+    max_delay_seconds: 900
+    exponential_backoff: true
+    dead_letter_queue: true
+  job_timeouts_seconds:
+    fixture_sync: 90
+    source_discovery: 120
+    source_probe: 30
+    lifecycle_sync: 45
+
+monitoring:
+  health_check_interval_seconds: 60
+  live_match_sync_interval_seconds: 60
+  source_health_interval_seconds: 300
+  alert_on_worker_stale_seconds: 180
+  alert_on_provider_auth_failure: true
+  alert_on_fixture_sync_stale_seconds: 900
+  alert_on_no_healthy_source_before_kickoff: true
+  alert_on_repeated_backup_switch: true
+  expose_admin_diagnostics: true
+  never_expose_provider_secrets: true
+
+autonomy:
+  automatic:
+    - fetch_provider_fixtures
+    - normalize_and_deduplicate_fixtures
+    - refresh_trusted_match_status
+    - discover_candidate_sources
+    - probe_candidate_and_approved_sources
+    - switch_to_approved_healthy_backup
+    - update_verified_live_and_finished_states
+    - expire_verified_finished_matches_after_retention
+    - retry_transient_failures
+    - create_admin_alerts_and_audit_events
+  admin_review:
+    - source_rights_unknown_or_unverified
+    - match_identity_ambiguous
+    - source_policy_or_security_warning
+    - provider_conflict
+    - proposed_change_that_replaces_an_admin_locked_source
+    - manual_source_submission_not_yet_verified
+  never_automatic:
+    - publish_unlicensed_or_unknown_rights_stream
+    - bypass_authentication_paywall_or_drm
+    - fabricate_fixture_score_kickoff_or_live_state
+    - expose_secrets_or_private_provider_credentials
+    - delete_match_without_verified_finished_state
+
+readiness:
+  required_before_enable:
+    - licensed_fixture_provider_configured_and_tested
+    - authorized_stream_source_policy_configured
+    - persistent_database_and_backup_verified
+    - durable_worker_and_scheduler_verified
+    - admin_review_queue_api_and_ui_verified
+    - source_probe_security_tests_passed
+    - end_to_end_viewer_playback_test_passed
+    - owner_emergency_stop_test_passed
+  enable_only_when_all_required_checks_pass: true

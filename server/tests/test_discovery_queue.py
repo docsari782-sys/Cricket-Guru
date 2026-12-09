@@ -60,6 +60,110 @@ class DiscoveryQueueTests(unittest.TestCase):
         self.assertEqual(row["status"], "pending")
         self.assertNotIn("api_key", row["evidence_json"])
 
+    def test_candidate_review_evidence_keeps_bounded_identity_and_probe_metadata(self):
+        result = discovery.submit_discovered_source(
+            discovery.DiscoveredSourceInput(
+                match_id="live-1", label="Research result",
+                url="https://1.1.1.6/research.m3u8",
+                evidence={
+                    "provider": "Brave Search API",
+                    "result_title": "Bangladesh vs India live",
+                    "result_description": "Public result snippet",
+                    "match_identity": {
+                        "confidence": "high", "reason": "both_team_names_found",
+                        "left_team_confirmed": True, "right_team_confirmed": True,
+                        "conflicting_team_pair_detected": False,
+                        "matched_team_count": 2,
+                        "unexpected": "must be discarded",
+                    },
+                    "technical_probe": {
+                        "status": "healthy", "error_code": "", "checked_at": "2026-12-09T00:00:00Z",
+                        "method": "bounded_manifest_and_media_probe", "response_body": "must not store",
+                    },
+                    "rights_status": "unknown",
+                    "requires_owner_review": True,
+                    "authorization_evidence": "not_provided_by_search_result",
+                    "api_key": "must-not-store",
+                },
+            ),
+            authorization="Bearer agent-secret",
+        )
+        listed = discovery.list_discovered_sources(
+            status="pending", authorization="Bearer owner-secret"
+        )
+        item = next(x for x in listed["sources"] if x["discovery_id"] == result["discovery_id"])
+        evidence = item["evidence"]
+        self.assertEqual(item["match_title"], "Bangladesh v India")
+        self.assertEqual(item["match_sport"], "Cricket")
+        self.assertEqual(evidence["match_identity"]["confidence"], "high")
+        self.assertTrue(evidence["match_identity"]["right_team_confirmed"])
+        self.assertFalse(evidence["match_identity"]["conflicting_team_pair_detected"])
+        self.assertEqual(evidence["match_identity"]["matched_team_count"], 2)
+        self.assertNotIn("unexpected", evidence["match_identity"])
+        self.assertEqual(evidence["technical_probe"]["status"], "healthy")
+        self.assertNotIn("response_body", evidence["technical_probe"])
+        self.assertEqual(evidence["rights_status"], "unknown")
+        self.assertTrue(evidence["requires_owner_review"])
+        self.assertNotIn("api_key", evidence)
+
+    def test_ai_operations_status_is_database_grounded_and_owner_only(self):
+        with self.assertRaises(HTTPException) as denied:
+            discovery.sports_operations_status(authorization="Bearer wrong")
+        self.assertEqual(denied.exception.status_code, 401)
+        result = discovery.sports_operations_status(authorization="Bearer owner-secret")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["matches"]["live"], 1)
+        self.assertEqual(result["matches"]["upcoming"], 1)
+        self.assertEqual(result["source_review"]["pending"], 0)
+        self.assertFalse(result["automation"]["automatic_rights_approval"])
+        self.assertFalse(result["automation"]["automatic_unapproved_source_activation"])
+        self.assertIn("as_of", result)
+
+    def test_operations_snapshot_reports_pending_candidate_kinds(self):
+        with main.connect() as db:
+            db.executemany(
+                "INSERT INTO discovered_stream_sources"
+                "(discovery_id,match_id,label,url,evidence_json,status,submitted_at) "
+                "VALUES(?,?,?,?,?,'pending',?)",
+                [
+                    ("manifest-candidate", "live-1", "Manifest", "https://1.1.1.4/live.m3u8",
+                     '{"candidate_kind":"media_manifest"}', main.utc_now()),
+                    ("page-candidate", "live-1", "Watch page", "https://example.com/watch",
+                     '{"candidate_kind":"source_page"}', main.utc_now()),
+                ],
+            )
+        result = discovery.sports_operations_status(authorization="Bearer owner-secret")
+        self.assertEqual(result["source_review"]["pending"], 2)
+        self.assertEqual(result["source_review"]["pending_by_kind"], {
+            "media_manifest": 1, "source_page": 1,
+        })
+
+    def test_operations_snapshot_reports_exact_live_match_backup_readiness(self):
+        from datetime import datetime, timezone
+        stamp = datetime.now(timezone.utc).isoformat()
+        with main.connect() as db:
+            for index in range(2):
+                db.execute("""
+                    INSERT INTO stream_sources
+                      (match_id,source_id,label,url,priority,approved,enabled,health,
+                       consecutive_failures,checked_at,updated_at,source_type)
+                    VALUES(?,?,?,?,?,1,1,'healthy',0,?,?,'live')
+                """, ("live-1", f"ready-{index}", f"Ready {index}",
+                      f"https://1.1.1.{index + 1}/live.m3u8", index + 1, stamp, stamp))
+            db.execute("""
+                INSERT INTO stream_sources
+                  (match_id,source_id,label,url,priority,approved,enabled,health,
+                   consecutive_failures,checked_at,updated_at,source_type)
+                VALUES(?,?,?,?,?,0,1,'healthy',0,?,?,'live')
+            """, ("live-1", "unapproved", "Unapproved",
+                  "https://1.1.1.3/live.m3u8", 3, stamp, stamp))
+        result = discovery.sports_operations_status(authorization="Bearer owner-secret")
+        live = next(item for item in result["live_match_stream_readiness"]
+                    if item["match_id"] == "live-1")
+        self.assertEqual(live["ready_sources"], 2)
+        self.assertEqual(live["backup_sources"], 1)
+        self.assertTrue(live["failover_candidates_ready"])
+
     def test_bad_agent_token_is_rejected(self):
         payload = discovery.DiscoveredSourceInput(
             match_id="live-1", label="Candidate",

@@ -90,11 +90,31 @@ def _require_discovery_agent(authorization: str | None) -> None:
 
 def _safe_evidence(value: dict) -> str:
     # Keep bounded, non-secret evidence only; never store request headers/tokens.
-    allowed = {"provider", "channel", "event", "observed_at", "probe_status", "content_type"}
+    allowed = {
+        "provider", "channel", "event", "observed_at", "probe_status", "content_type",
+        "result_title", "result_description", "rights_status", "requires_owner_review",
+        "authorization_evidence", "candidate_kind",
+    }
     clean = {}
     for key, item in value.items():
         if key in allowed and isinstance(item, (str, int, float, bool)):
-            clean[key] = str(item)[:200]
+            clean[key] = str(item)[:500]
+        elif key == "match_identity" and isinstance(item, dict):
+            clean[key] = {
+                "confidence": str(item.get("confidence", "low"))[:16],
+                "reason": str(item.get("reason", "unverified"))[:64],
+                "left_team_confirmed": bool(item.get("left_team_confirmed", False)),
+                "right_team_confirmed": bool(item.get("right_team_confirmed", False)),
+                "conflicting_team_pair_detected": bool(item.get("conflicting_team_pair_detected", False)),
+                "matched_team_count": max(0, min(2, int(item.get("matched_team_count", 0) or 0))),
+            }
+        elif key == "technical_probe" and isinstance(item, dict):
+            clean[key] = {
+                "status": str(item.get("status", "unknown"))[:16],
+                "error_code": str(item.get("error_code", ""))[:80],
+                "checked_at": str(item.get("checked_at", ""))[:64],
+                "method": str(item.get("method", ""))[:64],
+            }
     return json.dumps(clean, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -163,17 +183,29 @@ def list_discovered_sources(
     with db_connect() as db:
         if status == "all":
             rows = db.execute(
-                "SELECT * FROM discovered_stream_sources ORDER BY submitted_at DESC LIMIT ?",
+                """SELECT d.*,m.title AS match_title,m.sport AS match_sport,m.status AS match_status,
+                          m.scheduled_at AS match_scheduled_at
+                   FROM discovered_stream_sources d
+                   LEFT JOIN matches m ON m.id=d.match_id
+                   ORDER BY d.submitted_at DESC LIMIT ?""",
                 (limit,),
             ).fetchall()
         else:
             rows = db.execute(
-                "SELECT * FROM discovered_stream_sources WHERE status=? ORDER BY submitted_at DESC LIMIT ?",
+                """SELECT d.*,m.title AS match_title,m.sport AS match_sport,m.status AS match_status,
+                          m.scheduled_at AS match_scheduled_at
+                   FROM discovered_stream_sources d
+                   LEFT JOIN matches m ON m.id=d.match_id
+                   WHERE d.status=? ORDER BY d.submitted_at DESC LIMIT ?""",
                 (status, limit),
             ).fetchall()
     return {"sources": [{
         "discovery_id": row["discovery_id"],
         "match_id": row["match_id"],
+        "match_title": row["match_title"],
+        "match_sport": row["match_sport"],
+        "match_status": row["match_status"],
+        "match_scheduled_at": row["match_scheduled_at"],
         "label": row["label"],
         "url": row["url"],
         "source_host": (urlsplit(row["url"]).hostname or ""),
@@ -189,6 +221,112 @@ def list_discovered_sources(
         "registered_at": row["registered_at"],
         "viewer_eligible": False,
     } for row in rows]}
+
+
+@router.get("/v1/admin/sports/operations/status")
+def sports_operations_status(
+    authorization: str | None = Header(default=None),
+):
+    """Owner-only, database-grounded snapshot for the in-app AI operator."""
+    require_owner_access(authorization)
+    ensure_schema()
+    with db_connect() as db:
+        match_rows = db.execute(
+            "SELECT status,COUNT(*) AS n FROM matches GROUP BY status"
+        ).fetchall()
+        review_rows = db.execute(
+            "SELECT status,COUNT(*) AS n FROM discovered_stream_sources GROUP BY status"
+        ).fetchall()
+        pending_kind_rows = db.execute("""
+            SELECT CASE
+                     WHEN evidence_json LIKE '%"candidate_kind":"media_manifest"%' THEN 'media_manifest'
+                     WHEN evidence_json LIKE '%"candidate_kind":"source_page"%' THEN 'source_page'
+                     ELSE 'unclassified'
+                   END AS candidate_kind,
+                   COUNT(*) AS n
+            FROM discovered_stream_sources
+            WHERE status='pending'
+            GROUP BY candidate_kind
+        """).fetchall()
+        source_rows = db.execute(
+            """SELECT
+                 COUNT(*) AS total,
+                 SUM(CASE WHEN approved=1 AND enabled=1 THEN 1 ELSE 0 END) AS approved_enabled,
+                 SUM(CASE WHEN approved=1 AND enabled=1 AND health='healthy' THEN 1 ELSE 0 END) AS healthy_approved,
+                 SUM(CASE WHEN approved=1 AND enabled=1 AND health!='healthy' THEN 1 ELSE 0 END) AS degraded_approved
+               FROM stream_sources"""
+        ).fetchone()
+        fresh_cutoff = datetime.fromtimestamp(
+            datetime.now(timezone.utc).timestamp() - 180, timezone.utc
+        ).isoformat()
+        live_readiness_rows = db.execute(
+            """SELECT m.id AS match_id,m.title,
+                      COUNT(s.source_id) AS ready_sources
+               FROM matches m
+               LEFT JOIN stream_sources s
+                 ON s.match_id=m.id AND s.source_type='live'
+                AND s.approved=1 AND s.enabled=1 AND s.health='healthy'
+                AND s.checked_at IS NOT NULL AND s.checked_at>=?
+               WHERE m.status='live'
+               GROUP BY m.id,m.title
+               ORDER BY m.title LIMIT 100""",
+            (fresh_cutoff,),
+        ).fetchall()
+    matches = {str(row["status"]): int(row["n"]) for row in match_rows}
+    reviews = {str(row["status"]): int(row["n"]) for row in review_rows}
+    from .fixture_provider import fixture_provider_status
+    from .web_search_discovery import web_search_discovery_status
+    fixture = fixture_provider_status()
+    research = web_search_discovery_status()
+    return {
+        "ok": True,
+        "as_of": now(),
+        "matches": {
+            "live": matches.get("live", 0),
+            "upcoming": matches.get("upcoming", 0),
+            "finished": matches.get("finished", 0),
+            "other": sum(value for key, value in matches.items()
+                         if key not in {"live", "upcoming", "finished"}),
+            "by_status": matches,
+        },
+        "stream_sources": {
+            "total": int(source_rows["total"] or 0),
+            "approved_enabled": int(source_rows["approved_enabled"] or 0),
+            "healthy_approved": int(source_rows["healthy_approved"] or 0),
+            "degraded_approved": int(source_rows["degraded_approved"] or 0),
+            "freshness_window_seconds": 180,
+        },
+        "live_match_stream_readiness": [
+            {
+                "match_id": row["match_id"],
+                "title": row["title"],
+                "ready_sources": int(row["ready_sources"] or 0),
+                "backup_sources": max(0, int(row["ready_sources"] or 0) - 1),
+                "failover_candidates_ready": int(row["ready_sources"] or 0) >= 2,
+            }
+            for row in live_readiness_rows
+        ],
+        "source_review": {
+            "pending": reviews.get("pending", 0),
+            "accepted": reviews.get("accepted", 0),
+            "rejected": reviews.get("rejected", 0),
+            "pending_by_kind": {
+                str(row["candidate_kind"]): int(row["n"])
+                for row in pending_kind_rows
+            },
+            "by_status": reviews,
+        },
+        "automation": {
+            "fixture_ingestion_ready": bool(fixture.get("runtime_ready")),
+            "fixture_provider_configured": bool(fixture.get("configured")),
+            "web_source_research_ready": bool(research.get("configured")),
+            "web_source_research_provider": research.get("provider"),
+            "technical_candidate_triage": True,
+            "automatic_rights_approval": False,
+            "automatic_unapproved_source_activation": False,
+        },
+        "truth_policy": "Counts are read from the production database at request time. Candidate sources do not count as approved playback sources.",
+    }
 
 
 @router.post("/v1/discovery/sources/{discovery_id}/review")

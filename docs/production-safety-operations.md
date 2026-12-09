@@ -111,3 +111,24 @@ No production host, automated deployment target, off-host backup destination, or
 - [ ] Staging release smoke test passed.
 - [ ] Previous server image/config and previous signed APK available for rollback.
 - [ ] Owner knows the incident lock, backup, restore, and rollback procedures.
+
+
+## Cricket Guru verification addendum — 2026-12-09
+
+### Active Viewer session counting (verified in the protected Final Release source)
+- The Player client creates a random per-process session identifier and sends it to `POST /v1/analytics/sessions/heartbeat`.
+- Player playback sends an initial heartbeat and repeats every 30 seconds while the Player screen is active.
+- The API stores only SHA-256(session_id), optional match_id and last_seen_at; it does not store the raw session identifier in the session table.
+- An active session is counted only when its last heartbeat is within 90 seconds. The API reports `active_window_seconds: 90`; stale rows older than one day are cleaned during count calculation.
+- `POST /v1/analytics/sessions/end` deletes the hashed session. Client end notification is best-effort; abrupt process termination is handled by the 90-second active window.
+- Counts represent active playback sessions, not installs or unique people. Temporary network loss can cause undercount until a heartbeat succeeds.
+- Verified source locations: `server/app/main.py` (`_active_viewer_counts`, `viewer_session_heartbeat`, `viewer_session_end`), `lib/screens/player_screen.dart`, and `lib/services/stream_source_service.dart`.
+
+### Emergency Lock recovery (verified in the protected Final Release source)
+- Ordinary privileged operations call `require_owner_access`; when Emergency Lock is active, those operations return HTTP 423.
+- The Owner can still authenticate and inspect `GET /v1/security/status` during Emergency Lock.
+- Owner-authenticated `POST /v1/security/emergency-unlock` remains available while locked, allowing recovery without disabling authentication.
+- The Admin Panel exposes the Security & Emergency Lock controls. Emergency unlock is not a general bypass for other privileged operations.
+- Verified source locations: `server/app/security.py`, `server/app/main.py`, `lib/services/stream_source_service.dart`, and `lib/screens/admin_panel.dart`.
+
+These are source-code observations from the protected Final Release branch, not a claim that a live production session or Emergency Lock operation was executed during this branch audit.

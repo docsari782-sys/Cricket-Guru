@@ -1,0 +1,428 @@
+"""Provider-neutral tools for read-only inspection and Owner-confirmed action proposals."""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import HTTPException
+
+
+TOOL_DEFINITIONS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "inspect_match_monitoring",
+            "description": "Inspect Cricket Guru's current match counts, live/upcoming match freshness and worker health. Read-only; no stream URLs or credentials.",
+            "parameters": {
+                "type": "object",
+                "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 30}},
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "inspect_app_health",
+            "description": "Run a read-only Cricket Guru system health check: API process, background worker heartbeat, database integrity and match counts, automation/provider configuration and recent sync health. Use whenever the Owner asks whether the app/system/server is working, asks for diagnostics, or says the AI cannot inspect the app. Never expose secrets, tokens, stream URLs or personal data.",
+            "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "inspect_match_catalogue",
+            "description": "List exact match records from Cricket Guru. Read-only; never includes stream URLs.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "status": {"type": ["string", "null"], "enum": ["upcoming", "live", "finished", None]},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+                    "offset": {"type": "integer", "minimum": 0, "maximum": 500},
+                },
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "propose_match_creation",
+            "description": "Prepare a new match for Owner approval. This never creates a match; the Owner must approve the exact preview in the Admin app.",
+            "parameters": {"type": "object", "properties": {
+                "title": {"type": "string", "minLength": 1, "maxLength": 240},
+                "sport": {"type": "string", "minLength": 1, "maxLength": 80},
+                "status": {"type": "string", "enum": ["upcoming", "live", "finished"]},
+                "scheduled_at": {"type": ["string", "null"]},
+                "finished_at": {"type": ["string", "null"]}
+            }, "required": ["title", "sport", "status"], "additionalProperties": False}
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "propose_match_status_change",
+            "description": "Prepare a status change for one exact match ID. Only upcoming-to-live and live-to-finished are allowed. Does not change anything until Owner approval.",
+            "parameters": {"type": "object", "properties": {
+                "match_id": {"type": "string", "minLength": 1, "maxLength": 128},
+                "target_status": {"type": "string", "enum": ["live", "finished"]}
+            }, "required": ["match_id", "target_status"], "additionalProperties": False}
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "inspect_channel_catalogue",
+            "description": "List channel IDs, names, countries, categories, enabled state and aggregate health. Never return stream URLs or headers.",
+            "parameters": {"type": "object", "properties": {
+                "search": {"type": ["string", "null"], "maxLength": 80},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50}
+            }, "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "inspect_match_stream_sources",
+            "description": "List stream source IDs and safe operational status for one exact match ID. Never return URLs, tokens or headers.",
+            "parameters": {"type": "object", "properties": {
+                "match_id": {"type": "string", "minLength": 1, "maxLength": 160}
+            }, "required": ["match_id"], "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "inspect_discovery_candidates",
+            "description": "List pending/accepted/rejected discovered source candidate IDs and safe metadata for owner review. Never return raw source URLs.",
+            "parameters": {"type": "object", "properties": {
+                "status": {"type": "string", "enum": ["pending", "accepted", "rejected", "all"]},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50}
+            }, "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "inspect_stream_health",
+            "description": "Inspect enabled live-match stream source health by status counts only. Never return stream URLs, credentials, or private viewer data.",
+            "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "propose_stream_source_action",
+            "description": "Prepare one exact stream-source approval, enable/disable, or priority change. Requires Owner approval.",
+            "parameters": {"type": "object", "properties": {
+                "action": {"type": "string", "enum": ["stream_source_approve", "stream_source_enable", "stream_source_disable", "stream_priority_set"]},
+                "match_id": {"type": "string", "minLength": 1, "maxLength": 160},
+                "source_id": {"type": "string", "minLength": 1, "maxLength": 160},
+                "target_priority": {"type": ["integer", "null"], "minimum": 0, "maximum": 100000},
+                "reason": {"type": "string", "minLength": 5, "maxLength": 500}
+            }, "required": ["action", "match_id", "source_id", "reason"], "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "propose_match_schedule_change",
+            "description": "Prepare a timezone-aware ISO-8601 schedule change for one exact match. Requires Owner approval.",
+            "parameters": {"type": "object", "properties": {
+                "match_id": {"type": "string", "minLength": 1, "maxLength": 160},
+                "scheduled_at": {"type": "string", "minLength": 20, "maxLength": 64},
+                "reason": {"type": "string", "minLength": 5, "maxLength": 500}
+            }, "required": ["match_id", "scheduled_at", "reason"], "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "propose_automation_control",
+            "description": "Prepare automation bot start/stop or maintenance mode changes. Always requires Owner approval.",
+            "parameters": {"type": "object", "properties": {
+                "action": {"type": "string", "enum": ["bot_start", "bot_stop", "maintenance_on", "maintenance_off"]},
+                "reason": {"type": "string", "minLength": 5, "maxLength": 500}
+            }, "required": ["action", "reason"], "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "propose_discovery_action",
+            "description": "Prepare accept/reject/register for one exact discovered source candidate. Registration requires prior acceptance and Owner approval.",
+            "parameters": {"type": "object", "properties": {
+                "action": {"type": "string", "enum": ["discovery_accept", "discovery_reject", "discovery_register"]},
+                "discovery_id": {"type": "string", "minLength": 32, "maxLength": 32},
+                "reason": {"type": "string", "minLength": 5, "maxLength": 500}
+            }, "required": ["action", "discovery_id", "reason"], "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "propose_channel_toggle",
+            "description": "Prepare enable/disable of one exact channel ID for Owner approval. Never changes stream URLs or credentials.",
+            "parameters": {"type": "object", "properties": {
+                "channel_id": {"type": "string", "minLength": 1, "maxLength": 120},
+                "enabled": {"type": "boolean"}
+            }, "required": ["channel_id", "enabled"], "additionalProperties": False}
+        },
+    },
+]
+
+
+def _safe_json_status(value: str | None) -> dict[str, Any]:
+    if not value:
+        return {"configured": False, "status": "not_recorded"}
+    try:
+        data = __import__("json").loads(value)
+        if not isinstance(data, dict):
+            return {"configured": True, "status": "invalid_record"}
+        allowed = ("enabled", "health", "checked", "accepted", "updated", "changed",
+                   "rejected", "last_attempt_at", "failures", "error")
+        return {key: data[key] for key in allowed if key in data}
+    except (TypeError, ValueError):
+        return {"configured": True, "status": "invalid_record"}
+
+
+def execute_read_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Execute one strictly allow-listed, bounded, read-only operational tool."""
+    if not isinstance(arguments, dict):
+        raise ValueError("Tool arguments must be an object")
+    if name == "inspect_app_health":
+        if arguments:
+            raise ValueError("inspect_app_health takes no arguments")
+        from . import main as app_main
+        from .database import connect_sqlite
+        from pathlib import Path
+        import os, json, time
+        path = Path(os.getenv("CRICKET_GURU_DB_PATH", str(app_main.DB_PATH)))
+        result: dict[str, Any] = {
+            "tool": name, "read_only": True, "secrets_included": False,
+            "checked_at": app_main.utc_now(),
+        }
+        try:
+            worker = app_main.worker_health_snapshot()
+            result["api"] = {"process": "running", "service_health": "ok"}
+            result["worker"] = {
+                "health": worker.get("health"),
+                "running": bool(app_main.WORKER_STATE.get("running")),
+                "cycle_count": int(app_main.WORKER_STATE.get("cycle_count", 0)),
+                "heartbeat_at": app_main.WORKER_STATE.get("heartbeat_at"),
+                "last_cycle_at": app_main.WORKER_STATE.get("last_cycle_at"),
+                "current_phase": app_main.WORKER_STATE.get("current_phase"),
+                "last_error_present": bool(app_main.WORKER_STATE.get("last_error")),
+            }
+            if path.exists():
+                with connect_sqlite(path, timeout=8) as db:
+                    integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+                    counts = {str(row["status"]): int(row["total"]) for row in db.execute(
+                        "SELECT status,COUNT(*) AS total FROM matches GROUP BY status"
+                    ).fetchall()}
+                    settings = {str(row["key"]): str(row["value"]) for row in db.execute(
+                        "SELECT key,value FROM settings WHERE key IN "
+                        "('bot_enabled','maintenance_mode','match_status_automation_enabled',"
+                        "'match_status_sync_status','live_score_provider_sync_status')"
+                    ).fetchall()}
+                result["database"] = {"available": True, "integrity": integrity, "match_counts": counts}
+                result["automation"] = {
+                    "bot_enabled": settings.get("bot_enabled") == "1",
+                    "maintenance_mode": settings.get("maintenance_mode") == "1",
+                    "match_status_automation_enabled": settings.get("match_status_automation_enabled") == "1",
+                    "match_status_sync": _safe_json_status(settings.get("match_status_sync_status")),
+                    "live_score_sync": _safe_json_status(settings.get("live_score_provider_sync_status")),
+                }
+            else:
+                result["database"] = {"available": False, "integrity": "not_checked"}
+                result["automation"] = {"configuration": "database_unavailable"}
+            result["overall"] = "healthy" if (
+                result["database"].get("integrity") == "ok"
+                and result["worker"].get("health") == "healthy"
+            ) else "degraded"
+        except Exception as exc:
+            result["overall"] = "diagnostic_error"
+            result["diagnostic_error"] = type(exc).__name__
+        return result
+    if name == "inspect_match_monitoring":
+        if set(arguments) - {"limit"}:
+            raise ValueError("Unsupported monitoring argument")
+        limit = arguments.get("limit", 20)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 30:
+            raise ValueError("limit must be an integer from 1 to 30")
+        from .ai_gateway import _build_match_monitoring_context
+        snapshot = _build_match_monitoring_context(limit=limit)
+        return {"tool": name, "read_only": True, "data": snapshot}
+    if name == "inspect_channel_catalogue":
+        if set(arguments) - {"search", "limit"}:
+            raise ValueError("Unsupported channel catalogue argument")
+        search = arguments.get("search")
+        if search is not None and (not isinstance(search, str) or len(search) > 80):
+            raise ValueError("search must be a string of at most 80 characters")
+        limit = arguments.get("limit", 30)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+            raise ValueError("limit must be an integer from 1 to 50")
+        from . import channels
+        channels.ensure_schema()
+        with channels.db_connect() as db:
+            if search:
+                term = "%" + search + "%"
+                rows = db.execute("""
+                    SELECT channel_id,name,country,category,enabled
+                    FROM channels WHERE name LIKE ? OR country LIKE ? OR category LIKE ?
+                    ORDER BY country,category,name LIMIT ?
+                """, (term, term, term, limit)).fetchall()
+            else:
+                rows = db.execute("""
+                    SELECT channel_id,name,country,category,enabled FROM channels
+                    ORDER BY country,category,name LIMIT ?
+                """, (limit,)).fetchall()
+        return {"tool": name, "read_only": True, "channels": [
+            {"channel_id": row["channel_id"], "name": row["name"], "country": row["country"],
+             "category": row["category"], "enabled": bool(row["enabled"])} for row in rows
+        ], "stream_urls_included": False}
+    if name == "inspect_match_stream_sources":
+        if set(arguments) != {"match_id"}:
+            raise ValueError("An exact match_id is required")
+        match_id = arguments.get("match_id")
+        if not isinstance(match_id, str) or not match_id.strip() or len(match_id) > 160:
+            raise ValueError("Invalid match_id")
+        from .streams import db_connect
+        with db_connect() as db:
+            rows = db.execute("""
+                SELECT source_id,label,priority,approved,enabled,health,checked_at,
+                       consecutive_failures,last_error
+                FROM stream_sources WHERE match_id=? ORDER BY priority,source_id LIMIT 50
+            """, (match_id.strip(),)).fetchall()
+        safe_fields = ("source_id", "label", "priority", "health", "checked_at",
+                       "consecutive_failures", "last_error")
+        safe_sources = []
+        for row in rows:
+            item = {key: row[key] for key in safe_fields if key in row.keys()}
+            item["approved"] = bool(row["approved"])
+            item["enabled"] = bool(row["enabled"])
+            safe_sources.append(item)
+        return {"tool": name, "read_only": True, "match_id": match_id.strip(),
+                "sources": safe_sources, "stream_urls_included": False}
+    if name == "inspect_discovery_candidates":
+        if set(arguments) - {"status", "limit"}:
+            raise ValueError("Unsupported discovery argument")
+        status = arguments.get("status", "pending")
+        limit = arguments.get("limit", 30)
+        if status not in {"pending", "accepted", "rejected", "all"}:
+            raise ValueError("Invalid discovery status")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+            raise ValueError("limit must be an integer from 1 to 50")
+        from . import discovery
+        discovery.ensure_schema()
+        with discovery.db_connect() as db:
+            if status == "all":
+                rows = db.execute("""
+                    SELECT discovery_id,match_id,label,source_country,quality,discovery_method,
+                           status,submitted_at,reviewed_at,review_note,registered_source_id
+                    FROM discovered_stream_sources ORDER BY submitted_at DESC LIMIT ?
+                """, (limit,)).fetchall()
+            else:
+                rows = db.execute("""
+                    SELECT discovery_id,match_id,label,source_country,quality,discovery_method,
+                           status,submitted_at,reviewed_at,review_note,registered_source_id
+                    FROM discovered_stream_sources WHERE status=? ORDER BY submitted_at DESC LIMIT ?
+                """, (status, limit)).fetchall()
+        return {"tool": name, "read_only": True, "candidates": [dict(row) for row in rows],
+                "raw_urls_included": False}
+    if name == "inspect_stream_health":
+        if arguments:
+            raise ValueError("inspect_stream_health takes no arguments")
+        from .streams import db_connect
+        with db_connect() as db:
+            rows = db.execute("""
+                SELECT s.health, COUNT(*) AS total
+                FROM stream_sources s JOIN matches m ON m.id=s.match_id
+                WHERE m.status='live' AND s.enabled=1
+                GROUP BY s.health
+            """).fetchall()
+            latest = db.execute("""
+                SELECT MAX(s.checked_at) AS latest_checked_at
+                FROM stream_sources s JOIN matches m ON m.id=s.match_id
+                WHERE m.status='live' AND s.enabled=1
+            """).fetchone()
+        counts = {str(row["health"] or "unknown"): int(row["total"]) for row in rows}
+        return {"tool": name, "read_only": True, "live_enabled_sources": sum(counts.values()),
+                "health_counts": counts, "latest_check_at": latest["latest_checked_at"] if latest else None,
+                "stream_urls_included": False}
+    if name == "inspect_match_catalogue":
+        if set(arguments) - {"status", "limit", "offset"}:
+            raise ValueError("Unsupported catalogue argument")
+        status = arguments.get("status")
+        if status is not None and status not in {"upcoming", "live", "finished"}:
+            raise ValueError("Invalid match status")
+        limit = arguments.get("limit", 20)
+        offset = arguments.get("offset", 0)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+            raise ValueError("limit must be an integer from 1 to 50")
+        if isinstance(offset, bool) or not isinstance(offset, int) or not 0 <= offset <= 500:
+            raise ValueError("offset must be an integer from 0 to 500")
+        from . import main as app_main
+        result = app_main.viewer_matches(limit=limit, status=status, offset=offset)
+        matches = result.get("matches", [])
+        safe = []
+        for item in matches:
+            safe.append({key: item.get(key) for key in (
+                "id", "title", "sport", "status", "scheduled_at", "finished_at", "updated_at"
+            )})
+        return {
+            "tool": name, "read_only": True,
+            "matches": safe, "pagination": result.get("pagination", {}),
+            "stream_urls_included": False,
+        }
+    raise HTTPException(status_code=400, detail="Tool is not in the read-only allow-list")
+
+
+
+def execute_agent_tool(name: str, arguments: dict[str, Any], authorization: str | None = None) -> dict[str, Any]:
+    """Dispatch one explicit tool; writes can only create an approval request."""
+    if name in {"inspect_app_health", "inspect_match_monitoring", "inspect_match_catalogue", "inspect_stream_health", "inspect_channel_catalogue", "inspect_match_stream_sources", "inspect_discovery_candidates"}:
+        return execute_read_tool(name, arguments)
+    mapping = {
+        "propose_match_creation": "create_match",
+        "propose_match_status_change": "set_match_status",
+        "propose_channel_toggle": "set_channel_enabled",
+    }
+    if name in {"propose_stream_source_action", "propose_match_schedule_change",
+                "propose_automation_control", "propose_discovery_action"}:
+        from . import approvals
+        from .approvals import ActionProposal
+        if not isinstance(arguments, dict):
+            raise ValueError("Tool arguments must be an object")
+        if name == "propose_stream_source_action":
+            allowed = {"action", "match_id", "source_id", "target_priority", "reason"}
+            if set(arguments) - allowed:
+                raise ValueError("Unsupported stream action fields")
+            body = ActionProposal(action=arguments.get("action"), match_id=arguments.get("match_id"),
+                                  source_id=arguments.get("source_id"),
+                                  target_priority=arguments.get("target_priority"),
+                                  reason=arguments.get("reason", "AI-proposed stream source action"))
+        elif name == "propose_match_schedule_change":
+            if set(arguments) != {"match_id", "scheduled_at", "reason"}:
+                raise ValueError("match_id, scheduled_at and reason are required")
+            body = ActionProposal(action="match_schedule_set", match_id=arguments["match_id"],
+                                  target_value=arguments["scheduled_at"], reason=arguments["reason"])
+        elif name == "propose_automation_control":
+            if set(arguments) != {"action", "reason"}:
+                raise ValueError("action and reason are required")
+            body = ActionProposal(action=arguments["action"], reason=arguments["reason"])
+        else:
+            if set(arguments) != {"action", "discovery_id", "reason"}:
+                raise ValueError("action, discovery_id and reason are required")
+            body = ActionProposal(action=arguments["action"], discovery_id=arguments["discovery_id"],
+                                  reason=arguments["reason"])
+        proposal = approvals.propose_action(body, authorization)
+        return {"tool": name, "proposal": proposal, "write_executed": False,
+                "requires_owner_confirmation": True}
+    if name not in mapping:
+        raise HTTPException(status_code=400, detail="Tool is not in the agent allow-list")
+    if not isinstance(arguments, dict):
+        raise ValueError("Tool arguments must be an object")
+    from .ai_action_approvals import create_action_request
+    proposal = create_action_request(mapping[name], arguments)
+    return {"tool": name, "proposal": proposal, "write_executed": False,
+            "requires_owner_confirmation": True}

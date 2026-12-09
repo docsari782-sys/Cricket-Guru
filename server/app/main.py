@@ -33,9 +33,13 @@ from botocore.config import Config as BotoConfig
 from .database import connect_sqlite, enable_wal
 from .verifier import verify_with_provider
 from .live_scores import sync_live_scores, normalize_live_score_payload
+from .fixture_provider import sync_fixtures, router as fixture_provider_router
 from .provider_config import encrypt_provider_token, load_provider_config
 from .ai_gateway import router as ai_router
+from .ai_conversations import router as ai_conversations_router
 from .ai_developer_access import router as ai_developer_access_router
+from .ai_platform import router as ai_platform_router
+from .ai_action_approvals import router as ai_action_approvals_router
 from .approvals import router as approvals_router
 from .security import (firebase_id_token_context, verify_owner, verify_admin_login, issue_admin_session, require_owner_access, emergency_lock_status, set_emergency_lock, owner_rate_limit_status, record_owner_auth_failure, clear_owner_auth_failures)
 from .streams import (
@@ -2729,6 +2733,15 @@ async def worker_loop() -> None:
                     WORKER_STATE["cycle_started_at"] = utc_now()
                     WORKER_STATE["cycle_phase_duration_ms"] = 0
                     WORKER_STATE["cycle_timing_active"] = True
+                    # Import fixtures from the Owner-configured trusted data provider.
+                    fixture_result = await run_worker_phase_resilient(
+                        'fixture_provider_sync', sync_fixtures(), {}
+                    )
+                    if fixture_result.get('inserted') or fixture_result.get('rejected'):
+                        record_event('INFO', 'fixture_provider_sync_cycle',
+                            'fetched={};inserted={};duplicates={};rejected={}'.format(
+                                fixture_result.get('fetched', 0), fixture_result.get('inserted', 0),
+                                fixture_result.get('duplicates', 0), fixture_result.get('rejected', 0)))
                     # Fetch only Owner-configured public M3U/JSON sports feeds.
                     # Candidates enter the pending queue; none become player-eligible.
                     from .provider_feeds import discover_from_configured_feeds
@@ -2758,6 +2771,23 @@ async def worker_loop() -> None:
                                 web_discovery_result.get("results_seen", 0),
                                 web_discovery_result.get("submitted", 0),
                                 web_discovery_result.get("rejected", 0),
+                            ),
+                        )
+                    # Automatically test pending stream candidates for a valid manifest
+                    # and referenced media. This is technical triage only: it never approves
+                    # rights, registers sources, or makes candidates Viewer-eligible.
+                    from .source_orchestrator import probe_pending_sources
+                    probe_result = await run_worker_phase_resilient(
+                        'discovered_source_technical_triage', probe_pending_sources(), {}
+                    )
+                    if probe_result.get("checked") or probe_result.get("failed"):
+                        record_event(
+                            "INFO", "discovered_source_technical_triage_cycle",
+                            "checked={};healthy={};unhealthy={};failed={}".format(
+                                probe_result.get("checked", 0),
+                                probe_result.get("healthy", 0),
+                                probe_result.get("unhealthy", 0),
+                                probe_result.get("failed", 0),
                             ),
                         )
                     # Run the existing trusted finished-match verifier. Its own
@@ -2940,9 +2970,13 @@ app.include_router(channels_router)
 app.include_router(xtream_router)
 app.include_router(discovery_router)
 app.include_router(provider_feeds_router)
+app.include_router(fixture_provider_router)
 app.include_router(telegram_router)
 app.include_router(ai_router)
+app.include_router(ai_conversations_router)
 app.include_router(ai_developer_access_router)
+app.include_router(ai_platform_router)
+app.include_router(ai_action_approvals_router)
 app.include_router(approvals_router)
 app.include_router(notifications_router)
 
@@ -4169,6 +4203,30 @@ def viewer_match_updates(since: str, limit: int = 200, offset: int = 0):
         "offset": offset,
         "since": since_value,
     }
+
+
+def create_match_record(payload: MatchInput):
+    """Create a new match without the UPSERT behavior used by the legacy Admin route."""
+    finished_at = payload.finished_at
+    if payload.status == "finished" and not finished_at:
+        finished_at = utc_now()
+    transition_at = utc_now()
+    with connect() as db:
+        existing = db.execute("SELECT id FROM matches WHERE id=?", (payload.id,)).fetchone()
+        if existing:
+            raise HTTPException(status_code=409, detail="Match ID already exists; create cannot overwrite an existing match")
+        try:
+            db.execute(
+                """INSERT INTO matches(id,title,sport,status,scheduled_at,finished_at,stream_url,updated_at)
+                   VALUES(?,?,?,?,?,?,?,?)""",
+                (payload.id, payload.title, payload.sport, payload.status,
+                 payload.scheduled_at, finished_at, payload.stream_url, transition_at),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(status_code=409, detail="Match ID already exists") from exc
+    _clear_match_catalogue_cache()
+    record_event("INFO", "match_created", f"{payload.id}:{payload.status}")
+    return {"ok": True, "id": payload.id}
 
 
 @app.put("/v1/matches", dependencies=[Depends(require_admin)])
