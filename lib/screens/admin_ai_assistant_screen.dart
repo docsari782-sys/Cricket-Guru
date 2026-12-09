@@ -258,12 +258,25 @@ String _streamAnalysis = '';
     final mode = (result['analysis_mode'] ?? '').toString();
     final retrievedAt = (result['data_retrieved_at'] ?? '').toString();
     final rawToolExecution = result['tool_execution'];
-    final toolName = rawToolExecution is Map
-        ? (rawToolExecution['tool'] ?? '').toString()
-        : '';
-    final rawProposal = rawToolExecution is Map ? rawToolExecution['proposal'] : null;
-    final hasPendingProposal = rawProposal is Map &&
-        rawProposal['status'] == 'pending_owner_approval';
+    final rawToolExecutions = result['tool_executions'];
+    final toolExecutions = rawToolExecutions is List
+        ? rawToolExecutions.whereType<Map>().toList()
+        : rawToolExecution is Map
+            ? [rawToolExecution]
+            : <Map>[];
+    final toolNames = toolExecutions
+        .map((item) => (item['tool'] ?? '').toString())
+        .where((name) => name.isNotEmpty)
+        .toSet()
+        .join(', ');
+    final hasPendingProposal = toolExecutions.any((item) {
+      final proposal = item['proposal'];
+      return proposal is Map &&
+          proposal['status'] == 'pending_owner_approval';
+    });
+    final toolCallCount = (result['tool_calls_executed'] is int)
+        ? result['tool_calls_executed'] as int
+        : toolExecutions.length;
     setState(() {
       _agentMessages = [
         ...boundedHistory,
@@ -286,11 +299,11 @@ String _streamAnalysis = '';
           : mode == 'live_match_analysis' || mode == 'live_match_selection'
               ? 'Live match data • $retrievedAt'
               : null;
-      _agentToolReceipt = toolName.isEmpty
+      _agentToolReceipt = toolNames.isEmpty
           ? null
           : hasPendingProposal
-              ? 'Approval requested • $toolName • No change executed'
-              : 'Tool executed • $toolName • Read-only • 1 call';
+              ? 'Approval requested • $toolNames • No change executed'
+              : 'Tools executed • $toolNames • $toolCallCount calls';
       _agentInput.clear();
     });
     if (hasPendingProposal) await _refreshOwnerActions();

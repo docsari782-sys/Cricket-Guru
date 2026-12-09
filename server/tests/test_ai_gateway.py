@@ -363,6 +363,152 @@ class AIGatewayTests(unittest.TestCase):
         asyncio.run(run())
         client.post.assert_awaited_once()
 
+    def test_agent_turn_executes_multiple_bounded_read_tools_in_one_turn(self):
+        first = Mock(status_code=200, headers={})
+        first.json.return_value = {"choices": [{"message": {
+            "role": "assistant", "content": None, "tool_calls": [
+                {"id": "call-health", "type": "function", "function": {
+                    "name": "inspect_app_health", "arguments": "{}"}},
+                {"id": "call-streams", "type": "function", "function": {
+                    "name": "inspect_stream_health", "arguments": "{}"}},
+            ],
+        }}]}
+        final = Mock(status_code=200, headers={})
+        final.json.return_value = {"choices": [{"message": {"role": "assistant", "content":
+            '{"reply":"API healthy; stream health snapshot received.","intent":"none",'
+            '"ready_for_owner_review":false,"match_draft":null,'
+            '"operation_ready":false,"match_operation":null}'
+        }}]}
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(side_effect=[first, final])
+
+        async def run():
+            with patch.dict(os.environ, {
+                "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+                "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+                "GEMINI_API_KEY": "gemini-secret",
+            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client), \
+                 patch("app.ai_agent_tools.execute_agent_tool", side_effect=[
+                     {"tool": "inspect_app_health", "read_only": True, "overall": "healthy"},
+                     {"tool": "inspect_stream_health", "read_only": True, "health_counts": {"healthy": 3}},
+                 ]) as execute:
+                result = await ai_gateway.ai_agent_turn(
+                    ai_gateway.AIAgentTurnRequest(messages=[
+                        ai_gateway.AIConversationMessage(role="user", content="Check app and stream health")
+                    ]),
+                    "Bearer owner-ai-secret",
+                )
+                self.assertEqual(execute.call_count, 2)
+                return result
+
+        import asyncio
+        result = asyncio.run(run())
+        self.assertEqual(result["tool_calls_executed"], 2)
+        self.assertEqual(len(result["tool_executions"]), 2)
+        self.assertEqual(result["tool_execution"]["tool"], "inspect_app_health")
+        self.assertIn("API healthy", result["reply"])
+        self.assertEqual(client.post.await_count, 2)
+        followup = client.post.await_args_list[1].kwargs["json"]
+        self.assertEqual(followup["messages"][-3]["role"], "assistant")
+        self.assertEqual(followup["messages"][-2]["tool_call_id"], "call-health")
+        self.assertEqual(followup["messages"][-1]["tool_call_id"], "call-streams")
+
+    def test_agent_turn_preserves_openai_responses_function_call_history(self):
+        first = Mock(status_code=200, headers={})
+        first.json.return_value = {"output": [
+            {"type": "function_call", "call_id": "resp-health-call",
+             "name": "inspect_app_health", "arguments": "{}"}
+        ]}
+        final = Mock(status_code=200, headers={})
+        final.json.return_value = {"output": [{
+            "type": "message", "content": [{
+                "type": "output_text",
+                "text": '{"reply":"System diagnostic received.","intent":"none",'
+                        '"ready_for_owner_review":false,"match_draft":null,'
+                        '"operation_ready":false,"match_operation":null}',
+            }]
+        }]}
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(side_effect=[first, final])
+
+        async def run():
+            with patch("app.ai_gateway.httpx.AsyncClient", return_value=client), \
+                 patch("app.ai_agent_tools.execute_agent_tool", return_value={
+                     "tool": "inspect_app_health", "read_only": True, "overall": "healthy",
+                 }) as execute:
+                result = await ai_gateway.ai_agent_turn(
+                    ai_gateway.AIAgentTurnRequest(messages=[
+                        ai_gateway.AIConversationMessage(role="user", content="Is the system healthy?")
+                    ]),
+                    "Bearer owner-ai-secret",
+                )
+                execute.assert_called_once()
+                return result
+
+        import asyncio
+        result = asyncio.run(run())
+        self.assertEqual(result["tool_calls_executed"], 1)
+        self.assertEqual(result["tool_execution"]["tool"], "inspect_app_health")
+        self.assertIn("System diagnostic", result["reply"])
+        followup = client.post.await_args_list[1].kwargs["json"]
+        self.assertEqual(followup["input"][-2]["type"], "function_call")
+        self.assertEqual(followup["input"][-2]["call_id"], "resp-health-call")
+        self.assertEqual(followup["input"][-1]["type"], "function_call_output")
+        self.assertEqual(followup["input"][-1]["call_id"], "resp-health-call")
+        self.assertEqual(followup["tools"][0]["name"], "inspect_match_monitoring")
+
+    def test_researched_match_is_queued_for_owner_approval_not_written(self):
+        async def fake_research(*args, **kwargs):
+            return ("Verified fixture from official source", [{"title": "Official fixture", "url": "https://example.org/fixture"}])
+
+        async def fake_extract(*args, **kwargs):
+            return {
+                "title": "Bangladesh vs India", "sport": "Cricket", "status": "upcoming",
+                "scheduled_at": "2026-12-10T13:00:00Z", "evidence_confirmed": True,
+                "currently_live": False, "venue": "Dhaka", "competition": "Test Series",
+            }
+
+        proposal = {
+            "action_id": "cga-approval-test", "status": "pending_owner_approval",
+            "summary": "Create match: Bangladesh vs India", "confirmation_phrase": "APPROVE cga-approval-test",
+        }
+
+        async def run():
+            with patch.dict(os.environ, {
+                "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+                "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+                "GEMINI_API_KEY": "gemini-secret",
+            }), patch("app.ai_gateway._is_explicit_match_add_request", return_value=True), \
+                 patch("app.ai_gateway._gemini_grounded_web_search", side_effect=fake_research), \
+                 patch("app.ai_gateway._extract_researched_match", side_effect=fake_extract), \
+                 patch("app.ai_gateway._find_existing_match_for_researched_title", return_value=None), \
+                 patch("app.ai_action_approvals.create_action_request", return_value=proposal) as create_request, \
+                 patch("app.ai_gateway.create_agent_match") as direct_create, \
+                 patch("app.ai_gateway.update_agent_match_status") as direct_update:
+                result = await ai_gateway.ai_agent_turn(
+                    ai_gateway.AIAgentTurnRequest(messages=[
+                        ai_gateway.AIConversationMessage(role="user", content="Add Bangladesh vs India match")
+                    ]),
+                    "Bearer owner-ai-secret",
+                )
+                create_request.assert_called_once_with("create_match", {
+                    "title": "Bangladesh vs India", "sport": "Cricket", "status": "upcoming",
+                    "scheduled_at": "2026-12-10T13:00:00Z",
+                })
+                direct_create.assert_not_called()
+                direct_update.assert_not_called()
+                return result
+
+        import asyncio
+        result = asyncio.run(run())
+        self.assertFalse(result["executed"])
+        self.assertEqual(result["tool_execution"]["proposal"]["status"], "pending_owner_approval")
+        self.assertIn("অনুমোদন", result["reply"])
+
     def test_guided_agent_turn_returns_match_draft_without_executing(self):
         response = Mock(status_code=200, headers={})
         response.json.return_value = {
