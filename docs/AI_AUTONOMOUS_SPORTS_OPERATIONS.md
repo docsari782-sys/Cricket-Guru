@@ -44,7 +44,7 @@ The policy contract is `config/ai_sports_operations.yaml`. It is deliberately sh
 
 | Component | Requirement |
 |---|---|
-| Sports data | Documented provider adapter with cricket + football coverage, event IDs, UTC kickoff, status, rate limits and usage rights |
+| Sports data | Normalized JSON fixture adapter wired into worker; real provider URL/key, cricket + football coverage, event IDs, UTC kickoff, rate limits and usage rights still need configuration and testing |
 | AI | Gemini key stored server-side; normalization/research only; strict structured-output validation |
 | Stream sources | Owner-managed allowlist and rights evidence; discovery feeds are untrusted input |
 | Database | Durable managed Postgres or verified persistent disk; production SQLite on ephemeral storage is not acceptable |
@@ -66,7 +66,7 @@ Cadence must be tuned to the selected provider's documented rate limits. Do not 
 ## Enablement checklist
 
 Do not set `system.enabled: true` until all readiness checks in the YAML pass. In particular:
-- select and test an actual fixture provider; a live/recent-only endpoint is not enough for global upcoming fixtures;
+- select and test an actual fixture provider implementing the normalized events contract at CRICKET_GURU_FIXTURE_PROVIDER_URL; a live/recent-only endpoint is not enough for global upcoming fixtures; configure CRICKET_GURU_FIXTURE_SYNC_ENABLED=true only after validation;
 - confirm API terms, coverage, attribution and commercial-use permission;
 - implement the provider adapter and idempotent fixture upsert;
 - implement a durable DB/queue and prove recovery after restart;
@@ -77,6 +77,6 @@ Do not set `system.enabled: true` until all readiness checks in the YAML pass. I
 
 ## Current implementation status
 
-This document and YAML define the target operating policy only. The existing backend already has a supervised worker, configured provider-feed discovery, candidate intake, source health checks, live-score provider polling, AI gateway/conversation/approval modules and event reporting. However, the current repository does not yet have a complete verified cricket+football upcoming-fixture ingestion adapter, durable production queue/database guarantees, or a confirmed end-to-end automated source-to-Viewer publishing path. The GitHub scheduled heartbeat calls only `/health`; it is not an automation scheduler.
+This document and YAML define the target operating policy only. The existing backend already has a supervised worker, configured provider-feed discovery, candidate intake, source health checks, live-score provider polling, AI gateway/conversation/approval modules and event reporting. A provider-neutral fixture ingestion adapter is wired into the worker; it imports normalized trusted-provider events, deduplicates on provider event ID, preserves existing Admin records, and remains disabled until explicitly configured. However, the current repository does not yet have a complete verified cricket+football upcoming-fixture ingestion adapter, durable production queue/database guarantees, or a confirmed end-to-end automated source-to-Viewer publishing path. The GitHub scheduled heartbeat calls only `/health`; it is not an automation scheduler.
 
 No production deploy, release-branch change, Admin/Viewer UI change, or provider/API subscription is performed by this configuration commit.
