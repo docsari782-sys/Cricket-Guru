@@ -144,7 +144,8 @@ class WebSearchDiscoveryTests(unittest.TestCase):
 
     def test_non_https_results_are_rejected_before_url_validation(self):
         self.assertIsNone(web_search_discovery._candidate_url("http://example.com/live.m3u8"))
-        page = web_search_discovery._candidate_url("https://example.com/watch-page")
+        with patch.object(web_search_discovery, "validate_public_url"):
+            page = web_search_discovery._candidate_url("https://example.com/watch-page")
         self.assertEqual(web_search_discovery._candidate_kind(page), "source_page")
         self.assertIsNone(web_search_discovery._candidate_url(
             "https://example.com/live.m3u8?api_key=secret"
