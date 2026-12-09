@@ -780,6 +780,10 @@ def advance_recovery_verification(
     if probe_succeeded and old_health in {"degraded", "unhealthy"} and new_health == "healthy":
         return {"status": "pending_verification", "successful_probes": 1,
                 "required_successes": required, "event": "recovery_detected", "verified": False}
+    if status == "verified" and not probe_succeeded and new_health != "healthy":
+        return {"status": "regressed", "successful_probes": 0,
+                "required_successes": required, "event": "verified_source_regressed",
+                "verified": False}
     if status == "pending_verification":
         if not probe_succeeded:
             return {"status": "verification_failed", "successful_probes": 0,
