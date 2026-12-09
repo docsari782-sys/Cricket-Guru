@@ -85,7 +85,7 @@ Do not merge all branches together. Several are divergent snapshots, and some co
 
 - Fair Source Probe Scheduling run `48311239534`: Python tests, Docker/Compose validation, and dependency audit all succeeded.
 - Due-Only Queue Scheduling run `48311474495`: Python tests failed because a research-rotation test expected a match inside the new one-hour rescan cooldown to be scanned again. Docker and dependency audit succeeded.
-- The test was updated on the active AI branch to use a 90-minute-old timestamp for the rotation test and to add a separate assertion that a 20-minute-old match is skipped. The first follow-up run exposed a syntax error in the newly added test context manager; that syntax was corrected in commit `8dc023b990091b5c6de2cea32281a8b98fee5a5e`.
+- The test was updated on the active AI branch to use a 90-minute-old timestamp for the rotation test and to add a separate assertion that a 20-minute-old match is skipped. The first follow-up run exposed a syntax error in the newly added test context manager; the final correction is commit `3922ecc4bdbb2b5e8b04b112eeec18ec13e51de6`.
 - A fresh CI run for the corrected commit had not yet appeared at the time this audit note was written. Do not call the latest Due-Only change green until that run passes.
 
 ## Safe consolidation sequence
