@@ -83,9 +83,14 @@ class GeminiGroundedRelayTests(unittest.TestCase):
         self.assertEqual(oversized.exception.status_code, 413)
 
     def test_grounded_route_uses_fixed_upstream_and_server_side_key(self):
-        client = FakeClient()
-        with patch.object(relay.httpx, "AsyncClient", return_value=client):
+        clients = []
+        def client_factory(**kwargs):
+            client = FakeClient(**kwargs)
+            clients.append(client)
+            return client
+        with patch.object(relay.httpx, "AsyncClient", side_effect=client_factory):
             response = asyncio.run(relay.gemini_grounded_generate("gemini-test", make_request()))
+        client = clients[0]
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"grounded", response.body)
