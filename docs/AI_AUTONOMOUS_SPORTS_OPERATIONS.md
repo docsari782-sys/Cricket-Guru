@@ -1,0 +1,82 @@
+# Cricket Guru — Autonomous Sports Operations
+
+## Mission
+
+The system exists to make authorized sports matches reliably available as live streams in Cricket Guru Viewer. AI chat is a control and explanation interface, not the product's primary objective.
+
+The policy contract is `config/ai_sports_operations.yaml`. It is deliberately shipped with `system.enabled: false`: a policy file alone does not activate automation. Runtime loading, schema validation, provider adapters, durable jobs, Admin review APIs, and end-to-end playback tests must be implemented before enablement.
+
+## Operating model
+
+1. **Fixture intelligence** — ingest cricket and football fixtures from a documented, licensed data provider. Store provider event IDs, teams, competition, venue, UTC kickoff and provider status. Gemini may normalize names or summarize discrepancies; it must never invent a fixture or become the source of truth.
+2. **Source research** — collect candidate HLS/M3U8 references and their source-page, ownership/authorization evidence, match association and discovery timestamp. Candidate collection is not permission to publish.
+3. **Verification** — safely fetch bounded playlists and at least one media segment. Check event/team identity, redirects, DNS/IP targets, timeouts and response size. HTTP 200 by itself is not proof of playback.
+4. **Admin review** — every candidate with unknown rights, uncertain match identity, policy/security flags, or missing authorization evidence is held in the private Admin queue. Admin may approve, reject, defer, request evidence, or submit a source manually. Every decision is audited.
+5. **Controlled publishing** — only a preconfigured allowlisted source with documented authorization, verified match identity and passing HLS health checks may be automatically approved under policy. Otherwise explicit Admin approval is required. Admin approval does not create rights that do not exist.
+6. **Live operations** — automatically monitor approved primary and backup sources, switch only to an approved healthy backup, record every failover and alert Admin when recovery repeatedly fails.
+7. **Lifecycle** — show STARTING_SOON before kickoff; mark LIVE and FINISHED only from a trusted provider's event status. Keep a verified finished match for the configured 12-hour Viewer retention, then expire it while preserving audit history.
+8. **Self-healing** — retry transient provider/network failures with bounded exponential backoff, isolate failed jobs, alert on stale workers/provider auth failures, and expose diagnostics to Admin.
+
+## Autonomy boundary
+
+### Runs without routine Admin involvement
+- fixture refresh, normalization and deduplication;
+- source discovery and technical probing;
+- trusted score/status refresh;
+- switching between already-approved healthy sources;
+- verified lifecycle updates and retention cleanup;
+- bounded retries, monitoring, audit events and alerts.
+
+### Requires Admin review
+- rights/authorization unknown or unverified;
+- ambiguous match association or conflicting provider facts;
+- security/policy warnings;
+- new manually supplied links until validated;
+- replacing an Admin-locked source or making a material change outside the approved policy.
+
+### Never allowed
+- bypassing paywalls, authentication, DRM or access controls;
+- publishing unlicensed or unknown-rights streams;
+- inventing fixtures, scores, kickoff times or LIVE/FINISHED status;
+- exposing secrets or deleting a match without verified completion.
+
+## Required services and configuration
+
+| Component | Requirement |
+|---|---|
+| Sports data | Documented provider adapter with cricket + football coverage, event IDs, UTC kickoff, status, rate limits and usage rights |
+| AI | Gemini key stored server-side; normalization/research only; strict structured-output validation |
+| Stream sources | Owner-managed allowlist and rights evidence; discovery feeds are untrusted input |
+| Database | Durable managed Postgres or verified persistent disk; production SQLite on ephemeral storage is not acceptable |
+| Queue/worker | Durable retries, idempotency, dead-letter handling and worker health |
+| Scheduler | Managed cron or always-on worker; GitHub Actions heartbeat is not a reliable scheduler |
+| Admin | Private review queue, approve/reject/defer/request-evidence, manual source entry, audit trail, emergency stop |
+| Viewer | Read-only API data; existing black/orange UI and current release behavior remain unchanged |
+
+## Suggested cadence
+
+- fixture discovery: every 5 minutes;
+- live score/status refresh: every 60 seconds, subject to provider limits;
+- stream playlist + segment health: every 5 minutes;
+- worker heartbeat: every 60 seconds;
+- retries: bounded exponential backoff with a dead-letter queue.
+
+Cadence must be tuned to the selected provider's documented rate limits. Do not poll a free API beyond its allowed quota.
+
+## Enablement checklist
+
+Do not set `system.enabled: true` until all readiness checks in the YAML pass. In particular:
+- select and test an actual fixture provider; a live/recent-only endpoint is not enough for global upcoming fixtures;
+- confirm API terms, coverage, attribution and commercial-use permission;
+- implement the provider adapter and idempotent fixture upsert;
+- implement a durable DB/queue and prove recovery after restart;
+- implement the Admin review API/UI and owner-only authorization;
+- implement SSRF-safe HLS probing and authorized-source policy;
+- prove a complete test: provider fixture -> candidate source -> review/auto-approval under allowlist -> playback health -> Viewer -> verified FINISHED -> 12-hour expiry;
+- prove emergency stop halts all publication and discovery jobs.
+
+## Current implementation status
+
+This document and YAML define the target operating policy only. The existing backend already has a supervised worker, configured provider-feed discovery, candidate intake, source health checks, live-score provider polling, AI gateway/conversation/approval modules and event reporting. However, the current repository does not yet have a complete verified cricket+football upcoming-fixture ingestion adapter, durable production queue/database guarantees, or a confirmed end-to-end automated source-to-Viewer publishing path. The GitHub scheduled heartbeat calls only `/health`; it is not an automation scheduler.
+
+No production deploy, release-branch change, Admin/Viewer UI change, or provider/API subscription is performed by this configuration commit.
