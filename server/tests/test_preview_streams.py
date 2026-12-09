@@ -200,6 +200,66 @@ class PreviewStreamTests(unittest.TestCase):
         self.assertEqual(schedule["last_decision"], "degraded")
 
 
+
+    def test_worker_recovery_requires_second_successful_probe(self):
+        with main.connect() as db:
+            db.execute(
+                "UPDATE stream_sources SET health='unhealthy',consecutive_failures=3 "
+                "WHERE match_id='preview-1' AND source_id='preview-a'"
+            )
+        with patch("app.streams.probe_source", new_callable=unittest.mock.AsyncMock) as probe:
+            probe.return_value = (True, None)
+            asyncio.run(streams._check_live_sources_unlocked())
+        with main.connect() as db:
+            state = db.execute(
+                "SELECT status,successful_probes FROM stream_recovery_verifications "
+                "WHERE match_id='preview-1' AND source_id='preview-a'"
+            ).fetchone()
+            self.assertEqual(state["status"], "pending_verification")
+            self.assertEqual(state["successful_probes"], 1)
+            db.execute(
+                "UPDATE stream_probe_schedules SET next_probe_at=? "
+                "WHERE match_id='preview-1' AND source_id='preview-a'",
+                ((self.now - timedelta(minutes=1)).isoformat(),),
+            )
+        with patch("app.streams.probe_source", new_callable=unittest.mock.AsyncMock) as probe:
+            probe.return_value = (True, None)
+            asyncio.run(streams._check_live_sources_unlocked())
+        with main.connect() as db:
+            state = db.execute(
+                "SELECT status,successful_probes FROM stream_recovery_verifications "
+                "WHERE match_id='preview-1' AND source_id='preview-a'"
+            ).fetchone()
+        self.assertEqual(state["status"], "verified")
+        self.assertEqual(state["successful_probes"], 2)
+
+    def test_worker_recovery_verification_fails_if_followup_probe_fails(self):
+        with main.connect() as db:
+            db.execute(
+                "UPDATE stream_sources SET health='degraded',consecutive_failures=1 "
+                "WHERE match_id='preview-1' AND source_id='preview-a'"
+            )
+        with patch("app.streams.probe_source", new_callable=unittest.mock.AsyncMock) as probe:
+            probe.return_value = (True, None)
+            asyncio.run(streams._check_live_sources_unlocked())
+        with main.connect() as db:
+            db.execute(
+                "UPDATE stream_probe_schedules SET next_probe_at=? "
+                "WHERE match_id='preview-1' AND source_id='preview-a'",
+                ((self.now - timedelta(minutes=1)).isoformat(),),
+            )
+        with patch("app.streams.probe_source", new_callable=unittest.mock.AsyncMock) as probe:
+            probe.return_value = (False, "manifest validation failed")
+            asyncio.run(streams._check_live_sources_unlocked())
+        with main.connect() as db:
+            state = db.execute(
+                "SELECT status,successful_probes FROM stream_recovery_verifications "
+                "WHERE match_id='preview-1' AND source_id='preview-a'"
+            ).fetchone()
+        self.assertEqual(state["status"], "verification_failed")
+        self.assertEqual(state["successful_probes"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
 
