@@ -2272,9 +2272,17 @@ def stream_monitoring_schedule(
         """, (limit,)).fetchall()
         summary = db.execute("""
             SELECT COUNT(*) AS scheduled,
-                   SUM(CASE WHEN next_probe_at<=? THEN 1 ELSE 0 END) AS due,
-                   MIN(next_probe_at) AS next_probe_at
-            FROM stream_probe_schedules
+                   SUM(CASE WHEN p.next_probe_at<=? THEN 1 ELSE 0 END) AS due,
+                   MIN(p.next_probe_at) AS next_probe_at
+            FROM stream_probe_schedules p
+            JOIN stream_sources s
+              ON s.match_id=p.match_id AND s.source_id=p.source_id
+            JOIN matches m ON m.id=p.match_id
+            WHERE s.approved=1 AND s.enabled=1
+              AND (
+                (m.status='live' AND s.source_type='live') OR
+                (m.status='upcoming' AND s.source_type='preview')
+              )
         """, (now(),)).fetchone()
     return {
         "scheduled_sources": int(summary["scheduled"] or 0),
@@ -2509,6 +2517,21 @@ async def _check_live_sources_unlocked():
                AND m.scheduled_at>=? AND m.scheduled_at<=?)
             )
         """, (preview_grace_start, preview_cutoff)).fetchall()
+        # Remove schedules for deleted, disabled, unapproved or terminal-match sources.
+        db.execute("""
+            DELETE FROM stream_probe_schedules
+            WHERE NOT EXISTS (
+              SELECT 1 FROM stream_sources s
+              JOIN matches m ON m.id=s.match_id
+              WHERE s.match_id=stream_probe_schedules.match_id
+                AND s.source_id=stream_probe_schedules.source_id
+                AND s.approved=1 AND s.enabled=1
+                AND (
+                  (m.status='live' AND s.source_type='live') OR
+                  (m.status='upcoming' AND s.source_type='preview')
+                )
+            )
+        """)
         schedule_seed_at = now()
         for eligible in eligible_rows:
             db.execute("""
