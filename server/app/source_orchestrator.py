@@ -74,7 +74,8 @@ async def probe_pending_sources(force: bool = False) -> dict:
                        THEN COALESCE(json_extract(evidence_json, '$.candidate_kind'), '')
                        ELSE '' END != 'source_page'
                      AND (
-                       CASE WHEN json_valid(evidence_json)
+                       ? = 1
+                       OR CASE WHEN json_valid(evidence_json)
                          THEN json_extract(evidence_json, '$.technical_probe.checked_at')
                          ELSE NULL END IS NULL
                        OR julianday(CASE WHEN json_valid(evidence_json)
@@ -86,7 +87,7 @@ async def probe_pending_sources(force: bool = False) -> dict:
                      )
                )
                ORDER BY match_rank ASC,submitted_at ASC,discovery_id ASC
-               LIMIT 500""", (datetime.fromtimestamp(cutoff, timezone.utc).isoformat(),)
+               LIMIT 500""", (int(force), datetime.fromtimestamp(cutoff, timezone.utc).isoformat())
         ).fetchall()
 
     counts = {"checked": 0, "healthy": 0, "unhealthy": 0, "failed": 0, "skipped": 0}
