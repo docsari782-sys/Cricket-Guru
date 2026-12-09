@@ -57,6 +57,15 @@ class AIConversationTests(unittest.TestCase):
         self.assertEqual(messages["messages"][0]["content"], "এখন কয়টি লাইভ ম্যাচ?")
         self.assertEqual(messages["messages"][1]["content"], expected["reply"])
 
+    def test_owner_can_delete_conversation_and_its_messages(self):
+        created = ai_conversations.create_conversation("Bearer conversation-owner-secret")
+        conversation_id = created["conversation_id"]
+        deleted = ai_conversations.delete_conversation(conversation_id, "Bearer conversation-owner-secret")
+        self.assertTrue(deleted["deleted"])
+        with self.assertRaises(HTTPException) as missing:
+            ai_conversations.get_messages(conversation_id, "Bearer conversation-owner-secret")
+        self.assertEqual(missing.exception.status_code, 404)
+
     def test_unknown_conversation_is_not_created_by_turn(self):
         with self.assertRaises(HTTPException) as missing:
             asyncio.run(ai_conversations.conversation_turn(
