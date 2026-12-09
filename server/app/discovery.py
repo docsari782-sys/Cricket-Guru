@@ -93,7 +93,7 @@ def _safe_evidence(value: dict) -> str:
     allowed = {
         "provider", "channel", "event", "observed_at", "probe_status", "content_type",
         "result_title", "result_description", "rights_status", "requires_owner_review",
-        "authorization_evidence",
+        "authorization_evidence", "candidate_kind",
     }
     clean = {}
     for key, item in value.items():
