@@ -293,6 +293,35 @@ def match_quality_metrics(started: int, stalled: int, failed: int,
 
 
 
+def assess_playback_failure_pattern(switch_attempts: int, switch_failures: int,
+                                   probe_health: str = "unknown") -> dict:
+    """Classify repeated Player switch failures without changing source state."""
+    attempts = max(0, int(switch_attempts or 0))
+    failures = min(attempts, max(0, int(switch_failures or 0)))
+    rate = round(failures * 100.0 / attempts, 1) if attempts else None
+    health = str(probe_health or "unknown").lower()
+    confidence = "strong" if attempts >= 20 else "developing" if attempts >= 5 else "low"
+    if attempts < 5:
+        status, recommendation = "insufficient_evidence", "collect_more_player_telemetry"
+    elif failures >= 3 and rate is not None and rate >= 40:
+        status, recommendation = "recurrent_switch_failures", "request_admin_probe_recheck"
+    elif failures >= 2 and rate is not None and rate >= 20:
+        status, recommendation = "watch", "monitor_source_and_recheck"
+    else:
+        status, recommendation = "no_recurrent_failure_signal", "no_change"
+    return {
+        "switch_attempt_count": attempts,
+        "switch_failure_count": failures,
+        "switch_failure_rate_percent": rate,
+        "failure_pattern": status,
+        "failure_pattern_confidence": confidence,
+        "probe_health_at_assessment": health,
+        "recommended_action": recommendation,
+        "advisory_only": True,
+        "source_state_changed": False,
+    }
+
+
 def playback_buffering_metrics(rows) -> dict:
     """Summarize client-measured buffering recovery; absent samples stay null."""
     events = {str(row["event"]): dict(row) for row in rows}
