@@ -77,14 +77,15 @@ class SourceOrchestratorTests(unittest.TestCase):
                 ("page-1", "match-1", "Watch page", "https://media.example/watch",
                  json.dumps({"candidate_kind": "source_page"}), main.utc_now()),
             )
+        probed_urls = []
         async def fake_probe(client, url):
-            self.assertEqual(url, "https://media.example/live.m3u8")
+            probed_urls.append(url)
             return True, ""
-        with patch("app.source_orchestrator.probe_http_media", fake_probe) as probe:
+        with patch("app.source_orchestrator.probe_http_media", fake_probe):
             result = asyncio.run(source_orchestrator.probe_pending_sources(force=True))
         self.assertEqual(result["checked"], 1)
         self.assertEqual(result["skipped"], 0)
-        self.assertEqual(probe.call_count, 1)
+        self.assertEqual(probed_urls, ["https://media.example/live.m3u8"])
         with main.connect() as db:
             row = db.execute(
                 "SELECT status FROM discovered_stream_sources WHERE discovery_id='page-1'"
