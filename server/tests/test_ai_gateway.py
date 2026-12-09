@@ -291,6 +291,76 @@ class AIGatewayTests(unittest.TestCase):
         self.assertEqual(kwargs["json"]["messages"][1]["content"], "আমি ম্যাচ যোগ করতে চাই")
         self.assertNotIn("gemini-secret", str(result))
 
+    def test_guided_agent_turn_uses_paid_fallback_only_when_explicitly_enabled(self):
+        gemini_failure = Mock(status_code=503, headers={})
+        openai_success = Mock(status_code=200, headers={})
+        openai_success.json.return_value = {
+            "output": [{"type": "message", "content": [
+                {"type": "output_text", "text": '{"reply":"Fallback answer","intent":"none","ready_for_owner_review":false,"match_draft":null}'}
+            ]}]
+        }
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(side_effect=[gemini_failure, openai_success])
+
+        async def run():
+            with patch.dict(os.environ, {
+                "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+                "CRICKET_GURU_AI_PAID_API_FALLBACK_ENABLED": "true",
+                "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+                "GEMINI_API_KEY": "gemini-secret",
+                "OPENAI_API_KEY": "provider-secret",
+                "CRICKET_GURU_OPENAI_MODEL": "fallback-test-model",
+                "CRICKET_GURU_GEMINI_PROXY_URL": "https://relay.example",
+            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+                return await ai_gateway.ai_agent_turn(
+                    ai_gateway.AIAgentTurnRequest(messages=[
+                        ai_gateway.AIConversationMessage(role="user", content="হ্যালো")
+                    ]),
+                    "Bearer owner-ai-secret",
+                )
+
+        import asyncio
+        result = asyncio.run(run())
+        self.assertEqual(result["provider"], "openai")
+        self.assertEqual(result["model"], "fallback-test-model")
+        self.assertEqual(result["reply"], "Fallback answer")
+        self.assertEqual(client.post.await_count, 2)
+        first_call, second_call = client.post.await_args_list
+        self.assertEqual(first_call.args[0], "https://relay.example/v1beta/openai/chat/completions")
+        self.assertEqual(second_call.args[0], "https://api.openai.com/v1/responses")
+        self.assertEqual(second_call.kwargs["headers"]["Authorization"], "Bearer provider-secret")
+
+    def test_guided_agent_turn_does_not_use_paid_fallback_without_opt_in(self):
+        gemini_failure = Mock(status_code=503, headers={})
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(return_value=gemini_failure)
+
+        async def run():
+            with patch.dict(os.environ, {
+                "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+                "CRICKET_GURU_AI_PAID_API_FALLBACK_ENABLED": "false",
+                "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+                "GEMINI_API_KEY": "gemini-secret",
+                "OPENAI_API_KEY": "provider-secret",
+                "CRICKET_GURU_GEMINI_PROXY_URL": "https://relay.example",
+            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+                with self.assertRaises(HTTPException) as unavailable:
+                    await ai_gateway.ai_agent_turn(
+                        ai_gateway.AIAgentTurnRequest(messages=[
+                            ai_gateway.AIConversationMessage(role="user", content="হ্যালো")
+                        ]),
+                        "Bearer owner-ai-secret",
+                    )
+                self.assertEqual(unavailable.exception.status_code, 502)
+
+        import asyncio
+        asyncio.run(run())
+        client.post.assert_awaited_once()
+
     def test_guided_agent_turn_returns_match_draft_without_executing(self):
         response = Mock(status_code=200, headers={})
         response.json.return_value = {
