@@ -331,6 +331,7 @@ class AIGatewayTests(unittest.TestCase):
         self.assertEqual(first_call.args[0], "https://relay.example/v1beta/openai/chat/completions")
         self.assertEqual(second_call.args[0], "https://api.openai.com/v1/responses")
         self.assertEqual(second_call.kwargs["headers"]["Authorization"], "Bearer provider-secret")
+        self.assertEqual(second_call.kwargs["json"]["model"], "fallback-test-model")
 
     def test_guided_agent_turn_does_not_use_paid_fallback_without_opt_in(self):
         gemini_failure = Mock(status_code=503, headers={})
