@@ -221,6 +221,70 @@ def list_discovered_sources(
     } for row in rows]}
 
 
+@router.get("/v1/admin/sports/operations/status")
+def sports_operations_status(
+    authorization: str | None = Header(default=None),
+):
+    """Owner-only, database-grounded snapshot for the in-app AI operator."""
+    require_owner_access(authorization)
+    ensure_schema()
+    with db_connect() as db:
+        match_rows = db.execute(
+            "SELECT status,COUNT(*) AS n FROM matches GROUP BY status"
+        ).fetchall()
+        review_rows = db.execute(
+            "SELECT status,COUNT(*) AS n FROM discovered_stream_sources GROUP BY status"
+        ).fetchall()
+        source_rows = db.execute(
+            """SELECT
+                 COUNT(*) AS total,
+                 SUM(CASE WHEN approved=1 AND enabled=1 THEN 1 ELSE 0 END) AS approved_enabled,
+                 SUM(CASE WHEN approved=1 AND enabled=1 AND health='healthy' THEN 1 ELSE 0 END) AS healthy_approved,
+                 SUM(CASE WHEN approved=1 AND enabled=1 AND health!='healthy' THEN 1 ELSE 0 END) AS degraded_approved
+               FROM stream_sources"""
+        ).fetchone()
+    matches = {str(row["status"]): int(row["n"]) for row in match_rows}
+    reviews = {str(row["status"]): int(row["n"]) for row in review_rows}
+    from .fixture_provider import fixture_provider_status
+    from .web_search_discovery import web_search_discovery_status
+    fixture = fixture_provider_status()
+    research = web_search_discovery_status()
+    return {
+        "ok": True,
+        "as_of": now(),
+        "matches": {
+            "live": matches.get("live", 0),
+            "upcoming": matches.get("upcoming", 0),
+            "finished": matches.get("finished", 0),
+            "other": sum(value for key, value in matches.items()
+                         if key not in {"live", "upcoming", "finished"}),
+            "by_status": matches,
+        },
+        "stream_sources": {
+            "total": int(source_rows["total"] or 0),
+            "approved_enabled": int(source_rows["approved_enabled"] or 0),
+            "healthy_approved": int(source_rows["healthy_approved"] or 0),
+            "degraded_approved": int(source_rows["degraded_approved"] or 0),
+        },
+        "source_review": {
+            "pending": reviews.get("pending", 0),
+            "accepted": reviews.get("accepted", 0),
+            "rejected": reviews.get("rejected", 0),
+            "by_status": reviews,
+        },
+        "automation": {
+            "fixture_ingestion_ready": bool(fixture.get("runtime_ready")),
+            "fixture_provider_configured": bool(fixture.get("configured")),
+            "web_source_research_ready": bool(research.get("configured")),
+            "web_source_research_provider": research.get("provider"),
+            "technical_candidate_triage": True,
+            "automatic_rights_approval": False,
+            "automatic_unapproved_source_activation": False,
+        },
+        "truth_policy": "Counts are read from the production database at request time. Candidate sources do not count as approved playback sources.",
+    }
+
+
 @router.post("/v1/discovery/sources/{discovery_id}/review")
 def review_discovered_source(
     discovery_id: str,
