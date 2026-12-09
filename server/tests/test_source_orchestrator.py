@@ -68,6 +68,25 @@ class SourceOrchestratorTests(unittest.TestCase):
         self.assertEqual(json.loads(row["evidence_json"])["technical_probe"]["error_code"],
                          "invalid_hls_playlist")
 
+    def test_source_pages_are_retained_for_review_but_not_probed_as_media(self):
+        with main.connect() as db:
+            db.execute(
+                "INSERT INTO discovered_stream_sources"
+                "(discovery_id,match_id,label,url,evidence_json,status,submitted_at) "
+                "VALUES(?,?,?,?,?,'pending',?)",
+                ("page-1", "match-1", "Watch page", "https://media.example/watch",
+                 json.dumps({"candidate_kind": "source_page"}), main.utc_now()),
+            )
+        with patch("app.source_orchestrator.probe_http_media") as probe:
+            result = asyncio.run(source_orchestrator.probe_pending_sources(force=True))
+        self.assertEqual(result["skipped"], 1)
+        probe.assert_not_called()
+        with main.connect() as db:
+            row = db.execute(
+                "SELECT status FROM discovered_stream_sources WHERE discovery_id='page-1'"
+            ).fetchone()
+        self.assertEqual(row["status"], "pending")
+
     def test_capability_explicitly_disables_auto_approval(self):
         capability = source_orchestrator.source_probe_capability()
         self.assertTrue(capability["automatic"])
