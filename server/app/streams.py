@@ -34,6 +34,7 @@ from .source_intelligence import (
     source_intelligence,
     simulate_failover_decision,
     summarize_ai_decision_trends,
+    should_record_automated_probe_decision,
 )
 
 DB_PATH = os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3")
@@ -2063,6 +2064,60 @@ async def _check_match_streams_now_unlocked(
                         DELETE FROM stream_health_events
                         WHERE id NOT IN (SELECT id FROM stream_health_events ORDER BY id DESC LIMIT 5000)
                     """)
+                    # Persist measured automated-worker probe outcomes as advisory AI decisions.
+                    # Material changes are immediate; unchanged results are sampled every 15 minutes.
+                    error_text = str(error or "").lower()
+                    if any(token in error_text for token in ("timeout", "timed out")):
+                        error_category = "timeout"
+                    elif any(token in error_text for token in ("dns", "resolve", "network")):
+                        error_category = "dns_or_network"
+                    elif any(token in error_text for token in ("tls", "ssl", "certificate")):
+                        error_category = "tls_certificate"
+                    elif any(token in error_text for token in ("manifest", "m3u8", "mpd", "playlist")):
+                        error_category = "manifest_validation"
+                    elif any(token in error_text for token in ("http 4", "status 4", "403", "404")):
+                        error_category = "upstream_client_error"
+                    elif any(token in error_text for token in ("http 5", "status 5", "502", "503", "504")):
+                        error_category = "upstream_server_error"
+                    elif error_text:
+                        error_category = "other_probe_error"
+                    else:
+                        error_category = None
+                    decision = decide_after_probe_recheck(
+                        health, old_health, failures, error_category,
+                        evidence_basis="automated_worker_probe",
+                    )
+                    last_decision_row = db.execute("""
+                        SELECT decision_json,created_at FROM stream_ai_decisions
+                        WHERE match_id=? AND source_id=?
+                        ORDER BY created_at DESC LIMIT 1
+                    """, (row["match_id"], row["source_id"])).fetchone()
+                    previous_decision = None
+                    if last_decision_row is not None:
+                        try:
+                            parsed_decision = json.loads(last_decision_row["decision_json"])
+                            previous_decision = parsed_decision if isinstance(parsed_decision, dict) else None
+                        except (TypeError, ValueError):
+                            previous_decision = None
+                    last_recorded_at = last_decision_row["created_at"] if last_decision_row else None
+                    if should_record_automated_probe_decision(
+                        previous_decision, decision, last_recorded_at, stamp
+                    ):
+                        db.execute("""
+                            INSERT INTO stream_ai_decisions
+                            (decision_id,match_id,source_id,decision_json,created_at)
+                            VALUES(?,?,?,?,?)
+                        """, (
+                            uuid.uuid4().hex, row["match_id"], row["source_id"],
+                            json.dumps(decision, ensure_ascii=False), stamp,
+                        ))
+                        db.execute("""
+                            DELETE FROM stream_ai_decisions
+                            WHERE decision_id NOT IN (
+                                SELECT decision_id FROM stream_ai_decisions
+                                ORDER BY created_at DESC LIMIT 5000
+                            )
+                        """)
                 checked.append({"source_id": row["source_id"], "health": health,
                     "previous_health": old_health, "last_error": error or None,
                     "consecutive_failures": failures, "checked_at": stamp})
@@ -2445,7 +2500,7 @@ async def _check_live_sources_unlocked():
         rows = db.execute("""
             SELECT s.match_id,s.source_id,s.url,s.label,m.title AS match_title
             FROM stream_sources s JOIN matches m ON m.id=s.match_id
-            WHERE s.enabled=1 AND (
+            WHERE s.enabled=1 AND s.approved=1 AND (
               (m.status='live' AND s.source_type='live') OR
               (m.status='upcoming' AND s.source_type='preview'
                AND m.scheduled_at IS NOT NULL
