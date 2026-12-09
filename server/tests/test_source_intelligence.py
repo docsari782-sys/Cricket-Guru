@@ -14,6 +14,7 @@ from app.source_intelligence import (
     playback_buffering_metrics,
     source_intelligence,
     simulate_failover_decision,
+    decide_after_probe_recheck,
 )
 
 
@@ -521,6 +522,34 @@ class SourceIntelligenceTests(unittest.TestCase):
     def test_failure_simulation_rejects_unknown_scenario(self):
         with self.assertRaises(ValueError):
             simulate_failover_decision("different_match", [])
+
+
+    def test_probe_decision_marks_recovery_without_mutating_source(self):
+        result = decide_after_probe_recheck("healthy", "unhealthy", 0)
+        self.assertEqual(result["decision"], "recovered")
+        self.assertEqual(result["recommended_next_action"], "monitor_and_collect_playback_telemetry")
+        self.assertTrue(result["advisory_only"])
+        self.assertFalse(result["source_state_changed"])
+        self.assertFalse(result["approval_changed"])
+
+    def test_probe_decision_requests_owner_review_for_repeated_unhealthy_source(self):
+        result = decide_after_probe_recheck("unhealthy", "degraded", 3, "timeout")
+        self.assertEqual(result["decision"], "unhealthy")
+        self.assertEqual(result["urgency"], "critical")
+        self.assertEqual(result["recommended_next_action"], "request_owner_source_review")
+        self.assertTrue(result["requires_owner_decision_for_source_changes"])
+
+    def test_probe_decision_does_not_bypass_upstream_access_controls(self):
+        result = decide_after_probe_recheck("degraded", "healthy", 1, "upstream_client_error")
+        self.assertEqual(result["recommended_next_action"], "request_owner_availability_and_rights_review")
+        self.assertFalse(result["enabled_state_changed"])
+        self.assertFalse(result["priority_changed"])
+
+    def test_probe_decision_treats_missing_health_as_inconclusive(self):
+        result = decide_after_probe_recheck(None, "unknown", 0)
+        self.assertEqual(result["decision"], "inconclusive")
+        self.assertEqual(result["recommended_next_action"], "collect_more_probe_evidence")
+        self.assertEqual(result["confidence"], "low")
 
 
 if __name__ == "__main__":
