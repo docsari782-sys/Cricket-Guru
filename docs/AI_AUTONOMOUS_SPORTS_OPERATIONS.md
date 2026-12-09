@@ -149,3 +149,8 @@ Owner-only endpoint `GET /v1/matches/{match_id}/streams/admin-review-proposals?h
 
 
 Admin review proposals now classify probe errors into bounded categories (timeout, DNS/network, TLS/certificate, manifest validation, upstream client/server, other) and expose whether probe evidence is fresh, stale, or missing. Raw error strings, URLs, and possible query-string credentials are never returned in the proposal payload. This is diagnostic metadata only and does not change source state.
+
+
+### Owner-triggered exact-source recheck
+
+The Owner may request a bounded recheck for one source using `POST /v1/matches/{match_id}/streams/{source_id}/recheck`. The endpoint requires Owner authentication, an existing source belonging to that exact match, and both Admin-approved and enabled state. It probes only that source (maximum one distinct URL), records ordinary health transitions, and returns a sanitized outcome category without raw error text or source URL. It cannot approve, enable, disable, reprioritize, or activate a source. Unapproved or disabled sources are rejected; source rights remain a separate Admin decision.
