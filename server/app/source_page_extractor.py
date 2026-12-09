@@ -48,7 +48,7 @@ class _PageLinks(HTMLParser):
 
     def handle_data(self, data):
         if data and len(self.values) < 200:
-            self.values.extend(URL_PATTERN.findall(data.replace("\\/", "/")[:MAX_PAGE_BYTES]))
+            self.values.extend(URL_PATTERN.findall(re.sub(r"\\\\+/", "/", data)[:MAX_PAGE_BYTES]))
 
 
 def _safe_manifest_url(raw: str, page_url: str) -> str | None:
@@ -82,7 +82,7 @@ def extract_manifest_urls(html: str, page_url: str) -> list[str]:
     seen = set()
     for raw in parser.values:
         candidates = [raw]
-        candidates.extend(URL_PATTERN.findall(raw.replace("\\/", "/")))
+        candidates.extend(URL_PATTERN.findall(re.sub(r"\\\\+/", "/", raw)))
         for candidate in candidates:
             url = _safe_manifest_url(candidate, page_url)
             if url and url not in seen:
