@@ -60,6 +60,46 @@ class DiscoveryQueueTests(unittest.TestCase):
         self.assertEqual(row["status"], "pending")
         self.assertNotIn("api_key", row["evidence_json"])
 
+    def test_candidate_review_evidence_keeps_bounded_identity_and_probe_metadata(self):
+        result = discovery.submit_discovered_source(
+            discovery.DiscoveredSourceInput(
+                match_id="live-1", label="Research result",
+                url="https://1.1.1.6/research.m3u8",
+                evidence={
+                    "provider": "Brave Search API",
+                    "result_title": "Bangladesh vs India live",
+                    "result_description": "Public result snippet",
+                    "match_identity": {
+                        "confidence": "high", "reason": "both_team_names_found",
+                        "left_team_confirmed": True, "right_team_confirmed": True,
+                        "unexpected": "must be discarded",
+                    },
+                    "technical_probe": {
+                        "status": "healthy", "error_code": "", "checked_at": "2026-12-09T00:00:00Z",
+                        "method": "bounded_manifest_and_media_probe", "response_body": "must not store",
+                    },
+                    "rights_status": "unknown",
+                    "requires_owner_review": True,
+                    "authorization_evidence": "not_provided_by_search_result",
+                    "api_key": "must-not-store",
+                },
+            ),
+            authorization="Bearer agent-secret",
+        )
+        listed = discovery.list_discovered_sources(
+            status="pending", authorization="Bearer owner-secret"
+        )
+        item = next(x for x in listed["sources"] if x["discovery_id"] == result["discovery_id"])
+        evidence = item["evidence"]
+        self.assertEqual(evidence["match_identity"]["confidence"], "high")
+        self.assertTrue(evidence["match_identity"]["right_team_confirmed"])
+        self.assertNotIn("unexpected", evidence["match_identity"])
+        self.assertEqual(evidence["technical_probe"]["status"], "healthy")
+        self.assertNotIn("response_body", evidence["technical_probe"])
+        self.assertEqual(evidence["rights_status"], "unknown")
+        self.assertTrue(evidence["requires_owner_review"])
+        self.assertNotIn("api_key", evidence)
+
     def test_bad_agent_token_is_rejected(self):
         payload = discovery.DiscoveredSourceInput(
             match_id="live-1", label="Candidate",
