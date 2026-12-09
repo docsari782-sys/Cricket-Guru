@@ -1463,7 +1463,7 @@ async def ai_agent_turn(
                 raise ValueError("Invalid tool call envelope")
             tool_arguments = __import__("json").loads(raw_arguments)
             from .ai_agent_tools import execute_agent_tool
-            tool_execution = execute_agent_tool(tool_name, tool_arguments)
+            tool_execution = execute_agent_tool(tool_name, tool_arguments, authorization)
             tool_call_id = str(call.get("id") or "")[:128]
             if not tool_call_id:
                 raise ValueError("Tool call is missing its provider call ID")
