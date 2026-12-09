@@ -21,6 +21,7 @@ from .media_probe import probe_http_media
 from .telegram import (build_daily_recovery_report_message, build_recovery_notification_message, build_reliability_alert_message, send_telegram_message, telegram_status)
 from .source_intelligence import (
     annotate_failover_candidate,
+    assess_playback_failure_pattern,
     build_priority_proposal,
     failover_recommendation_key,
     historical_domain_metrics,
