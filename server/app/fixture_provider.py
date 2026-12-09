@@ -258,9 +258,15 @@ async def sync_fixtures(force: bool = False) -> dict:
 
     counts = {"fetched": 0, "inserted": 0, "duplicates": 0, "rejected": 0}
     headers = {"Accept": "application/json", "User-Agent": "CricketGuru-SportsOperations/1.0"}
-    token = os.getenv("CRICKET_GURU_FIXTURE_PROVIDER_KEY", "").strip()
+    token = (
+        os.getenv("CRICKET_GURU_SPORTSTATS_API_KEY", "").strip()
+        if config["adapter"] == "sportstatsapi"
+        else os.getenv("CRICKET_GURU_FIXTURE_PROVIDER_KEY", "").strip()
+    )
     if token:
         headers["Authorization"] = "Bearer " + token
+    elif config["adapter"] == "sportstatsapi":
+        return {"ok": False, "skipped": True, "reason": "sportstats_api_key_missing"}
     date_from = (now - timedelta(days=3)).date().isoformat()
     date_to = (now + timedelta(days=3)).date().isoformat()
     if config["adapter"] == "sportstatsapi":

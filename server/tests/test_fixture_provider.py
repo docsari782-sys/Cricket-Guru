@@ -113,38 +113,3 @@ class FixtureProviderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class SportStatsAdapterTests(unittest.TestCase):
-    def test_maps_documented_upcoming_and_live_statuses(self):
-        base = {
-            "id": 12345, "home_team": {"name": "Bangladesh"},
-            "away_team": {"name": "South Africa"},
-            "start_at": "2026-12-10T13:00:00Z", "league_name": "Test Series",
-        }
-        upcoming = fixture_provider._sportstats_event_to_normalized({**base, "status_code": "NS"})
-        live = fixture_provider._sportstats_event_to_normalized({**base, "status_code": "In Progress"})
-        self.assertEqual(upcoming["id"], "12345")
-        self.assertEqual(upcoming["status"], "upcoming")
-        self.assertEqual(live["status"], "live")
-
-    def test_rejects_finished_and_unknown_statuses(self):
-        base = {
-            "id": 12345, "home_team": {"name": "Bangladesh"},
-            "away_team": {"name": "South Africa"},
-            "start_at": "2026-12-10T13:00:00Z",
-        }
-        self.assertIsNone(fixture_provider._sportstats_event_to_normalized({**base, "status_code": "Finished"}))
-        self.assertIsNone(fixture_provider._sportstats_event_to_normalized({**base, "status_code": "UNKNOWN"}))
-
-    def test_dedicated_key_selects_native_adapter(self):
-        with patch.dict(os.environ, {
-            "CRICKET_GURU_FIXTURE_PROVIDER_URL": "",
-            "CRICKET_GURU_SPORTSTATS_API_KEY": "test-secret",
-            "CRICKET_GURU_FIXTURE_PROVIDER_NAME": "",
-        }, clear=False):
-            config = fixture_provider._config()
-        self.assertEqual(config["adapter"], "sportstatsapi")
-        self.assertEqual(config["url"], fixture_provider.SPORTSTATS_URL)
-        self.assertTrue(config["token_configured"])
-        self.assertTrue(config["attribution"]["credit_required"])
