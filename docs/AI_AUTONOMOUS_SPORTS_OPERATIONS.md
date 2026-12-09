@@ -61,6 +61,10 @@ Owner workflow remains separate: inspect Pending candidate and evidence, accept/
 
 Runtime readiness is reported through the AI capability catalogue. The web search provider remains disabled when its server-side API key is absent. Search provider availability and technical probe success are not proof of licensed rights or production readiness.
 
+## Grounded operations status for the in-app AI
+
+The Owner-authenticated `GET /v1/admin/sports/operations/status` endpoint returns a timestamped snapshot directly from the configured database: live/upcoming/finished match counts, stream-source totals and health, Pending/accepted/rejected source-review counts, and fixture/search provider readiness. The capability catalogue advertises this as a read-only AI inspection tool. The snapshot explicitly reports that technical candidate triage does not grant broadcast rights or activate unapproved sources. It is an API capability; the existing Admin/Viewer UI has not been changed in this development branch.
+
 ## Autonomy boundary
 
 ### Runs without routine Admin involvement
