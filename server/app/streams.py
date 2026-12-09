@@ -1612,8 +1612,14 @@ def match_recovery_quality_report(
     sources = []
     for source in quality["sources"]:
         runtime = runtime_by_source.get(source["source_id"], {})
+        failure_assessment = assess_playback_failure_pattern(
+            runtime.get("switch_started") or 0,
+            runtime.get("switch_failed") or 0,
+            source.get("health") or "unknown",
+        )
         sources.append({
             **source,
+            "playback_failure_assessment": failure_assessment,
             "runtime_events": int(runtime.get("runtime_events") or 0),
             "runtime_buffering": int(runtime.get("buffering") or 0),
             "runtime_switch_started": int(runtime.get("switch_started") or 0),
@@ -1649,6 +1655,9 @@ def match_recovery_quality_report(
             "source_switch_started": switch_started,
             "source_switch_success": switch_success,
             "source_switch_failed": number("switch_failed"),
+            "playback_failure_assessment": assess_playback_failure_pattern(
+                switch_started, number("switch_failed"), "aggregate"
+            ),
             "source_switch_success_rate_percent": (
                 round(switch_success * 100 / switch_started, 1)
                 if switch_started else None
