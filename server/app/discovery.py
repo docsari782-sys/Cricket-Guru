@@ -243,6 +243,22 @@ def sports_operations_status(
                  SUM(CASE WHEN approved=1 AND enabled=1 AND health!='healthy' THEN 1 ELSE 0 END) AS degraded_approved
                FROM stream_sources"""
         ).fetchone()
+        fresh_cutoff = datetime.fromtimestamp(
+            datetime.now(timezone.utc).timestamp() - 180, timezone.utc
+        ).isoformat()
+        live_readiness_rows = db.execute(
+            """SELECT m.id AS match_id,m.title,
+                      COUNT(s.source_id) AS ready_sources
+               FROM matches m
+               LEFT JOIN stream_sources s
+                 ON s.match_id=m.id AND s.source_type='live'
+                AND s.approved=1 AND s.enabled=1 AND s.health='healthy'
+                AND s.checked_at IS NOT NULL AND s.checked_at>=?
+               WHERE m.status='live'
+               GROUP BY m.id,m.title
+               ORDER BY m.title LIMIT 100""",
+            (fresh_cutoff,),
+        ).fetchall()
     matches = {str(row["status"]): int(row["n"]) for row in match_rows}
     reviews = {str(row["status"]): int(row["n"]) for row in review_rows}
     from .fixture_provider import fixture_provider_status
@@ -265,7 +281,18 @@ def sports_operations_status(
             "approved_enabled": int(source_rows["approved_enabled"] or 0),
             "healthy_approved": int(source_rows["healthy_approved"] or 0),
             "degraded_approved": int(source_rows["degraded_approved"] or 0),
+            "freshness_window_seconds": 180,
         },
+        "live_match_stream_readiness": [
+            {
+                "match_id": row["match_id"],
+                "title": row["title"],
+                "ready_sources": int(row["ready_sources"] or 0),
+                "backup_sources": max(0, int(row["ready_sources"] or 0) - 1),
+                "failover_candidates_ready": int(row["ready_sources"] or 0) >= 2,
+            }
+            for row in live_readiness_rows
+        ],
         "source_review": {
             "pending": reviews.get("pending", 0),
             "accepted": reviews.get("accepted", 0),
