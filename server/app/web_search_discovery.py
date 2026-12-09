@@ -17,11 +17,12 @@ import httpx
 from .streams import validate_public_url
 
 BRAVE_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
-MAX_MATCHES_PER_SCAN = 8
-MAX_RESULTS_PER_MATCH = 8
+MAX_MATCHES_PER_SCAN = 12
+MAX_RESULTS_PER_MATCH = 20
+QUERIES_PER_MATCH = 3
 SCAN_INTERVAL_SECONDS = 900
 MATCH_RESCAN_INTERVAL_SECONDS = 3600
-MAX_DAILY_QUERIES = 120
+MAX_DAILY_QUERIES = 240
 REQUEST_TIMEOUT = httpx.Timeout(8.0, connect=4.0)
 MAX_RESPONSE_BYTES = 512 * 1024
 
@@ -83,18 +84,23 @@ def web_search_discovery_status() -> dict:
     }
 
 
+def _candidate_kind(url: str) -> str:
+    return "media_manifest" if urlsplit(url).path.lower().endswith((".m3u8", ".m3u", ".mpd")) else "source_page"
+
+
 def _candidate_url(value: object) -> str | None:
+    """Retain direct media manifests and public HTTPS source pages for Owner review."""
     if not isinstance(value, str) or len(value) > 2048:
         return None
     url = value.strip()
     parsed = urlsplit(url)
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username
-            or parsed.password or parsed.fragment):
+            or parsed.password or parsed.fragment or not parsed.path):
         return None
     sensitive = {"token", "key", "api_key", "apikey", "auth", "password", "signature", "sig"}
     if any(key.lower() in sensitive for key, _ in parse_qsl(parsed.query, keep_blank_values=True)):
         return None
-    if not parsed.path.lower().endswith((".m3u8", ".m3u", ".mpd")):
+    if parsed.path.lower().endswith((".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".woff", ".woff2")):
         return None
     try:
         validate_public_url(url)
@@ -135,26 +141,15 @@ def _match_identity_assessment(match_title: str, result_title: str, description:
     }
 
 
-async def _search_match(client: httpx.AsyncClient, api_key: str, match: dict) -> list[dict]:
-    title = str(match.get("title") or "").strip()
-    sport = str(match.get("sport") or "").strip()
-    if not title:
-        return []
-    query = f'"{title}" {sport} official live stream M3U8 M3U'.strip()
+async def _search_match(client: httpx.AsyncClient, api_key: str, query: str) -> list[dict]:
     response = await client.get(
         BRAVE_SEARCH_URL,
         params={
-            "q": query[:600],
-            "country": "ALL",
-            "search_lang": "en",
-            "count": MAX_RESULTS_PER_MATCH,
-            "safesearch": "strict",
+            "q": query[:600], "country": "ALL", "search_lang": "en",
+            "count": MAX_RESULTS_PER_MATCH, "safesearch": "strict",
             "text_decorations": "false",
         },
-        headers={
-            "Accept": "application/json",
-            "X-Subscription-Token": api_key,
-        },
+        headers={"Accept": "application/json", "X-Subscription-Token": api_key},
     )
     if response.status_code == 429:
         raise RuntimeError("provider_rate_limited")
@@ -167,6 +162,19 @@ async def _search_match(client: httpx.AsyncClient, api_key: str, match: dict) ->
     payload = response.json()
     results = payload.get("web", {}).get("results", []) if isinstance(payload, dict) else []
     return results if isinstance(results, list) else []
+
+
+def _match_queries(match: dict) -> list[str]:
+    """Use multiple search intents to avoid relying on one query formulation."""
+    title = str(match.get("title") or "").strip()
+    sport = str(match.get("sport") or "").strip()
+    if not title:
+        return []
+    return [
+        f'"{title}" {sport} live stream watch online',
+        f'"{title}" {sport} broadcast stream links',
+        f'"{title}" {sport} m3u8 OR m3u OR mpd live',
+    ][:QUERIES_PER_MATCH]
 
 
 async def discover_web_candidates() -> dict:
@@ -260,71 +268,71 @@ async def discover_web_candidates() -> dict:
                 totals["matches_checked"] += 1
                 usage["queries"] += 1
                 main.set_setting("web_search_daily_usage", json.dumps(usage, separators=(",", ":")))
-                try:
-                    results = await _search_match(client, api_key, match)
-                except RuntimeError as exc:
-                    error_code = str(exc)[:80]
-                    if error_code in {"provider_rate_limited", "provider_auth_failed"}:
+                query_errors = 0
+                for query in _match_queries(match):
+                    if usage["queries"] >= MAX_DAILY_QUERIES:
+                        error_code = "daily_query_budget_reached"
                         break
-                    totals["rejected"] += 1
-                    continue
-                except Exception:
-                    totals["rejected"] += 1
-                    error_code = "provider_request_failed"
-                    continue
-
-                main.set_setting(
-                    "web_search_match_last_scan:" + str(match["id"]),
-                    started_at,
-                )
-                totals["results_seen"] += len(results)
-                for item in results[:MAX_RESULTS_PER_MATCH]:
-                    if not isinstance(item, dict):
-                        totals["rejected"] += 1
+                    usage["queries"] += 1
+                    main.set_setting("web_search_daily_usage", json.dumps(usage, separators=(",", ":")))
+                    try:
+                        results = await _search_match(client, api_key, query)
+                    except RuntimeError as exc:
+                        error_code = str(exc)[:80]
+                        query_errors += 1
+                        if error_code in {"provider_rate_limited", "provider_auth_failed"}:
+                            break
                         continue
-                    url = _candidate_url(item.get("url"))
-                    label = str(item.get("title") or "").strip()[:160]
-                    if not url or not label:
-                        totals["rejected"] += 1
+                    except Exception:
+                        error_code = "provider_request_failed"
+                        query_errors += 1
                         continue
-                    host = (urlsplit(url).hostname or "").lower()
-                    discovery_id = uuid.uuid4().hex
-                    result_title = str(item.get("title") or "").strip()[:200]
-                    description = str(item.get("description") or "").strip()[:500]
-                    identity = _match_identity_assessment(
-                        str(match.get("title") or ""), result_title, description
-                    )
-                    evidence = json.dumps({
-                        "provider": "Brave Search API",
-                        "channel": host[:200],
-                        "event": str(match.get("title") or "")[:200],
-                        "observed_at": started_at,
-                        "content_type": "web_search_result",
-                        "result_title": result_title,
-                        "result_description": description,
-                        "match_identity": identity,
-                        "rights_status": "unknown",
-                        "requires_owner_review": True,
-                        "authorization_evidence": "not_provided_by_search_result",
-                    }, ensure_ascii=False, separators=(",", ":"))
-                    with db_connect() as db:
-                        existing = db.execute(
-                            "SELECT discovery_id FROM discovered_stream_sources WHERE match_id=? AND url=?",
-                            (match["id"], url),
-                        ).fetchone()
-                        if existing:
-                            totals["duplicates"] += 1
+                    totals["results_seen"] += len(results)
+                    for item in results[:MAX_RESULTS_PER_MATCH]:
+                        if not isinstance(item, dict):
+                            totals["rejected"] += 1
                             continue
-                        db.execute(
-                            "INSERT INTO discovered_stream_sources("
-                            "discovery_id,match_id,label,url,source_country,quality,discovery_method,"
-                            "evidence_json,status,submitted_at) VALUES(?,?,?,?,?,?,?,?, 'pending',?)",
-                            (
-                                discovery_id, match["id"], label, url, "", "",
-                                "brave_web_search", evidence, started_at,
-                            ),
+                        url = _candidate_url(item.get("url"))
+                        label = str(item.get("title") or "").strip()[:160]
+                        if not url or not label:
+                            totals["rejected"] += 1
+                            continue
+                        host = (urlsplit(url).hostname or "").lower()
+                        discovery_id = uuid.uuid4().hex
+                        result_title = str(item.get("title") or "").strip()[:200]
+                        description = str(item.get("description") or "").strip()[:500]
+                        identity = _match_identity_assessment(
+                            str(match.get("title") or ""), result_title, description
                         )
-                    totals["submitted"] += 1
+                        evidence = json.dumps({
+                            "provider": "Brave Search API", "channel": host[:200],
+                            "event": str(match.get("title") or "")[:200],
+                            "observed_at": started_at, "content_type": "web_search_result",
+                            "candidate_kind": _candidate_kind(url),
+                            "result_title": result_title, "result_description": description,
+                            "match_identity": identity, "rights_status": "unknown",
+                            "requires_owner_review": True,
+                            "authorization_evidence": "not_provided_by_search_result",
+                        }, ensure_ascii=False, separators=(",", ":"))
+                        with db_connect() as db:
+                            existing = db.execute(
+                                "SELECT discovery_id FROM discovered_stream_sources WHERE match_id=? AND url=?",
+                                (match["id"], url),
+                            ).fetchone()
+                            if existing:
+                                totals["duplicates"] += 1
+                                continue
+                            db.execute(
+                                "INSERT INTO discovered_stream_sources("
+                                "discovery_id,match_id,label,url,source_country,quality,discovery_method,"
+                                "evidence_json,status,submitted_at) VALUES(?,?,?,?,?,?,?,?, 'pending',?)",
+                                (discovery_id, match["id"], label, url, "", "",
+                                 "brave_web_search", evidence, started_at),
+                            )
+                        totals["submitted"] += 1
+                main.set_setting("web_search_match_last_scan:" + str(match["id"]), started_at)
+                if query_errors == len(_match_queries(match)):
+                    totals["rejected"] += 1
     except Exception:
         error_code = error_code or "provider_request_failed"
 
