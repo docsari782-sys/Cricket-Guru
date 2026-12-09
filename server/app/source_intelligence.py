@@ -322,6 +322,75 @@ def assess_playback_failure_pattern(switch_attempts: int, switch_failures: int,
     }
 
 
+def build_admin_review_proposals(candidates: list[dict], minimum_switch_attempts: int = 5) -> list[dict]:
+    """Create explainable, read-only Admin review proposals from exact-match evidence."""
+    proposals = []
+    for item in candidates:
+        reasons = []
+        health = str(item.get("health") or "unknown").lower()
+        failures = max(0, int(item.get("consecutive_failures") or 0))
+        assessment = item.get("playback_failure_assessment") or assess_playback_failure_pattern(
+            item.get("player_switch_attempts") or 0,
+            item.get("player_switch_failures") or 0,
+            health,
+        )
+        action = None
+        urgency = "normal"
+        if not bool(item.get("approved")):
+            reasons.append("source_not_admin_approved")
+            action = "admin_review_source_and_rights"
+            urgency = "high"
+        if health == "unhealthy":
+            reasons.append("latest_probe_unhealthy")
+            action = "admin_probe_recheck"
+            urgency = "critical"
+        elif health == "degraded":
+            reasons.append("latest_probe_degraded")
+            action = "admin_probe_recheck"
+            urgency = "high"
+        if failures >= 2:
+            reasons.append("consecutive_probe_failures")
+            action = "admin_probe_recheck"
+            urgency = "critical" if failures >= 4 or health == "unhealthy" else "high"
+        if assessment.get("failure_pattern") == "recurrent_switch_failures":
+            reasons.append("recurrent_player_switch_failures")
+            action = "admin_probe_recheck"
+            urgency = "critical" if health == "unhealthy" or failures >= 4 else "high"
+        elif assessment.get("failure_pattern") == "watch":
+            reasons.append("player_switch_failures_need_monitoring")
+            if action is None:
+                action = "monitor_source"
+        if bool(item.get("probe_stale")) and bool(item.get("approved")) and bool(item.get("enabled")):
+            reasons.append("probe_evidence_stale")
+            if action is None:
+                action = "admin_probe_recheck"
+                urgency = "high"
+        if action is None:
+            continue
+        proposals.append({
+            "source_id": str(item.get("source_id") or ""),
+            "label": str(item.get("label") or item.get("source_id") or "Source"),
+            "recommended_action": action,
+            "urgency": urgency,
+            "reason_codes": reasons,
+            "health": health,
+            "approved": bool(item.get("approved")),
+            "enabled": bool(item.get("enabled")),
+            "checked_at": item.get("checked_at"),
+            "consecutive_probe_failures": failures,
+            "player_switch_attempts": int(assessment.get("switch_attempt_count") or 0),
+            "player_switch_failures": int(assessment.get("switch_failure_count") or 0),
+            "player_switch_failure_rate_percent": assessment.get("switch_failure_rate_percent"),
+            "failure_pattern": assessment.get("failure_pattern"),
+            "failure_pattern_confidence": assessment.get("failure_pattern_confidence"),
+            "evidence_scope": "exact_match_only",
+            "requires_owner_decision": True,
+            "source_state_changed": False,
+        })
+    order = {"critical": 0, "high": 1, "normal": 2}
+    return sorted(proposals, key=lambda row: (order.get(row["urgency"], 3), row["source_id"]))
+
+
 def playback_buffering_metrics(rows) -> dict:
     """Summarize client-measured buffering recovery; absent samples stay null."""
     events = {str(row["event"]): dict(row) for row in rows}
