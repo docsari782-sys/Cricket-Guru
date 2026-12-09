@@ -1,0 +1,54 @@
+name: Cricket Guru backend heartbeat
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cricket-guru-backend-heartbeat
+  cancel-in-progress: false
+
+jobs:
+  heartbeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Validate backend URL
+        id: config
+        env:
+          BACKEND_URL: ${{ secrets.CRICKET_GURU_BACKEND_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BACKEND_URL:-}" ]; then
+            echo "::error::Add CRICKET_GURU_BACKEND_URL as a GitHub Actions repository secret."
+            exit 1
+          fi
+          case "$BACKEND_URL" in
+            https://*) ;;
+            *) echo "::error::Backend URL must use HTTPS."; exit 1 ;;
+          esac
+          echo "url=${BACKEND_URL%/}" >> "$GITHUB_OUTPUT"
+
+      - name: Ping Render health endpoint
+        env:
+          BACKEND_URL: ${{ steps.config.outputs.url }}
+        run: |
+          set -euo pipefail
+          code="$(curl --silent --show-error --location --max-time 45 \
+            --retry 2 --retry-delay 5 --retry-all-errors \
+            --output /tmp/health.json --write-out '%{http_code}' \
+            "$BACKEND_URL/health")"
+          cat /tmp/health.json
+          if [ "$code" -lt 200 ] || [ "$code" -ge 300 ]; then
+            echo "::error::Backend health check returned HTTP $code"
+            exit 1
+          fi
+          echo "Render health endpoint responded with HTTP $code"
+
+# This heartbeat can reduce idle sleep when GitHub Actions runs on schedule.
+# It is NOT a guaranteed 24/7 scheduler and does not itself execute match
+# discovery, playlist matching, stream probing, or match lifecycle transitions.
