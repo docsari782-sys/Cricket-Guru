@@ -72,6 +72,8 @@ class DiscoveryQueueTests(unittest.TestCase):
                     "match_identity": {
                         "confidence": "high", "reason": "both_team_names_found",
                         "left_team_confirmed": True, "right_team_confirmed": True,
+                        "conflicting_team_pair_detected": False,
+                        "matched_team_count": 2,
                         "unexpected": "must be discarded",
                     },
                     "technical_probe": {
@@ -95,6 +97,8 @@ class DiscoveryQueueTests(unittest.TestCase):
         self.assertEqual(item["match_sport"], "Cricket")
         self.assertEqual(evidence["match_identity"]["confidence"], "high")
         self.assertTrue(evidence["match_identity"]["right_team_confirmed"])
+        self.assertFalse(evidence["match_identity"]["conflicting_team_pair_detected"])
+        self.assertEqual(evidence["match_identity"]["matched_team_count"], 2)
         self.assertNotIn("unexpected", evidence["match_identity"])
         self.assertEqual(evidence["technical_probe"]["status"], "healthy")
         self.assertNotIn("response_body", evidence["technical_probe"])
