@@ -3,6 +3,7 @@ import unittest
 from app.source_intelligence import (
     annotate_failover_candidate,
     assess_playback_failure_pattern,
+    build_admin_review_proposals,
     build_priority_proposal,
     failover_recommendation_key,
     historical_domain_metrics,
@@ -165,6 +166,58 @@ class SourceIntelligenceTests(unittest.TestCase):
         self.assertEqual(result["feedback_failure_total_duration_ms"], 0)
         self.assertIsNone(result["feedback_failure_average_duration_ms"])
 
+
+    def test_admin_review_proposal_flags_unapproved_source_without_approving_it(self):
+        proposals = build_admin_review_proposals([{
+            "source_id": "pending", "label": "Pending source", "approved": False,
+            "enabled": True, "health": "healthy", "checked_at": "fresh",
+            "consecutive_failures": 0,
+        }])
+        self.assertEqual(len(proposals), 1)
+        self.assertEqual(proposals[0]["recommended_action"], "admin_review_source_and_rights")
+        self.assertIn("source_not_admin_approved", proposals[0]["reason_codes"])
+        self.assertTrue(proposals[0]["requires_owner_decision"])
+        self.assertFalse(proposals[0]["source_state_changed"])
+
+    def test_admin_review_proposal_escalates_recurrent_player_failures(self):
+        proposals = build_admin_review_proposals([{
+            "source_id": "unstable", "approved": True, "enabled": True,
+            "health": "healthy", "checked_at": "fresh", "consecutive_failures": 0,
+            "player_switch_attempts": 10, "player_switch_failures": 5,
+        }])
+        self.assertEqual(proposals[0]["recommended_action"], "admin_probe_recheck")
+        self.assertEqual(proposals[0]["urgency"], "high")
+        self.assertIn("recurrent_player_switch_failures", proposals[0]["reason_codes"])
+        self.assertEqual(proposals[0]["player_switch_failure_rate_percent"], 50.0)
+
+    def test_admin_review_proposal_prioritizes_unhealthy_and_probe_streak(self):
+        proposals = build_admin_review_proposals([
+            {"source_id": "degraded", "approved": True, "enabled": True,
+             "health": "degraded", "checked_at": "fresh", "consecutive_failures": 0},
+            {"source_id": "critical", "approved": True, "enabled": True,
+             "health": "unhealthy", "checked_at": "fresh", "consecutive_failures": 4},
+        ])
+        self.assertEqual(proposals[0]["source_id"], "critical")
+        self.assertEqual(proposals[0]["urgency"], "critical")
+        self.assertEqual(proposals[1]["source_id"], "degraded")
+
+    def test_admin_review_proposal_ignores_sources_without_actionable_signals(self):
+        proposals = build_admin_review_proposals([{
+            "source_id": "stable", "approved": True, "enabled": True,
+            "health": "healthy", "checked_at": "fresh", "consecutive_failures": 0,
+            "player_switch_attempts": 10, "player_switch_failures": 1,
+        }])
+        self.assertEqual(proposals, [])
+
+    def test_admin_review_proposal_flags_stale_probe_only_for_enabled_approved_source(self):
+        proposals = build_admin_review_proposals([
+            {"source_id": "stale", "approved": True, "enabled": True,
+             "health": "healthy", "checked_at": "old", "probe_stale": True},
+            {"source_id": "disabled", "approved": True, "enabled": False,
+             "health": "healthy", "checked_at": "old", "probe_stale": True},
+        ])
+        self.assertEqual([item["source_id"] for item in proposals], ["stale"])
+        self.assertIn("probe_evidence_stale", proposals[0]["reason_codes"])
 
     def test_priority_proposal_requires_two_qualified_viewer_sources(self):
         candidates = [
