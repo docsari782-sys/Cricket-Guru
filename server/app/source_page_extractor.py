@@ -30,7 +30,7 @@ SENSITIVE_QUERY_KEYS = {
     "password", "signature", "sig", "key",
 }
 URL_PATTERN = re.compile(
-    r"""(?i)(?:https?:)?\\?/\\?/[^\\s"'<>\\\\]+?\\.(?:m3u8|m3u|mpd)(?:\\?[^\\s"'<>\\\\]*)?"""
+    r"""(?i)(?:https?:)?//[^\s"'<>\\]+?\.(?:m3u8|m3u|mpd)(?:\?[^\s"'<>\\]*)?"""
 )
 
 
