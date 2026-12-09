@@ -181,17 +181,29 @@ def list_discovered_sources(
     with db_connect() as db:
         if status == "all":
             rows = db.execute(
-                "SELECT * FROM discovered_stream_sources ORDER BY submitted_at DESC LIMIT ?",
+                """SELECT d.*,m.title AS match_title,m.sport AS match_sport,m.status AS match_status,
+                          m.scheduled_at AS match_scheduled_at
+                   FROM discovered_stream_sources d
+                   LEFT JOIN matches m ON m.id=d.match_id
+                   ORDER BY d.submitted_at DESC LIMIT ?""",
                 (limit,),
             ).fetchall()
         else:
             rows = db.execute(
-                "SELECT * FROM discovered_stream_sources WHERE status=? ORDER BY submitted_at DESC LIMIT ?",
+                """SELECT d.*,m.title AS match_title,m.sport AS match_sport,m.status AS match_status,
+                          m.scheduled_at AS match_scheduled_at
+                   FROM discovered_stream_sources d
+                   LEFT JOIN matches m ON m.id=d.match_id
+                   WHERE d.status=? ORDER BY d.submitted_at DESC LIMIT ?""",
                 (status, limit),
             ).fetchall()
     return {"sources": [{
         "discovery_id": row["discovery_id"],
         "match_id": row["match_id"],
+        "match_title": row["match_title"],
+        "match_sport": row["match_sport"],
+        "match_status": row["match_status"],
+        "match_scheduled_at": row["match_scheduled_at"],
         "label": row["label"],
         "url": row["url"],
         "source_host": (urlsplit(row["url"]).hostname or ""),
