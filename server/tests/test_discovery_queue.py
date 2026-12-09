@@ -102,6 +102,19 @@ class DiscoveryQueueTests(unittest.TestCase):
         self.assertTrue(evidence["requires_owner_review"])
         self.assertNotIn("api_key", evidence)
 
+    def test_ai_operations_status_is_database_grounded_and_owner_only(self):
+        with self.assertRaises(HTTPException) as denied:
+            discovery.sports_operations_status(authorization="Bearer wrong")
+        self.assertEqual(denied.exception.status_code, 401)
+        result = discovery.sports_operations_status(authorization="Bearer owner-secret")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["matches"]["live"], 1)
+        self.assertEqual(result["matches"]["upcoming"], 1)
+        self.assertEqual(result["source_review"]["pending"], 0)
+        self.assertFalse(result["automation"]["automatic_rights_approval"])
+        self.assertFalse(result["automation"]["automatic_unapproved_source_activation"])
+        self.assertIn("as_of", result)
+
     def test_bad_agent_token_is_rejected(self):
         payload = discovery.DiscoveredSourceInput(
             match_id="live-1", label="Candidate",
