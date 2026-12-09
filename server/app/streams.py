@@ -1469,10 +1469,24 @@ def match_stream_quality_comparison(
     comparisons = []
     for row in rows:
         item = dict(row)
+        with db_connect() as db:
+            runtime_rows = db.execute("""
+                SELECT event,COUNT(*) AS amount
+                FROM playback_runtime_events
+                WHERE match_id=? AND source_id=? AND created_at>=?
+                  AND event IN ('buffering_start','source_switch_start',
+                                'source_switch_success','source_switch_failure',
+                                'quality_fallback')
+                GROUP BY event
+            """, (match_id, item["source_id"], cutoff)).fetchall()
+        runtime = playback_runtime_metrics(runtime_rows)
         metrics = match_quality_metrics(
             item["started"], item["stalled"], item["failed"], item["recovered"],
             item["health"], bool(item["approved"]), bool(item["enabled"]),
             item["checked_at"], freshness_cutoff,
+            runtime["player_switch_attempts"],
+            runtime["player_switch_successes"],
+            runtime["player_switch_failures"],
         )
         comparisons.append({
             "source_id": item["source_id"],
@@ -1492,6 +1506,7 @@ def match_stream_quality_comparison(
                 round(float(item["average_failure_ms"]))
                 if item["average_failure_ms"] is not None else None
             ),
+            **runtime,
             **metrics,
         })
     comparisons.sort(key=lambda item: (
