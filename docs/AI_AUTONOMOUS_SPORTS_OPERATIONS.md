@@ -237,3 +237,17 @@ scheduler only controls when an existing approved source is probed; it does not
 approve, enable, disable, activate, or reprioritize sources. It depends on the
 existing backend worker process and its configured automation cycle, and is not
 an always-on guarantee.
+
+## Two-step recovery verification
+
+When an approved, enabled source changes from degraded/unhealthy to healthy, the
+worker records recovery as pending verification. A second consecutive successful
+server-side probe is required before the recovery is marked verified. If that
+follow-up probe fails, verification is marked failed and the existing health and
+adaptive scheduling logic determines the next check. This is measured server
+probe evidence only; it does not guarantee Viewer-device playback.
+
+Owner-only status is available at
+\`GET /v1/streams/recovery-verifications?limit=100\`. It exposes verification
+states and timestamps without stream URLs. Verification does not change source
+approval, enabled state, priority, or Viewer behavior.
