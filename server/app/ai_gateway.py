@@ -373,6 +373,7 @@ async def ai_agent_turn(
             if (
                 response_provider == "gemini"
                 and response.status_code in {429, 500, 502, 503, 504}
+                and _flag("CRICKET_GURU_AI_PAID_API_ENABLED")
                 and _flag("CRICKET_GURU_AI_PAID_API_FALLBACK_ENABLED")
                 and os.getenv("OPENAI_API_KEY", "").strip()
             ):
