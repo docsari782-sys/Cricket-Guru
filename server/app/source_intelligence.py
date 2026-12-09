@@ -635,3 +635,90 @@ def decide_after_probe_recheck(
         "enabled_state_changed": False,
         "priority_changed": False,
     }
+
+def summarize_ai_decision_trends(decisions: list[dict]) -> dict:
+    """Summarize persisted exact-match AI decisions without inferring unsupported trends."""
+    records = []
+    for item in decisions or []:
+        if not isinstance(item, dict):
+            continue
+        detail = item.get("decision") if isinstance(item.get("decision"), dict) else item
+        outcome = str(detail.get("decision") or "").lower()
+        if outcome not in {"healthy", "recovered", "degraded", "unhealthy", "inconclusive"}:
+            continue
+        records.append({
+            "source_id": str(item.get("source_id") or ""),
+            "created_at": str(item.get("created_at") or ""),
+            "decision": outcome,
+            "urgency": str(detail.get("urgency") or "normal").lower(),
+            "recommended_next_action": str(detail.get("recommended_next_action") or ""),
+        })
+    records.sort(key=lambda row: row["created_at"])
+    total = len(records)
+    counts = {key: 0 for key in ("healthy", "recovered", "degraded", "unhealthy", "inconclusive")}
+    urgency_counts = {key: 0 for key in ("normal", "high", "critical")}
+    for row in records:
+        counts[row["decision"]] += 1
+        if row["urgency"] in urgency_counts:
+            urgency_counts[row["urgency"]] += 1
+    bad_count = counts["degraded"] + counts["unhealthy"]
+    bad_rate = round(bad_count / total, 3) if total else None
+    confidence = "strong" if total >= 10 else "developing" if total >= 5 else "low"
+    trend = "insufficient_evidence"
+    first_rate = second_rate = None
+    if total >= 5:
+        midpoint = total // 2
+        earlier, recent = records[:midpoint], records[midpoint:]
+        if len(earlier) >= 2 and len(recent) >= 2:
+            first_rate = round(sum(row["decision"] in {"degraded", "unhealthy"} for row in earlier) / len(earlier), 3)
+            second_rate = round(sum(row["decision"] in {"degraded", "unhealthy"} for row in recent) / len(recent), 3)
+            if second_rate <= first_rate - 0.2:
+                trend = "improving"
+            elif second_rate >= first_rate + 0.2:
+                trend = "worsening"
+            else:
+                trend = "stable"
+    by_source = {}
+    for row in records:
+        source_id = row["source_id"] or "unknown"
+        entry = by_source.setdefault(source_id, {
+            "source_id": source_id, "samples": 0, "healthy": 0, "recovered": 0,
+            "degraded": 0, "unhealthy": 0, "inconclusive": 0,
+            "latest_decision": None, "latest_at": None,
+        })
+        entry["samples"] += 1
+        entry[row["decision"]] += 1
+        entry["latest_decision"] = row["decision"]
+        entry["latest_at"] = row["created_at"]
+    source_summaries = sorted(
+        by_source.values(),
+        key=lambda row: (-(row["unhealthy"] + row["degraded"]), -row["samples"], row["source_id"]),
+    )[:20]
+    if trend == "worsening":
+        recommendation = "prioritize_owner_review_of_recurring_failures"
+    elif trend == "improving":
+        recommendation = "continue_monitoring_recovery"
+    elif total < 5:
+        recommendation = "collect_more_decision_evidence"
+    elif bad_rate is not None and bad_rate >= 0.4:
+        recommendation = "request_owner_source_review"
+    else:
+        recommendation = "continue_bounded_monitoring"
+    return {
+        "sample_count": total,
+        "decision_counts": counts,
+        "urgency_counts": urgency_counts,
+        "degraded_or_unhealthy_rate": bad_rate,
+        "earlier_failure_rate": first_rate,
+        "recent_failure_rate": second_rate,
+        "trend": trend,
+        "confidence": confidence,
+        "recommended_next_action": recommendation,
+        "sources": source_summaries,
+        "advisory_only": True,
+        "source_state_changed": False,
+        "approval_changed": False,
+        "enabled_state_changed": False,
+        "priority_changed": False,
+    }
+
