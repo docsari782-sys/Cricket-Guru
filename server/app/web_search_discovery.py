@@ -135,10 +135,11 @@ def _match_identity_assessment(match_title: str, result_title: str, description:
     conflicting_pair = False
     if len(pair_parts) == 2 and left and right:
         result_left, result_right = _team_terms(" vs ".join(pair_parts))
-        expected = (left, right)
         actual = (result_left, result_right)
+        expected_order = left.issubset(result_left) and right.issubset(result_right)
+        reversed_order = right.issubset(result_left) and left.issubset(result_right)
         conflicting_pair = bool(
-            all(actual) and actual not in (expected, (right, left))
+            all(actual) and not (expected_order or reversed_order)
         )
 
     if conflicting_pair:
