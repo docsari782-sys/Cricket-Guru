@@ -471,5 +471,29 @@ class AIGatewayTests(unittest.TestCase):
         self.assertNotIn("provider-secret", str(result))
 
 
+    def test_provider_request_redacts_common_credentials_from_user_input(self):
+        with patch.dict(os.environ, {
+            "GEMINI_API_KEY": "server-only-gemini-key",
+            "CRICKET_GURU_GEMINI_PROXY_URL": "",
+            "CRICKET_GURU_AI_RELAY_TOKEN": "",
+        }, clear=False):
+            _, headers, payload = ai_gateway._provider_request({
+                "input": {
+                    "messages": [
+                        {"role": "user", "content":
+                            'API_KEY: abc123 password="hunter2" access_token=token-value '
+                            'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.signature'}
+                    ]
+                }
+            }, "redaction-test", provider_override="gemini")
+        sent = payload["messages"][0]["content"]
+        self.assertIn("[REDACTED]", sent)
+        self.assertNotIn("abc123", sent)
+        self.assertNotIn("hunter2", sent)
+        self.assertNotIn("token-value", sent)
+        self.assertNotIn("eyJhbGciOiJIUzI1NiJ9.signature", sent)
+        self.assertEqual(headers["Authorization"], "Bearer server-only-gemini-key")
+
+
 if __name__ == "__main__":
     unittest.main()
