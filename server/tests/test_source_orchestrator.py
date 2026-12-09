@@ -158,6 +158,31 @@ class SourceOrchestratorTests(unittest.TestCase):
         self.assertEqual(result["checked"], 1)
         self.assertEqual(probed, ["https://media.example/live.m3u8"])
 
+    def test_recently_probed_candidates_do_not_fill_bounded_query_batch(self):
+        recent = main.utc_now()
+        with main.connect() as db:
+            for index in range(510):
+                db.execute(
+                    """INSERT INTO discovered_stream_sources
+                    (discovery_id,match_id,label,url,evidence_json,status,submitted_at)
+                    VALUES(?,?,?,?,?,'pending',?)""",
+                    (f"recent-{index}", "match-1", "Recently checked",
+                     f"https://media.example/recent-{index}.m3u8",
+                     json.dumps({"technical_probe": {"checked_at": recent}}),
+                     "2026-01-01T00:00:00+00:00"),
+                )
+        probed = []
+        async def fake_probe(client, url):
+            probed.append(url)
+            return True, ""
+        async def fake_extract(force=False):
+            return {"ok": True, "pages_checked": 0, "failed": 0}
+        with patch("app.source_orchestrator.probe_http_media", fake_probe):
+            with patch("app.source_page_extractor.extract_pending_source_pages", fake_extract):
+                result = asyncio.run(source_orchestrator.probe_pending_sources(force=False))
+        self.assertEqual(result["checked"], 1)
+        self.assertEqual(probed, ["https://media.example/live.m3u8"])
+
     def test_capability_explicitly_disables_auto_approval(self):
         capability = source_orchestrator.source_probe_capability()
         self.assertTrue(capability["automatic"])
