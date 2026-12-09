@@ -49,10 +49,33 @@ async def probe_pending_sources(force: bool = False) -> dict:
     cutoff = (now.timestamp() - PROBE_INTERVAL_SECONDS)
     with db_connect() as db:
         rows = db.execute(
-            """SELECT discovery_id,url,evidence_json FROM discovered_stream_sources
-               WHERE status='pending'
-                 AND CASE WHEN json_valid(evidence_json) THEN COALESCE(json_extract(evidence_json, '$.candidate_kind'), '') ELSE '' END != 'source_page'
-               ORDER BY submitted_at ASC LIMIT 500"""
+            """SELECT discovery_id,url,evidence_json FROM (
+                   SELECT discovery_id,url,evidence_json,submitted_at,
+                     ROW_NUMBER() OVER (
+                       PARTITION BY match_id
+                       ORDER BY
+                         CASE
+                           WHEN CASE WHEN json_valid(evidence_json)
+                             THEN json_extract(evidence_json, '$.match_identity.confidence')
+                             ELSE '' END = 'high' THEN 0
+                           WHEN CASE WHEN json_valid(evidence_json)
+                             THEN json_extract(evidence_json, '$.match_identity.confidence')
+                             ELSE '' END = 'medium' THEN 1
+                           ELSE 2
+                         END,
+                         CASE WHEN CASE WHEN json_valid(evidence_json)
+                           THEN json_extract(evidence_json, '$.candidate_kind')
+                           ELSE '' END = 'media_manifest' THEN 0 ELSE 1 END,
+                         submitted_at ASC, discovery_id ASC
+                     ) AS match_rank
+                   FROM discovered_stream_sources
+                   WHERE status='pending'
+                     AND CASE WHEN json_valid(evidence_json)
+                       THEN COALESCE(json_extract(evidence_json, '$.candidate_kind'), '')
+                       ELSE '' END != 'source_page'
+               )
+               ORDER BY match_rank ASC,submitted_at ASC,discovery_id ASC
+               LIMIT 500"""
         ).fetchall()
 
     counts = {"checked": 0, "healthy": 0, "unhealthy": 0, "failed": 0, "skipped": 0}
@@ -116,6 +139,10 @@ def source_probe_capability() -> dict:
         "automatic": True,
         "candidate_limit_per_cycle": MAX_CANDIDATES_PER_CYCLE,
         "probe_interval_seconds": PROBE_INTERVAL_SECONDS,
+        "scheduling_strategy": "round_robin_by_match",
+        "match_fairness": True,
+        "source_pages_excluded_before_batch_limit": True,
+        "candidate_order": ["high_match_identity", "medium_match_identity", "other", "media_manifest_tiebreak"],
         "checks_manifest_and_referenced_media": True,
         "follows_redirects": False,
         "auto_approves": False,
