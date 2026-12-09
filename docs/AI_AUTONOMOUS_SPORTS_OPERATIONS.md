@@ -203,3 +203,18 @@ recovery monitoring, or Owner review of recurring failures. It is advisory only:
 it does not schedule probes, change source state, approve rights, or reprioritize
 a stream. Results are limited to the exact match and any requested exact-source
 filter, and are computed from the same bounded history returned by the API.
+
+## Automated worker probe decision capture
+
+The existing scheduled live/preview source health worker now feeds its measured
+probe outcomes into the existing `stream_ai_decisions` history. Only approved,
+enabled sources in the worker's existing live/near-kickoff scope are considered.
+A decision is stored immediately when the decision/health/action materially
+changes; unchanged outcomes are sampled at most once every 15 minutes per source.
+History retention remains bounded to the newest 5,000 records.
+
+Worker-generated records identify their evidence as `automated_worker_probe`,
+separately from Owner-requested manual rechecks. Probe decisions remain advisory:
+they do not approve, enable, disable, reprioritize, or activate sources. The worker
+still runs only when the existing backend worker process is alive and its automation
+cycle is enabled; this does not create an always-on uptime guarantee.
