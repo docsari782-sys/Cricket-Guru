@@ -42,10 +42,11 @@ class FixtureProviderTests(unittest.TestCase):
         }]}
 
     def test_imports_fixture_and_deduplicates_provider_event_id(self):
+        payload = self.payload()
         class Response:
-            content = json.dumps(self.payload()).encode()
+            content = json.dumps(payload).encode()
             def raise_for_status(self): pass
-            def json(self): return self.payload()
+            def json(self): return payload
         class Client:
             def __init__(self, *args, **kwargs): pass
             async def __aenter__(self): return self
@@ -72,10 +73,11 @@ class FixtureProviderTests(unittest.TestCase):
                 "INSERT INTO matches(id,title,sport,status,updated_at) VALUES(?,?,?,?,?)",
                 (match_id, "Admin-owned title", "Cricket", "upcoming", main.utc_now()),
             )
+        payload = self.payload()
         class Response:
-            content = json.dumps(self.payload()).encode()
+            content = json.dumps(payload).encode()
             def raise_for_status(self): pass
-            def json(self): return self.payload()
+            def json(self): return payload
         class Client:
             def __init__(self, *args, **kwargs): pass
             async def __aenter__(self): return self
