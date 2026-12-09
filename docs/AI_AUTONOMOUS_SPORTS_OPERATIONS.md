@@ -6,6 +6,38 @@ The system exists to make authorized sports matches reliably available as live s
 
 The policy contract is `config/ai_sports_operations.yaml`. It is deliberately shipped with `system.enabled: false`: a policy file alone does not activate automation. Runtime loading, schema validation, provider adapters, durable jobs, Admin review APIs, and end-to-end playback tests must be implemented before enablement.
 
+## Fixture provider adapter contract
+
+The backend calls the server-configured HTTPS endpoint every five minutes (only when explicitly enabled). It sends `from`, `to`, `sports=cricket,football` and `limit` query parameters. If a provider key is configured it is sent only as a server-side Bearer header; credentials in endpoint URLs are rejected.
+
+Expected response:
+```json
+{
+  "events": [
+    {
+      "id": "provider-stable-event-id",
+      "sport": "cricket",
+      "home_team": "Bangladesh",
+      "away_team": "India",
+      "title": "Bangladesh vs India",
+      "competition": "Example Series",
+      "status": "upcoming",
+      "scheduled_at": "2027-01-10T10:00:00+06:00"
+    }
+  ]
+}
+```
+
+Required fields are stable provider event ID, supported sport, both team names, provider status (`upcoming` or `live`) and timezone-aware ISO-8601 kickoff. The adapter converts kickoff to UTC, creates a stable local ID from provider + event ID, and inserts only new events. It never overwrites an existing Admin match. Invalid records and ID collisions are counted as rejected. Finished records are not imported by this adapter; the trusted finished-match verifier handles completion.
+
+Environment:
+- `CRICKET_GURU_FIXTURE_SYNC_ENABLED=false` by default; set true only after provider and test validation.
+- `CRICKET_GURU_FIXTURE_PROVIDER_URL` — HTTPS endpoint implementing the contract.
+- `CRICKET_GURU_FIXTURE_PROVIDER_NAME` — stable provider namespace used for idempotency.
+- `CRICKET_GURU_FIXTURE_PROVIDER_KEY` — optional server-side Bearer credential.
+
+Owner-only diagnostics: `GET /v1/admin/sports/fixture-provider/status`. The AI capability endpoint reports runtime readiness separately from whether the adapter code exists.
+
 ## Operating model
 
 1. **Fixture intelligence** — ingest cricket and football fixtures from a documented, licensed data provider. Store provider event IDs, teams, competition, venue, UTC kickoff and provider status. Gemini may normalize names or summarize discrepancies; it must never invent a fixture or become the source of truth.
