@@ -28,6 +28,7 @@ from .source_intelligence import (
     predict_source_recovery,
     playback_duration_metrics,
     playback_runtime_metrics,
+    playback_buffering_metrics,
     source_intelligence,
     simulate_failover_decision,
 )
@@ -1560,7 +1561,11 @@ def match_recovery_quality_report(
               SUM(CASE WHEN event='retry_scheduled' THEN 1 ELSE 0 END) AS retries,
               SUM(CASE WHEN event='retry_exhausted' THEN 1 ELSE 0 END) AS exhausted,
               SUM(CASE WHEN event='network_recovered' THEN 1 ELSE 0 END) AS network_recovered,
-              AVG(CASE WHEN event='source_switch_success' THEN duration_ms END) AS avg_switch_ms
+              AVG(CASE WHEN event='source_switch_success' THEN duration_ms END) AS avg_switch_ms,
+              SUM(CASE WHEN event='buffering_end' THEN 1 ELSE 0 END) AS buffering_recoveries,
+              COUNT(CASE WHEN event='buffering_end' AND duration_ms IS NOT NULL THEN 1 END) AS buffering_duration_samples,
+              AVG(CASE WHEN event='buffering_end' THEN duration_ms END) AS avg_buffering_ms,
+              MAX(CASE WHEN event='buffering_end' THEN duration_ms END) AS max_buffering_ms
             FROM playback_runtime_events
             WHERE match_id=? AND created_at>=?
         """, (match_id, cutoff)).fetchone()
@@ -1576,6 +1581,10 @@ def match_recovery_quality_report(
               SUM(CASE WHEN event='retry_exhausted' THEN 1 ELSE 0 END) AS exhausted,
               SUM(CASE WHEN event='network_recovered' THEN 1 ELSE 0 END) AS network_recovered,
               AVG(CASE WHEN event='source_switch_success' THEN duration_ms END) AS avg_switch_ms,
+              SUM(CASE WHEN event='buffering_end' THEN 1 ELSE 0 END) AS buffering_recoveries,
+              COUNT(CASE WHEN event='buffering_end' AND duration_ms IS NOT NULL THEN 1 END) AS buffering_duration_samples,
+              AVG(CASE WHEN event='buffering_end' THEN duration_ms END) AS avg_buffering_ms,
+              MAX(CASE WHEN event='buffering_end' THEN duration_ms END) AS max_buffering_ms,
               MAX(created_at) AS last_event_at
             FROM playback_runtime_events
             WHERE match_id=? AND created_at>=?
@@ -1588,7 +1597,10 @@ def match_recovery_quality_report(
               SUM(CASE WHEN event='source_switch_success' THEN 1 ELSE 0 END) AS switch_success,
               SUM(CASE WHEN event='source_switch_failure' THEN 1 ELSE 0 END) AS switch_failed,
               SUM(CASE WHEN event='quality_fallback' THEN 1 ELSE 0 END) AS quality_fallbacks,
-              SUM(CASE WHEN event='retry_scheduled' THEN 1 ELSE 0 END) AS retries
+              SUM(CASE WHEN event='retry_scheduled' THEN 1 ELSE 0 END) AS retries,
+              SUM(CASE WHEN event='buffering_end' THEN 1 ELSE 0 END) AS buffering_recoveries,
+              COUNT(CASE WHEN event='buffering_end' AND duration_ms IS NOT NULL THEN 1 END) AS buffering_duration_samples,
+              AVG(CASE WHEN event='buffering_end' THEN duration_ms END) AS avg_buffering_ms
             FROM playback_runtime_events
             WHERE match_id=? AND created_at>=?
             GROUP BY substr(created_at,1,13) ORDER BY hour LIMIT 168
@@ -1616,6 +1628,16 @@ def match_recovery_quality_report(
                 round(float(runtime["avg_switch_ms"]))
                 if runtime.get("avg_switch_ms") is not None else None
             ),
+            "buffering_recoveries": int(runtime.get("buffering_recoveries") or 0),
+            "buffering_duration_sample_count": int(runtime.get("buffering_duration_samples") or 0),
+            "average_buffering_recovery_ms": (
+                round(float(runtime["avg_buffering_ms"]))
+                if runtime.get("avg_buffering_ms") is not None else None
+            ),
+            "max_buffering_recovery_ms": (
+                int(runtime["max_buffering_ms"])
+                if runtime.get("max_buffering_ms") is not None else None
+            ),
             "last_runtime_event_at": runtime.get("last_event_at"),
         })
     return {
@@ -1639,6 +1661,19 @@ def match_recovery_quality_report(
             "average_switch_setup_ms": (
                 round(float(totals["avg_switch_ms"]))
                 if totals["avg_switch_ms"] is not None else None
+            ),
+            "buffering_recoveries": number("buffering_recoveries"),
+            "buffering_duration_sample_count": number("buffering_duration_samples"),
+            "average_buffering_recovery_ms": (
+                round(float(totals["avg_buffering_ms"]))
+                if totals["avg_buffering_ms"] is not None else None
+            ),
+            "max_buffering_recovery_ms": (
+                int(totals["max_buffering_ms"])
+                if totals["max_buffering_ms"] is not None else None
+            ),
+            "buffering_duration_evidence": (
+                "developing" if number("buffering_duration_samples") >= 5 else "low"
             ),
             "ranked_source_count": quality["ranked_source_count"],
             "source_count": quality["source_count"],
