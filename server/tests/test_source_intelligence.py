@@ -9,6 +9,7 @@ from app.source_intelligence import (
     predict_source_recovery,
     playback_duration_metrics,
     playback_runtime_metrics,
+    playback_buffering_metrics,
     source_intelligence,
     simulate_failover_decision,
 )
