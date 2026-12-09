@@ -1324,6 +1324,9 @@ async def ai_agent_turn(
                     "executed": False,
                 }
         existing = _find_existing_match_for_researched_title(title, sport)
+        proposal = None
+        operation_result: dict[str, Any] | None = None
+        operation_kind = "existing_match_reused"
         if existing and existing["status"] == "live":
             operation_result = {
                 "ok": True, "updated": False, "verified": True,
@@ -1331,11 +1334,11 @@ async def ai_agent_turn(
             }
             operation_kind = "existing_match_already_live"
         elif existing and existing["status"] == "upcoming" and status == "live":
-            operation_result = update_agent_match_status(AIAgentMatchStatusRequest(
-                confirmation_id=uuid.uuid4().hex,
-                match_id=existing["id"], target_status="live",
-            ), authorization)
-            operation_kind = "existing_match_promoted_live"
+            from .ai_action_approvals import create_action_request
+            proposal = create_action_request("set_match_status", {
+                "match_id": existing["id"], "target_status": "live",
+            })
+            operation_kind = "existing_match_promote_requires_owner_approval"
         elif existing:
             operation_result = {
                 "ok": True, "created": False, "verified": True,
@@ -1343,61 +1346,48 @@ async def ai_agent_turn(
             }
             operation_kind = "existing_match_reused"
         else:
-            operation_result = create_agent_match(AIAgentMatchCreateRequest(
-                confirmation_id=uuid.uuid4().hex,
-                title=title, sport=sport, status=status,
-                scheduled_at=scheduled_at if status == "upcoming" else None,
-            ), authorization)
-            operation_kind = "new_match_created"
-        match_id = operation_result.get("match_id")
-        try:
-            stream_attached = (
-                _attach_explicit_healthy_sports_channel(match_id, latest_user_message)
-                if match_id else False
+            from .ai_action_approvals import create_action_request
+            proposal_arguments = {
+                "title": title, "sport": sport, "status": status,
+                "scheduled_at": scheduled_at if status == "upcoming" else None,
+            }
+            proposal = create_action_request("create_match", proposal_arguments)
+            operation_kind = "new_match_requires_owner_approval"
+
+        _record(request_id, "agent_researched_match_proposal" if proposal else "agent_researched_match_existing")
+        proposal_tool_result = ({
+            "tool": "propose_researched_match_operation",
+            "proposal": proposal,
+            "write_executed": False,
+            "requires_owner_confirmation": True,
+        } if proposal else None)
+        if proposal:
+            reply = (
+                "বিশ্বস্ত উৎসে ম্যাচের তথ্য যাচাই হয়েছে। Admin App-এর AI Action Approval Queue-তে "
+                "নিচের প্রস্তাবটি পাঠানো হয়েছে। আপনার অনুমোদন ও সঠিক Confirmation Phrase ছাড়া "
+                "ম্যাচ তৈরি বা Status পরিবর্তন হবে না।\n"
+                f"প্রস্তাব: {proposal.get('summary', '')}\n"
+                f"Confirmation: {proposal.get('confirmation_phrase', '')}"
             )
-        except Exception:
-            stream_attached = False
-        venue = str(candidate.get("venue") or "").strip()[:160]
-        competition = str(candidate.get("competition") or "").strip()[:300]
-        if match_id and (venue or provider_live_context):
-            from . import main as app_main
-            score_teams = []
-            if provider_live_context:
-                for team in (provider_live_context.get("match") or {}).get("teams", []):
-                    if isinstance(team, dict) and team.get("name"):
-                        score_teams.append(app_main.TeamScoreInput(
-                            team_name=str(team["name"])[:100],
-                            score=str(team.get("score") or "")[:40],
-                        ))
-            summary = competition
-            if provider_live_context:
-                live_summary = str(provider_live_context.get("live_summary") or "").strip()
-                summary = " | ".join(value for value in (competition, live_summary) if value)[:300]
-            app_main.update_match_data(
-                match_id, app_main.MatchDataInput(
-                    venue=venue, summary=summary, teams=score_teams[:2],
-                )
+        else:
+            reply = (
+                f"ম্যাচটি ইতিমধ্যে Cricket Guru-তে আছে। Match ID: {operation_result.get('match_id')}। "
+                f"বর্তমান Status: {operation_result.get('status')}. কোনো পরিবর্তন করা হয়নি।"
             )
-            app_main._clear_match_catalogue_cache()
-        _record(request_id, "agent_researched_match_operation")
         return {
             "ok": True, "request_id": request_id, "model": _model("gemini"),
-            "provider": "gemini",
-            "reply": (
-                f"ম্যাচ অপারেশন সম্পন্ন এবং Viewer catalogue-এ যাচাই হয়েছে। "
-                f"Match ID: {match_id}। Status: {operation_result.get('status', status).upper()}। "
-                f"Operation: {operation_kind}। "
-                + (" অনুমোদিত ও health-verified M3U channel সংযুক্ত হয়েছে।" if stream_attached
-                   else " ভিডিও চালাতে imported M3U তালিকার নির্দিষ্ট Sports channel-এর নাম command-এ উল্লেখ করুন; AI কেবল enabled ও health-verified channel যুক্ত করবে।")
-            ),
+            "provider": "gemini", "reply": reply,
             "intent": "none", "match_draft": None,
             "ready_for_owner_review": False, "match_operation": None,
-            "operation_ready": False, "analysis_mode": "match_research_and_create",
+            "operation_ready": False, "analysis_mode": "match_research_and_approval",
             "data_source": "LiveCricketBD API" if provider_live_context else "Google Search grounding",
             "data_retrieved_at": datetime.now(timezone.utc).isoformat(),
-            "web_sources": research_sources, "executed": True,
+            "web_sources": research_sources, "executed": False,
             "created_match": operation_result, "operation_kind": operation_kind,
-            "stream_attached": stream_attached,
+            "tool_execution": proposal_tool_result,
+            "tool_executions": [proposal_tool_result] if proposal_tool_result else [],
+            "tool_calls_executed": 1 if proposal_tool_result else 0,
+            "stream_attached": False,
         }
     live_context = None
     football_context = None
