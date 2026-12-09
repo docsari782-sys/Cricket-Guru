@@ -178,7 +178,7 @@ def _cricketdata_event_to_normalized(item: object) -> dict | None:
         else:
             return None
     scheduled_at = item.get("dateTimeGMT")
-    if isinstance(scheduled_at, str) and not re.search(r"(?:Z|[+-]\\d{2}:?\\d{2})$", scheduled_at.strip()):
+    if isinstance(scheduled_at, str) and not re.search(r"(?:Z|[+-]\d{2}:?\d{2})$", scheduled_at.strip()):
         scheduled_at = scheduled_at.strip() + "Z"
     return {
         "id": external_id,

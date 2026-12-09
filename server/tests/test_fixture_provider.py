@@ -131,6 +131,11 @@ class FixtureProviderTests(unittest.TestCase):
         })
         self.assertEqual(upcoming["status"], "upcoming")
         self.assertEqual(upcoming["scheduled_at"], "2026-12-10T13:00:00Z")
+        offset_event = fixture_provider._cricketdata_event_to_normalized({
+            **{**base, "dateTimeGMT": "2026-12-10T13:00:00+06:00"},
+            "matchStarted": False, "matchEnded": False, "status": "Match not started"
+        })
+        self.assertEqual(offset_event["scheduled_at"], "2026-12-10T13:00:00+06:00")
         self.assertEqual(live["status"], "live")
         self.assertIsNone(finished)
         self.assertIsNone(unknown)
