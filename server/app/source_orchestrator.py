@@ -49,7 +49,7 @@ async def probe_pending_sources(force: bool = False) -> dict:
         rows = db.execute(
             """SELECT discovery_id,url,evidence_json FROM discovered_stream_sources
                WHERE status='pending'
-                 AND evidence_json NOT LIKE '%"candidate_kind":"source_page"%'
+                 AND COALESCE(json_extract(evidence_json, '$.candidate_kind'), '') != 'source_page'
                ORDER BY submitted_at ASC LIMIT 500"""
         ).fetchall()
 
