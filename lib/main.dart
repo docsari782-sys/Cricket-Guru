@@ -13,17 +13,9 @@ Future<void> main() async {
   imageCache.maximumSize = 80;
   imageCache.maximumSizeBytes = 32 * 1024 * 1024;
 
-  // Show the login-free Viewer immediately. Optional Firebase, Crashlytics,
-  // Remote Config and push setup must not block the first screen.
-  runApp(const CricketGuruApp());
-  unawaited(_initializeOptionalServices());
-}
-
-Future<void> _initializeOptionalServices() async {
-  // Keep initialization ordered: CrashReportingService installs the global
-  // error handlers before awaiting Firebase; push setup follows it.
   await CrashReportingService.initialize();
-  await PushNotificationService.initialize();
+  runApp(const CricketGuruApp());
+  unawaited(PushNotificationService.initialize());
 }
 
 class CricketGuruApp extends StatelessWidget {
