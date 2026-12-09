@@ -105,6 +105,8 @@ def _safe_evidence(value: dict) -> str:
                 "reason": str(item.get("reason", "unverified"))[:64],
                 "left_team_confirmed": bool(item.get("left_team_confirmed", False)),
                 "right_team_confirmed": bool(item.get("right_team_confirmed", False)),
+                "conflicting_team_pair_detected": bool(item.get("conflicting_team_pair_detected", False)),
+                "matched_team_count": max(0, min(2, int(item.get("matched_team_count", 0) or 0))),
             }
         elif key == "technical_probe" and isinstance(item, dict):
             clean[key] = {
