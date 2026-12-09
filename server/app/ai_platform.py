@@ -84,6 +84,8 @@ async def platform_capabilities(authorization: str | None = Header(default=None)
     from .source_orchestrator import source_probe_capability
     from .web_search_discovery import web_search_discovery_status
     source_probe = source_probe_capability()
+    from .source_page_extractor import source_page_extraction_capability
+    page_extraction = source_page_extraction_capability()
     source_research = web_search_discovery_status()
     return {
         "chat": {"persistent_history": True, "streaming": False, "safe_markdown_client_required": True},
@@ -114,7 +116,8 @@ async def platform_capabilities(authorization: str | None = Header(default=None)
             "source_research_queries_per_match": 3,
             "source_research_results_per_query": 20,
             "source_page_candidate_collection": source_research["configured"],
-            "source_page_extraction": False,
+            "source_page_extraction": page_extraction["automatic"],
+            "source_page_extraction_limits": page_extraction,
             "source_research_daily_queries_remaining": max(0, source_research["daily_query_limit"] - source_research["daily_query_count"]),
             "candidate_probe_auto_approval": source_probe["auto_approves"],
             "probe_dns_ip_pinning": True,
