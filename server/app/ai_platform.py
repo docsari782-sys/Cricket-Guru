@@ -84,7 +84,7 @@ async def platform_capabilities(authorization: str | None = Header(default=None)
         "agent_runtime": {
             "catalog_available": True,
             "model_tool_call_loop": True,
-            "read_only_tool_count": 4,
+            "read_only_tool_count": 7,
             "owner_confirmed_action_proposals": True,
             "owner_confirmed_action_types": ["create_match", "set_match_status", "set_channel_enabled", "stream_source_approve", "stream_source_enable", "stream_source_disable", "stream_priority_set", "match_schedule_set", "bot_start", "bot_stop", "maintenance_on", "maintenance_off", "discovery_accept", "discovery_reject", "discovery_register"],
             "arbitrary_code_execution": False,
@@ -124,6 +124,9 @@ async def platform_tool_catalog(authorization: str | None = Header(default=None)
             {"name": "inspect_match_monitoring", "risk": "read_only", "scope": "owner_session", "available": True},
             {"name": "inspect_match_catalogue", "risk": "read_only", "scope": "owner_session", "available": True},
             {"name": "inspect_stream_health", "risk": "read_only", "scope": "owner_session", "available": True},
+            {"name": "inspect_channel_catalogue", "risk": "read_only", "scope": "owner_session", "available": True},
+            {"name": "inspect_match_stream_sources", "risk": "read_only", "scope": "owner_session", "available": True},
+            {"name": "inspect_discovery_candidates", "risk": "read_only", "scope": "owner_session", "available": True},
             {"name": "research_live_sports", "risk": "read_only", "scope": "research", "available": False},
             {"name": "propose_match_creation", "risk": "owner_confirmed_write", "scope": "owner_session", "available": True},
             {"name": "propose_match_status_change", "risk": "owner_confirmed_write", "scope": "owner_session", "available": True},
