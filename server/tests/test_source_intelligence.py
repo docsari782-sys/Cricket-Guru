@@ -16,6 +16,7 @@ from app.source_intelligence import (
     simulate_failover_decision,
     decide_after_probe_recheck,
     summarize_ai_decision_trends,
+    should_record_automated_probe_decision,
 )
 
 
@@ -591,6 +592,27 @@ class SourceIntelligenceTests(unittest.TestCase):
         self.assertEqual(result["sample_count"], 6)
         self.assertEqual(len(result["sources"]), 2)
         self.assertFalse(result["enabled_state_changed"])
+
+
+    def test_automated_probe_decisions_are_recorded_on_change(self):
+        previous = {"decision": "healthy", "urgency": "normal",
+                    "recommended_next_action": "monitor_and_collect_playback_telemetry",
+                    "current_health": "healthy", "error_category": None}
+        changed = dict(previous, decision="degraded", current_health="degraded", urgency="high")
+        self.assertTrue(should_record_automated_probe_decision(
+            previous, changed, "2026-01-01T00:00:00+00:00", "2026-01-01T00:01:00+00:00"
+        ))
+
+    def test_automated_probe_decisions_are_throttled_until_interval(self):
+        same = {"decision": "healthy", "urgency": "normal",
+                "recommended_next_action": "monitor_and_collect_playback_telemetry",
+                "current_health": "healthy", "error_category": None}
+        self.assertFalse(should_record_automated_probe_decision(
+            same, same, "2026-01-01T00:00:00+00:00", "2026-01-01T00:10:00+00:00"
+        ))
+        self.assertTrue(should_record_automated_probe_decision(
+            same, same, "2026-01-01T00:00:00+00:00", "2026-01-01T00:15:00+00:00"
+        ))
 
 
 if __name__ == "__main__":
