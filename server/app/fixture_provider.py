@@ -22,7 +22,10 @@ from .security import require_owner_access
 router = APIRouter()
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_EVENTS = 250
-SYNC_INTERVAL_SECONDS = 300
+# Hourly polling stays below the current and announced free-tier daily quotas.
+SYNC_INTERVAL_SECONDS = 3600
+SPORTSTATS_URL = "https://api.sportstatsapi.com/api/v1/cricket/matches"
+SPORTSTATS_ATTRIBUTION_URL = "https://sportstatsapi.com/"
 REQUEST_TIMEOUT = httpx.Timeout(12.0, connect=5.0)
 EVENT_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,160}$")
 SPORTS = {"cricket": "Cricket", "football": "Football"}
@@ -35,8 +38,18 @@ def _main():
 
 def _config() -> dict:
     raw_url = os.getenv("CRICKET_GURU_FIXTURE_PROVIDER_URL", "").strip()
-    provider = os.getenv("CRICKET_GURU_FIXTURE_PROVIDER_NAME", "configured_provider").strip()
-    token = os.getenv("CRICKET_GURU_FIXTURE_PROVIDER_KEY", "").strip()
+    sportstats_token = os.getenv("CRICKET_GURU_SPORTSTATS_API_KEY", "").strip()
+    sportstats_adapter = not raw_url and bool(sportstats_token)
+    if sportstats_adapter:
+        raw_url = SPORTSTATS_URL
+    provider = os.getenv(
+        "CRICKET_GURU_FIXTURE_PROVIDER_NAME",
+        "sportstatsapi" if sportstats_adapter else "configured_provider",
+    ).strip()
+    token = (
+        sportstats_token if sportstats_adapter
+        else os.getenv("CRICKET_GURU_FIXTURE_PROVIDER_KEY", "").strip()
+    )
     enabled = os.getenv("CRICKET_GURU_FIXTURE_SYNC_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
     valid_url = False
     if raw_url:
@@ -52,6 +65,12 @@ def _config() -> dict:
         "provider": provider[:80] or "configured_provider",
         "url": raw_url if valid_url else "",
         "token_configured": bool(token),
+        "adapter": "sportstatsapi" if sportstats_adapter else "normalized_json",
+        "attribution": {
+            "name": "SportStatsAPI",
+            "url": SPORTSTATS_ATTRIBUTION_URL,
+            "credit_required": bool(sportstats_adapter),
+        } if sportstats_adapter else None,
         "interval_seconds": SYNC_INTERVAL_SECONDS,
     }
 
@@ -137,6 +156,39 @@ def _normalise_event(item: object) -> dict:
     }
 
 
+def _sportstats_event_to_normalized(item: object) -> dict | None:
+    """Map one SportStatsAPI event; unknown/finished statuses are never guessed."""
+    if not isinstance(item, dict):
+        raise ValueError("sportstats_event_not_object")
+    external_id = item.get("id")
+    if isinstance(external_id, bool) or not isinstance(external_id, (str, int)):
+        raise ValueError("sportstats_invalid_event_id")
+    home_obj, away_obj = item.get("home_team"), item.get("away_team")
+    home = home_obj.get("name") if isinstance(home_obj, dict) else None
+    away = away_obj.get("name") if isinstance(away_obj, dict) else None
+    raw_status = str(item.get("status_code") or item.get("status") or "").strip().upper()
+    status_map = {
+        "NS": "upcoming", "SCHEDULED": "upcoming",
+        "NOT STARTED": "upcoming", "NOT_STARTED": "upcoming",
+        "IN PROGRESS": "live", "IN_PROGRESS": "live", "LIVE": "live",
+        "STUMPS": "live", "INNINGS BREAK": "live", "INNINGS_BREAK": "live",
+    }
+    status = status_map.get(raw_status)
+    if status is None:
+        status = status_map.get(str(item.get("status") or "").strip().upper())
+    if status is None:
+        return None
+    return {
+        "id": str(external_id),
+        "sport": "cricket",
+        "home_team": home,
+        "away_team": away,
+        "status": status,
+        "scheduled_at": item.get("start_at"),
+        "competition": item.get("league_name") or "",
+    }
+
+
 def _local_match_id(provider: str, external_id: str) -> str:
     digest = hashlib.sha256(f"{provider}:{external_id}".encode("utf-8")).hexdigest()[:32]
     return "fixture-" + digest
@@ -159,11 +211,13 @@ def fixture_provider_status() -> dict:
         "configured": config["configured"],
         "provider": config["provider"],
         "token_configured": config["token_configured"],
+        "adapter": config["adapter"],
+        "attribution": config["attribution"],
         "interval_seconds": config["interval_seconds"],
         "imported_fixture_count": int(totals["imported"]),
         "last_run": dict(last) if last else None,
         "runtime_ready": bool(config["enabled"] and config["configured"]),
-        "note": "Provider must implement the normalized events JSON contract; existing Admin matches are never overwritten.",
+        "note": "Provider-owned fixtures refresh idempotently; Admin-created matches are never overwritten. SportStatsAPI free use requires visible attribution.",
     }
 
 
@@ -207,13 +261,17 @@ async def sync_fixtures(force: bool = False) -> dict:
     token = os.getenv("CRICKET_GURU_FIXTURE_PROVIDER_KEY", "").strip()
     if token:
         headers["Authorization"] = "Bearer " + token
-    end = now + timedelta(days=30)
-    params = {
-        "from": now.isoformat(timespec="seconds"),
-        "to": end.isoformat(timespec="seconds"),
-        "sports": "cricket,football",
-        "limit": str(MAX_EVENTS),
-    }
+    date_from = (now - timedelta(days=3)).date().isoformat()
+    date_to = (now + timedelta(days=3)).date().isoformat()
+    if config["adapter"] == "sportstatsapi":
+        params = {"date_from": date_from, "date_to": date_to, "limit": "100", "order": "asc"}
+    else:
+        params = {
+            "from": now.isoformat(timespec="seconds"),
+            "to": (now + timedelta(days=30)).isoformat(timespec="seconds"),
+            "sports": "cricket,football",
+            "limit": str(MAX_EVENTS),
+        }
     try:
         async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT, follow_redirects=False) as client:
             response = await client.get(config["url"], params=params, headers=headers)
@@ -221,12 +279,28 @@ async def sync_fixtures(force: bool = False) -> dict:
         if len(response.content) > MAX_RESPONSE_BYTES:
             raise ValueError("provider_response_too_large")
         payload = response.json()
-        events = payload.get("events") if isinstance(payload, dict) else None
-        if not isinstance(events, list):
-            raise ValueError("provider_events_array_missing")
+        if config["adapter"] == "sportstatsapi":
+            events = payload.get("data") if isinstance(payload, dict) and payload.get("success") is True else None
+            if not isinstance(events, list):
+                raise ValueError("sportstats_data_array_missing_or_unsuccessful")
+            mapped_events = []
+            for raw in events:
+                try:
+                    mapped = _sportstats_event_to_normalized(raw)
+                    if mapped is None:
+                        counts["rejected"] += 1
+                    else:
+                        mapped_events.append(mapped)
+                except (ValueError, TypeError):
+                    counts["rejected"] += 1
+            events = mapped_events
+        else:
+            events = payload.get("events") if isinstance(payload, dict) else None
+            if not isinstance(events, list):
+                raise ValueError("provider_events_array_missing")
         if len(events) > MAX_EVENTS:
             raise ValueError("provider_event_limit_exceeded")
-        counts["fetched"] = len(events)
+        counts["fetched"] = len(events) + counts["rejected"]
         for raw in events:
             try:
                 event = _normalise_event(raw)
@@ -241,6 +315,11 @@ async def sync_fixtures(force: bool = False) -> dict:
                     (config["provider"], event["external_id"]),
                 ).fetchone()
                 if existing_mapping:
+                    db.execute(
+                        "UPDATE matches SET title=?,sport=?,status=?,scheduled_at=?,updated_at=? WHERE id=?",
+                        (event["title"], event["sport"], event["status"], event["scheduled_at"],
+                         stamp, existing_mapping["match_id"]),
+                    )
                     db.execute(
                         "UPDATE external_fixture_mappings SET last_seen_at=? WHERE provider=? AND external_event_id=?",
                         (stamp, config["provider"], event["external_id"]),
