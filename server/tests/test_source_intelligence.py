@@ -54,6 +54,7 @@ class SourceIntelligenceTests(unittest.TestCase):
         self.assertEqual(repeated["reliability_score"], 67)
         self.assertEqual(repeated["probe_failure_streak_penalty"], 18)
         self.assertEqual(repeated["consecutive_probe_failures"], 3)
+        self.assertEqual(repeated["priority_advice"], "recheck_after_probe_failure_streak")
 
     def test_probe_failure_streak_penalty_is_bounded(self):
         result = source_intelligence(
