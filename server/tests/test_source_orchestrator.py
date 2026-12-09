@@ -40,9 +40,7 @@ class SourceOrchestratorTests(unittest.TestCase):
         async def fake_probe(client, url):
             self.assertEqual(url, "https://media.example/live.m3u8")
             return True, ""
-        with patch("app.source_orchestrator.probe_http_media", fake_probe), \\
-             patch("app.source_orchestrator.extract_pending_source_pages",
-                   return_value={"ok": True, "pages_checked": 0, "failed": 0}):
+        with patch("app.source_orchestrator.probe_http_media", fake_probe):
             result = asyncio.run(source_orchestrator.probe_pending_sources(force=True))
         self.assertEqual(result["healthy"], 1)
         self.assertEqual(result["auto_approved"], 0)
@@ -83,7 +81,10 @@ class SourceOrchestratorTests(unittest.TestCase):
         async def fake_probe(client, url):
             probed_urls.append(url)
             return True, ""
-        with patch("app.source_orchestrator.probe_http_media", fake_probe):
+        async def fake_extract(force=False):
+            return {"ok": True, "pages_checked": 0, "failed": 0}
+        with patch("app.source_orchestrator.probe_http_media", fake_probe), \\
+             patch("app.source_orchestrator.extract_pending_source_pages", fake_extract):
             result = asyncio.run(source_orchestrator.probe_pending_sources(force=True))
         self.assertEqual(result["checked"], 1)
         self.assertEqual(result["skipped"], 0)
