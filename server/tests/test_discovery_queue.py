@@ -115,6 +115,32 @@ class DiscoveryQueueTests(unittest.TestCase):
         self.assertFalse(result["automation"]["automatic_unapproved_source_activation"])
         self.assertIn("as_of", result)
 
+    def test_operations_snapshot_reports_exact_live_match_backup_readiness(self):
+        from datetime import datetime, timezone
+        stamp = datetime.now(timezone.utc).isoformat()
+        with main.connect() as db:
+            for index in range(2):
+                db.execute("""
+                    INSERT INTO stream_sources
+                      (match_id,source_id,label,url,priority,approved,enabled,health,
+                       consecutive_failures,checked_at,updated_at,source_type)
+                    VALUES(?,?,?,?,?,1,1,'healthy',0,?,?,'live')
+                """, ("live-1", f"ready-{index}", f"Ready {index}",
+                      f"https://1.1.1.{index + 1}/live.m3u8", index + 1, stamp, stamp))
+            db.execute("""
+                INSERT INTO stream_sources
+                  (match_id,source_id,label,url,priority,approved,enabled,health,
+                   consecutive_failures,checked_at,updated_at,source_type)
+                VALUES(?,?,?,?,?,0,1,'healthy',0,?,?,'live')
+            """, ("live-1", "unapproved", "Unapproved",
+                  "https://1.1.1.3/live.m3u8", 3, stamp, stamp))
+        result = discovery.sports_operations_status(authorization="Bearer owner-secret")
+        live = next(item for item in result["live_match_stream_readiness"]
+                    if item["match_id"] == "live-1")
+        self.assertEqual(live["ready_sources"], 2)
+        self.assertEqual(live["backup_sources"], 1)
+        self.assertTrue(live["failover_candidates_ready"])
+
     def test_bad_agent_token_is_rejected(self):
         payload = discovery.DiscoveredSourceInput(
             match_id="live-1", label="Candidate",
