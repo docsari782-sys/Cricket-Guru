@@ -151,7 +151,7 @@ async def extract_pending_source_pages(force: bool = False) -> dict:
             """SELECT discovery_id,match_id,url,label,evidence_json
                FROM discovered_stream_sources
                WHERE status='pending'
-                 AND COALESCE(json_extract(evidence_json, '$.candidate_kind'), '')='source_page'
+                 AND json_valid(evidence_json) AND COALESCE(json_extract(evidence_json, '$.candidate_kind'), '')='source_page'
                ORDER BY submitted_at ASC LIMIT 200"""
         ).fetchall()
 
