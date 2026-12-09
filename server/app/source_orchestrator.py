@@ -45,7 +45,6 @@ async def probe_pending_sources(force: bool = False) -> dict:
     ensure_schema()
     now = datetime.now(timezone.utc)
     cutoff = (now.timestamp() - PROBE_INTERVAL_SECONDS)
-    cutoff_iso = datetime.fromtimestamp(cutoff, timezone.utc).isoformat()
     with db_connect() as db:
         rows = db.execute(
             """SELECT discovery_id,url,evidence_json FROM discovered_stream_sources
@@ -59,7 +58,7 @@ async def probe_pending_sources(force: bool = False) -> dict:
         timeout=PROBE_TIMEOUT, limits=limits, follow_redirects=False, trust_env=False
     ) as client:
         for row in rows:
-            if counts["checked"] >= MAX_CANDIDATES_PER_CYCLE:
+            if counts["checked"] + counts["failed"] >= MAX_CANDIDATES_PER_CYCLE:
                 break
             try:
                 evidence = json.loads(row["evidence_json"] or "{}")
