@@ -90,11 +90,29 @@ def _require_discovery_agent(authorization: str | None) -> None:
 
 def _safe_evidence(value: dict) -> str:
     # Keep bounded, non-secret evidence only; never store request headers/tokens.
-    allowed = {"provider", "channel", "event", "observed_at", "probe_status", "content_type"}
+    allowed = {
+        "provider", "channel", "event", "observed_at", "probe_status", "content_type",
+        "result_title", "result_description", "rights_status", "requires_owner_review",
+        "authorization_evidence",
+    }
     clean = {}
     for key, item in value.items():
         if key in allowed and isinstance(item, (str, int, float, bool)):
-            clean[key] = str(item)[:200]
+            clean[key] = str(item)[:500]
+        elif key == "match_identity" and isinstance(item, dict):
+            clean[key] = {
+                "confidence": str(item.get("confidence", "low"))[:16],
+                "reason": str(item.get("reason", "unverified"))[:64],
+                "left_team_confirmed": bool(item.get("left_team_confirmed", False)),
+                "right_team_confirmed": bool(item.get("right_team_confirmed", False)),
+            }
+        elif key == "technical_probe" and isinstance(item, dict):
+            clean[key] = {
+                "status": str(item.get("status", "unknown"))[:16],
+                "error_code": str(item.get("error_code", ""))[:80],
+                "checked_at": str(item.get("checked_at", ""))[:64],
+                "method": str(item.get("method", ""))[:64],
+            }
     return json.dumps(clean, ensure_ascii=False, separators=(",", ":"))
 
 
