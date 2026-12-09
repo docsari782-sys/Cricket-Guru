@@ -15,7 +15,7 @@ from typing import Any, Literal
 from datetime import datetime, timezone
 
 import httpx
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .database import connect_sqlite
@@ -2080,3 +2080,57 @@ def review_agent_sports_source(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     _record(str(uuid.uuid4()), "sports_source_reviewed_" + body.decision)
     return {"ok": True, **result}
+
+
+@router.get("/v1/ai/capabilities")
+def ai_capability_registry(
+    request: Request,
+    authorization: str | None = Header(default=None),
+):
+    """Return an Owner-authenticated, read-only inventory of real API routes.
+
+    This inventory does not grant execution: routes are not callable by the
+    model until a separately scoped, typed tool is implemented and tested.
+    """
+    require_owner_access(authorization)
+    routes = []
+    for route in request.app.routes:
+        path = getattr(route, "path", None)
+        methods = getattr(route, "methods", None)
+        if not isinstance(path, str) or not path.startswith("/v1/") or not isinstance(methods, set):
+            continue
+        endpoint = getattr(route, "endpoint", None)
+        endpoint_name = getattr(endpoint, "__name__", "unknown")
+        domain = path.split("/")[2] if len(path.split("/")) > 2 else "other"
+        for method in sorted(methods):
+            if method in {"HEAD", "OPTIONS"}:
+                continue
+            read_only = method == "GET"
+            routes.append({
+                "domain": domain,
+                "method": method,
+                "path": path,
+                "endpoint": endpoint_name,
+                "operation": "inspect" if read_only else "state_change",
+                "risk_class": "read_only" if read_only else "write",
+                "owner_approval_required": not read_only,
+                "agent_tool_enabled": False,
+                "availability": "api_route_detected_tool_not_wired",
+            })
+    routes.sort(key=lambda item: (item["domain"], item["path"], item["method"]))
+    domains = sorted({item["domain"] for item in routes})
+    return {
+        "ok": True,
+        "registry_version": 1,
+        "inventory_mode": "live_fastapi_route_inspection",
+        "read_only": True,
+        "agent_execution_enabled": False,
+        "domains": domains,
+        "route_count": len(routes),
+        "routes": routes,
+        "limitations": [
+            "A detected API route does not prove that the operation is healthy or safe.",
+            "A route is not an AI tool until typed input validation, scope checks, approval policy, audit logging and post-action verification are implemented.",
+            "Production writes and destructive operations remain Owner-controlled.",
+        ],
+    }
