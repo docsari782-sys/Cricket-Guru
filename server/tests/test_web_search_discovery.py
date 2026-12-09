@@ -74,8 +74,9 @@ class WebSearchDiscoveryTests(unittest.TestCase):
             result = asyncio.run(web_search_discovery.discover_web_candidates())
             self.assertEqual(result["last_status"], "success")
             self.assertEqual(result["submitted"], 1)
-            self.assertEqual(result["rejected"], 1)
-            self.assertEqual(len(fake_client.calls), 1)
+            self.assertEqual(result["rejected"], 3)
+            self.assertEqual(result["duplicates"], 2)
+            self.assertEqual(len(fake_client.calls), 3)
             self.assertEqual(fake_client.calls[0][1]["country"], "ALL")
             self.assertEqual(fake_client.calls[0][2]["X-Subscription-Token"], "test-search-key")
             with main.connect() as db:
@@ -95,7 +96,7 @@ class WebSearchDiscoveryTests(unittest.TestCase):
 
             duplicate_scan = asyncio.run(web_search_discovery.discover_web_candidates())
             self.assertTrue(duplicate_scan["skipped"])
-            self.assertEqual(len(fake_client.calls), 1)
+            self.assertEqual(len(fake_client.calls), 3)
 
     def test_match_identity_scoring_requires_both_team_names_for_high_confidence(self):
         high = web_search_discovery._match_identity_assessment(
@@ -143,7 +144,8 @@ class WebSearchDiscoveryTests(unittest.TestCase):
 
     def test_non_https_results_are_rejected_before_url_validation(self):
         self.assertIsNone(web_search_discovery._candidate_url("http://example.com/live.m3u8"))
-        self.assertIsNone(web_search_discovery._candidate_url("https://example.com/watch-page"))
+        page = web_search_discovery._candidate_url("https://example.com/watch-page")
+        self.assertEqual(web_search_discovery._candidate_kind(page), "source_page")
         self.assertIsNone(web_search_discovery._candidate_url(
             "https://example.com/live.m3u8?api_key=secret"
         ))
