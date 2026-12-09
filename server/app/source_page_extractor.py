@@ -170,6 +170,7 @@ async def extract_pending_source_pages(force: bool = False) -> dict:
                 evidence = json.loads(row["evidence_json"] or "{}")
                 if not isinstance(evidence, dict):
                     evidence = {}
+                previous = evidence.get("source_page_extraction", {})
                 checked_at = previous.get("checked_at") if isinstance(previous, dict) else None
                 if not force and checked_at:
                     try:
