@@ -84,7 +84,7 @@ class SourceOrchestratorTests(unittest.TestCase):
         async def fake_extract(force=False):
             return {"ok": True, "pages_checked": 0, "failed": 0}
         with patch("app.source_orchestrator.probe_http_media", fake_probe):
-            with patch("app.source_orchestrator.extract_pending_source_pages", fake_extract):
+            with patch("app.source_page_extractor.extract_pending_source_pages", fake_extract):
                 result = asyncio.run(source_orchestrator.probe_pending_sources(force=True))
         self.assertEqual(result["checked"], 1)
         self.assertEqual(result["skipped"], 0)
