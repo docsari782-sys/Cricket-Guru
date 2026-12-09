@@ -212,3 +212,17 @@ class AIAgentReadToolTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_all_eight_operational_tools_are_registered(self):
+        names = {item["function"]["name"] for item in ai_agent_tools.TOOL_DEFINITIONS}
+        self.assertEqual(len(names), 14)
+        self.assertTrue({
+            "inspect_channel_catalogue",
+            "inspect_match_stream_sources",
+            "inspect_discovery_candidates",
+            "inspect_stream_health",
+            "propose_stream_source_action",
+            "propose_match_schedule_change",
+            "propose_automation_control",
+            "propose_discovery_action",
+        }.issubset(names))
