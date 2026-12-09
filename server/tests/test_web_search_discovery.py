@@ -88,10 +88,32 @@ class WebSearchDiscoveryTests(unittest.TestCase):
             self.assertEqual(rows[0]["url"], "https://example.com/match.m3u8")
             evidence = json.loads(rows[0]["evidence_json"])
             self.assertEqual(evidence["provider"], "Brave Search API")
+            self.assertEqual(evidence["match_identity"]["confidence"], "low")
+            self.assertEqual(evidence["rights_status"], "unknown")
+            self.assertTrue(evidence["requires_owner_review"])
+            self.assertEqual(evidence["authorization_evidence"], "not_provided_by_search_result")
 
             duplicate_scan = asyncio.run(web_search_discovery.discover_web_candidates())
             self.assertTrue(duplicate_scan["skipped"])
             self.assertEqual(len(fake_client.calls), 1)
+
+    def test_match_identity_scoring_requires_both_team_names_for_high_confidence(self):
+        high = web_search_discovery._match_identity_assessment(
+            "Team Alpha vs Team Beta",
+            "Team Alpha vs Team Beta official live",
+            "Live coverage for Team Alpha against Team Beta",
+        )
+        self.assertEqual(high["confidence"], "high")
+        self.assertTrue(high["left_team_confirmed"])
+        self.assertTrue(high["right_team_confirmed"])
+        medium = web_search_discovery._match_identity_assessment(
+            "Team Alpha vs Team Beta", "Team Alpha live stream", ""
+        )
+        self.assertEqual(medium["confidence"], "medium")
+        low = web_search_discovery._match_identity_assessment(
+            "Team Alpha vs Team Beta", "Official broadcast", ""
+        )
+        self.assertEqual(low["confidence"], "low")
 
     def test_daily_query_budget_stops_external_search(self):
         usage = {
