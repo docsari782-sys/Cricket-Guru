@@ -303,3 +303,47 @@ This is a second audit; it supersedes any earlier blanket statement that every u
 The branch list contains PR-linked branches from the earlier audit (including #29 Testing, #28 automation, #27 operations tooling, #22 zero-cost AI, #21 independent app, #20 Viewer build/size, #19 Viewer startup, #18 branding, #13 validation and dependency-update PRs). The current connector did not return a usable open-PR search result in this audit, so the live PR states and exact head/base references have NOT been freshly verified. Do not delete any branch that is the head or base of an open PR until that PR is explicitly retargeted or closed after review.
 
 **Audit conclusion: NOT READY for blanket branch deletion.** The two intended active branches remain Testing and protected Final Release, but the unique Viewer startup candidate, dependency proposals, old build workflows, backup preservation and PR references must be resolved first. No branch was deleted, no PR was closed/merged, no release commit was changed, and no production deployment was performed.
+
+
+## Codemagic Viewer APK/AAB workflow alignment — 2026-12-09
+
+- Release's only remaining file delta against Testing was `codemagic.yaml` (one Release-only commit, nine additions/five deletions).
+- Testing's Viewer workflow now builds both:
+  - obfuscated APK with private symbols at `build/obfuscation-symbols`;
+  - obfuscated AAB with separate private symbols at `build/appbundle-obfuscation-symbols`.
+- Testing's artifacts now include both Viewer APK and `build/app/outputs/bundle/release/*.aab`.
+- Existing Viewer package ID, API URL guard, keystore reference, Admin workflow and Admin package were preserved. Only the Viewer build block was changed.
+- Commit: `5c94ae1b938d8c8487a97a25b8cbaccc3f91deec`.
+- Post-change compare confirms Testing's `codemagic.yaml` matches the protected Release file's Viewer APK/AAB build and artifact configuration; the sole textual difference is the signing-fingerprint informational echo.
+- No GitHub Actions run was triggered for this `codemagic.yaml`-only commit (the available commit workflow-run query returned no runs). Codemagic build/validation has NOT yet been executed. Do not call this build workflow tested until the user starts a Codemagic run and both APK and AAB artifacts are verified.
+- Protected Release branch and successful release artifacts were not modified.
+
+## Fresh open PR checks — 2026-12-09
+
+Fetched the GitHub issue/PR records directly. These PRs are currently open and therefore are deletion blockers for their respective head branches until the PRs are retargeted/closed after review:
+- #1 Python Docker image update
+- #4 firebase-admin dependency update
+- #5 cryptography dependency update
+- #6 httpx dependency update
+- #7 redis dependency update
+- #8 uvicorn dependency update
+- #9 actions/setup-go update
+- #10 flutter_lints update
+- #11 connectivity_plus update
+- #13 Viewer/Admin security and discovery validation
+- #18 Cricket Guru branding
+- #19 Viewer cold-start optimization
+- #20 Viewer APK size/startup testing
+- #21 independent app identities
+- #22 draft zero-cost AI and Owner-approved match creation
+- #27 operational agent tools
+- #28 scheduled backend heartbeat
+- #29 autonomous sports operations
+
+PR #19 is especially important: its description confirms the Viewer startup optimization is an unmerged open PR. Preserve its head branch until the Owner explicitly decides whether to keep or abandon that behavior change. PR #20 is an open draft and explicitly warns its test APKs are not signed with the production key; do not use them for production distribution.
+
+The connector's issue search did not return repository PR results, but direct fetches by known PR number confirmed the open states above. The current connector response did not expose PR head/base refs, so do not infer which branch each PR points to beyond the independently confirmed branch inventory.
+
+### Updated deletion decision
+
+Still **NOT READY** for blanket deletion. The Codemagic Viewer APK/AAB configuration is now aligned in Testing, but a Codemagic run is still required to validate it. Open PRs #1–#29 listed above, unique Viewer startup behavior, dependency proposals, and legacy workflow branches must be resolved before deleting their source branches. No branch deletion, PR close/merge, Final Release change, or production deployment was performed.
