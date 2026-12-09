@@ -235,6 +235,17 @@ def sports_operations_status(
         review_rows = db.execute(
             "SELECT status,COUNT(*) AS n FROM discovered_stream_sources GROUP BY status"
         ).fetchall()
+        pending_kind_rows = db.execute("""
+            SELECT CASE
+                     WHEN evidence_json LIKE '%"candidate_kind":"media_manifest"%' THEN 'media_manifest'
+                     WHEN evidence_json LIKE '%"candidate_kind":"source_page"%' THEN 'source_page'
+                     ELSE 'unclassified'
+                   END AS candidate_kind,
+                   COUNT(*) AS n
+            FROM discovered_stream_sources
+            WHERE status='pending'
+            GROUP BY candidate_kind
+        """).fetchall()
         source_rows = db.execute(
             """SELECT
                  COUNT(*) AS total,
@@ -297,6 +308,10 @@ def sports_operations_status(
             "pending": reviews.get("pending", 0),
             "accepted": reviews.get("accepted", 0),
             "rejected": reviews.get("rejected", 0),
+            "pending_by_kind": {
+                str(row["candidate_kind"]): int(row["n"])
+                for row in pending_kind_rows
+            },
             "by_status": reviews,
         },
         "automation": {
