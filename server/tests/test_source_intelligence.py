@@ -231,6 +231,26 @@ class SourceIntelligenceTests(unittest.TestCase):
         self.assertTrue(qualified["rankable"])
         self.assertEqual(qualified["confidence"], "developing")
 
+    def test_playback_buffering_metrics_reports_only_measured_durations(self):
+        measured = playback_buffering_metrics([
+            {"event": "buffering_end", "amount": 6, "duration_samples": 6,
+             "average_duration_ms": 1800.4, "max_duration_ms": 4200},
+        ])
+        self.assertEqual(measured["player_buffering_recoveries"], 6)
+        self.assertEqual(measured["player_buffering_duration_sample_count"], 6)
+        self.assertEqual(measured["player_buffering_average_duration_ms"], 1800)
+        self.assertEqual(measured["player_buffering_max_duration_ms"], 4200)
+        self.assertEqual(measured["player_buffering_duration_evidence"], "developing")
+
+        missing = playback_buffering_metrics([
+            {"event": "buffering_end", "amount": 3, "duration_samples": 0,
+             "average_duration_ms": None, "max_duration_ms": None},
+        ])
+        self.assertEqual(missing["player_buffering_recoveries"], 3)
+        self.assertIsNone(missing["player_buffering_average_duration_ms"])
+        self.assertIsNone(missing["player_buffering_max_duration_ms"])
+        self.assertEqual(missing["player_buffering_duration_evidence"], "low")
+
     def test_player_runtime_metrics_report_switch_success_only_when_observed(self):
         empty = playback_runtime_metrics([])
         self.assertEqual(empty["player_switch_attempts"], 0)
