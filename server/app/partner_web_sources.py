@@ -84,18 +84,23 @@ def _name(value):
 
 def _parse_structured_events(html: str, provider: str) -> list[dict]:
     events = []
+    documents = []
+    stripped = html.strip()
+    if stripped.startswith("{") or stripped.startswith("["):
+        try:
+            documents.append(json.loads(stripped))
+        except (json.JSONDecodeError, TypeError):
+            pass
     for match in re.finditer(
         r'<script\b[^>]*type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
         html,
         flags=re.IGNORECASE | re.DOTALL,
     ):
-        raw = match.group(1).strip()
-        if not raw:
-            continue
         try:
-            payload = json.loads(raw)
+            documents.append(json.loads(match.group(1).strip()))
         except (json.JSONDecodeError, TypeError):
             continue
+    for payload in documents:
         for item in _walk_jsonld(payload):
             kind = item.get("@type", [])
             kinds = {kind.lower()} if isinstance(kind, str) else {
@@ -168,7 +173,8 @@ def preview_authorized_partner_sources() -> dict:
                     response.raise_for_status()
                     if len(response.content) > MAX_RESPONSE_BYTES:
                         raise ValueError("response_too_large")
-                    if "text/html" not in response.headers.get("content-type", "").lower():
+                    content_type = response.headers.get("content-type", "").lower()
+                    if "text/html" not in content_type and "application/json" not in content_type:
                         raise ValueError("unexpected_content_type")
                     status["pages_checked"] += 1
                     events.extend(_parse_structured_events(response.text, provider))
