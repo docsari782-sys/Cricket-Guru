@@ -14,6 +14,11 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import httpx
+from fastapi import APIRouter, Header
+
+from .security import require_owner_access
+
+router = APIRouter()
 
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_PAGES_PER_PROVIDER = 10
@@ -162,3 +167,11 @@ def preview_authorized_partner_sources() -> dict:
         "providers": results,
         "policy": "Only explicitly configured HTTPS pages are read. No login, paywall, bot challenge, rate limit, or other access control is bypassed. Events lacking explicit teams and timezone-aware startDate are excluded.",
     }
+
+
+@router.get("/v1/admin/sports/partner-sources/preview")
+def get_authorized_partner_source_preview(
+    authorization: str | None = Header(default=None),
+):
+    require_owner_access(authorization)
+    return preview_authorized_partner_sources()
