@@ -936,8 +936,6 @@ async def _gemini_grounded_web_search(message: str, request_id: str) -> tuple[st
     if "gemini" not in _configured_providers():
         raise HTTPException(status_code=503, detail="Online search currently requires an explicitly enabled Gemini provider")
     model = _model("gemini")
-    base = os.getenv("CRICKET_GURU_GEMINI_PROXY_URL", "https://generativelanguage.googleapis.com").rstrip("/")
-    url = f"{base}/v1beta/models/{quote(model, safe='')}:generateContent"
     prompt = (
         "Act as Cricket Guru's real-time sports research agent. Search the public web now; do not answer "
         "current or time-sensitive sports questions from model memory alone. Research any sport, including "
@@ -958,16 +956,23 @@ async def _gemini_grounded_web_search(message: str, request_id: str) -> tuple[st
         "tools": [{"googleSearch": {}}],
         "generationConfig": {"temperature": 1.0, "maxOutputTokens": 900},
     }
-    provider_credential = (
-        os.getenv("CRICKET_GURU_AI_RELAY_TOKEN", "").strip()
-        if os.getenv("CRICKET_GURU_GEMINI_PROXY_URL", "").strip()
-        else os.getenv("GEMINI_API_KEY", "").strip()
-    )
-    headers = {
-        "Authorization": f"Bearer {provider_credential}",
+    relay_url = os.getenv("CRICKET_GURU_GEMINI_PROXY_URL", "").strip()
+    relay_token = os.getenv("CRICKET_GURU_AI_RELAY_TOKEN", "").strip()
+    if relay_url and relay_token:
+        # The private relay authenticates with its own Bearer token.
+        base = relay_url.rstrip("/")
+        headers = {"Authorization": f"Bearer {relay_token}"}
+    else:
+        # Native Gemini generateContent accepts API keys via x-goog-api-key,
+        # not Authorization: Bearer. Keep the key out of the URL and request logs.
+        base = "https://generativelanguage.googleapis.com"
+        gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        headers = {"x-goog-api-key": gemini_api_key}
+    url = f"{base}/v1beta/models/{quote(model, safe='')}:generateContent"
+    headers.update({
         "Content-Type": "application/json",
         "X-Client-Request-Id": request_id,
-    }
+    })
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0), follow_redirects=False) as client:
             response = await client.post(url, headers=headers, json=body)
@@ -1609,12 +1614,22 @@ async def ai_agent_turn(
         "max_output_tokens": 500, "store": False, "json_output": True,
         "tools": TOOL_DEFINITIONS,
     }
-    response_provider = _provider()
     response = None
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(40.0, connect=8.0), follow_redirects=False) as client:
+            # Gemini is reserved for native Google Search grounding. Its OpenAI
+            # compatibility route is intentionally not used for Agent tool calls.
+            # Choose a provider that receives the function schemas so inspection
+            # and Owner-approval proposal tools can actually be invoked.
             configured = _configured_providers()
-            candidates = [response_provider] + [name for name in configured if name != response_provider]
+            candidates = [name for name in configured if name != "gemini"]
+            if not candidates:
+                _record(request_id, "agent_tools_provider_unavailable")
+                raise HTTPException(
+                    status_code=503,
+                    detail="No enabled function-calling AI provider is available for Admin actions",
+                )
+            response_provider = candidates[0]
             # Try each enabled non-paid provider in order. Paid OpenAI is only used
             # when both explicit paid-fallback and paid-provider flags are enabled.
             for candidate in candidates:
