@@ -1587,33 +1587,38 @@ async def ai_agent_turn(
         "tools": TOOL_DEFINITIONS,
     }
     response_provider = _provider()
+    response = None
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(40.0, connect=8.0), follow_redirects=False) as client:
-            url, headers, provider_payload = _provider_request(payload, request_id, provider_override=response_provider)
-            response = await client.post(url, headers=headers, json=provider_payload)
-            # Paid fallback is strictly opt-in; it requires an explicit flag and a server-side key.
-            if response.status_code in {429, 500, 502, 503, 504}:
-                configured = _configured_providers()
-                fallback_candidates = [
-                    name for name in configured
-                    if name != response_provider
-                    and (
-                        (name != "openai" and _flag("CRICKET_GURU_AI_PROVIDER_FAILOVER_ENABLED"))
-                        or (name == "openai" and _flag("CRICKET_GURU_AI_PAID_API_FALLBACK_ENABLED")
-                            and _flag("CRICKET_GURU_AI_PAID_API_ENABLED"))
+            configured = _configured_providers()
+            candidates = [response_provider] + [name for name in configured if name != response_provider]
+            # Try each enabled non-paid provider in order. Paid OpenAI is only used
+            # when both explicit paid-fallback and paid-provider flags are enabled.
+            for candidate in candidates:
+                if candidate != response_provider and candidate == "openai":
+                    if not (_flag("CRICKET_GURU_AI_PAID_API_FALLBACK_ENABLED")
+                            and _flag("CRICKET_GURU_AI_PAID_API_ENABLED")):
+                        continue
+                elif candidate != response_provider and not _flag("CRICKET_GURU_AI_PROVIDER_FAILOVER_ENABLED"):
+                    continue
+                try:
+                    url, headers, provider_payload = _provider_request(
+                        payload, request_id, provider_override=candidate
                     )
-                ]
-                if fallback_candidates:
-                    fallback_provider = fallback_candidates[0]
-                    fallback_url, fallback_headers, fallback_payload = _provider_request(
-                        payload, request_id, provider_override=fallback_provider
+                    candidate_response = await client.post(
+                        url, headers=headers, json=provider_payload
                     )
-                    fallback_response = await client.post(
-                        fallback_url, headers=fallback_headers, json=fallback_payload
-                    )
-                    if fallback_response.status_code == 200:
-                        response_provider = fallback_provider
-                        response = fallback_response
+                except (httpx.TimeoutException, httpx.HTTPError):
+                    continue
+                response = candidate_response
+                if candidate_response.status_code == 200:
+                    response_provider = candidate
+                    break
+            if response is None:
+                _record(request_id, "agent_turn_network_error")
+                raise HTTPException(status_code=502, detail="All enabled AI providers failed to connect")
+    except HTTPException:
+        raise
     except httpx.TimeoutException:
         _record(request_id, "agent_turn_timeout")
         raise HTTPException(status_code=504, detail="AI assistant timed out")
