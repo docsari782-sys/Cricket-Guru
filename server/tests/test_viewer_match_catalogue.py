@@ -110,8 +110,8 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
     def test_public_match_detail_returns_safe_exact_match_metadata(self):
         with main.connect() as db:
             db.execute(
-                "INSERT INTO match_details(match_id,provider_source) VALUES(?,?)",
-                ("upcoming-1", "internal-partner:private-event-reference"),
+                "INSERT INTO match_details(match_id,provider_source,updated_at) VALUES(?,?,?)",
+                ("upcoming-1", "internal-partner:private-event-reference", main.utc_now()),
             )
         result = main.viewer_match_detail("upcoming-1")
         self.assertEqual(result["match"]["id"], "upcoming-1")
