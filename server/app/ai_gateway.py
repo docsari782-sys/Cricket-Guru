@@ -137,7 +137,7 @@ def _model(provider_override: str | None = None) -> str:
     if provider == "openrouter":
         return os.getenv("CRICKET_GURU_OPENROUTER_MODEL", "openai/gpt-oss-120b:free").strip() or "openai/gpt-oss-120b:free"
     if provider == "cloudflare":
-        return os.getenv("CRICKET_GURU_CLOUDFLARE_MODEL", "@cf/meta/llama-3.1-8b-instruct").strip() or "@cf/meta/llama-3.1-8b-instruct"
+        return os.getenv("CRICKET_GURU_CLOUDFLARE_MODEL", "@cf/openai/gpt-oss-20b").strip() or "@cf/openai/gpt-oss-20b"
     if provider == "sambanova":
         return os.getenv("CRICKET_GURU_SAMBANOVA_MODEL", "gpt-oss-120b").strip() or "gpt-oss-120b"
     if provider == "cohere":
@@ -204,7 +204,14 @@ def _provider_request(
                 if isinstance(item, dict) and item.get("role") in {"user", "assistant", "tool"}:
                     message = {"role": item["role"]}
                     if isinstance(item.get("content"), str):
-                        message["content"] = item["content"]
+                        if provider == "cohere" and item["role"] == "tool":
+                            # Cohere v2 represents tool output as document content blocks.
+                            message["content"] = [{
+                                "type": "document",
+                                "document": {"data": item["content"]},
+                            }]
+                        else:
+                            message["content"] = item["content"]
                     if item["role"] == "assistant" and isinstance(item.get("tool_calls"), list):
                         message["tool_calls"] = item["tool_calls"]
                     if item["role"] == "tool" and isinstance(item.get("tool_call_id"), str):
@@ -227,7 +234,11 @@ def _provider_request(
             body["tool_choice"] = "auto"
         # Gemini OpenAI compatibility currently rejects Cricket Guru agent tool generation (HTTP 422).
         # Keep Gemini available for normal JSON chat, but do not send unsupported function tools.
-        if payload.get("json_output") is True:
+        if payload.get("json_output") is True and not (
+            provider == "cohere" and isinstance(body.get("tools"), list) and body["tools"]
+        ):
+            # Cohere v2 does not allow response_format together with tools.
+            # The system instruction still requires a JSON final answer after tool use.
             body["response_format"] = {"type": "json_object"}
         if provider == "gemini":
             relay_url = os.getenv("CRICKET_GURU_GEMINI_PROXY_URL", "").strip()
