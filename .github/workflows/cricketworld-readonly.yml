@@ -1,4 +1,4 @@
-name: CricketWorld Read-only Contract Test
+name: Cricket Fixture Sources Read-only Contract Test
 
 on:
   push:
@@ -6,7 +6,11 @@ on:
       - release/cricket-guru-v1.0.0-build1
     paths:
       - "server/app/cricketworld_source.py"
+      - "server/app/todaymatchprediction_source.py"
       - "server/scripts/check_cricketworld_readonly.py"
+      - "server/scripts/check_todaymatchprediction_readonly.py"
+      - "server/tests/test_cricketworld_source.py"
+      - "server/tests/test_todaymatchprediction_source.py"
       - ".github/workflows/cricketworld-readonly.yml"
   workflow_dispatch:
 
@@ -14,13 +18,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: cricketworld-readonly-${{ github.ref }}
+  group: cricket-fixture-sources-readonly-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  live-source-contract:
+  read-only-source-checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Checkout release branch
         uses: actions/checkout@v4
@@ -30,8 +34,19 @@ jobs:
           python-version: "3.11"
       - name: Install HTTP client
         run: python -m pip install "httpx>=0.27,<1"
+      - name: Test TodayMatchPrediction parser
+        working-directory: server
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s tests -p "test_todaymatchprediction_source.py"
       - name: Fetch and parse CricketWorld pages without database writes
         working-directory: server
         env:
           PYTHONPATH: .
         run: python scripts/check_cricketworld_readonly.py
+      - name: Fetch and parse TodayMatchPrediction cricket pages without database writes
+        if: always()
+        working-directory: server
+        env:
+          PYTHONPATH: .
+        run: python scripts/check_todaymatchprediction_readonly.py
