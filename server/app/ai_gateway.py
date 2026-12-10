@@ -235,10 +235,11 @@ def _provider_request(
         # Gemini OpenAI compatibility currently rejects Cricket Guru agent tool generation (HTTP 422).
         # Keep Gemini available for normal JSON chat, but do not send unsupported function tools.
         if payload.get("json_output") is True and not (
-            provider == "cohere" and isinstance(body.get("tools"), list) and body["tools"]
+            isinstance(body.get("tools"), list) and body["tools"]
         ):
-            # Cohere v2 does not allow response_format together with tools.
-            # The system instruction still requires a JSON final answer after tool use.
+            # OpenAI-compatible providers may reject JSON response mode combined
+            # with function tools. The system instruction still requires a JSON
+            # final answer after tool use, without sending the conflicting mode.
             body["response_format"] = {"type": "json_object"}
         if provider == "gemini":
             relay_url = os.getenv("CRICKET_GURU_GEMINI_PROXY_URL", "").strip()
