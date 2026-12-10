@@ -60,29 +60,38 @@ def _configured_pages(provider: str) -> list[str]:
 
 
 def _walk_jsonld(value):
+    """Walk nested public JSON/JSON-LD application state without assuming one schema."""
     if isinstance(value, list):
         for item in value:
             yield from _walk_jsonld(item)
     elif isinstance(value, dict):
         yield value
-        graph = value.get("@graph")
-        if graph is not None:
-            yield from _walk_jsonld(graph)
-        for key in ("itemListElement", "mainEntity"):
-            if key in value:
-                yield from _walk_jsonld(value[key])
+        for child in value.values():
+            if isinstance(child, (dict, list)):
+                yield from _walk_jsonld(child)
 
 
 def _name(value):
     if isinstance(value, str):
         return value.strip()[:160]
     if isinstance(value, dict):
-        name = value.get("name")
-        return name.strip()[:160] if isinstance(name, str) else ""
+        for key in ("name", "title", "shortName", "displayName"):
+            name = value.get(key)
+            if isinstance(name, str) and name.strip():
+                return name.strip()[:160]
     return ""
 
 
+def _first(item: dict, *keys):
+    for key in keys:
+        value = item.get(key)
+        if value not in (None, ""):
+            return value
+    return None
+
+
 def _parse_structured_events(html: str, provider: str) -> list[dict]:
+    """Extract only event-shaped objects with explicit teams and timezone-aware time."""
     events = []
     documents = []
     stripped = html.strip()
@@ -91,31 +100,57 @@ def _parse_structured_events(html: str, provider: str) -> list[dict]:
             documents.append(json.loads(stripped))
         except (json.JSONDecodeError, TypeError):
             pass
-    for match in re.finditer(
-        r'<script\b[^>]*type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
-        html,
-        flags=re.IGNORECASE | re.DOTALL,
-    ):
+
+    # Public pages commonly embed their rendered state in Next/Nuxt or JSON scripts.
+    script_pattern = (
+        r'<script\b(?=[^>]*(?:type=["\']application/(?:ld\+json|json)["\']'
+        r'|id=["\'](?:__NEXT_DATA__|__NUXT_DATA__)["\']))[^>]*>(.*?)</script>'
+    )
+    for match in re.finditer(script_pattern, html, flags=re.IGNORECASE | re.DOTALL):
         try:
             documents.append(json.loads(match.group(1).strip()))
         except (json.JSONDecodeError, TypeError):
             continue
+
+    seen = set()
     for payload in documents:
         for item in _walk_jsonld(payload):
-            kind = item.get("@type", [])
+            kind = item.get("@type", item.get("type", ""))
             kinds = {kind.lower()} if isinstance(kind, str) else {
                 str(entry).lower() for entry in kind
             } if isinstance(kind, list) else set()
-            if not any(kind.endswith("sportsevent") or kind.endswith("event") for kind in kinds):
+
+            event_id = _first(item, "@id", "url", "eventId", "matchId", "id", "slug")
+            if isinstance(event_id, (int, float)):
+                event_id = str(event_id)
+            if not isinstance(event_id, str) or not event_id.strip():
                 continue
-            event_id = item.get("@id") or item.get("url")
-            name = _name(item.get("name"))
-            start = item.get("startDate")
-            if not isinstance(event_id, str) or not event_id.strip() or not name:
+
+            name = _name(_first(item, "name", "title", "matchTitle", "eventName"))
+            home = _name(_first(item, "homeTeam", "home_team", "homeTeamName", "home"))
+            away = _name(_first(item, "awayTeam", "away_team", "awayTeamName", "away"))
+            start_value = _first(
+                item, "startDate", "startTime", "scheduled_at",
+                "scheduledAt", "startDateTime", "matchStartTime",
+            )
+
+            # Accept schema.org events or unmistakable match objects from embedded app state.
+            explicit_event = any(
+                entry.endswith("sportsevent") or entry.endswith("event")
+                for entry in kinds
+            )
+            match_shaped = bool(home and away and start_value is not None and name)
+            if not explicit_event and not match_shaped:
+                continue
+            if not name:
+                name = f"{home} vs {away}"
+            if not home or not away:
                 continue
             try:
+                if not isinstance(start_value, str):
+                    continue
                 parsed_start = datetime.fromisoformat(
-                    str(start).replace("Z", "+00:00")
+                    start_value.strip().replace("Z", "+00:00")
                 )
                 if parsed_start.tzinfo is None or parsed_start.utcoffset() is None:
                     continue
@@ -124,20 +159,22 @@ def _parse_structured_events(html: str, provider: str) -> list[dict]:
                 ).replace("+00:00", "Z")
             except (TypeError, ValueError):
                 continue
-            # Do not infer home/away from an unordered competitor list.
-            home = _name(item.get("homeTeam"))
-            away = _name(item.get("awayTeam"))
-            if not home or not away:
+
+            dedupe_key = (provider, event_id.strip())
+            if dedupe_key in seen:
                 continue
-            sport = _name(item.get("sport")) or "Unknown"
+            seen.add(dedupe_key)
+            competition = _name(_first(
+                item, "superEvent", "competition", "seriesName", "tournament"
+            ))
             events.append({
-                "provider_event_id": event_id[:300],
-                "title": name,
-                "sport": sport,
+                "provider_event_id": event_id.strip()[:300],
+                "title": name[:240],
+                "sport": "Cricket",
                 "home_team": home,
                 "away_team": away,
                 "scheduled_at": scheduled_at,
-                "competition": _name(item.get("superEvent")),
+                "competition": competition,
                 "provider": provider,
             })
     return events
