@@ -259,6 +259,19 @@ class AIGatewayTests(unittest.TestCase):
             count = db.execute("SELECT COUNT(*) FROM ai_action_approvals").fetchone()[0]
         self.assertEqual(count, 0)
 
+    def test_fixture_discovery_classifier_and_reply_are_deterministic(self):
+        prompt = "আজকের ক্রিকেট ম্যাচের ফিক্সচার খুঁজে দাও"
+        self.assertTrue(ai_gateway._is_cricket_fixture_discovery_request(prompt))
+        self.assertFalse(ai_gateway._is_cricket_fixture_discovery_request("আজকের ফুটবল ম্যাচের স্কোর"))
+        reply = ai_gateway._fixture_discovery_reply({
+            "fixtures": [{"title": "Bangladesh vs South Africa", "status": "upcoming",
+                          "scheduled_at": None, "venue": ""}],
+            "cross_source": {"secondary_candidates": 1, "corroborated_candidates": 0},
+        })
+        self.assertIn("সময়/টাইমজোন নিশ্চিত নয়", reply)
+        self.assertIn("read-only", reply)
+        self.assertIn("ডেটাবেসে যোগ বা পরিবর্তন করা হয়নি", reply)
+
     def test_ask_uses_gemini_chat_completions_when_free_provider_is_opted_in(self):
         response = Mock(status_code=200, headers={"x-request-id": "gemini-request"})
         response.json.return_value = {
