@@ -138,7 +138,7 @@ def _model(provider_override: str | None = None) -> str:
     if provider == "sambanova":
         return os.getenv("CRICKET_GURU_SAMBANOVA_MODEL", "gpt-oss-120b").strip() or "gpt-oss-120b"
     if provider == "cohere":
-        return os.getenv("CRICKET_GURU_COHERE_MODEL", "command-r7b-12-2024").strip() or "command-r7b-12-2024"
+        return os.getenv("CRICKET_GURU_COHERE_MODEL", "command-r-08-2024").strip() or "command-r-08-2024"
     return os.getenv("CRICKET_GURU_OPENAI_MODEL", "gpt-6.2-astra").strip() or "gpt-6.2-astra"
 
 
