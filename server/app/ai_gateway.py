@@ -1138,7 +1138,7 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
         ),
         (
             "Cricbuzz — Bangladesh Tour of South Africa 2026 Matches",
-            "https://www.cricbuzz.com/cricket-series/11606/sa-v-ban-2026",
+            "https://www.cricbuzz.com/cricket-series/11606/bangladesh-tour-of-south-africa-2026/matches",
             {"www.cricbuzz.com", "cricbuzz.com"},
             "publisher",
         ),
@@ -1223,17 +1223,22 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
                 lines.append("Bangladesh T20I section was not found in returned text; do not infer absence.")
         else:
             lines.append(("ICC OFFICIAL CROSS-CHECK:" if kind == "icc" else "SECONDARY PUBLISHER CROSS-CHECK:"))
-            # Include only bounded excerpts around relevant Bangladesh/T20I terms.
-            positions = []
-            for term in ("bangladesh", "1st t20i", "2nd t20i", "3rd t20i", "t20i series"):
-                idx = lower.find(term)
-                if idx >= 0 and all(abs(idx - old) > 220 for old in positions):
-                    positions.append(idx)
+            # Publisher pages contain repeated "Bangladesh" mentions in menus/news.
+            # Prioritize exact match labels so unrelated snippets cannot crowd out fixture cards.
+            positions: list[tuple[int, str]] = []
+            if kind == "publisher":
+                for label in ("1st T20I", "2nd T20I", "3rd T20I"):
+                    match = re.search(r"(?i)" + re.escape(label), page_text)
+                    if match:
+                        positions.append((match.start(), label))
+            if not positions:
+                for term in ("1st t20i", "2nd t20i", "3rd t20i", "bangladesh", "t20i series"):
+                    idx = lower.find(term)
+                    if idx >= 0 and all(abs(idx - old[0]) > 260 for old in positions):
+                        positions.append((idx, term))
             if positions:
-                lines.extend(
-                    f"- {page_text[max(0, idx - 140):min(len(page_text), idx + 520)]}"
-                    for idx in positions[:5]
-                )
+                for idx, label in positions[:6]:
+                    lines.append(f"- [{label}] {page_text[max(0, idx - 220):min(len(page_text), idx + 680)]}")
             else:
                 lines.append("Relevant fixture details were not found in returned text; do not infer absence.")
 
