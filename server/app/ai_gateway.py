@@ -1196,6 +1196,7 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
 
     found: list[tuple[str, str, str, str]] = []
     publisher_match_links_by_url: dict[str, dict[str, str]] = {}
+    publisher_match_info_by_url: dict[str, set[str]] = {}
     async with httpx.AsyncClient(
         timeout=httpx.Timeout(12.0, connect=5.0),
         follow_redirects=False,
@@ -1254,6 +1255,7 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
                     ):
                         continue
                     found.append((f"Cricbuzz — {label} Match Info", info_url, "publisher_match", detail_text))
+                    publisher_match_info_by_url.setdefault(series_url, set()).add(label)
                 except httpx.HTTPError:
                     continue
 
@@ -1305,6 +1307,8 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
                 for label in ("1st T20I", "2nd T20I", "3rd T20I"):
                     if label not in links:
                         lines.append(f"- [{label}] No matching Cricbuzz match link was found on the series page; this does not prove the fixture is absent.")
+                    elif label not in publisher_match_info_by_url.get(url, set()):
+                        lines.append(f"- [{label}] Match Info page could not be retrieved or verified; do not infer fixture absence.")
             elif kind == "publisher_match":
                 # Keep evidence scoped to the individual match-info page.
                 info_start = lower.find("info")
