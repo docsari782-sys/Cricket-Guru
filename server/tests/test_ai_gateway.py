@@ -172,6 +172,44 @@ class AIGatewayTests(unittest.TestCase):
         self.assertIn("https://www.icc-cricket.com/fixtures-results", str(result["web_sources"]))
 
 
+    def test_groq_browser_search_extracts_typed_content_blocks(self):
+        import asyncio
+        response = Mock(status_code=200, headers={})
+        response.json.return_value = {
+            "choices": [{
+                "finish_reason": "stop",
+                "message": {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "text", "text": "ICC official fixtures: https://www.icc-cricket.com/fixtures-results"},
+                        {"type": "text", "text": "CSA schedule: https://www.cricket.co.za/up-next/"},
+                    ],
+                },
+            }]
+        }
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(return_value=response)
+
+        async def run():
+            with patch.dict(os.environ, {
+                "CRICKET_GURU_AI_FREE_API_ENABLED": "false",
+                "CRICKET_GURU_AI_GROQ_API_ENABLED": "true",
+                "GROQ_API_KEY": "groq-test-secret",
+                "CRICKET_GURU_AI_PROVIDER_ORDER": "groq",
+            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+                return await ai_gateway._web_search_with_fallback(
+                    "Find Bangladesh vs South Africa fixtures", "groq-search-test",
+                )
+
+        answer, sources, provider = asyncio.run(run())
+        self.assertIn("ICC official fixtures", answer)
+        self.assertEqual(provider, "groq")
+        self.assertIn("https://www.icc-cricket.com/fixtures-results", str(sources))
+        self.assertIn("https://www.cricket.co.za/up-next/", str(sources))
+
+
     def test_stream_analysis_is_exact_match_sanitized_and_read_only(self):
         recommendations = {
             "match_id": "match-123",
