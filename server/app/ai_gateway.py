@@ -1092,32 +1092,61 @@ async def _gemini_grounded_web_search(message: str, request_id: str) -> tuple[st
     }
     relay_url = os.getenv("CRICKET_GURU_GEMINI_PROXY_URL", "").strip()
     relay_token = os.getenv("CRICKET_GURU_AI_RELAY_TOKEN", "").strip()
+    gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    # Prefer the configured relay, but bypass a throttled/unavailable relay with
+    # the already-configured Gemini key. This does not create a new credential
+    # or silently switch to a paid AI provider.
+    attempts: list[tuple[str, dict[str, str], str]] = []
     if relay_url and relay_token:
-        # The private relay authenticates with its own Bearer token.
-        base = relay_url.rstrip("/")
-        headers = {"Authorization": f"Bearer {relay_token}"}
-    else:
-        # Native Gemini generateContent accepts API keys via x-goog-api-key,
-        # not Authorization: Bearer. Keep the key out of the URL and request logs.
-        base = "https://generativelanguage.googleapis.com"
-        gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        headers = {"x-goog-api-key": gemini_api_key}
-    url = f"{base}/v1beta/models/{quote(model, safe='')}:generateContent"
-    headers.update({
-        "Content-Type": "application/json",
-        "X-Client-Request-Id": request_id,
-    })
+        attempts.append((relay_url.rstrip("/"), {"Authorization": f"Bearer {relay_token}"}, "gemini_relay"))
+    if gemini_api_key and _flag("CRICKET_GURU_AI_FREE_API_ENABLED"):
+        direct_headers = {"x-goog-api-key": gemini_api_key}
+        direct_base = "https://generativelanguage.googleapis.com"
+        if not attempts or attempts[0][0] != direct_base:
+            attempts.append((direct_base, direct_headers, "gemini_direct_fallback"))
+    if not attempts:
+        raise HTTPException(status_code=503, detail="Gemini search credentials are not configured")
+    response = None
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0), follow_redirects=False) as client:
-            response = await client.post(url, headers=headers, json=body)
+            for index, (base, auth_headers, provider_label) in enumerate(attempts):
+                url = f"{base}/v1beta/models/{quote(model, safe='')}:generateContent"
+                headers = {
+                    **auth_headers,
+                    "Content-Type": "application/json",
+                    "X-Client-Request-Id": request_id,
+                }
+                try:
+                    candidate = await client.post(url, headers=headers, json=body)
+                except (httpx.TimeoutException, httpx.HTTPError):
+                    if index + 1 < len(attempts):
+                        logging.getLogger("cricket_guru.ai").warning(
+                            "Gemini relay unavailable; trying configured direct fallback request_id=%s",
+                            request_id,
+                        )
+                        continue
+                    raise
+                response = candidate
+                if candidate.status_code == 200:
+                    break
+                _log_provider_rejection(candidate, request_id, provider=provider_label)
+                if candidate.status_code in {408, 429} or candidate.status_code >= 500:
+                    if index + 1 < len(attempts):
+                        logging.getLogger("cricket_guru.ai").warning(
+                            "Gemini provider attempt failed; trying configured fallback provider=%s status=%s request_id=%s",
+                            provider_label, candidate.status_code, request_id,
+                        )
+                        continue
+                break
     except httpx.TimeoutException:
         raise HTTPException(status_code=504, detail="Online search timed out; please retry")
     except httpx.HTTPError:
         raise HTTPException(status_code=502, detail="Online search connection failed")
+    if response is None:
+        raise HTTPException(status_code=502, detail="Gemini online search connection failed")
     if response.status_code == 429:
         raise HTTPException(status_code=503, detail="Google Search grounding quota/rate limit reached")
     if response.status_code != 200:
-        _log_provider_rejection(response, request_id, provider="gemini")
         raise HTTPException(status_code=502, detail="Gemini online search was rejected; check provider/model access")
     try:
         data = response.json()
