@@ -536,9 +536,10 @@ class AIGatewayTests(unittest.TestCase):
 
         async def run():
             with patch.dict(os.environ, {
-                    "CRICKET_GURU_AI_GROQ_API_ENABLED": "true",
-                    "GROQ_API_KEY": "groq-secret",
-                    "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+                    "CRICKET_GURU_AI_PAID_API_ENABLED": "true",
+                    "CRICKET_GURU_AI_PAID_API_FALLBACK_ENABLED": "true",
+                    "CRICKET_GURU_AI_PROVIDER_ORDER": "openai",
+                    "OPENAI_API_KEY": "provider-secret",
                 }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client), \
                  patch("app.ai_agent_tools.execute_agent_tool", return_value={
                      "tool": "inspect_app_health", "read_only": True, "overall": "healthy",
