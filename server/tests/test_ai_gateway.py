@@ -172,6 +172,46 @@ class AIGatewayTests(unittest.TestCase):
         self.assertIn("https://www.icc-cricket.com/fixtures-results", str(result["web_sources"]))
 
 
+    def test_gemini_grounded_search_falls_back_direct_when_relay_is_rate_limited(self):
+        import asyncio
+        relay_limited = Mock(status_code=429, headers={})
+        direct_success = Mock(status_code=200, headers={})
+        direct_success.json.return_value = {
+            "candidates": [{
+                "content": {"parts": [{"text": "ICC confirms the fixture schedule."}]},
+                "groundingMetadata": {"groundingChunks": [{
+                    "web": {"title": "ICC Fixtures", "uri": "https://www.icc-cricket.com/fixtures-results"}
+                }]},
+            }]
+        }
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(side_effect=[relay_limited, direct_success])
+
+        async def run():
+            with patch.dict(os.environ, {
+                "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+                "CRICKET_GURU_AI_GROQ_API_ENABLED": "false",
+                "GEMINI_API_KEY": "gemini-test-secret",
+                "CRICKET_GURU_GEMINI_PROXY_URL": "https://relay.example",
+                "CRICKET_GURU_AI_RELAY_TOKEN": "relay-test-secret",
+                "CRICKET_GURU_GEMINI_MODEL": "gemini-3.8-flash",
+            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+                return await ai_gateway._gemini_grounded_web_search(
+                    "Find official Bangladesh cricket fixtures", "gemini-direct-fallback-test"
+                )
+
+        answer, sources = asyncio.run(run())
+        self.assertIn("ICC confirms", answer)
+        self.assertEqual(sources[0]["url"], "https://www.icc-cricket.com/fixtures-results")
+        self.assertEqual(client.post.await_count, 2)
+        first_call, second_call = client.post.await_args_list
+        self.assertEqual(first_call.args[0], "https://relay.example/v1beta/models/gemini-3.8-flash:generateContent")
+        self.assertEqual(first_call.kwargs["headers"]["Authorization"], "Bearer relay-test-secret")
+        self.assertEqual(second_call.args[0], "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent")
+        self.assertEqual(second_call.kwargs["headers"]["x-goog-api-key"], "gemini-test-secret")
+
     def test_groq_browser_search_extracts_typed_content_blocks(self):
         import asyncio
         response = Mock(status_code=200, headers={})
