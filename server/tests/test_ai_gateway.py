@@ -635,7 +635,11 @@ class AIGatewayTests(unittest.TestCase):
                 "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
                 "GEMINI_API_KEY": "gemini-secret",
             }), patch("app.ai_gateway._is_explicit_match_add_request", return_value=True), \
-                 patch("app.ai_gateway._gemini_grounded_web_search", side_effect=fake_research), \
+                 patch("app.ai_gateway._web_search_with_fallback", new=AsyncMock(return_value=(
+                     "Verified fixture from official source",
+                     [{"title": "Official fixture", "url": "https://example.org/fixture"}],
+                     "groq",
+                 ))), \
                  patch("app.ai_gateway._extract_researched_match", side_effect=fake_extract), \
                  patch("app.ai_gateway._find_existing_match_for_researched_title", return_value=None), \
                  patch("app.ai_action_approvals.create_action_request", return_value=proposal) as create_request, \
