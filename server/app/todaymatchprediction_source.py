@@ -12,10 +12,10 @@ from urllib.parse import unquote, urlsplit
 
 ALLOWED_HOSTS = {"todaymatchprediction.com", "www.todaymatchprediction.com"}
 MAX_HTML_BYTES = 2 * 1024 * 1024
-MATCH_PATH_RE = re.compile(r"^/game-tips/cricket/(\\d+)/([^/]+)$", re.IGNORECASE)
+MATCH_PATH_RE = re.compile(r"^/game-tips/cricket/(\d+)/([^/]+)$", re.IGNORECASE)
 DATE_TIME_RE = re.compile(
-    r"\\b((?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\\s*"
-    r"\\d{1,2}-\\d{1,2})\\s+(\\d{1,2}:\\d{2})\\b",
+    r"\b((?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\s*"
+    r"\d{1,2}-\d{1,2})\s+(\d{1,2}:\d{2})\b",
     re.IGNORECASE,
 )
 
