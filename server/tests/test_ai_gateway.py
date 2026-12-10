@@ -840,5 +840,48 @@ class AIGatewayTests(unittest.TestCase):
         self.assertEqual(headers["Authorization"], "Bearer server-only-gemini-key")
 
 
+    def test_live_freshness_uses_provider_update_time_not_retrieval_time(self):
+        retrieved = ai_gateway.datetime(2026, 12, 11, 12, 0, 0, tzinfo=ai_gateway.timezone.utc)
+        fresh = ai_gateway._live_freshness_metadata(
+            "2026-12-11T11:58:30+00:00", retrieved,
+        )
+        stale = ai_gateway._live_freshness_metadata(
+            "2026-12-11T11:55:00Z", retrieved,
+        )
+        missing = ai_gateway._live_freshness_metadata(None, retrieved)
+        naive = ai_gateway._live_freshness_metadata("2026-12-11T11:59:00", retrieved)
+        future = ai_gateway._live_freshness_metadata(
+            "2026-12-11T12:01:00Z", retrieved,
+        )
+        self.assertEqual(fresh["freshness_status"], "fresh")
+        self.assertEqual(fresh["provider_update_age_seconds"], 90)
+        self.assertEqual(stale["freshness_status"], "stale")
+        self.assertEqual(stale["provider_update_age_seconds"], 300)
+        self.assertEqual(missing["freshness_status"], "unverified")
+        self.assertEqual(naive["freshness_status"], "invalid_timestamp")
+        self.assertEqual(future["freshness_status"], "invalid_timestamp")
+
+    def test_live_cricket_score_questions_route_to_live_feed_without_analysis_keyword(self):
+        self.assertTrue(ai_gateway._is_live_match_analysis_request(
+            "বাংলাদেশ ক্রিকেটের লাইভ স্কোর কত?"
+        ))
+        self.assertTrue(ai_gateway._is_live_match_analysis_request(
+            "India vs Australia live score এখন কত রান?"
+        ))
+        self.assertFalse(ai_gateway._is_live_match_analysis_request(
+            "AC Milan football live score"
+        ))
+        self.assertFalse(ai_gateway._is_live_match_analysis_request(
+            "বাংলাদেশ ক্রিকেটের আগামী ম্যাচ কবে?"
+        ))
+
+    def test_live_analysis_prompt_requires_freshness_and_no_invention(self):
+        instructions = ai_gateway._live_analysis_instructions()
+        self.assertIn("retrieved_at as fetch time", instructions)
+        self.assertIn("freshness_status", instructions)
+        self.assertIn("stale", instructions)
+        self.assertIn("Never invent", instructions)
+
+
 if __name__ == "__main__":
     unittest.main()
