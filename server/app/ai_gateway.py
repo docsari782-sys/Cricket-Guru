@@ -890,30 +890,44 @@ def _is_web_search_request(message: str) -> bool:
 
 
 def _is_cricket_fixture_discovery_request(message: str) -> bool:
-    """Identify fixture discovery requests that must use our read-only source adapters, not Google Search."""
+    """Identify cricket fixture discovery requests for read-only official-source research."""
     normalized = " ".join((message or "").casefold().split())
     cricket = any(term in normalized for term in (
         "ক্রিকেট", "cricket", "টি টোয়েন্টি", "টি-টোয়েন্টি", "t20", "ipl", "bpl",
-        "বাংলাদেশ", "ভারত", "পাকিস্তান", "সাউথ আফ্রিকা", "দক্ষিণ আফ্রিকা",
     ))
-    discovery = any(term in normalized for term in (
+    return cricket and _is_fixture_discovery_intent(normalized)
+
+
+def _is_football_fixture_discovery_request(message: str) -> bool:
+    """Identify football fixture discovery requests for read-only official-source research."""
+    normalized = " ".join((message or "").casefold().split())
+    football = any(term in normalized for term in (
+        "ফুটবল", "football", "soccer", "premier league", "la liga", "bundesliga",
+        "serie a", "ligue 1", "champions league", "europa league", "conference league",
+        "world cup", "asian cup", "copa libertadores", "mls",
+    ))
+    return football and _is_fixture_discovery_intent(normalized)
+
+
+def _is_fixture_discovery_intent(normalized: str) -> bool:
+    return any(term in normalized for term in (
         "upcoming", "fixture", "fixtures", "schedule", "সূচি", "সিডিউল",
         "পরের ম্যাচ", "আগামী ম্যাচ", "আজকের ম্যাচ", "ম্যাচ খুঁজে", "ম্যাচ খুঁজুন",
         "খুঁজে দাও", "খুঁজে বের", "discover", "find matches", "ম্যাচের তালিকা",
         "ম্যাচ যোগ", "ম্যাচ এড", "add match", "এড করো", "অ্যাড করো",
     ))
-    return cricket and discovery
 
 
 def _fixture_discovery_reply(
     result: dict[str, Any],
     web_research: str | None = None,
     web_sources: list[dict[str, str]] | None = None,
+    sport: str = "Cricket",
 ) -> str:
     """Render fixture adapter and live official-web research without inventing facts."""
     fixtures = result.get("fixtures") if isinstance(result, dict) else []
     fixtures = fixtures if isinstance(fixtures, list) else []
-    lines = ["অনুমোদিত ক্রিকেট ফিক্সচার উৎস পরীক্ষা:"]
+    lines = [f"অনুমোদিত {sport} ফিক্সচার উৎস পরীক্ষা:"]
     if fixtures:
         lines.append("Structured fixture adapter থেকে পাওয়া তথ্য:")
         for item in fixtures[:20]:
@@ -934,7 +948,7 @@ def _fixture_discovery_reply(
             "টাইমজোন নিশ্চিত নয় এমন প্রার্থী import-এর জন্য ব্যবহার করা হয়নি।"
         )
     if web_research:
-        lines.extend(["", "সরাসরি ওয়েব সার্চের ফল (official board/ICC-first):", web_research[:9000]])
+        lines.extend(["", f"সরাসরি ওয়েব সার্চের ফল (official {sport} sources first):", web_research[:9000]])
     if web_sources:
         lines.append("যাচাইয়ের জন্য পাওয়া URL:")
         for source in web_sources[:8]:
@@ -977,8 +991,16 @@ async def _gemini_grounded_web_search(message: str, request_id: str) -> tuple[st
         "and the relevant national governing board's own fixtures page or schedule announcement: Cricket South Africa, "
         "Bangladesh Cricket Board/TigerCricket, BCCI, ECB, Cricket Australia, Pakistan Cricket Board, New Zealand Cricket, "
         "Sri Lanka Cricket, Cricket West Indies, Afghanistan Cricket Board, Cricket Ireland and Zimbabwe Cricket. "
-        "Use official tournament/league organizers where relevant, then reputable established sports publishers such as "
-        "ESPNcricinfo. Never treat an aggregator or prediction site as an official source. "
+        "For football/soccer fixtures, prioritize FIFA; the six confederations UEFA, AFC, CAF, CONCACAF, "
+        "CONMEBOL and OFC; the relevant national football association (including BFF for Bangladesh); "
+        "and the official competition, league or club fixture page. Check major competition organizers and "
+        "leagues where relevant, including the Premier League, EFL, LaLiga, Bundesliga, Serie A, Ligue 1, "
+        "Eredivisie, Primeira Liga, MLS, Saudi Pro League, UEFA Champions League/Europa/Conference League, "
+        "AFC Champions League, CAF competitions, CONCACAF competitions, Copa Libertadores and Copa Sudamericana. "
+        "For cricket fixtures, prioritize the ICC and the relevant national governing board. "
+        "Use established independent publishers such as Reuters, Associated Press, BBC Sport, ESPN/ESPNcricinfo "
+        "and Sky Sports only as secondary corroboration, never as a replacement for an available official source. "
+        "Never treat an aggregator, odds, betting or prediction site as an official source. "
         "Cross-check important dates, scores and claims against at least two independent sources when available; "
         "identify when only one source is available or sources disagree. Distinguish confirmed facts, reports and "
         "analysis. State timezone for schedules and the source's update time for live scores when provided. "
@@ -1091,12 +1113,14 @@ async def _web_search_with_fallback(
         prompt = (
             "You are Cricket Guru's real-time web research assistant. You MUST use the "
             "browser_search tool for this request; do not answer from model memory alone. "
-            "For cricket fixtures, search the ICC and the relevant national board's own fixtures page "
-            "or schedule announcement first: Cricket South Africa, Bangladesh Cricket Board/TigerCricket, BCCI, "
-            "ECB, Cricket Australia, Pakistan Cricket Board, New Zealand Cricket, Sri Lanka Cricket, Cricket West Indies, "
-            "Afghanistan Cricket Board, Cricket Ireland and Zimbabwe Cricket. Use official tournament organizers "
-            "where relevant; then cross-check with established publishers such as ESPNcricinfo. Never treat an "
-            "aggregator or prediction site as an official source. Prioritize official and primary sources, cross-check "
+            "For football/soccer fixtures, search FIFA; UEFA, AFC, CAF, CONCACAF, CONMEBOL and OFC; "
+            "the relevant national association (including BFF); and the official competition, league or club "
+            "fixture page first. Include major leagues and competitions such as the Premier League, EFL, LaLiga, "
+            "Bundesliga, Serie A, Ligue 1, Eredivisie, Primeira Liga, MLS, Saudi Pro League, UEFA club competitions, "
+            "AFC/CAF/CONCACAF competitions, Copa Libertadores and Copa Sudamericana where relevant. "
+            "For cricket fixtures, search ICC and the relevant national board first. Use Reuters, AP, BBC Sport, "
+            "ESPN/ESPNcricinfo and Sky Sports only as independent secondary corroboration. Never treat an "
+            "aggregator, odds, betting or prediction site as an official source. Prioritize official and primary sources, cross-check "
             "important claims where possible, distinguish confirmed facts from reports, and state the retrieval date/time. "
             "Answer in Bengali when the user writes Bengali. Never invent facts or sources. Include a short Sources "
             "section with actual source names and full URLs returned by browser search. User request: " + message.strip()
@@ -1486,39 +1510,62 @@ async def ai_agent_turn(
     """Conversational, read-only match helper. It can draft but never create a match."""
     require_owner_access(authorization)
     latest_user_message = next((item.content for item in reversed(body.messages) if item.role == "user"), "")
-    if _is_cricket_fixture_discovery_request(latest_user_message):
+    is_football_fixture_request = _is_football_fixture_discovery_request(latest_user_message)
+    is_cricket_fixture_request = _is_cricket_fixture_discovery_request(latest_user_message)
+    if is_cricket_fixture_request or is_football_fixture_request:
         request_id = str(uuid.uuid4())
         _reserve_request(request_id)
-        from .fixture_provider import preview_fixture_sources
-        try:
-            discovery = preview_fixture_sources(limit=30)
-        except Exception as exc:
-            _record(request_id, "fixture_discovery_adapter_failed")
+        sport = "Football" if is_football_fixture_request else "Cricket"
+        if is_football_fixture_request:
+            # Football fixtures use official federation, confederation, competition,
+            # league and club pages directly; never route them through cricket adapters.
             discovery = {
-                "ok": False, "read_only": True, "database_writes": 0,
-                "fixtures": [], "sources": {},
-                "adapter_error": type(exc).__name__,
+                "ok": True, "read_only": True, "database_writes": 0,
+                "sport": "Football", "fixtures": [], "sources": {},
             }
-        # Legacy structured adapters are not a complete international fixture index.
-        # Always use live web research as a second path; this remains read-only.
+        else:
+            from .fixture_provider import preview_fixture_sources
+            try:
+                discovery = preview_fixture_sources(limit=30)
+            except Exception as exc:
+                _record(request_id, "fixture_discovery_adapter_failed")
+                discovery = {
+                    "ok": False, "read_only": True, "database_writes": 0,
+                    "fixtures": [], "sources": {},
+                    "adapter_error": type(exc).__name__,
+                }
+        # Always use live official-source web research; fixture discovery is read-only.
         web_research = None
         web_sources: list[dict[str, str]] = []
         web_search_provider = None
         web_search_error = None
         try:
+            if is_football_fixture_request:
+                search_request = (
+                    "Find current or announced football/soccer fixtures for this request: "
+                    + latest_user_message
+                    + ". Search FIFA, the relevant confederation (UEFA/AFC/CAF/CONCACAF/CONMEBOL/OFC), "
+                      "national association (BFF if relevant), and official competition/league/club fixtures "
+                      "first. Cross-check with Reuters, AP, BBC Sport, ESPN or Sky Sports only as secondary "
+                      "sources. Return dates, local kickoff times with timezone, venues, competition and direct "
+                      "source URLs. Explicitly disclose source disagreements and missing fields; never guess."
+                )
+            else:
+                search_request = (
+                    "Find current or announced cricket fixtures for this request: "
+                    + latest_user_message
+                    + ". Search ICC fixtures-results and the relevant national cricket board's official "
+                      "fixtures page or schedule announcement first. Cross-check with a reputable established "
+                      "cricket publisher. Return dates, local start times with timezone, venues, competition "
+                      "and direct source URLs. Explicitly disclose disagreements and unavailable fields; never guess."
+                )
             web_research, web_sources, web_search_provider = await _web_search_with_fallback(
-                "Find current or announced cricket fixtures for this request: "
-                + latest_user_message
-                + ". Search ICC fixtures-results and the relevant national cricket board's official "
-                  "fixtures page or schedule announcement first. Cross-check with a reputable established "
-                  "cricket publisher. Return dates, local start times with timezone, venues, competition "
-                  "and direct source URLs. Explicitly disclose disagreements and unavailable fields; never guess.",
-                request_id,
+                search_request, request_id,
             )
         except HTTPException as exc:
             web_search_error = str(exc.detail)[:240]
         _record(request_id, "fixture_discovery_read_only")
-        reply = _fixture_discovery_reply(discovery, web_research, web_sources)
+        reply = _fixture_discovery_reply(discovery, web_research, web_sources, sport=sport)
         if web_search_error:
             reply += "\nLive official-web search unavailable: " + web_search_error
         return {
