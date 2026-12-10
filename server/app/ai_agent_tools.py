@@ -47,7 +47,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "inspect_fixture_discovery_sources",
-            "description": "Discover cricket fixtures from CricketWorld and TodayMatchPrediction using a read-only live check. CricketWorld provides timezone-explicit canonical fixtures; TodayMatchPrediction provides secondary candidates only. Use this when the Owner asks to find, discover, or verify upcoming matches. Unmatched secondary candidates must not be treated as ready-to-import because their timezone is not explicitly stated. Never writes to the match database.",
+            "description": "Read-only cricket fixture discovery. Check legacy structured sources, then always cross-check through live web search prioritizing ICC and the relevant national cricket board's official fixtures/schedule pages: Cricket South Africa, Bangladesh Cricket Board/TigerCricket, BCCI, ECB, Cricket Australia, Pakistan Cricket Board, New Zealand Cricket, Sri Lanka Cricket, Cricket West Indies, Afghanistan Cricket Board, Cricket Ireland and Zimbabwe Cricket. Use established publishers such as ESPNcricinfo only as secondary corroboration. If structured sources return no rows or access errors, do not conclude that no fixtures exist; use official-web search and report source errors transparently. Never infer timezone or import a fixture from an unverified source. Never writes to the match database.",
             "parameters": {"type": "object", "properties": {
                 "limit": {"type": "integer", "minimum": 1, "maximum": 50}
             }, "additionalProperties": False},
