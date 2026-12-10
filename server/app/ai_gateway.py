@@ -905,6 +905,43 @@ def _is_cricket_fixture_discovery_request(message: str) -> bool:
     return cricket and discovery
 
 
+def _fixture_research_request(message: str) -> str:
+    """Build a date-anchored, primary-source-first fixture query that rejects stale-season conclusions."""
+    retrieved_at = datetime.now(timezone.utc).isoformat()
+    normalized = " ".join((message or "").casefold().split())
+    csa_requested = any(term in normalized for term in (
+        "south africa", "দক্ষিণ আফ্রিকা", "সাউথ আফ্রিকা", "cricket south africa", "csa",
+    ))
+    guidance = (
+        "For Cricket South Africa specifically, inspect its current fixtures page "
+        "https://www.cricket.co.za/up-next/ and the CSA season announcement "
+        "https://links.cricket.co.za/csa-announces-unmissable-2026-27-home-season-for-the-proteas-men/ "
+        "as separate primary sources. Do not use the legacy "
+        "https://cricket.co.za/fixtures-and-results/ page or a 2024/25 season page as the sole/current "
+        "fixture evidence. A missing result on one page is not proof that a series does not exist. "
+        if csa_requested else
+        "Use the relevant national board's current fixtures page and its latest official schedule announcement "
+        "as separate primary sources. Do not treat an old season page or missing search result as proof "
+        "that a fixture does not exist. "
+    )
+    return (
+        f"CURRENT RETRIEVAL TIME (UTC): {retrieved_at}. "
+        f"OWNER'S ORIGINAL REQUEST: {message.strip()}\n"
+        "MANDATORY FIXTURE RESEARCH RULES: Search the current season and current official schedule, not model memory. "
+        + guidance
+        + "For every requested match, report match number, date, venue/city, start time exactly as each source states, "
+        "and timezone only when explicitly stated or independently established by an official source. "
+        "Do not convert or guess a local time. Compare the live fixtures page and official schedule announcement "
+        "field by field. If they disagree on date, venue or time, show both source-specific values and clearly flag "
+        "the discrepancy; never silently choose one or present a false consensus. Use ICC or the relevant competition "
+        "organizer as an additional primary source where available, then use a reputable cricket publisher only "
+        "for corroboration. Distinguish current listing, official announcement, secondary report and unavailable data. "
+        "Do not describe a series as absent unless the current official board/organizer source was actually checked "
+        "and its relevant coverage/season is stated. Include direct URLs for every source. This is read-only research; "
+        "do not create or alter match records."
+    )
+
+
 def _fixture_discovery_reply(
     result: dict[str, Any],
     web_research: str | None = None,
@@ -1507,12 +1544,7 @@ async def ai_agent_turn(
         web_search_error = None
         try:
             web_research, web_sources, web_search_provider = await _web_search_with_fallback(
-                "Find current or announced cricket fixtures for this request: "
-                + latest_user_message
-                + ". Search ICC fixtures-results and the relevant national cricket board's official "
-                  "fixtures page or schedule announcement first. Cross-check with a reputable established "
-                  "cricket publisher. Return dates, local start times with timezone, venues, competition "
-                  "and direct source URLs. Explicitly disclose disagreements and unavailable fields; never guess.",
+                _fixture_research_request(latest_user_message),
                 request_id,
             )
         except HTTPException as exc:
