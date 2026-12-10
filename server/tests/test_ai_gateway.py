@@ -565,6 +565,54 @@ class AIGatewayTests(unittest.TestCase):
         self.assertEqual(followup["input"][-1]["call_id"], "resp-health-call")
         self.assertEqual(followup["tools"][0]["name"], "inspect_match_monitoring")
 
+    def test_agent_turn_retries_invalid_final_tool_call_without_tools(self):
+        first = Mock(status_code=200, headers={})
+        first.json.return_value = {"choices": [{"message": {
+            "role": "assistant", "content": None, "tool_calls": [
+                {"id": "call-health", "type": "function", "function": {
+                    "name": "inspect_app_health", "arguments": "{}"}},
+            ],
+        }}]}
+        rejected = Mock(status_code=400, headers={"content-type": "application/json"})
+        fallback = Mock(status_code=200, headers={})
+        fallback.json.return_value = {"choices": [{"message": {
+            "role": "assistant", "content": "Cricket Guru API healthy. Stream checks were not requested."
+        }}]}
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(side_effect=[first, rejected, fallback])
+
+        async def run():
+            with patch.dict(os.environ, {
+                "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+                "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+                "CRICKET_GURU_AI_GROQ_API_ENABLED": "true",
+                "GROQ_API_KEY": "groq-secret",
+                "GEMINI_API_KEY": "gemini-secret",
+            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client), \
+                 patch("app.ai_agent_tools.execute_agent_tool", return_value={
+                     "tool": "inspect_app_health", "read_only": True, "overall": "healthy",
+                 }) as execute:
+                result = await ai_gateway.ai_agent_turn(
+                    ai_gateway.AIAgentTurnRequest(messages=[
+                        ai_gateway.AIConversationMessage(role="user", content="Check Cricket Guru status")
+                    ]),
+                    "Bearer owner-ai-secret",
+                )
+                execute.assert_called_once()
+                return result
+
+        import asyncio
+        result = asyncio.run(run())
+        self.assertEqual(result["tool_calls_executed"], 1)
+        self.assertIn("API healthy", result["reply"])
+        self.assertEqual(client.post.await_count, 3)
+        fallback_request = client.post.await_args_list[2].kwargs["json"]
+        self.assertNotIn("tools", fallback_request)
+        self.assertNotIn("response_format", fallback_request)
+        self.assertIn("inspect_app_health", fallback_request["messages"][-1]["content"])
+
     def test_researched_match_is_queued_for_owner_approval_not_written(self):
         async def fake_research(*args, **kwargs):
             return ("Verified fixture from official source", [{"title": "Official fixture", "url": "https://example.org/fixture"}])
