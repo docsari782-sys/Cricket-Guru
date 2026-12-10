@@ -1108,6 +1108,27 @@ async def _gemini_grounded_web_search(message: str, request_id: str) -> tuple[st
 
 
 
+
+def _cricbuzz_fixture_card_excerpts(raw: str) -> dict[str, str]:
+    """Extract only complete Bangladesh–South Africa T20I match-card anchors."""
+    cards: dict[str, str] = {}
+    for anchor in re.finditer(r"(?is)<a\b[^>]*>(.*?)</a\s*>", raw or ""):
+        fragment = re.sub(r"(?is)<(script|style|noscript)\b[^>]*>.*?</\1\s*>", " ", anchor.group(1))
+        fragment = re.sub(r"(?s)<[^>]+>", " ", fragment)
+        text = re.sub(r"\s+", " ", html.unescape(fragment)).strip()
+        label_match = re.search(r"(?i)\b(1st|2nd|3rd)\s+T20I\b", text)
+        if not label_match:
+            continue
+        if not re.search(r"(?i)\bBAN\b", text) or not re.search(r"(?i)\bRSA\b", text):
+            continue
+        if not re.search(r"(?i)\bMatch starts at\b", text):
+            continue
+        label = label_match.group(1).lower() + " T20I"
+        canonical = label[0].upper() + label[1:]
+        cards[canonical] = text[:900]
+    return cards
+
+
 async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[str, str]]] | None:
     """Read CSA primary pages, then ICC/publisher cross-checks if CSA blocks server fetches."""
     normalized = " ".join((message or "").casefold().split())
@@ -1138,7 +1159,7 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
         ),
         (
             "Cricbuzz — Bangladesh Tour of South Africa 2026 Matches",
-            "https://www.cricbuzz.com/cricket-series/11606/bangladesh-tour-of-south-africa-2026/matches",
+            "https://www.cricbuzz.com/cricket-series/11606/sa-v-ban-2026",
             {"www.cricbuzz.com", "cricbuzz.com"},
             "publisher",
         ),
@@ -1153,6 +1174,7 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
         return re.sub(r"\s+", " ", raw).strip()
 
     found: list[tuple[str, str, str, str]] = []
+    publisher_cards_by_url: dict[str, dict[str, str]] = {}
     async with httpx.AsyncClient(
         timeout=httpx.Timeout(12.0, connect=5.0),
         follow_redirects=False,
@@ -1175,6 +1197,8 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
                 if len(page_text) > 100000:
                     page_text = page_text[:100000]
                 lower = page_text.casefold()
+                if kind == "publisher":
+                    publisher_cards_by_url[url] = _cricbuzz_fixture_card_excerpts(response.text)
                 if "bangladesh" in lower and any(token in lower for token in (
                     "t20i", "t20 international", "t20 series",
                 )):
@@ -1223,24 +1247,27 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
                 lines.append("Bangladesh T20I section was not found in returned text; do not infer absence.")
         else:
             lines.append(("ICC OFFICIAL CROSS-CHECK:" if kind == "icc" else "SECONDARY PUBLISHER CROSS-CHECK:"))
-            # Publisher pages contain repeated "Bangladesh" mentions in menus/news.
-            # Prioritize exact match labels so unrelated snippets cannot crowd out fixture cards.
-            positions: list[tuple[int, str]] = []
             if kind == "publisher":
+                # Never use global navigation/live-score text as a fixture. Each result must be
+                # a single anchor containing the ordinal, both teams, and its own start-time text.
+                cards = publisher_cards_by_url.get(url, {})
                 for label in ("1st T20I", "2nd T20I", "3rd T20I"):
-                    match = re.search(r"(?i)" + re.escape(label), page_text)
-                    if match:
-                        positions.append((match.start(), label))
-            if not positions:
+                    card = cards.get(label)
+                    if card:
+                        lines.append(f"- [{label}] {card}")
+                    else:
+                        lines.append(f"- [{label}] No complete match card with both teams and start time was present in the fetched page; this does not prove the fixture is absent.")
+            else:
+                positions: list[tuple[int, str]] = []
                 for term in ("1st t20i", "2nd t20i", "3rd t20i", "bangladesh", "t20i series"):
                     idx = lower.find(term)
                     if idx >= 0 and all(abs(idx - old[0]) > 260 for old in positions):
                         positions.append((idx, term))
-            if positions:
-                for idx, label in positions[:6]:
-                    lines.append(f"- [{label}] {page_text[max(0, idx - 220):min(len(page_text), idx + 680)]}")
-            else:
-                lines.append("Relevant fixture details were not found in returned text; do not infer absence.")
+                if positions:
+                    for idx, label in positions[:6]:
+                        lines.append(f"- [{label}] {page_text[max(0, idx - 220):min(len(page_text), idx + 680)]}")
+                else:
+                    lines.append("Relevant fixture details were not found in returned text; do not infer absence.")
 
     lines.append(
         "Keep each source's statement separate. If dates, venues or times conflict, report both verbatim and flag the "
@@ -1315,7 +1342,12 @@ async def _web_search_with_fallback(
                 _log_provider_rejection(response, request_id, provider="groq_browser_search")
                 last_error = HTTPException(
                     status_code=503 if response.status_code == 429 or response.status_code >= 500 else 502,
-                    detail="Online browser search provider rejected the request",
+                    detail=(
+                        "Online search provider rate limit/quota reached; retry after the provider quota resets. "
+                        "No fixture details were verified."
+                        if response.status_code == 429
+                        else "Online browser search provider rejected the request"
+                    ),
                 )
             else:
                 try:
