@@ -613,6 +613,44 @@ class AIGatewayTests(unittest.TestCase):
         self.assertNotIn("response_format", fallback_request)
         self.assertIn("inspect_app_health", fallback_request["messages"][-1]["content"])
 
+    def test_researched_match_extraction_fails_over_after_provider_rate_limit(self):
+        import asyncio
+        rate_limited = Mock(status_code=429, headers={"retry-after": "1"})
+        success = Mock(status_code=200, headers={})
+        success.json.return_value = {
+            "choices": [{"message": {"role": "assistant", "content":
+                '{"title":"Bangladesh vs India","sport":"Cricket","status":"upcoming",'
+                '"scheduled_at":"2027-01-05T18:00:00Z","evidence_confirmed":true}'
+            }}]
+        }
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(side_effect=[rate_limited, success])
+
+        async def run():
+            with patch.dict(os.environ, {
+                "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+                "GEMINI_API_KEY": "gemini-test-secret",
+                "CRICKET_GURU_AI_GROQ_API_ENABLED": "true",
+                "GROQ_API_KEY": "groq-test-secret",
+                "CRICKET_GURU_AI_PROVIDER_ORDER": "gemini,groq",
+                "CRICKET_GURU_AI_PROVIDER_FAILOVER_ENABLED": "true",
+                "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+                return await ai_gateway._extract_researched_match(
+                    "Add Bangladesh vs India", "verified source evidence",
+                    [{"title": "Official source", "url": "https://example.org/fixture"}],
+                    "match-failover-test",
+                )
+
+        result = asyncio.run(run())
+        self.assertEqual(result["title"], "Bangladesh vs India")
+        self.assertEqual(client.post.await_count, 2)
+        self.assertIn("groq.com", client.post.await_args_list[1].args[0])
+        self.assertNotIn("gemini-test-secret", str(result))
+        self.assertNotIn("groq-test-secret", str(result))
+
     def test_researched_match_is_queued_for_owner_approval_not_written(self):
         async def fake_research(*args, **kwargs):
             return ("Verified fixture from official source", [{"title": "Official fixture", "url": "https://example.org/fixture"}])
@@ -635,7 +673,11 @@ class AIGatewayTests(unittest.TestCase):
                 "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
                 "GEMINI_API_KEY": "gemini-secret",
             }), patch("app.ai_gateway._is_explicit_match_add_request", return_value=True), \
-                 patch("app.ai_gateway._gemini_grounded_web_search", side_effect=fake_research), \
+                 patch("app.ai_gateway._web_search_with_fallback", new=AsyncMock(return_value=(
+                     "Verified fixture from official source",
+                     [{"title": "Official fixture", "url": "https://example.org/fixture"}],
+                     "groq",
+                 ))), \
                  patch("app.ai_gateway._extract_researched_match", side_effect=fake_extract), \
                  patch("app.ai_gateway._find_existing_match_for_researched_title", return_value=None), \
                  patch("app.ai_action_approvals.create_action_request", return_value=proposal) as create_request, \

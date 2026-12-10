@@ -1385,14 +1385,24 @@ async def _web_search_with_fallback(
             "You are Cricket Guru's real-time web research assistant. You MUST use the "
             "browser_search tool for this request; do not answer from model memory alone. "
             "For cricket fixtures, search the ICC and the relevant national board's own fixtures page "
-            "or schedule announcement first: Cricket South Africa, Bangladesh Cricket Board/TigerCricket, BCCI, "
-            "ECB, Cricket Australia, Pakistan Cricket Board, New Zealand Cricket, Sri Lanka Cricket, Cricket West Indies, "
-            "Afghanistan Cricket Board, Cricket Ireland and Zimbabwe Cricket. Use official tournament organizers "
-            "where relevant; then cross-check with established publishers such as ESPNcricinfo. Never treat an "
-            "aggregator or prediction site as an official source. Prioritize official and primary sources, cross-check "
-            "important claims where possible, distinguish confirmed facts from reports, and state the retrieval date/time. "
-            "Answer in Bengali when the user writes Bengali. Never invent facts or sources. Include a short Sources "
-            "section with actual source names and full URLs returned by browser search. User request: " + message.strip()
+            "or schedule announcement first, including the board responsible for the teams/competition "
+            "(for example Cricket South Africa, Bangladesh Cricket Board/TigerCricket, BCCI, ECB, "
+            "Cricket Australia, Pakistan Cricket Board, New Zealand Cricket, Sri Lanka Cricket, "
+            "Cricket West Indies, Afghanistan Cricket Board, Cricket Ireland and Zimbabwe Cricket). "
+            "For football, search FIFA, the relevant confederation (UEFA, AFC, CAF, CONCACAF, CONMEBOL "
+            "or OFC), and the official league, club or competition organizer first. For other sports, "
+            "search the governing federation or event organizer first. Then cross-check cricket with "
+            "ESPNcricinfo/Cricbuzz and football with Sofascore plus reputable sports publishers; these "
+            "are secondary sources, not governing authorities. For major sports news, check Reuters "
+            "Sports and the relevant official organization statement, then ESPN and established "
+            "sport-specific publishers. Never treat an aggregator, prediction site, fan page or social "
+            "post as an official source. Cross-check important dates, venues, scores and claims where "
+            "possible; if sources disagree, report each source's value separately and flag the discrepancy. "
+            "Distinguish confirmed facts from reports and analysis, state retrieval date/time, timezone and "
+            "source update time when available, and never infer that no event exists from a missing search "
+            "result. Answer in Bengali when the user writes Bengali. Never invent facts or sources. Include "
+            "a short Sources section with actual source names and full URLs returned by browser search. "
+            "User request: " + message.strip()
         )
         payload = {
             "model": "openai/gpt-oss-20b",
@@ -1528,26 +1538,47 @@ async def _extract_researched_match(
         }, ensure_ascii=False, separators=(",", ":"))}],
         "max_output_tokens": 450, "store": False, "json_output": True,
     }
-    url, headers, provider_payload = _provider_request(payload, request_id)
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(35.0, connect=8.0), follow_redirects=False) as client:
-            response = await client.post(url, headers=headers, json=provider_payload)
-    except httpx.TimeoutException:
-        raise HTTPException(status_code=504, detail="Match research extraction timed out")
-    except httpx.HTTPError:
-        raise HTTPException(status_code=502, detail="Match research extraction connection failed")
-    if response.status_code == 429:
-        raise HTTPException(status_code=503, detail="AI research quota reached; match was not created")
-    if response.status_code != 200:
-        _log_provider_rejection(response, request_id)
-        raise HTTPException(status_code=502, detail="AI could not validate the researched match")
-    try:
-        result = json.loads(_extract_text(response.json()))
-    except (ValueError, TypeError):
-        raise HTTPException(status_code=502, detail="AI returned invalid structured match research")
-    if not isinstance(result, dict):
-        raise HTTPException(status_code=502, detail="AI returned invalid structured match research")
-    return result
+    configured = _configured_providers()
+    if not configured:
+        raise HTTPException(status_code=503, detail="No AI provider is configured for match verification")
+    candidates = configured if _flag("CRICKET_GURU_AI_PROVIDER_FAILOVER_ENABLED") else configured[:1]
+    last_error = "AI could not validate the researched match"
+    async with httpx.AsyncClient(timeout=httpx.Timeout(35.0, connect=8.0), follow_redirects=False) as client:
+        for index, provider in enumerate(candidates):
+            if provider == "openai" and index > 0 and not _flag("CRICKET_GURU_AI_PAID_API_FALLBACK_ENABLED"):
+                continue
+            try:
+                url, headers, provider_payload = _provider_request(
+                    payload, request_id, provider_override=provider,
+                )
+                response = await client.post(url, headers=headers, json=provider_payload)
+            except httpx.TimeoutException:
+                last_error = "Match research extraction timed out"
+                _record(request_id, "match_extract_provider_timeout")
+                continue
+            except httpx.HTTPError:
+                last_error = "Match research extraction connection failed"
+                _record(request_id, "match_extract_provider_network_error")
+                continue
+            if response.status_code != 200:
+                _log_provider_rejection(response, request_id, provider=provider)
+                last_error = (
+                    "AI research quota reached; match was not created"
+                    if response.status_code == 429
+                    else "AI could not validate the researched match"
+                )
+                continue
+            try:
+                result = json.loads(_extract_text(response.json()))
+            except (ValueError, TypeError):
+                _record(request_id, "match_extract_invalid_response")
+                last_error = "AI returned invalid structured match research"
+                continue
+            if isinstance(result, dict):
+                _record(request_id, "match_extract_provider_success")
+                return result
+            last_error = "AI returned invalid structured match research"
+    raise HTTPException(status_code=503, detail=last_error)
 
 
 def _find_existing_match_for_researched_title(title: str, sport: str) -> dict[str, str] | None:
@@ -1885,8 +1916,9 @@ async def ai_agent_turn(
     latest_user_message = next((item.content for item in reversed(body.messages) if item.role == "user"), "")
     response_provider = _provider()
     if _is_explicit_match_add_request(latest_user_message) and not _explicitly_disables_web_search(latest_user_message):
-        if "gemini" not in _configured_providers():
-            raise HTTPException(status_code=503, detail="Automatic researched match creation requires an explicitly enabled Gemini web-research provider")
+        configured_search_providers = _configured_providers()
+        if not any(name in configured_search_providers for name in ("gemini", "groq")):
+            raise HTTPException(status_code=503, detail="Automatic researched match creation requires an enabled web-search provider")
         live_command = any(term in latest_user_message.casefold() for term in (
             "লাইভ করো", "লাইভ করে দাও", "লাইভে দাও", "ম্যাচ চালু করো", "make it live", "set it live",
         ))
@@ -1921,7 +1953,7 @@ async def ai_agent_turn(
                 }]
             research = json.dumps(provider_live_context, ensure_ascii=False, separators=(",", ":"))
         else:
-            research, research_sources = await _gemini_grounded_web_search(
+            research, research_sources, search_provider = await _web_search_with_fallback(
                 latest_user_message + " Verify the exact fixture and whether it is live right now. Prefer official competition/team sources.",
                 request_id,
             )
