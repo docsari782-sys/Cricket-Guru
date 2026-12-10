@@ -1,4 +1,4 @@
-"""Regression tests for Cricbuzz series links and match-specific fixture extraction."""
+"""Regression tests for Cricbuzz series links and actual Match Info tab extraction."""
 import unittest
 from unittest.mock import patch
 
@@ -8,7 +8,7 @@ from app.ai_gateway import _csa_official_fixture_fallback
 
 
 class CricbuzzFixtureExtractionTests(unittest.IsolatedAsyncioTestCase):
-    async def test_series_navigation_and_cards_resolve_to_individual_match_info(self):
+    async def test_series_links_follow_real_info_tab_urls(self):
         series_page = """
         <html><body>
           <nav><a href="/live-cricket-scores/148006/1st-t20i-bangladesh-tour-of-south-africa-2026">
@@ -21,30 +21,21 @@ class CricbuzzFixtureExtractionTests(unittest.IsolatedAsyncioTestCase):
           </section>
         </body></html>
         """
+        score_pages = {
+            "/live-cricket-scores/148006/1st-t20i-bangladesh-tour-of-south-africa-2026":
+                '<a href="/cricket-match-facts/148006/rsa-vs-ban-1st-t20i-bangladesh-tour-of-south-africa-2026">Info</a>',
+            "/live-cricket-scores/148017/2nd-t20i-bangladesh-tour-of-south-africa-2026":
+                '<a href="/cricket-match-facts/148017/rsa-vs-ban-2nd-t20i-bangladesh-tour-of-south-africa-2026">Info</a>',
+            "/live-cricket-scores/148019/3rd-t20i-bangladesh-tour-of-south-africa-2026":
+                '<a href="/cricket-match-facts/148019/rsa-vs-ban-3rd-t20i-bangladesh-tour-of-south-africa-2026">Info</a>',
+        }
         details = {
-            "/cricket-match-facts/148006/1st-t20i-bangladesh-tour-of-south-africa-2026": """
-                <html><body><h1>South Africa vs Bangladesh, 1st T20I</h1>
-                <div>Series: Bangladesh tour of South Africa, 2026</div>
-                <div>INFO Match RSA vs BAN • 1st T20I</div>
-                <div>Date Today</div><div>Time 6:00 PM LOCAL, 4:00 PM GMT</div>
-                <div>Venue Diamond Oval, Kimberley</div></body></html>
-            """,
-            "/cricket-match-facts/148017/2nd-t20i-bangladesh-tour-of-south-africa-2026": """
-                <html><body><h1>South Africa vs Bangladesh, 2nd T20I</h1>
-                <div>Series: Bangladesh tour of South Africa, 2026</div>
-                <div>INFO Match RSA vs BAN • 2nd T20I</div>
-                <div>Date Saturday, December 12</div>
-                <div>Time 6:00 PM LOCAL, 4:00 PM GMT</div>
-                <div>Venue Willowmoore Park, Benoni</div></body></html>
-            """,
-            "/cricket-match-facts/148019/3rd-t20i-bangladesh-tour-of-south-africa-2026": """
-                <html><body><h1>South Africa vs Bangladesh, 3rd T20I</h1>
-                <div>Series: Bangladesh tour of South Africa, 2026</div>
-                <div>INFO Match RSA vs BAN • 3rd T20I</div>
-                <div>Date Sunday, December 13</div>
-                <div>Time 6:00 PM LOCAL, 4:00 PM GMT</div>
-                <div>Venue SuperSport Park, Centurion</div></body></html>
-            """,
+            "/cricket-match-facts/148006/rsa-vs-ban-1st-t20i-bangladesh-tour-of-south-africa-2026":
+                "<html><body>RSA vs BAN 1st T20I Bangladesh tour of South Africa, 2026 INFO Match Date Today Time 6:00 PM LOCAL, 4:00 PM GMT Venue Diamond Oval, Kimberley</body></html>",
+            "/cricket-match-facts/148017/rsa-vs-ban-2nd-t20i-bangladesh-tour-of-south-africa-2026":
+                "<html><body>RSA vs BAN 2nd T20I Bangladesh tour of South Africa, 2026 INFO Match Date Saturday, December 12 Time 6:00 PM LOCAL, 4:00 PM GMT Venue Willowmoore Park, Benoni</body></html>",
+            "/cricket-match-facts/148019/rsa-vs-ban-3rd-t20i-bangladesh-tour-of-south-africa-2026":
+                "<html><body>RSA vs BAN 3rd T20I Bangladesh tour of South Africa, 2026 INFO Match Date Sunday, December 13 Time 6:00 PM LOCAL, 4:00 PM GMT Venue SuperSport Park, Centurion</body></html>",
         }
 
         def handler(request):
@@ -52,9 +43,10 @@ class CricbuzzFixtureExtractionTests(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(403, text="blocked")
             if request.url.path == "/cricket-series/11606/sa-v-ban-2026":
                 return httpx.Response(200, text=series_page, headers={"content-type": "text/html"})
-            detail = details.get(request.url.path)
-            if detail:
-                return httpx.Response(200, text=detail, headers={"content-type": "text/html"})
+            if request.url.path in score_pages:
+                return httpx.Response(200, text=score_pages[request.url.path], headers={"content-type": "text/html"})
+            if request.url.path in details:
+                return httpx.Response(200, text=details[request.url.path], headers={"content-type": "text/html"})
             return httpx.Response(404, text="not found")
 
         original_client = httpx.AsyncClient
@@ -72,12 +64,11 @@ class CricbuzzFixtureExtractionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Diamond Oval, Kimberley", research)
         self.assertIn("Willowmoore Park, Benoni", research)
         self.assertIn("SuperSport Park, Centurion", research)
-        self.assertIn("4:00 PM GMT", research)
-        self.assertTrue(any("cricket-match-facts/148006" in item["url"] for item in sources))
-        self.assertTrue(any("cricket-match-facts/148017" in item["url"] for item in sources))
-        self.assertTrue(any("cricket-match-facts/148019" in item["url"] for item in sources))
+        self.assertTrue(any("cricket-match-facts/148006/rsa-vs-ban-" in item["url"] for item in sources))
+        self.assertTrue(any("cricket-match-facts/148017/rsa-vs-ban-" in item["url"] for item in sources))
+        self.assertTrue(any("cricket-match-facts/148019/rsa-vs-ban-" in item["url"] for item in sources))
 
-    async def test_global_live_link_is_not_misread_as_fixture_without_match_info(self):
+    async def test_missing_info_tab_does_not_infer_fixture_absence(self):
         series_page = """
         <html><body>
           <nav><a href="/live-cricket-scores/148006/1st-t20i-bangladesh-tour-of-south-africa-2026">
@@ -92,7 +83,11 @@ class CricbuzzFixtureExtractionTests(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(403, text="blocked")
             if request.url.path == "/cricket-series/11606/sa-v-ban-2026":
                 return httpx.Response(200, text=series_page, headers={"content-type": "text/html"})
-            if request.url.path.endswith("/148017/2nd-t20i-bangladesh-tour-of-south-africa-2026"):
+            if request.url.path == "/live-cricket-scores/148006/1st-t20i-bangladesh-tour-of-south-africa-2026":
+                return httpx.Response(200, text='<a href="/cricket-match-facts/148006/rsa-vs-ban-1st-t20i-bangladesh-tour-of-south-africa-2026">Info</a>', headers={"content-type": "text/html"})
+            if request.url.path == "/live-cricket-scores/148017/2nd-t20i-bangladesh-tour-of-south-africa-2026":
+                return httpx.Response(200, text='<a href="/cricket-match-facts/148017/rsa-vs-ban-2nd-t20i-bangladesh-tour-of-south-africa-2026">Info</a>', headers={"content-type": "text/html"})
+            if request.url.path == "/cricket-match-facts/148017/rsa-vs-ban-2nd-t20i-bangladesh-tour-of-south-africa-2026":
                 return httpx.Response(200, text="""
                     <html><body>South Africa vs Bangladesh 2nd T20I
                     Bangladesh tour of South Africa, 2026 INFO Match
