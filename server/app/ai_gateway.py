@@ -11,7 +11,7 @@ import difflib
 import time
 import uuid
 from pathlib import Path
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, urljoin, urlparse
 from typing import Any, Literal
 from datetime import datetime, timezone
 
