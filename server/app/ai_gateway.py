@@ -775,6 +775,48 @@ def _is_web_search_request(message: str) -> bool:
     )
 
 
+def _is_cricket_fixture_discovery_request(message: str) -> bool:
+    """Identify fixture discovery requests that must use our read-only source adapters, not Google Search."""
+    normalized = " ".join((message or "").casefold().split())
+    cricket = any(term in normalized for term in (
+        "ক্রিকেট", "cricket", "টি টোয়েন্টি", "টি-টোয়েন্টি", "t20", "ipl", "bpl",
+        "বাংলাদেশ", "ভারত", "পাকিস্তান", "সাউথ আফ্রিকা", "দক্ষিণ আফ্রিকা",
+    ))
+    discovery = any(term in normalized for term in (
+        "upcoming", "fixture", "fixtures", "schedule", "সূচি", "সিডিউল",
+        "পরের ম্যাচ", "আগামী ম্যাচ", "আজকের ম্যাচ", "ম্যাচ খুঁজে", "ম্যাচ খুঁজুন",
+        "খুঁজে দাও", "খুঁজে বের", "discover", "find matches", "ম্যাচের তালিকা",
+        "ম্যাচ যোগ", "ম্যাচ এড", "add match", "এড করো", "অ্যাড করো",
+    ))
+    return cricket and discovery
+
+
+def _fixture_discovery_reply(result: dict[str, Any]) -> str:
+    """Render only source-verified fixture facts; never invent missing schedule details."""
+    fixtures = result.get("fixtures") if isinstance(result, dict) else []
+    fixtures = fixtures if isinstance(fixtures, list) else []
+    lines = ["অনুমোদিত তথ্যসূত্র পরীক্ষা করে ম্যাচের তথ্য পাওয়া গেছে:"]
+    if not fixtures:
+        lines.append("এই মুহূর্তে নির্ভরযোগ্য সময়সহ কোনো ক্রিকেট ফিক্সচার পাওয়া যায়নি।")
+    for item in fixtures[:20]:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "নাম পাওয়া যায়নি")
+        status = str(item.get("status") or "unknown")
+        scheduled = str(item.get("scheduled_at") or "সময়/টাইমজোন নিশ্চিত নয়")
+        venue = str(item.get("venue") or "").strip()
+        lines.append(f"- {title} | {status} | {scheduled}" + (f" | {venue}" if venue else ""))
+    secondary = result.get("cross_source", {}) if isinstance(result, dict) else {}
+    if isinstance(secondary, dict) and secondary.get("secondary_candidates"):
+        lines.append(
+            f"অতিরিক্ত {secondary.get('secondary_candidates', 0)}টি প্রার্থী পাওয়া গেছে; "
+            f"এর মধ্যে {secondary.get('corroborated_candidates', 0)}টি মিলেছে। "
+            "যেগুলোর সময়/টাইমজোন নিশ্চিত নয় সেগুলো ম্যাচ হিসেবে যোগ করা হয়নি।"
+        )
+    lines.append("এটি শুধু read-only যাচাই; কোনো ম্যাচ ডেটাবেসে যোগ বা পরিবর্তন করা হয়নি।")
+    return "\n".join(lines)
+
+
 def _is_live_football_analysis_request(message: str) -> bool:
     normalized = " ".join((message or "").casefold().split())
     sport = any(term in normalized for term in ("football", "soccer", "ফুটবল", "premier league", "লা লিগা", "champions league"))
@@ -1202,6 +1244,27 @@ async def ai_agent_turn(
 ):
     """Conversational, read-only match helper. It can draft but never create a match."""
     require_owner_access(authorization)
+    latest_user_message = next((item.content for item in reversed(body.messages) if item.role == "user"), "")
+    if _is_cricket_fixture_discovery_request(latest_user_message):
+        request_id = str(uuid.uuid4())
+        _reserve_request(request_id)
+        from .fixture_provider import preview_fixture_sources
+        try:
+            discovery = preview_fixture_sources(limit=30)
+        except Exception as exc:
+            _record(request_id, "fixture_discovery_failed")
+            raise HTTPException(status_code=502, detail="Authorized cricket fixture sources are temporarily unavailable") from exc
+        _record(request_id, "fixture_discovery_read_only")
+        return {
+            "ok": True, "request_id": request_id, "model": "Cricket Guru Match Discovery",
+            "provider": "internal_sources", "reply": _fixture_discovery_reply(discovery),
+            "intent": "none", "match_draft": None, "ready_for_owner_review": False,
+            "match_operation": None, "operation_ready": False,
+            "analysis_mode": "read_only_fixture_discovery",
+            "data_source": "authorized_cricket_sources",
+            "data_retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "fixture_discovery": discovery, "executed": False,
+        }
     if not _enabled():
         raise HTTPException(status_code=503, detail="No AI provider is enabled. Configure an explicitly opted-in provider.")
     request_id = str(uuid.uuid4())
