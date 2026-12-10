@@ -868,7 +868,12 @@ def _is_web_search_request(message: str) -> bool:
         "table", "ranking", "news", "when", "who won", "upcoming", "lineup",
         "starting xi", "injury", "transfer", "venue", "date", "time",
     )
-    explicit_search_terms = ("সার্চ", "খুঁজে দাও", "অনলাইনে", "ইন্টারনেটে", "search", "look up", "find online")
+    explicit_search_terms = (
+        "সার্চ", "খুঁজে দাও", "খুঁজে দেখ", "অনলাইনে", "ইন্টারনেটে",
+        "ওয়েব সার্চ", "ওয়েব সার্চ", "search", "look up", "find online",
+        "search online", "search the web", "web search", "browse the web",
+        "research online", "google করে", "google search",
+    )
     is_sports = any(term in normalized for term in sports_terms)
     is_current_question = any(term in normalized for term in current_or_question_terms)
     bangladesh_sa_fixture = (
@@ -876,9 +881,10 @@ def _is_web_search_request(message: str) -> bool:
         and any(name in normalized for name in ("সাউথ আফ্রিকা", "দক্ষিণ আফ্রিকা", "south africa"))
         and any(term in normalized for term in ("কবে", "কখন", "সূচি", "সিডিউল", "fixture", "schedule", "টি টোয়েন্টি", "টি টোয়েন্টি", "টি-টোয়েন্টি", "টি-টোয়েন্টি", "t20"))
     )
-    return bangladesh_sa_fixture or (is_sports and is_current_question) or (
-        any(term in normalized for term in explicit_search_terms)
-        and any(term in normalized for term in ("খেলা", "sports", "match", "ম্যাচ", "cricket", "football", "ফুটবল"))
+    return (
+        bangladesh_sa_fixture
+        or (is_sports and is_current_question)
+        or any(term in normalized for term in explicit_search_terms)
     )
 
 
