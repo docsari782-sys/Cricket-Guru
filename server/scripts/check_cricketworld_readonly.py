@@ -44,9 +44,15 @@ async def main() -> int:
                 re.findall(r'type="([^"]+)"', html, flags=re.IGNORECASE)
                 + re.findall(r"type='([^']+)'", html, flags=re.IGNORECASE)
             )
-            contexts = []
-            for match in list(re.finditer(r"Bangladesh|South Africa|Scheduled|Starts at", html, flags=re.IGNORECASE))[:4]:
-                contexts.append(html[max(0, match.start() - 280):min(len(html), match.end() + 420)])
+            contexts = {}
+            for term in ("Diamond Oval", "South Africa", "New Zealand Women", "Starts at", "10 December 2026"):
+                pos = html.lower().rfind(term.lower())
+                if pos >= 0:
+                    contexts[term] = html[max(0, pos - 500):min(len(html), pos + 900)]
+            relevant_classes = sorted({
+                value for value in re.findall(r'class="([^"]+)"', html, flags=re.IGNORECASE)
+                if re.search(r"match|fixture|event|schedule|score|game", value, flags=re.IGNORECASE)
+            })[:80]
             print(json.dumps({
                 "page": url,
                 "http_status": response.status_code,
@@ -56,6 +62,7 @@ async def main() -> int:
                 "script_type_counts": {kind: script_types.count(kind) for kind in sorted(set(script_types))},
                 "json_ld_script_count": sum("ld+json" in kind.lower() for kind in script_types),
                 "event_html_contexts": contexts,
+                "relevant_classes": relevant_classes,
                 "sample": [
                     {
                         "id": event.get("id"),
