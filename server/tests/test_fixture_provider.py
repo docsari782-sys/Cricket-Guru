@@ -174,6 +174,32 @@ class FixtureProviderTests(unittest.TestCase):
             {**candidate, "away_team": "India"}, event
         ))
 
+    def test_rejects_past_event_mislabeled_as_upcoming(self):
+        event = {
+            "id": "past-fixture-2020",
+            "sport": "cricket",
+            "home_team": "Bangladesh",
+            "away_team": "South Africa",
+            "status": "upcoming",
+            "scheduled_at": "2020-12-10T16:00:00Z",
+        }
+        with self.assertRaisesRegex(ValueError, "past_event_marked_upcoming"):
+            fixture_provider._normalise_event(event)
+
+    def test_accepts_future_event_as_upcoming(self):
+        future = (fixture_provider.datetime.now(fixture_provider.timezone.utc)
+                  + fixture_provider.timedelta(days=2)).isoformat()
+        event = {
+            "id": "future-fixture-test",
+            "sport": "cricket",
+            "home_team": "Bangladesh",
+            "away_team": "South Africa",
+            "status": "upcoming",
+            "scheduled_at": future,
+        }
+        result = fixture_provider._normalise_event(event)
+        self.assertEqual(result["status"], "upcoming")
+
     def test_disabled_by_default(self):
         with patch.dict(os.environ, {"CRICKET_GURU_FIXTURE_SYNC_ENABLED": "false"}):
             result = asyncio.run(fixture_provider.sync_fixtures(force=True))
