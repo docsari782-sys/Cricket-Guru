@@ -46,6 +46,16 @@ TOOL_DEFINITIONS = [
     {
         "type": "function",
         "function": {
+            "name": "inspect_fixture_discovery_sources",
+            "description": "Discover cricket fixtures from CricketWorld and TodayMatchPrediction using a read-only live check. CricketWorld provides timezone-explicit canonical fixtures; TodayMatchPrediction provides secondary candidates only. Use this when the Owner asks to find, discover, or verify upcoming matches. Unmatched secondary candidates must not be treated as ready-to-import because their timezone is not explicitly stated. Never writes to the match database.",
+            "parameters": {"type": "object", "properties": {
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50}
+            }, "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "propose_match_creation",
             "description": "Prepare a new match for Owner approval. This never creates a match; the Owner must approve the exact preview in the Admin app.",
             "parameters": {"type": "object", "properties": {
@@ -189,6 +199,16 @@ def execute_read_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     """Execute one strictly allow-listed, bounded, read-only operational tool."""
     if not isinstance(arguments, dict):
         raise ValueError("Tool arguments must be an object")
+    if name == "inspect_fixture_discovery_sources":
+        if set(arguments) - {"limit"}:
+            raise ValueError("Unsupported fixture discovery argument")
+        limit = arguments.get("limit", 20)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+            raise ValueError("limit must be an integer from 1 to 50")
+        from .fixture_provider import preview_fixture_sources
+        result = preview_fixture_sources(limit=limit)
+        result["tool"] = name
+        return result
     if name == "inspect_app_health":
         if arguments:
             raise ValueError("inspect_app_health takes no arguments")
@@ -380,7 +400,7 @@ def execute_read_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
 def execute_agent_tool(name: str, arguments: dict[str, Any], authorization: str | None = None) -> dict[str, Any]:
     """Dispatch one explicit tool; writes can only create an approval request."""
-    if name in {"inspect_app_health", "inspect_match_monitoring", "inspect_match_catalogue", "inspect_stream_health", "inspect_channel_catalogue", "inspect_match_stream_sources", "inspect_discovery_candidates"}:
+    if name in {"inspect_app_health", "inspect_match_monitoring", "inspect_match_catalogue", "inspect_stream_health", "inspect_channel_catalogue", "inspect_match_stream_sources", "inspect_discovery_candidates", "inspect_fixture_discovery_sources"}:
         return execute_read_tool(name, arguments)
     mapping = {
         "propose_match_creation": "create_match",
