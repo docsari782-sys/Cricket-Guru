@@ -59,6 +59,24 @@ class AIAgentReadToolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ai_agent_tools.execute_read_tool("inspect_match_catalogue", {"sql": "DROP TABLE matches"})
 
+
+    def test_fixture_discovery_tool_is_read_only_and_bounded(self):
+        preview = {
+            "ok": True, "read_only": True, "database_writes": 0,
+            "cross_source": {"secondary_candidates": 2, "corroborated_candidates": 1,
+                             "unmatched_candidates": 1},
+        }
+        with patch("app.fixture_provider.preview_fixture_sources", return_value=preview) as run:
+            result = ai_agent_tools.execute_read_tool(
+                "inspect_fixture_discovery_sources", {"limit": 5}
+            )
+        run.assert_called_once_with(limit=5)
+        self.assertEqual(result["cross_source"]["corroborated_candidates"], 1)
+        self.assertTrue(result["read_only"])
+        self.assertEqual(result["database_writes"], 0)
+        with self.assertRaises(ValueError):
+            ai_agent_tools.execute_read_tool("inspect_fixture_discovery_sources", {"limit": 500})
+
     def test_unknown_tool_is_never_executed(self):
         with self.assertRaises(HTTPException):
             ai_agent_tools.execute_read_tool("run_shell_command", {"command": "id"})
