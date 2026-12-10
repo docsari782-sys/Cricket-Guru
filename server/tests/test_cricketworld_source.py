@@ -43,43 +43,6 @@ class CricketWorldSourceTests(unittest.TestCase):
         self.assertEqual(len(events), 1)
         self.assertEqual(len(events[0]["id"]), 64)
 
-
-    def test_home_away_team_properties_and_nested_item_list_are_supported(self):
-        import json
-        html = '<script type="application/ld+json">' + json.dumps({
-            "@type": "ItemList",
-            "itemListElement": [
-                {"@type": "ListItem", "item": {
-                    "@type": "https://schema.org/SportsEvent",
-                    "name": "South Africa vs Bangladesh, 1st T20I",
-                    "startDate": "2026-12-10T16:00:00Z",
-                    "eventStatus": "https://schema.org/EventScheduled",
-                    "homeTeam": {"name": "South Africa"},
-                    "awayTeam": {"name": "Bangladesh"},
-                }}
-            ]
-        }) + "</script>"
-        events = extract_cricketworld_events(html, "https://www.cricketworld.com/cricket/upcoming")
-        self.assertEqual(len(events), 1)
-        self.assertEqual(events[0]["home_team"], "South Africa")
-        self.assertEqual(events[0]["away_team"], "Bangladesh")
-
-    def test_events_without_individual_urls_get_distinct_stable_ids(self):
-        import json
-        document = {"@graph": [
-            {"@type": "SportsEvent", "name": "Match 1", "startDate": "2026-12-10T10:00:00Z",
-             "eventStatus": "EventScheduled", "competitor": [{"name": "Team A"}, {"name": "Team B"}]},
-            {"@type": "SportsEvent", "name": "Match 2", "startDate": "2026-12-10T11:00:00Z",
-             "eventStatus": "EventScheduled", "competitor": [{"name": "Team C"}, {"name": "Team D"}]},
-        ]}
-        html = '<script type="application/ld+json">' + json.dumps(document) + "</script>"
-        url = "https://www.cricketworld.com/cricket/upcoming"
-        first = extract_cricketworld_events(html, url)
-        second = extract_cricketworld_events(html, url)
-        self.assertEqual(len(first), 2)
-        self.assertEqual(len({event["id"] for event in first}), 2)
-        self.assertEqual([event["id"] for event in first], [event["id"] for event in second])
-
     def test_rejects_naive_time_and_untrusted_source(self):
         html = """<script type="application/ld+json">
         {"@type":"SportsEvent","startDate":"2026-12-11T10:00:00",

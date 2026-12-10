@@ -44,7 +44,7 @@ def _walk(value):
         if isinstance(graph, list):
             for item in graph:
                 yield from _walk(item)
-        for key in ("itemListElement", "mainEntity", "mainEntityOfPage", "item", "itemOffered", "subjectOf"):
+        for key in ("itemListElement", "mainEntity", "mainEntityOfPage"):
             nested = value.get(key)
             if isinstance(nested, (dict, list)):
                 yield from _walk(nested)
@@ -59,38 +59,7 @@ def _name(value):
     if isinstance(value, dict):
         name = value.get("name")
         return name.strip() if isinstance(name, str) else ""
-    if isinstance(value, list):
-        for item in value:
-            name = _name(item)
-            if name:
-                return name
     return ""
-
-
-def _team_names(item):
-    competitors = item.get("competitor") or item.get("competitors") or []
-    if isinstance(competitors, dict):
-        competitors = [competitors]
-    names = [_name(value) for value in competitors]
-    names = [name for name in names if name]
-    if len(names) == 2:
-        return names
-    home = _name(item.get("homeTeam"))
-    away = _name(item.get("awayTeam"))
-    return [home, away] if home and away else []
-
-
-def _stable_event_id(names, scheduled, title, competition, event_url, source_url):
-    # A page URL is not a per-event identifier: hashing the event facts keeps
-    # multiple events on one page distinct and stable across source pages.
-    if event_url and event_url != source_url:
-        return event_url
-    identity = json.dumps(
-        [sorted(name.casefold() for name in names), scheduled,
-         str(title or "").strip(), str(competition or "").strip()],
-        ensure_ascii=False, separators=(",", ":"),
-    )
-    return hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
 
 def _event_status(value):
@@ -117,9 +86,13 @@ def extract_cricketworld_events(html: str, source_url: str, now: datetime | None
             types = item.get("@type", [])
             if isinstance(types, str):
                 types = [types]
-            if not any(str(t).lower().rsplit("/", 1)[-1] in {"sportsevent", "cricketmatch"} for t in types):
+            if not any(str(t).lower() in {"sportsevent", "cricketmatch"} for t in types):
                 continue
-            names = _team_names(item)
+            competitors = item.get("competitor") or item.get("competitors") or []
+            if isinstance(competitors, dict):
+                competitors = [competitors]
+            names = [_name(x) for x in competitors]
+            names = [n for n in names if n]
             if len(names) != 2:
                 continue
             status = _event_status(item.get("eventStatus"))
@@ -136,8 +109,6 @@ def extract_cricketworld_events(html: str, source_url: str, now: datetime | None
             except ValueError:
                 continue
             event_url = item.get("url")
-            if isinstance(event_url, dict):
-                event_url = event_url.get("@id") or event_url.get("url")
             if isinstance(event_url, str):
                 event_url = urljoin(source_url, event_url)
             else:
@@ -145,24 +116,21 @@ def extract_cricketworld_events(html: str, source_url: str, now: datetime | None
             parts = urlsplit(event_url)
             if parts.scheme != "https" or parts.hostname not in {"cricketworld.com", "www.cricketworld.com"}:
                 continue
-            location = item.get("location")
-            venue = _name(location)
-            competition = _name(item.get("superEvent")) or _name(item.get("organizer"))
-            title = item.get("name")
-            external_id = item.get("@id") or item.get("identifier")
+            external_id = item.get("@id") or item.get("identifier") or event_url
             if isinstance(external_id, dict):
-                external_id = external_id.get("value") or external_id.get("@id")
-            if isinstance(external_id, str):
-                external_id = external_id.strip()
-            else:
-                external_id = ""
-            if not external_id:
-                external_id = _stable_event_id(names, scheduled, title, competition, event_url, source_url)
+                external_id = external_id.get("value")
+            if not isinstance(external_id, str) or not external_id.strip():
+                external_id = event_url
+            external_id = external_id.strip()
             if not re.fullmatch(r"[A-Za-z0-9._:/#?=&%-]{1,160}", external_id):
                 external_id = hashlib.sha256(external_id.encode("utf-8")).hexdigest()
             if external_id in seen:
                 continue
             seen.add(external_id)
+            location = item.get("location")
+            venue = _name(location)
+            competition = _name(item.get("superEvent")) or _name(item.get("organizer"))
+            title = item.get("name")
             results.append({
                 "id": external_id,
                 "sport": "cricket",
