@@ -114,12 +114,16 @@ def _normalise_event(item: object) -> dict:
     competition = item.get("competition") or ""
     if not isinstance(competition, str) or len(competition) > 160:
         raise ValueError("invalid_competition")
+    scheduled_at = _utc_timestamp(item.get("scheduled_at"))
+    scheduled_instant = datetime.fromisoformat(scheduled_at.replace("Z", "+00:00"))
+    if status == "upcoming" and scheduled_instant <= datetime.now(timezone.utc):
+        raise ValueError("past_event_marked_upcoming")
     return {
         "external_id": external_id,
         "sport": "Cricket",
         "title": title.strip(),
         "status": status,
-        "scheduled_at": _utc_timestamp(item.get("scheduled_at")),
+        "scheduled_at": scheduled_at,
         "competition": competition.strip(),
         "home_team": home.strip(),
         "away_team": away.strip(),
