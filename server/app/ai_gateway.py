@@ -1846,11 +1846,18 @@ async def ai_agent_turn(
                 tool_call_id = str(call.get("id") or "")[:128] if isinstance(call, dict) else ""
                 if (
                     not tool_call_id or not isinstance(tool_name, str) or not tool_name
-                    or len(tool_name) > 80 or not isinstance(raw_arguments, str)
-                    or len(raw_arguments) > 4000
+                    or len(tool_name) > 80
                 ):
                     raise ValueError("Invalid tool call envelope")
-                tool_arguments = json.loads(raw_arguments)
+                # Providers are inconsistent: most return arguments as a JSON
+                # string, while some return an already-decoded object.
+                if isinstance(raw_arguments, dict):
+                    tool_arguments = raw_arguments
+                    raw_arguments = json.dumps(raw_arguments, ensure_ascii=False, separators=(",", ":"))
+                elif isinstance(raw_arguments, str) and len(raw_arguments) <= 4000:
+                    tool_arguments = json.loads(raw_arguments)
+                else:
+                    raise ValueError("Invalid tool arguments payload")
                 if not isinstance(tool_arguments, dict):
                     raise ValueError("Tool arguments must be a JSON object")
                 normalized_calls.append((call, tool_call_id, tool_name, raw_arguments, tool_arguments))
@@ -1892,9 +1899,10 @@ async def ai_agent_turn(
                         "output": tool_output,
                     })
             else:
+                assistant_content = assistant_message.get("content")
                 tool_history.append({
                     "role": "assistant",
-                    "content": assistant_message.get("content") or "",
+                    "content": assistant_content if isinstance(assistant_content, str) else "",
                     "tool_calls": [item[0] for item in normalized_calls],
                 })
                 for tool_call_id, _, _, execution in tool_outputs:
@@ -1936,11 +1944,34 @@ async def ai_agent_turn(
                 raise HTTPException(status_code=502, detail="AI provider rejected the tool-assisted response")
             provider_body = response.json()
         raw = _extract_text(provider_body)
-        result = json.loads(raw)
-        result = __import__("json").loads(raw)
+        try:
+            result = json.loads(raw)
+        except (ValueError, TypeError):
+            # Tool-capable models occasionally ignore the requested JSON-only
+            # envelope on their final turn. Preserve a useful plain-text answer
+            # rather than converting a valid response into an HTTP 502.
+            if isinstance(raw, str) and raw.strip():
+                logging.getLogger("cricket_guru.ai").warning(
+                    "AI agent final response was not JSON; returning safe text fallback provider=%s request_id=%s",
+                    response_provider, request_id,
+                )
+                result = {
+                    "reply": raw.strip(),
+                    "intent": "none",
+                    "ready_for_owner_review": False,
+                    "match_draft": None,
+                    "operation_ready": False,
+                    "match_operation": None,
+                }
+            else:
+                raise ValueError("AI final response contained no readable text")
     except HTTPException:
         raise
-    except (ValueError, TypeError, KeyError):
+    except (ValueError, TypeError, KeyError) as exc:
+        logging.getLogger("cricket_guru.ai").warning(
+            "AI agent response/tool parsing failed provider=%s request_id=%s error_type=%s",
+            response_provider, request_id, type(exc).__name__,
+        )
         _record(request_id, "invalid_agent_turn_or_tool_call")
         raise HTTPException(status_code=502, detail="AI returned an invalid response or tool call")
     if not isinstance(result, dict) or not isinstance(result.get("reply"), str):
