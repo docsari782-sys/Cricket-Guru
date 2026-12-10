@@ -764,5 +764,25 @@ class AIGatewayTests(unittest.TestCase):
             "Find upcoming Bangladesh cricket fixtures"
         ))
 
+    def test_ambiguous_cup_names_keep_cricket_first_routing(self):
+        for prompt in (
+            "Find Bangladesh Asia Cup fixtures",
+            "Find Bangladesh World Cup fixtures",
+            "বাংলাদেশের এশিয়া কাপের আগামী ম্যাচের সূচি খুঁজে দাও",
+            "বাংলাদেশের বিশ্বকাপের ম্যাচের সূচি খুঁজে দাও",
+        ):
+            with self.subTest(prompt=prompt):
+                self.assertFalse(ai_gateway._is_football_fixture_discovery_request(prompt))
+                self.assertTrue(ai_gateway._is_cricket_fixture_discovery_request(prompt))
+
+    def test_named_fifa_and_afc_football_cups_route_to_football(self):
+        for prompt in (
+            "Find FIFA World Cup fixtures",
+            "Find AFC Asian Cup fixtures",
+            "Find Bangladesh football World Cup fixtures",
+        ):
+            with self.subTest(prompt=prompt):
+                self.assertTrue(ai_gateway._is_football_fixture_discovery_request(prompt))
+
 if __name__ == "__main__":
     unittest.main()
