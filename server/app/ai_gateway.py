@@ -1143,7 +1143,21 @@ async def _web_search_with_fallback(
                     choices = data.get("choices") if isinstance(data, dict) else None
                     first = choices[0] if isinstance(choices, list) and choices else {}
                     message_body = first.get("message", {}) if isinstance(first, dict) else {}
-                    answer = message_body.get("content", "") if isinstance(message_body, dict) else ""
+                    # Browser Search may return text as either a string or a list of
+                    # typed content blocks. Reuse the shared provider normalizer so a
+                    # successful search is not discarded merely because content is an array.
+                    answer = _extract_text(data) if isinstance(data, dict) else ""
+                    if not answer and isinstance(message_body, dict):
+                        refusal = message_body.get("refusal")
+                        if isinstance(refusal, str) and refusal.strip():
+                            answer = "Search provider refusal: " + refusal.strip()
+                    if not answer:
+                        finish_reason = first.get("finish_reason") if isinstance(first, dict) else None
+                        message_keys = sorted(message_body.keys()) if isinstance(message_body, dict) else []
+                        logging.getLogger("cricket_guru.ai").warning(
+                            "Groq browser search returned empty text request_id=%s finish_reason=%s message_keys=%s",
+                            request_id, str(finish_reason or "")[:60], ",".join(str(k) for k in message_keys)[:240],
+                        )
                 except (ValueError, TypeError, AttributeError, IndexError):
                     answer = ""
                 if isinstance(answer, str) and answer.strip():
