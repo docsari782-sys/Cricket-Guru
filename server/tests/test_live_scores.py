@@ -370,7 +370,13 @@ class LiveScoreIngestionTests(unittest.TestCase):
         result = main.viewer_match_detail("live-1")["match"]
         self.assertEqual(result["teams"][0]["score"], "120/3")
         self.assertEqual(result["statistics"][0]["value"], "7.2")
-        self.assertEqual(result["provider_source"], "Trusted Score Provider")
+        with main.connect() as db:
+            provenance = db.execute(
+                "SELECT provider_source FROM match_details WHERE match_id=?",
+                ("live-1",),
+            ).fetchone()
+        self.assertEqual(provenance["provider_source"], "Trusted Score Provider")
+        self.assertNotIn("provider_source", result)
         self.assertNotIn("stream_url", result)
 
 
