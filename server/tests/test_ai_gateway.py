@@ -198,7 +198,7 @@ class AIGatewayTests(unittest.TestCase):
                 "CRICKET_GURU_AI_GROQ_API_ENABLED": "true",
                 "GROQ_API_KEY": "groq-test-secret",
                 "CRICKET_GURU_AI_PROVIDER_ORDER": "groq",
-            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client), \
                 return await ai_gateway._web_search_with_fallback(
                     "Find Bangladesh vs South Africa fixtures", "groq-search-test",
                 )
