@@ -112,7 +112,7 @@ class CricbuzzFixtureExtractionTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNotNone(result)
         research, _ = result
-        self.assertIn("[1st T20I] No matching Cricbuzz match link", research)
+        self.assertIn("[1st T20I] Match Info page could not be retrieved", research)
         self.assertIn("[3rd T20I] No matching Cricbuzz match link", research)
         self.assertIn("Willowmoore Park, Benoni", research)
 
