@@ -169,6 +169,23 @@ def _redact_provider_input(value: Any) -> Any:
     return value
 
 
+def _groq_compatible_schema(value: Any) -> Any:
+    """Normalize nullable JSON Schema unions for Groq models that reject type arrays."""
+    if isinstance(value, list):
+        return [_groq_compatible_schema(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    normalized = {}
+    for key, item in value.items():
+        if key == "type" and isinstance(item, list):
+            non_null_types = [entry for entry in item if entry != "null"]
+            normalized[key] = non_null_types[0] if non_null_types else "string"
+        elif key == "enum" and isinstance(item, list):
+            normalized[key] = [entry for entry in item if entry is not None]
+        else:
+            normalized[key] = _groq_compatible_schema(item)
+    return normalized
+
 def _provider_request(
     payload: dict[str, Any],
     request_id: str,
@@ -204,7 +221,10 @@ def _provider_request(
             "max_tokens": int(payload.get("max_output_tokens", 700)),
         }
         if isinstance(payload.get("tools"), list) and payload["tools"]:
-            body["tools"] = payload["tools"]
+            tools = payload["tools"]
+            if provider == "groq":
+                tools = _groq_compatible_schema(tools)
+            body["tools"] = tools
             body["tool_choice"] = "auto"
         if payload.get("json_output") is True:
             body["response_format"] = {"type": "json_object"}
