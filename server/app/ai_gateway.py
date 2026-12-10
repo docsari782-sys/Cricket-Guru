@@ -638,6 +638,7 @@ async def propose_operation(body: AIActionIntentRequest, authorization: str | No
         _record(request_id, "provider_error")
         raise HTTPException(status_code=502, detail="AI provider is temporarily unavailable")
     if response.status_code != 200:
+        _log_provider_rejection(response, request_id, provider=_provider() or "unknown")
         _record(request_id, "provider_rejected")
         raise HTTPException(status_code=502, detail="AI provider rejected the request")
     try:
@@ -1683,7 +1684,6 @@ async def ai_agent_turn(
         _record(request_id, "provider_error")
         raise HTTPException(status_code=502, detail="AI provider is temporarily unavailable")
     if response.status_code != 200:
-        _log_provider_rejection(response, request_id)
         _record(request_id, "provider_rejected")
         raise HTTPException(status_code=502, detail="AI provider rejected the request")
     tool_executions: list[dict[str, Any]] = []
