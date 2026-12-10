@@ -34,6 +34,7 @@ from .database import connect_sqlite, enable_wal
 from .verifier import verify_with_provider
 from .live_scores import sync_live_scores, normalize_live_score_payload
 from .fixture_provider import sync_fixtures, router as fixture_provider_router
+from .partner_web_sources import router as partner_web_sources_router
 from .provider_config import encrypt_provider_token, load_provider_config
 from .ai_gateway import router as ai_router
 from .ai_conversations import router as ai_conversations_router
@@ -2971,6 +2972,7 @@ app.include_router(xtream_router)
 app.include_router(discovery_router)
 app.include_router(provider_feeds_router)
 app.include_router(fixture_provider_router)
+app.include_router(partner_web_sources_router)
 app.include_router(telegram_router)
 app.include_router(ai_router)
 app.include_router(ai_conversations_router)
