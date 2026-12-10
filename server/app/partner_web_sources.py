@@ -78,7 +78,7 @@ def _configured_pages(provider: str) -> list[str]:
     if provider not in PROVIDERS:
         raise ValueError("unsupported_partner_provider")
     details = PROVIDERS[provider]
-    raw = os.getenv(details["env"], "\\n".join(details["default_pages"]))
+    raw = os.getenv(details["env"], "\n".join(details["default_pages"]))
     pages = [item.strip() for item in raw.splitlines() if item.strip()]
     if len(pages) > MAX_PAGES_PER_PROVIDER:
         raise ValueError("partner_page_limit_exceeded")
@@ -132,8 +132,8 @@ def _parse_structured_events(html: str, provider: str) -> list[dict]:
         except (json.JSONDecodeError, TypeError):
             pass
     script_pattern = (
-        r'<script\\b(?=[^>]*(?:type=["\\']application/(?:ld\\+json|json)["\\']'
-        r'|id=["\\'](?:__NEXT_DATA__|__NUXT_DATA__)["\\']))[^>]*>(.*?)</script>'
+        r'<script\b(?=[^>]*(?:type=["\']application/(?:ld\+json|json)["\']'
+        r'|id=["\'](?:__NEXT_DATA__|__NUXT_DATA__)["\']))[^>]*>(.*?)</script>'
     )
     for match in re.finditer(script_pattern, html, flags=re.IGNORECASE | re.DOTALL):
         try:
