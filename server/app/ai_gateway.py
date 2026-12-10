@@ -106,11 +106,12 @@ def _configured_providers() -> list[str]:
         "openrouter": _flag("CRICKET_GURU_AI_OPENROUTER_ENABLED") and bool(os.getenv("OPENROUTER_API_KEY", "").strip()),
         "cloudflare": _flag("CRICKET_GURU_AI_CLOUDFLARE_ENABLED") and bool(os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()) and bool(os.getenv("CLOUDFLARE_API_TOKEN", "").strip()),
         "sambanova": _flag("CRICKET_GURU_AI_SAMBANOVA_ENABLED") and bool(os.getenv("SAMBANOVA_API_KEY", "").strip()),
+        "cohere": _flag("CRICKET_GURU_AI_COHERE_ENABLED") and bool(os.getenv("COHERE_API_KEY", "").strip()),
         "openai": _flag("CRICKET_GURU_AI_PAID_API_ENABLED") and bool(os.getenv("OPENAI_API_KEY", "").strip()),
     }
     raw_order = os.getenv("CRICKET_GURU_AI_PROVIDER_ORDER", "gemini,groq,openai")
     order = [item.strip().lower() for item in raw_order.split(",") if item.strip()]
-    order.extend(name for name in ("gemini", "groq", "openrouter", "cloudflare", "sambanova", "openai") if name not in order)
+    order.extend(name for name in ("gemini", "groq", "openrouter", "cloudflare", "sambanova", "cohere", "openai") if name not in order)
     return [name for name in order if name in available and available[name]]
 
 
@@ -136,6 +137,8 @@ def _model(provider_override: str | None = None) -> str:
         return os.getenv("CRICKET_GURU_CLOUDFLARE_MODEL", "@cf/meta/llama-3.1-8b-instruct").strip() or "@cf/meta/llama-3.1-8b-instruct"
     if provider == "sambanova":
         return os.getenv("CRICKET_GURU_SAMBANOVA_MODEL", "gpt-oss-120b").strip() or "gpt-oss-120b"
+    if provider == "cohere":
+        return os.getenv("CRICKET_GURU_COHERE_MODEL", "command-r7b-12-2024").strip() or "command-r7b-12-2024"
     return os.getenv("CRICKET_GURU_OPENAI_MODEL", "gpt-6.2-astra").strip() or "gpt-6.2-astra"
 
 
@@ -171,7 +174,7 @@ def _provider_request(
     safe_payload["input"] = _redact_provider_input(payload.get("input", ""))
     payload = safe_payload
     provider = provider_override or _provider()
-    if provider in {"gemini", "groq", "openrouter", "cloudflare", "sambanova"}:
+    if provider in {"gemini", "groq", "openrouter", "cloudflare", "sambanova", "cohere"}:
         user_input = payload.get("input", "")
         if isinstance(user_input, list):
             conversation = []
@@ -225,6 +228,11 @@ def _provider_request(
             endpoint = "https://api.sambanova.ai/v1/chat/completions"
             api_key = os.getenv("SAMBANOVA_API_KEY", "").strip()
             body["stream"] = False
+        elif provider == "cohere":
+            endpoint = "https://api.cohere.com/v2/chat"
+            api_key = os.getenv("COHERE_API_KEY", "").strip()
+            body["stream"] = False
+            body.pop("tool_choice", None)
         else:
             account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
             endpoint = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
@@ -320,7 +328,7 @@ def _log_provider_rejection(response: httpx.Response, request_id: str) -> None:
             provider_message = f"unexpected provider JSON type: {type(body).__name__}"
     except (ValueError, TypeError):
         provider_message = response.text[:320] or "empty non-JSON provider error response"
-    for secret_name in ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "CLOUDFLARE_API_TOKEN", "SAMBANOVA_API_KEY", "OPENAI_API_KEY"):
+    for secret_name in ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "CLOUDFLARE_API_TOKEN", "SAMBANOVA_API_KEY", "COHERE_API_KEY", "OPENAI_API_KEY"):
         secret = os.getenv(secret_name, "").strip()
         if secret:
             provider_message = provider_message.replace(secret, "[REDACTED]")
@@ -342,6 +350,27 @@ def _extract_agent_tool_calls(payload: dict[str, Any]) -> tuple[list[dict[str, A
     calls = assistant_message.get("tool_calls") if isinstance(assistant_message, dict) else None
     if isinstance(calls, list):
         return calls, assistant_message
+    cohere_message = payload.get("message") if isinstance(payload, dict) else None
+    cohere_calls = cohere_message.get("tool_calls") if isinstance(cohere_message, dict) else None
+    if isinstance(cohere_calls, list):
+        normalized_cohere = []
+        for item in cohere_calls:
+            if not isinstance(item, dict):
+                continue
+            function = item.get("function") if isinstance(item.get("function"), dict) else item
+            name = function.get("name")
+            if isinstance(name, str):
+                arguments = function.get("arguments", {})
+                normalized_cohere.append({
+                    "id": item.get("id") or item.get("call_id"),
+                    "type": "function",
+                    "function": {
+                        "name": name,
+                        "arguments": arguments if isinstance(arguments, str) else json.dumps(arguments, ensure_ascii=False),
+                    },
+                })
+        if normalized_cohere:
+            return normalized_cohere, cohere_message
     output = payload.get("output", []) if isinstance(payload, dict) else []
     response_calls = [
         item for item in output
@@ -374,6 +403,16 @@ def _extract_text(payload: dict[str, Any]) -> str:
                     if isinstance(block, dict) and isinstance(block.get("text"), str):
                         parts.append(block["text"].strip())
         return "\n".join(part for part in parts if part).strip()
+    cohere_message = payload.get("message") if isinstance(payload, dict) else None
+    cohere_content = cohere_message.get("content") if isinstance(cohere_message, dict) else None
+    if isinstance(cohere_content, list):
+        cohere_parts = [
+            block.get("text", "").strip()
+            for block in cohere_content
+            if isinstance(block, dict) and isinstance(block.get("text"), str) and block.get("text", "").strip()
+        ]
+        if cohere_parts:
+            return "\n".join(cohere_parts).strip()
     parts: list[str] = []
     output = payload.get("output")
     if isinstance(output, list):
@@ -466,11 +505,11 @@ def ai_provider_status(authorization: str | None = Header(default=None)):
                 "configured": True,
                 "model": _model(name),
                 "api_style": "gemini_openai_compatible" if name == "gemini" else (
-                    "openai_responses" if name == "openai" else "cloudflare_openai_compatible_chat" if name == "cloudflare" else "sambanova_openai_compatible_chat" if name == "sambanova" else "openai_compatible_chat"
+                    "openai_responses" if name == "openai" else "cohere_v2_chat" if name == "cohere" else "cloudflare_openai_compatible_chat" if name == "cloudflare" else "sambanova_openai_compatible_chat" if name == "sambanova" else "openai_compatible_chat"
                 ),
                 "web_search": name == "gemini",
-                "function_calling_api_compatible": name in {"gemini", "groq", "openrouter", "sambanova"},
-                "tier": "free_tier_requested" if name in {"gemini", "openrouter", "cloudflare", "sambanova"} else ("provider_account_plan" if name == "groq" else "paid"),
+                "function_calling_api_compatible": name in {"gemini", "groq", "openrouter", "sambanova", "cohere"},
+                "tier": "trial_limited_non_commercial" if name == "cohere" else ("free_tier_requested" if name in {"gemini", "openrouter", "cloudflare", "sambanova"} else ("provider_account_plan" if name == "groq" else "paid")),
             }
             for name in configured
         ],
@@ -490,12 +529,12 @@ def ai_status(authorization: str | None = Header(default=None)):
     provider = _provider()
     return {
         "configured": provider is not None,
-        "billing_mode": "free_api_opt_in" if provider in {"gemini", "openrouter", "cloudflare"} else ("provider_account_plan" if provider == "groq" else ("paid_api_opt_in" if provider == "openai" else "zero_cost_manual")),
+        "billing_mode": "trial_limited_personal_use" if provider == "cohere" else ("free_api_opt_in" if provider in {"gemini", "openrouter", "cloudflare"} else ("provider_account_plan" if provider == "groq" else ("paid_api_opt_in" if provider == "openai" else "zero_cost_manual"))),
         "provider": provider or "manual",
-        "provider_tier": "free_tier_requested" if provider in {"gemini", "openrouter", "cloudflare"} else ("provider_account_plan" if provider == "groq" else ("paid" if provider == "openai" else "none")),
+        "provider_tier": "trial_limited_non_commercial" if provider == "cohere" else ("free_tier_requested" if provider in {"gemini", "openrouter", "cloudflare"} else ("provider_account_plan" if provider == "groq" else ("paid" if provider == "openai" else "none"))),
         "provider_data_notice": "Gemini Free tier may use submitted content to improve Google products; do not send secrets or personal data." if provider == "gemini" else None,
         "available_providers": [
-            {"name": name, "model": _model(name), "tier": "free_tier_requested" if name in {"gemini", "openrouter", "cloudflare"} else ("provider_account_plan" if name == "groq" else "paid")}
+            {"name": name, "model": _model(name), "tier": "trial_limited_non_commercial" if name == "cohere" else ("free_tier_requested" if name in {"gemini", "openrouter", "cloudflare"} else ("provider_account_plan" if name == "groq" else "paid"))}
             for name in _configured_providers()
         ],
         "provider_failover_enabled": _flag("CRICKET_GURU_AI_PROVIDER_FAILOVER_ENABLED"),
