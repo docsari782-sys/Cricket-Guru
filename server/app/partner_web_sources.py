@@ -24,16 +24,28 @@ MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_PAGES_PER_PROVIDER = 10
 TIMEOUT = httpx.Timeout(15.0, connect=5.0)
 PROVIDERS = {
-    "cricbuzz": {"host": "www.cricbuzz.com", "env": "CRICKET_GURU_CRICBUZZ_PAGES"},
-    "sofascore": {"host": "www.sofascore.com", "env": "CRICKET_GURU_SOFASCORE_PAGES"},
+    "cricbuzz": {
+        "host": "www.cricbuzz.com",
+        "env": "CRICKET_GURU_CRICBUZZ_PAGES",
+        "default_pages": (
+            "https://www.cricbuzz.com/cricket-match/live-scores",
+            "https://www.cricbuzz.com/cricket-schedule/upcoming-series/international",
+            "https://www.cricbuzz.com/cricket-match/live-scores/upcoming-matches",
+        ),
+    },
+    "sofascore": {
+        "host": "www.sofascore.com",
+        "env": "CRICKET_GURU_SOFASCORE_PAGES",
+        "default_pages": ("https://www.sofascore.com/cricket",),
+    },
 }
 
 
 def _configured_pages(provider: str) -> list[str]:
     if provider not in PROVIDERS:
         raise ValueError("unsupported_partner_provider")
-    default_page = "https://www.cricbuzz.com/" if provider == "cricbuzz" else "https://www.sofascore.com/"
-    raw = os.getenv(PROVIDERS[provider]["env"], default_page)
+    defaults = "\n".join(PROVIDERS[provider]["default_pages"])
+    raw = os.getenv(PROVIDERS[provider]["env"], defaults)
     pages = [item.strip() for item in raw.splitlines() if item.strip()]
     if len(pages) > MAX_PAGES_PER_PROVIDER:
         raise ValueError("partner_page_limit_exceeded")
