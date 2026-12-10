@@ -701,6 +701,8 @@ def _is_live_match_analysis_request(message: str) -> bool:
         "টেস্ট", "ওয়ানডে", "odi", "ipl", "bpl", "বাংলাদেশ", "ভারত", "পাকিস্তান",
         "দক্ষিণ আফ্রিকা", "সাউথ আফ্রিকা", "অস্ট্রেলিয়া", "অস্ট্রেলিয়া", "ইংল্যান্ড",
         "নিউজিল্যান্ড", "শ্রীলঙ্কা", "আফগানিস্তান", "ওয়েস্ট ইন্ডিজ",
+        "bangladesh", "india", "pakistan", "south africa", "australia", "england",
+        "new zealand", "sri lanka", "afghanistan", "west indies",
     ))
     asks_football = any(word in text for word in ("football", "soccer", "ফুটবল"))
     return asks_live and asks_cricket and not asks_football
