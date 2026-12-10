@@ -112,8 +112,67 @@ class FixtureProviderTests(unittest.TestCase):
         }, clear=False):
             config = fixture_provider._config()
         self.assertEqual(config["provider"], "cricketworld")
-        self.assertEqual(config["adapter"], "cricketworld_jsonld")
+        self.assertEqual(config["adapter"], "cricketworld_html+todaymatchprediction_secondary")
         self.assertFalse(config["token_configured"])
+
+
+    def test_read_only_preview_cross_checks_todaymatchprediction_without_database_writes(self):
+        cricketworld_html = """<script type="application/ld+json">
+        {"@type":"SportsEvent","@id":"https://www.cricketworld.com/match/abc",
+         "name":"South Africa vs Bangladesh, 1st T20I",
+         "eventStatus":"EventScheduled","startDate":"2026-12-10T16:00:00Z",
+         "competitor":[{"name":"South Africa"},{"name":"Bangladesh"}],
+         "location":{"name":"Diamond Oval"}}
+        </script>"""
+        today_html = """
+        <a href="/game-tips/cricket/999/South-Africa-vs-Bangladesh---1st-T20-Match.html">
+          <span>Thursday, 10-12 16:00</span>
+        </a>
+        """
+        class Response:
+            def __init__(self, body):
+                self.content = body.encode()
+                self.text = body
+                self.headers = {"content-type": "text/html"}
+            def raise_for_status(self): pass
+        class Client:
+            def __init__(self, *args, **kwargs): pass
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def get(self, url, **kwargs):
+                return Response(today_html if "todaymatchprediction" in url else cricketworld_html)
+        with patch("app.fixture_provider.httpx.Client", Client), \
+             patch.object(fixture_provider, "CRICKETWORLD_PAGES",
+                          ("https://www.cricketworld.com/cricket/upcoming",)), \
+             patch.object(fixture_provider, "TODAYMATCHPREDICTION_PAGES",
+                          ("https://www.todaymatchprediction.com/todays-cricket-predictions.html",)):
+            result = fixture_provider.preview_fixture_sources(limit=10)
+        self.assertTrue(result["read_only"])
+        self.assertEqual(result["database_writes"], 0)
+        self.assertEqual(result["sources"]["cricketworld"]["parsed_events"], 1)
+        self.assertEqual(result["sources"]["todaymatchprediction"]["parsed_candidates"], 1)
+        self.assertEqual(result["cross_source"]["corroborated_candidates"], 1)
+        self.assertTrue(result["fixtures"][0]["secondary_source_confirmed"])
+        self.assertFalse(result["secondary_candidates"][0]["ingestion_eligible"])
+        with main.connect() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM matches").fetchone()[0], 0)
+
+    def test_secondary_candidate_does_not_match_wrong_time_or_team(self):
+        candidate = {
+            "home_team": "South Africa", "away_team": "Bangladesh",
+            "date_label": "Thursday, 10-12", "time_label": "16:00",
+        }
+        event = {
+            "home_team": "South Africa", "away_team": "Bangladesh",
+            "scheduled_at": "2026-12-10T16:00:00Z",
+        }
+        self.assertTrue(fixture_provider._candidate_matches_event(candidate, event))
+        self.assertFalse(fixture_provider._candidate_matches_event(
+            {**candidate, "time_label": "17:00"}, event
+        ))
+        self.assertFalse(fixture_provider._candidate_matches_event(
+            {**candidate, "away_team": "India"}, event
+        ))
 
     def test_disabled_by_default(self):
         with patch.dict(os.environ, {"CRICKET_GURU_FIXTURE_SYNC_ENABLED": "false"}):
