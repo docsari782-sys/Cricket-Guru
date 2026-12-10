@@ -1641,7 +1641,17 @@ async def ai_agent_turn(
             # Choose a provider that receives the function schemas so inspection
             # and Owner-approval proposal tools can actually be invoked.
             configured = _configured_providers()
-            candidates = [name for name in configured if name != "gemini"]
+            candidates = [
+                name for name in configured
+                if name != "gemini"
+                and (
+                    name != "openai"
+                    or (
+                        _flag("CRICKET_GURU_AI_PAID_API_ENABLED")
+                        and _flag("CRICKET_GURU_AI_PAID_API_FALLBACK_ENABLED")
+                    )
+                )
+            ]
             if not candidates:
                 _record(request_id, "agent_tools_provider_unavailable")
                 raise HTTPException(
