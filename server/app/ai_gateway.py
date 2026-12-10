@@ -1128,7 +1128,7 @@ async def _web_search_with_fallback(
                 if isinstance(answer, str) and answer.strip():
                     sources: list[dict[str, str]] = []
                     seen: set[str] = set()
-                    for found_url in re.findall(r"https?://[^\\s<>\\\"']+", answer):
+                    for found_url in re.findall(r"""https?://[^\s<>"']+""", answer):
                         clean_url = found_url.rstrip(".,);]")
                         if clean_url.startswith("https://") and clean_url not in seen and len(sources) < 8:
                             seen.add(clean_url)
