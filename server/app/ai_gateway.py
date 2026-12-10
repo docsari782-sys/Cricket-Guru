@@ -1053,6 +1053,94 @@ async def _gemini_grounded_web_search(message: str, request_id: str) -> tuple[st
 
 
 
+async def _web_search_with_fallback(
+    message: str, request_id: str,
+) -> tuple[str, list[dict[str, str]], str]:
+    """Search the public web using Gemini grounding, then Groq Browser Search if needed."""
+    configured = _configured_providers()
+    last_error: HTTPException | None = None
+    if "gemini" in configured:
+        try:
+            answer, sources = await _gemini_grounded_web_search(message, request_id)
+            return answer, sources, "gemini"
+        except HTTPException as exc:
+            last_error = exc
+            _record(request_id, "gemini_search_fallback")
+    if "groq" in configured:
+        api_key = os.getenv("GROQ_API_KEY", "").strip()
+        base = os.getenv(
+            "CRICKET_GURU_GROQ_BASE_URL", "https://api.groq.com/openai/v1"
+        ).rstrip("/")
+        prompt = (
+            "You are Cricket Guru's real-time web research assistant. You MUST use the "
+            "browser_search tool for this request; do not answer from model memory alone. "
+            "Prioritize official and primary sources, cross-check important claims where "
+            "possible, distinguish confirmed facts from reports, and state the retrieval "
+            "date/time. Answer in Bengali when the user writes Bengali. Never invent facts "
+            "or sources. Include a short Sources section with the actual source names and "
+            "full URLs returned by browser search. User request: " + message.strip()
+        )
+        payload = {
+            "model": "openai/gpt-oss-20b",
+            "messages": [
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": message.strip()},
+            ],
+            "max_completion_tokens": 1800,
+            "reasoning_effort": "low",
+            "stream": False,
+            "tool_choice": "required",
+            "tools": [{"type": "browser_search"}],
+        }
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(50.0, connect=8.0), follow_redirects=False,
+            ) as client:
+                response = await client.post(
+                    base + "/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json",
+                        "X-Client-Request-Id": request_id,
+                    },
+                    json=payload,
+                )
+        except httpx.TimeoutException:
+            last_error = HTTPException(status_code=504, detail="Online browser search timed out")
+        except httpx.HTTPError:
+            last_error = HTTPException(status_code=502, detail="Online browser search connection failed")
+        else:
+            if response.status_code != 200:
+                _log_provider_rejection(response, request_id, provider="groq_browser_search")
+                last_error = HTTPException(
+                    status_code=503 if response.status_code == 429 or response.status_code >= 500 else 502,
+                    detail="Online browser search provider rejected the request",
+                )
+            else:
+                try:
+                    data = response.json()
+                    choices = data.get("choices") if isinstance(data, dict) else None
+                    first = choices[0] if isinstance(choices, list) and choices else {}
+                    message_body = first.get("message", {}) if isinstance(first, dict) else {}
+                    answer = message_body.get("content", "") if isinstance(message_body, dict) else ""
+                except (ValueError, TypeError, AttributeError, IndexError):
+                    answer = ""
+                if isinstance(answer, str) and answer.strip():
+                    sources: list[dict[str, str]] = []
+                    seen: set[str] = set()
+                    for found_url in re.findall(r"https?://[^\\s<>\\\"']+", answer):
+                        clean_url = found_url.rstrip(".,);]")
+                        if clean_url.startswith("https://") and clean_url not in seen and len(sources) < 8:
+                            seen.add(clean_url)
+                            sources.append({"title": "Groq Browser Search source", "url": clean_url[:1000]})
+                    _record(request_id, "groq_web_search_success")
+                    return answer.strip()[:12000], sources, "groq"
+                last_error = HTTPException(status_code=502, detail="Online browser search returned no answer")
+    if last_error is not None:
+        raise last_error
+    raise HTTPException(status_code=503, detail="No online search provider is enabled")
+
+
 def _is_explicit_match_add_request(message: str) -> bool:
     """Only explicit owner commands may trigger researched match creation."""
     normalized = " ".join((message or "").casefold().split())
@@ -1607,15 +1695,19 @@ async def ai_agent_turn(
                 + __import__("json").dumps(football_context, ensure_ascii=False, separators=(",", ":")),
         })
         instructions = _live_football_analysis_instructions()
-    elif _is_web_search_request(latest_user_message) and "gemini" in _configured_providers():
-        answer, web_sources = await _gemini_grounded_web_search(latest_user_message, request_id)
+    elif _is_web_search_request(latest_user_message):
+        answer, web_sources, search_provider = await _web_search_with_fallback(
+            latest_user_message, request_id,
+        )
         _record(request_id, "agent_web_search_success")
         return {
-            "ok": True, "request_id": request_id, "model": _model("gemini"),
-            "provider": "gemini", "reply": answer, "intent": "none",
+            "ok": True, "request_id": request_id,
+            "model": _model("gemini") if search_provider == "gemini" else "openai/gpt-oss-20b",
+            "provider": search_provider, "reply": answer, "intent": "none",
             "match_draft": None, "ready_for_owner_review": False,
             "match_operation": None, "operation_ready": False,
-            "analysis_mode": "web_search", "data_source": "Google Search grounding",
+            "analysis_mode": "web_search",
+            "data_source": "Google Search grounding" if search_provider == "gemini" else "Groq Browser Search",
             "data_retrieved_at": datetime.now(timezone.utc).isoformat(),
             "web_sources": web_sources, "executed": False,
         }
