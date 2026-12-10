@@ -34,8 +34,8 @@ def _log_upstream_error(upstream: httpx.Response, endpoint: str, attempt: int) -
 
     message = str(error.get("message", ""))[:600]
     message = re.sub(r"AIza[0-9A-Za-z_-]{20,}", "[REDACTED]", message)
-    message = re.sub(r"(?i)(key=)[^&\\s]+", r"\\1[REDACTED]", message)
-    message = re.sub(r"(?i)Bearer\\s+\\S+", "Bearer [REDACTED]", message)
+    message = re.sub(r"(?i)(key=)[^&\s]+", r"\1[REDACTED]", message)
+    message = re.sub(r"(?i)Bearer\s+\S+", "Bearer [REDACTED]", message)
 
     safe_details = []
     details = error.get("details", [])
