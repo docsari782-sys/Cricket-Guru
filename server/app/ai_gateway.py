@@ -107,11 +107,12 @@ def _configured_providers() -> list[str]:
         "cloudflare": _flag("CRICKET_GURU_AI_CLOUDFLARE_ENABLED") and bool(os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()) and bool(os.getenv("CLOUDFLARE_API_TOKEN", "").strip()),
         "sambanova": _flag("CRICKET_GURU_AI_SAMBANOVA_ENABLED") and bool(os.getenv("SAMBANOVA_API_KEY", "").strip()),
         "cohere": _flag("CRICKET_GURU_AI_COHERE_ENABLED") and bool(os.getenv("COHERE_API_KEY", "").strip()),
+        "deepseek": _flag("CRICKET_GURU_AI_DEEPSEEK_ENABLED") and bool(os.getenv("DEEPSEEK_API_KEY", "").strip()),
         "openai": _flag("CRICKET_GURU_AI_PAID_API_ENABLED") and bool(os.getenv("OPENAI_API_KEY", "").strip()),
     }
     raw_order = os.getenv("CRICKET_GURU_AI_PROVIDER_ORDER", "gemini,groq,openai")
     order = [item.strip().lower() for item in raw_order.split(",") if item.strip()]
-    order.extend(name for name in ("gemini", "groq", "openrouter", "cloudflare", "sambanova", "cohere", "openai") if name not in order)
+    order.extend(name for name in ("gemini", "groq", "openrouter", "cloudflare", "sambanova", "cohere", "deepseek", "openai") if name not in order)
     return [name for name in order if name in available and available[name]]
 
 
@@ -139,6 +140,8 @@ def _model(provider_override: str | None = None) -> str:
         return os.getenv("CRICKET_GURU_SAMBANOVA_MODEL", "gpt-oss-120b").strip() or "gpt-oss-120b"
     if provider == "cohere":
         return os.getenv("CRICKET_GURU_COHERE_MODEL", "command-r-08-2024").strip() or "command-r-08-2024"
+    if provider == "deepseek":
+        return os.getenv("CRICKET_GURU_DEEPSEEK_MODEL", "deepseek-flash").strip() or "deepseek-flash"
     return os.getenv("CRICKET_GURU_OPENAI_MODEL", "gpt-6.2-astra").strip() or "gpt-6.2-astra"
 
 
@@ -174,7 +177,7 @@ def _provider_request(
     safe_payload["input"] = _redact_provider_input(payload.get("input", ""))
     payload = safe_payload
     provider = provider_override or _provider()
-    if provider in {"gemini", "groq", "openrouter", "cloudflare", "sambanova", "cohere"}:
+    if provider in {"gemini", "groq", "openrouter", "cloudflare", "sambanova", "cohere", "deepseek"}:
         user_input = payload.get("input", "")
         if isinstance(user_input, list):
             conversation = []
@@ -233,6 +236,12 @@ def _provider_request(
             api_key = os.getenv("COHERE_API_KEY", "").strip()
             body["stream"] = False
             body.pop("tool_choice", None)
+        elif provider == "deepseek":
+            endpoint = "https://api.deepseek.com/chat/completions"
+            api_key = os.getenv("DEEPSEEK_API_KEY", "").strip()
+            # DeepSeek requires thinking mode to be disabled for function tool calls.
+            body["thinking"] = {"type": "disabled"}
+            body["stream"] = False
         else:
             account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
             endpoint = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
@@ -328,7 +337,7 @@ def _log_provider_rejection(response: httpx.Response, request_id: str) -> None:
             provider_message = f"unexpected provider JSON type: {type(body).__name__}"
     except (ValueError, TypeError):
         provider_message = response.text[:320] or "empty non-JSON provider error response"
-    for secret_name in ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "CLOUDFLARE_API_TOKEN", "SAMBANOVA_API_KEY", "COHERE_API_KEY", "OPENAI_API_KEY"):
+    for secret_name in ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "CLOUDFLARE_API_TOKEN", "SAMBANOVA_API_KEY", "COHERE_API_KEY", "DEEPSEEK_API_KEY", "OPENAI_API_KEY"):
         secret = os.getenv(secret_name, "").strip()
         if secret:
             provider_message = provider_message.replace(secret, "[REDACTED]")
