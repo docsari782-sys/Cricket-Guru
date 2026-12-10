@@ -1140,14 +1140,33 @@ def _cricbuzz_fixture_match_info_links(raw: str) -> dict[str, str]:
     return links
 
 
-def _cricbuzz_match_info_url(score_url: str) -> str | None:
-    """Convert a validated Cricbuzz live-score URL to its corresponding match-info URL."""
-    parsed = urlparse(score_url)
-    if parsed.scheme != "https" or parsed.hostname not in {"www.cricbuzz.com", "cricbuzz.com"}:
+def _cricbuzz_match_info_url(score_url: str, raw_score_page: str) -> str | None:
+    """Read the actual Match Info tab URL from a validated Cricbuzz score page."""
+    score = urlparse(score_url)
+    if (
+        score.scheme != "https"
+        or score.hostname not in {"www.cricbuzz.com", "cricbuzz.com"}
+        or not re.match(r"^/live-cricket-scores/\d+/", score.path)
+    ):
         return None
-    if not re.match(r"^/live-cricket-scores/\d+/", parsed.path):
-        return None
-    return "https://www.cricbuzz.com" + parsed.path.replace("/live-cricket-scores/", "/cricket-match-facts/", 1)
+    for anchor in re.finditer(r"(?is)<a\b([^>]*)>(.*?)</a\s*>", raw_score_page or ""):
+        attrs, body = anchor.group(1), anchor.group(2)
+        href_match = re.search(r"""(?i)\bhref\s*=\s*["']([^"']+)["']""", attrs)
+        if not href_match:
+            continue
+        label = re.sub(r"(?s)<[^>]+>", " ", body)
+        label = re.sub(r"\s+", " ", html.unescape(label)).strip().casefold()
+        if label != "info":
+            continue
+        href = urljoin("https://www.cricbuzz.com" + score.path, html.unescape(href_match.group(1)).strip())
+        parsed = urlparse(href)
+        if (
+            parsed.scheme == "https"
+            and parsed.hostname in {"www.cricbuzz.com", "cricbuzz.com"}
+            and re.match(r"^/cricket-match-facts/\d+/", parsed.path)
+        ):
+            return "https://www.cricbuzz.com" + parsed.path
+    return None
 
 
 async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[str, str]]] | None:
@@ -1234,10 +1253,20 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
         for series_url, match_links in publisher_match_links_by_url.items():
             for label in ("1st T20I", "2nd T20I", "3rd T20I"):
                 score_url = match_links.get(label)
-                info_url = _cricbuzz_match_info_url(score_url) if score_url else None
-                if not info_url:
+                if not score_url:
                     continue
                 try:
+                    score_page = await client.get(score_url)
+                    if (
+                        score_page.status_code != 200
+                        or score_page.url.host not in {"www.cricbuzz.com", "cricbuzz.com"}
+                        or len(score_page.content) > 2 * 1024 * 1024
+                        or "text/html" not in score_page.headers.get("content-type", "").lower()
+                    ):
+                        continue
+                    info_url = _cricbuzz_match_info_url(score_url, score_page.text)
+                    if not info_url:
+                        continue
                     detail = await client.get(info_url)
                     if (
                         detail.status_code != 200
