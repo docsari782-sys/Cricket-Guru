@@ -220,11 +220,13 @@ def _provider_request(
             "messages": [{"role": "system", "content": str(payload.get("instructions", ""))}, *conversation],
             "max_tokens": int(payload.get("max_output_tokens", 700)),
         }
-        if isinstance(payload.get("tools"), list) and payload["tools"]:
-            # Providers using OpenAI-compatible function schemas reject nullable type arrays.
+        if isinstance(payload.get("tools"), list) and payload["tools"] and provider != "gemini":
+            # Normalize nullable JSON Schema unions for OpenAI-compatible function-call providers.
             tools = _groq_compatible_schema(payload["tools"])
             body["tools"] = tools
             body["tool_choice"] = "auto"
+        # Gemini OpenAI compatibility currently rejects Cricket Guru agent tool generation (HTTP 422).
+        # Keep Gemini available for normal JSON chat, but do not send unsupported function tools.
         if payload.get("json_output") is True:
             body["response_format"] = {"type": "json_object"}
         if provider == "gemini":
