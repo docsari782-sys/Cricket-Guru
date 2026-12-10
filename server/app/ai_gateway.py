@@ -1238,7 +1238,7 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
                 lines.append("Relevant fixture details were not found in returned text; do not infer absence.")
 
     lines.append(
-        "Keep each source's statement separate. If dates, venues or times conflict, report both and flag the "
+        "Keep each source's statement separate. If dates, venues or times conflict, report both verbatim and flag the "
         "discrepancy; never silently reconcile. Label secondary-source claims as secondary. Never create or "
         "alter match records."
     )
