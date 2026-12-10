@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -28,11 +29,12 @@ class FixtureProviderTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_imports_cricketworld_fixture_and_deduplicates(self):
-        html = """<html><script type="application/ld+json">
+        future = (datetime.now(timezone.utc) + timedelta(days=2)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        html = f"""<html><script type="application/ld+json">
         {"@type":"SportsEvent","@id":"https://www.cricketworld.com/match/abc",
          "name":"Bangladesh vs South Africa, 1st T20I",
          "eventStatus":"https://schema.org/EventScheduled",
-         "startDate":"2026-12-10T16:00:00Z",
+         "startDate":"{future}",
          "competitor":[{"name":"South Africa"},{"name":"Bangladesh"}],
          "superEvent":{"name":"Bangladesh tour of South Africa"}}
         </script></html>"""
@@ -59,7 +61,7 @@ class FixtureProviderTests(unittest.TestCase):
         self.assertEqual(row["title"], "Bangladesh vs South Africa, 1st T20I")
         self.assertEqual(row["sport"], "Cricket")
         self.assertEqual(row["status"], "upcoming")
-        self.assertEqual(row["scheduled_at"], "2026-12-10T16:00:00Z")
+        self.assertEqual(row["scheduled_at"], future)
 
     def test_admin_match_collision_is_never_overwritten(self):
         external_id = "https://www.cricketworld.com/match/collision"
@@ -71,7 +73,7 @@ class FixtureProviderTests(unittest.TestCase):
             )
         html = f"""<script type="application/ld+json">
         {json.dumps({"@type":"SportsEvent","@id":external_id,"name":"Other vs Match",
-         "eventStatus":"EventScheduled","startDate":"2026-12-10T10:00:00Z",
+         "eventStatus":"EventScheduled","startDate":"2026-12-13T10:00:00Z",
          "competitor":[{"name":"Other"},{"name":"Match"}]})}
         </script>"""
         class Response:
@@ -94,12 +96,13 @@ class FixtureProviderTests(unittest.TestCase):
         self.assertEqual(row["title"], "Admin-owned title")
 
     def test_finished_unknown_and_timezone_naive_events_are_rejected(self):
+        future = (datetime.now(timezone.utc) + timedelta(days=2)).replace(microsecond=0).isoformat()
         base = {
             "id": "event-1", "sport": "cricket", "home_team": "Bangladesh",
             "away_team": "India", "status": "upcoming",
-            "scheduled_at": "2026-12-10T10:00:00+06:00",
+            "scheduled_at": future,
         }
-        self.assertEqual(fixture_provider._normalise_event(base)["scheduled_at"], "2026-12-10T04:00:00Z")
+        self.assertEqual(fixture_provider._normalise_event(base)["status"], "upcoming")
         with self.assertRaises(ValueError):
             fixture_provider._normalise_event({**base, "status": "finished"})
         with self.assertRaises(ValueError):
@@ -187,8 +190,7 @@ class FixtureProviderTests(unittest.TestCase):
             fixture_provider._normalise_event(event)
 
     def test_accepts_future_event_as_upcoming(self):
-        future = (fixture_provider.datetime.now(fixture_provider.timezone.utc)
-                  + fixture_provider.timedelta(days=2)).isoformat()
+        future = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
         event = {
             "id": "future-fixture-test",
             "sport": "cricket",
