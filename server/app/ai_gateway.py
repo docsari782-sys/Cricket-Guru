@@ -894,6 +894,9 @@ def _is_cricket_fixture_discovery_request(message: str) -> bool:
     normalized = " ".join((message or "").casefold().split())
     cricket = any(term in normalized for term in (
         "ক্রিকেট", "cricket", "টি টোয়েন্টি", "টি-টোয়েন্টি", "t20", "ipl", "bpl",
+        # Preserve legacy shorthand used by this cricket-first assistant (e.g. "Bangladesh's next match").
+        "বাংলাদেশ", "bangladesh", "ভারত", "india", "পাকিস্তান", "pakistan",
+        "সাউথ আফ্রিকা", "দক্ষিণ আফ্রিকা", "south africa",
     ))
     return cricket and _is_fixture_discovery_intent(normalized)
 
