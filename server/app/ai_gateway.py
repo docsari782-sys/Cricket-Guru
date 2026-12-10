@@ -1506,7 +1506,7 @@ async def ai_agent_turn(
         _record(request_id, "fixture_discovery_read_only")
         reply = _fixture_discovery_reply(discovery, web_research, web_sources)
         if web_search_error:
-            reply += "\\nLive official-web search unavailable: " + web_search_error
+            reply += "\nLive official-web search unavailable: " + web_search_error
         return {
             "ok": True, "request_id": request_id, "model": "Cricket Guru Match Discovery",
             "provider": web_search_provider or "internal_sources",
