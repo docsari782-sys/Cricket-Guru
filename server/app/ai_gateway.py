@@ -11,7 +11,7 @@ import difflib
 import time
 import uuid
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urljoin, urlparse
 from typing import Any, Literal
 from datetime import datetime, timezone
 
@@ -1108,6 +1108,67 @@ async def _gemini_grounded_web_search(message: str, request_id: str) -> tuple[st
 
 
 
+
+def _cricbuzz_fixture_match_info_links(raw: str) -> dict[str, str]:
+    """Find series-linked match pages, including a live match in global navigation."""
+    links: dict[str, str] = {}
+    for anchor in re.finditer(r"(?is)<a\b([^>]*)>(.*?)</a\s*>", raw or ""):
+        attrs, body = anchor.group(1), anchor.group(2)
+        href_match = re.search(r"""(?i)\bhref\s*=\s*["']([^"']+)["']""", attrs)
+        if not href_match:
+            continue
+        fragment = re.sub(r"(?is)<(script|style|noscript)\b[^>]*>.*?</\1\s*>", " ", body)
+        fragment = re.sub(r"(?s)<[^>]+>", " ", fragment)
+        anchor_text = re.sub(r"\s+", " ", html.unescape(fragment)).strip()
+        label_match = re.search(r"(?i)\b(1st|2nd|3rd)\s+T20I\b", anchor_text)
+        if not label_match:
+            continue
+        href = html.unescape(href_match.group(1)).strip()
+        parsed = urlparse(href)
+        if parsed.scheme or parsed.netloc:
+            if parsed.scheme != "https" or parsed.hostname not in {"www.cricbuzz.com", "cricbuzz.com"}:
+                continue
+            path = parsed.path
+        else:
+            path = parsed.path
+        # Only follow Cricbuzz's match-score URL family, never arbitrary page links.
+        if not re.match(r"^/live-cricket-scores/\d+/", path):
+            continue
+        label = label_match.group(1).lower() + " T20I"
+        canonical = label[0].upper() + label[1:]
+        links[canonical] = "https://www.cricbuzz.com" + path
+    return links
+
+
+def _cricbuzz_match_info_url(score_url: str, raw_score_page: str) -> str | None:
+    """Read the actual Match Info tab URL from a validated Cricbuzz score page."""
+    score = urlparse(score_url)
+    if (
+        score.scheme != "https"
+        or score.hostname not in {"www.cricbuzz.com", "cricbuzz.com"}
+        or not re.match(r"^/live-cricket-scores/\d+/", score.path)
+    ):
+        return None
+    for anchor in re.finditer(r"(?is)<a\b([^>]*)>(.*?)</a\s*>", raw_score_page or ""):
+        attrs, body = anchor.group(1), anchor.group(2)
+        href_match = re.search(r"""(?i)\bhref\s*=\s*["']([^"']+)["']""", attrs)
+        if not href_match:
+            continue
+        label = re.sub(r"(?s)<[^>]+>", " ", body)
+        label = re.sub(r"\s+", " ", html.unescape(label)).strip().casefold()
+        if label != "info":
+            continue
+        href = urljoin("https://www.cricbuzz.com" + score.path, html.unescape(href_match.group(1)).strip())
+        parsed = urlparse(href)
+        if (
+            parsed.scheme == "https"
+            and parsed.hostname in {"www.cricbuzz.com", "cricbuzz.com"}
+            and re.match(r"^/cricket-match-facts/\d+/", parsed.path)
+        ):
+            return "https://www.cricbuzz.com" + parsed.path
+    return None
+
+
 async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[str, str]]] | None:
     """Read CSA primary pages, then ICC/publisher cross-checks if CSA blocks server fetches."""
     normalized = " ".join((message or "").casefold().split())
@@ -1138,7 +1199,7 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
         ),
         (
             "Cricbuzz — Bangladesh Tour of South Africa 2026 Matches",
-            "https://www.cricbuzz.com/cricket-series/11606/bangladesh-tour-of-south-africa-2026/matches",
+            "https://www.cricbuzz.com/cricket-series/11606/sa-v-ban-2026",
             {"www.cricbuzz.com", "cricbuzz.com"},
             "publisher",
         ),
@@ -1153,6 +1214,8 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
         return re.sub(r"\s+", " ", raw).strip()
 
     found: list[tuple[str, str, str, str]] = []
+    publisher_match_links_by_url: dict[str, dict[str, str]] = {}
+    publisher_match_info_by_url: dict[str, set[str]] = {}
     async with httpx.AsyncClient(
         timeout=httpx.Timeout(12.0, connect=5.0),
         follow_redirects=False,
@@ -1175,12 +1238,55 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
                 if len(page_text) > 100000:
                     page_text = page_text[:100000]
                 lower = page_text.casefold()
+                if kind == "publisher":
+                    publisher_match_links_by_url[url] = _cricbuzz_fixture_match_info_links(response.text)
                 if "bangladesh" in lower and any(token in lower for token in (
                     "t20i", "t20 international", "t20 series",
                 )):
                     found.append((title, url, kind, page_text))
             except httpx.HTTPError:
                 continue
+
+        # A series page may put an in-progress fixture in global navigation while
+        # scheduled fixtures remain in the series list. Resolve each ordinal link
+        # to its own Match Info page so venue/date/time come from one match record.
+        for series_url, match_links in publisher_match_links_by_url.items():
+            for label in ("1st T20I", "2nd T20I", "3rd T20I"):
+                score_url = match_links.get(label)
+                if not score_url:
+                    continue
+                try:
+                    score_page = await client.get(score_url)
+                    if (
+                        score_page.status_code != 200
+                        or score_page.url.host not in {"www.cricbuzz.com", "cricbuzz.com"}
+                        or len(score_page.content) > 2 * 1024 * 1024
+                        or "text/html" not in score_page.headers.get("content-type", "").lower()
+                    ):
+                        continue
+                    info_url = _cricbuzz_match_info_url(score_url, score_page.text)
+                    if not info_url:
+                        continue
+                    detail = await client.get(info_url)
+                    if (
+                        detail.status_code != 200
+                        or detail.url.host not in {"www.cricbuzz.com", "cricbuzz.com"}
+                        or len(detail.content) > 2 * 1024 * 1024
+                        or "text/html" not in detail.headers.get("content-type", "").lower()
+                    ):
+                        continue
+                    detail_text = visible_text(detail.text)
+                    detail_lower = detail_text.casefold()
+                    if (
+                        label.casefold() not in detail_lower
+                        or "bangladesh tour of south africa" not in detail_lower
+                        or "venue" not in detail_lower
+                    ):
+                        continue
+                    found.append((f"Cricbuzz — {label} Match Info", info_url, "publisher_match", detail_text))
+                    publisher_match_info_by_url.setdefault(series_url, set()).add(label)
+                except httpx.HTTPError:
+                    continue
 
     if not found:
         return None
@@ -1223,24 +1329,31 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
                 lines.append("Bangladesh T20I section was not found in returned text; do not infer absence.")
         else:
             lines.append(("ICC OFFICIAL CROSS-CHECK:" if kind == "icc" else "SECONDARY PUBLISHER CROSS-CHECK:"))
-            # Publisher pages contain repeated "Bangladesh" mentions in menus/news.
-            # Prioritize exact match labels so unrelated snippets cannot crowd out fixture cards.
-            positions: list[tuple[int, str]] = []
             if kind == "publisher":
+                # The series overview may place a live fixture in navigation and upcoming
+                # fixtures in its match list. Match-specific pages are emitted separately below.
+                links = publisher_match_links_by_url.get(url, {})
                 for label in ("1st T20I", "2nd T20I", "3rd T20I"):
-                    match = re.search(r"(?i)" + re.escape(label), page_text)
-                    if match:
-                        positions.append((match.start(), label))
-            if not positions:
+                    if label not in links:
+                        lines.append(f"- [{label}] No matching Cricbuzz match link was found on the series page; this does not prove the fixture is absent.")
+                    elif label not in publisher_match_info_by_url.get(url, set()):
+                        lines.append(f"- [{label}] Match Info page could not be retrieved or verified; do not infer fixture absence.")
+            elif kind == "publisher_match":
+                # Keep evidence scoped to the individual match-info page.
+                info_start = lower.find("info")
+                section = page_text[info_start:info_start + 1800] if info_start >= 0 else page_text[:1800]
+                lines.append(f"- {title}: {section}")
+            else:
+                positions: list[tuple[int, str]] = []
                 for term in ("1st t20i", "2nd t20i", "3rd t20i", "bangladesh", "t20i series"):
                     idx = lower.find(term)
                     if idx >= 0 and all(abs(idx - old[0]) > 260 for old in positions):
                         positions.append((idx, term))
-            if positions:
-                for idx, label in positions[:6]:
-                    lines.append(f"- [{label}] {page_text[max(0, idx - 220):min(len(page_text), idx + 680)]}")
-            else:
-                lines.append("Relevant fixture details were not found in returned text; do not infer absence.")
+                if positions:
+                    for idx, label in positions[:6]:
+                        lines.append(f"- [{label}] {page_text[max(0, idx - 220):min(len(page_text), idx + 680)]}")
+                else:
+                    lines.append("Relevant fixture details were not found in returned text; do not infer absence.")
 
     lines.append(
         "Keep each source's statement separate. If dates, venues or times conflict, report both verbatim and flag the "
@@ -1315,7 +1428,12 @@ async def _web_search_with_fallback(
                 _log_provider_rejection(response, request_id, provider="groq_browser_search")
                 last_error = HTTPException(
                     status_code=503 if response.status_code == 429 or response.status_code >= 500 else 502,
-                    detail="Online browser search provider rejected the request",
+                    detail=(
+                        "Online search provider rate limit/quota reached; retry after the provider quota resets. "
+                        "No fixture details were verified."
+                        if response.status_code == 429
+                        else "Online browser search provider rejected the request"
+                    ),
                 )
             else:
                 try:
