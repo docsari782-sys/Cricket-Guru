@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import datetime
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
@@ -63,7 +64,7 @@ def _name(value):
 
 def _event_status(value):
     raw = str(value or "").rsplit("/", 1)[-1].lower()
-    if raw in {"eventscheduled", "scheduled", "eventpostponed"}:
+    if raw in {"eventscheduled", "scheduled"}:
         return "upcoming"
     if raw in {"eventinprogress", "inprogress", "live"}:
         return "live"
@@ -119,8 +120,10 @@ def extract_cricketworld_events(html: str, source_url: str, now: datetime | None
             if isinstance(external_id, dict):
                 external_id = external_id.get("value")
             if not isinstance(external_id, str) or not external_id.strip():
-                external_id = hashlib.sha256((names[0] + "|" + names[1] + "|" + scheduled).encode()).hexdigest()
-            external_id = external_id.strip()[:160]
+                external_id = event_url
+            external_id = external_id.strip()
+            if not re.fullmatch(r"[A-Za-z0-9._:/#?=&%-]{1,160}", external_id):
+                external_id = hashlib.sha256(external_id.encode("utf-8")).hexdigest()
             if external_id in seen:
                 continue
             seen.add(external_id)
