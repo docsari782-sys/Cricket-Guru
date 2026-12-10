@@ -12,6 +12,7 @@ import httpx
 from fastapi import APIRouter, Header
 
 from .cricketworld_source import extract_cricketworld_events
+from .todaymatchprediction_source import extract_todaymatchprediction_candidates
 from .security import require_owner_access
 
 router = APIRouter()
@@ -24,6 +25,10 @@ SPORTS = {"cricket": "Cricket"}
 CRICKETWORLD_PAGES = (
     "https://www.cricketworld.com/cricket/upcoming",
     "https://www.cricketworld.com/cricket/live",
+)
+TODAYMATCHPREDICTION_PAGES = (
+    "https://www.todaymatchprediction.com/todays-cricket-predictions.html",
+    "https://www.todaymatchprediction.com/tomorrow-cricket-predictions.html",
 )
 
 
@@ -38,10 +43,10 @@ def _config() -> dict:
         "enabled": enabled,
         "configured": True,
         "provider": "cricketworld",
-        "adapter": "cricketworld_jsonld",
+        "adapter": "cricketworld_html+todaymatchprediction_secondary",
         "token_configured": False,
         "interval_seconds": SYNC_INTERVAL_SECONDS,
-        "source_pages": list(CRICKETWORLD_PAGES),
+        "source_pages": list(CRICKETWORLD_PAGES + TODAYMATCHPREDICTION_PAGES),
     }
 
 
@@ -126,6 +131,180 @@ def _local_match_id(provider: str, external_id: str) -> str:
     return "fixture-" + digest
 
 
+def _team_identity(value: str) -> str:
+    value = re.sub(r"\(\s*w\s*\)", "", value, flags=re.IGNORECASE)
+    value = re.sub(r"\bwomen\b", "", value, flags=re.IGNORECASE)
+    key = re.sub(r"[^a-z0-9]", "", value.lower())
+    aliases = {
+        "uae": "unitedarabemirates",
+        "nz": "newzealand",
+        "ban": "bangladesh",
+        "sa": "southafrica",
+        "ind": "india",
+        "pak": "pakistan",
+        "wi": "westindies",
+        "eng": "england",
+        "aus": "australia",
+    }
+    return aliases.get(key, key)
+
+
+def _candidate_matches_event(candidate: dict, event: dict) -> bool:
+    """Require exact teams, day/month and clock time before cross-source confirmation."""
+    date_match = re.search(r"(\d{1,2})-(\d{1,2})$", str(candidate.get("date_label", "")))
+    time_label = str(candidate.get("time_label", ""))
+    if not date_match or not re.fullmatch(r"\d{1,2}:\d{2}", time_label):
+        return False
+    try:
+        scheduled = datetime.fromisoformat(str(event["scheduled_at"]).replace("Z", "+00:00"))
+    except (KeyError, TypeError, ValueError):
+        return False
+    day, month = (int(date_match.group(1)), int(date_match.group(2)))
+    if (scheduled.day, scheduled.month, scheduled.strftime("%H:%M")) != (day, month, time_label):
+        return False
+    candidate_teams = {
+        _team_identity(str(candidate.get("home_team", ""))),
+        _team_identity(str(candidate.get("away_team", ""))),
+    }
+    event_teams = {
+        _team_identity(str(event.get("home_team", ""))),
+        _team_identity(str(event.get("away_team", ""))),
+    }
+    return bool(candidate_teams) and candidate_teams == event_teams
+
+
+def preview_fixture_sources(limit: int = 30) -> dict:
+    """Fetch both authorized cricket sources without writing any application data."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+        raise ValueError("limit_must_be_between_1_and_50")
+
+    cricketworld_events: list[dict] = []
+    secondary_candidates: list[dict] = []
+    source_status = {
+        "cricketworld": {"pages_checked": 0, "parsed_events": 0, "errors": []},
+        "todaymatchprediction": {
+            "pages_checked": 0, "parsed_candidates": 0, "errors": [],
+            "timezone_confirmed": False,
+        },
+    }
+
+    def fetch_html(client: httpx.Client, page_url: str, allowed_host: str) -> str:
+        parsed = urlsplit(page_url)
+        if parsed.scheme != "https" or parsed.hostname != allowed_host:
+            raise ValueError("source_url_not_allowed")
+        response = client.get(page_url, headers={
+            "Accept": "text/html,application/xhtml+xml",
+            "User-Agent": "CricketGuru-MatchDiscovery-ReadOnly/1.0",
+        })
+        response.raise_for_status()
+        if len(response.content) > MAX_RESPONSE_BYTES:
+            raise ValueError("source_response_too_large")
+        if "text/html" not in response.headers.get("content-type", "").lower():
+            raise ValueError("source_unexpected_content_type")
+        return response.text
+
+    with httpx.Client(timeout=REQUEST_TIMEOUT, follow_redirects=False) as client:
+        for page_url in CRICKETWORLD_PAGES:
+            try:
+                html = fetch_html(client, page_url, "www.cricketworld.com")
+                source_status["cricketworld"]["pages_checked"] += 1
+                cricketworld_events.extend(extract_cricketworld_events(html, page_url))
+            except (httpx.HTTPError, ValueError) as exc:
+                if isinstance(exc, httpx.HTTPStatusError):
+                    code = f"http_status_{exc.response.status_code}"
+                elif isinstance(exc, httpx.TimeoutException):
+                    code = "provider_timeout"
+                elif isinstance(exc, httpx.HTTPError):
+                    code = "provider_http_error"
+                else:
+                    code = str(exc).split(":", 1)[0][:80] or type(exc).__name__
+                source_status["cricketworld"]["errors"].append(code)
+
+        for page_url in TODAYMATCHPREDICTION_PAGES:
+            try:
+                html = fetch_html(client, page_url, "www.todaymatchprediction.com")
+                source_status["todaymatchprediction"]["pages_checked"] += 1
+                secondary_candidates.extend(
+                    extract_todaymatchprediction_candidates(html, page_url)
+                )
+            except (httpx.HTTPError, ValueError) as exc:
+                if isinstance(exc, httpx.HTTPStatusError):
+                    code = f"http_status_{exc.response.status_code}"
+                elif isinstance(exc, httpx.TimeoutException):
+                    code = "provider_timeout"
+                elif isinstance(exc, httpx.HTTPError):
+                    code = "provider_http_error"
+                else:
+                    code = str(exc).split(":", 1)[0][:80] or type(exc).__name__
+                source_status["todaymatchprediction"]["errors"].append(code)
+
+    unique_events: dict[str, dict] = {}
+    for event in cricketworld_events:
+        unique_events.setdefault(event["id"], dict(event))
+    unique_candidates: dict[str, dict] = {}
+    for candidate in secondary_candidates:
+        unique_candidates.setdefault(candidate["id"], dict(candidate))
+    events = list(unique_events.values())
+    candidates = list(unique_candidates.values())
+
+    for event in events:
+        event["secondary_source_confirmed"] = False
+        event["secondary_source_event_id"] = None
+    for candidate in candidates:
+        candidate["corroborated_by_cricketworld"] = False
+        candidate["cricketworld_event_id"] = None
+        for event in events:
+            if _candidate_matches_event(candidate, event):
+                candidate["corroborated_by_cricketworld"] = True
+                candidate["cricketworld_event_id"] = event["id"]
+                event["secondary_source_confirmed"] = True
+                event["secondary_source_event_id"] = candidate["id"]
+                break
+
+    source_status["cricketworld"]["parsed_events"] = len(events)
+    source_status["todaymatchprediction"]["parsed_candidates"] = len(candidates)
+    corroborated = sum(1 for item in candidates if item["corroborated_by_cricketworld"])
+    return {
+        "ok": bool(events or candidates),
+        "read_only": True,
+        "database_writes": 0,
+        "sources": source_status,
+        "cross_source": {
+            "secondary_candidates": len(candidates),
+            "corroborated_candidates": corroborated,
+            "unmatched_candidates": len(candidates) - corroborated,
+        },
+        "fixtures": [{
+            key: event.get(key) for key in (
+                "id", "title", "sport", "status", "scheduled_at", "home_team",
+                "away_team", "venue", "source_url", "secondary_source_confirmed",
+                "secondary_source_event_id",
+            )
+        } for event in events[:limit]],
+        "secondary_candidates": [{
+            key: candidate.get(key) for key in (
+                "id", "home_team", "away_team", "competition", "date_label",
+                "time_label", "source_url", "corroborated_by_cricketworld",
+                "cricketworld_event_id", "timezone_confirmed", "ingestion_eligible",
+            )
+        } for candidate in candidates[:limit]],
+        "policy": (
+            "Only CricketWorld events have timezone-explicit scheduled_at values. "
+            "TodayMatchPrediction is secondary evidence; unmatched candidates are not "
+            "converted to timestamps or written to the match catalogue."
+        ),
+    }
+
+
+@router.get("/v1/admin/sports/fixture-provider/preview")
+def get_fixture_provider_preview(
+    limit: int = 30,
+    authorization: str | None = Header(default=None),
+):
+    require_owner_access(authorization)
+    return preview_fixture_sources(limit=limit)
+
+
 def fixture_provider_status() -> dict:
     config = _config()
     ensure_schema()
@@ -150,7 +329,7 @@ def fixture_provider_status() -> dict:
         "imported_fixture_count": int(totals["imported"]),
         "last_run": dict(last) if last else None,
         "runtime_ready": bool(config["enabled"]),
-        "note": "CricketWorld source only; explicit event metadata required; Admin-created matches are never overwritten.",
+        "note": "CricketWorld is the canonical timezone-explicit fixture source. TodayMatchPrediction is read-only secondary discovery/corroboration; its time zone is not explicit, so unmatched candidates are not import eligible. Automatic sync remains disabled by default; Admin-created matches are never overwritten.",
     }
 
 
