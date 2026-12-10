@@ -105,11 +105,12 @@ def _configured_providers() -> list[str]:
         "groq": _flag("CRICKET_GURU_AI_GROQ_API_ENABLED") and bool(os.getenv("GROQ_API_KEY", "").strip()),
         "openrouter": _flag("CRICKET_GURU_AI_OPENROUTER_ENABLED") and bool(os.getenv("OPENROUTER_API_KEY", "").strip()),
         "cloudflare": _flag("CRICKET_GURU_AI_CLOUDFLARE_ENABLED") and bool(os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()) and bool(os.getenv("CLOUDFLARE_API_TOKEN", "").strip()),
+        "sambanova": _flag("CRICKET_GURU_AI_SAMBANOVA_ENABLED") and bool(os.getenv("SAMBANOVA_API_KEY", "").strip()),
         "openai": _flag("CRICKET_GURU_AI_PAID_API_ENABLED") and bool(os.getenv("OPENAI_API_KEY", "").strip()),
     }
     raw_order = os.getenv("CRICKET_GURU_AI_PROVIDER_ORDER", "gemini,groq,openai")
     order = [item.strip().lower() for item in raw_order.split(",") if item.strip()]
-    order.extend(name for name in ("gemini", "groq", "openrouter", "cloudflare", "openai") if name not in order)
+    order.extend(name for name in ("gemini", "groq", "openrouter", "cloudflare", "sambanova", "openai") if name not in order)
     return [name for name in order if name in available and available[name]]
 
 
@@ -133,6 +134,8 @@ def _model(provider_override: str | None = None) -> str:
         return os.getenv("CRICKET_GURU_OPENROUTER_MODEL", "openai/gpt-oss-120b:free").strip() or "openai/gpt-oss-120b:free"
     if provider == "cloudflare":
         return os.getenv("CRICKET_GURU_CLOUDFLARE_MODEL", "@cf/meta/llama-3.1-8b-instruct").strip() or "@cf/meta/llama-3.1-8b-instruct"
+    if provider == "sambanova":
+        return os.getenv("CRICKET_GURU_SAMBANOVA_MODEL", "gpt-oss-120b").strip() or "gpt-oss-120b"
     return os.getenv("CRICKET_GURU_OPENAI_MODEL", "gpt-6.2-astra").strip() or "gpt-6.2-astra"
 
 
@@ -168,7 +171,7 @@ def _provider_request(
     safe_payload["input"] = _redact_provider_input(payload.get("input", ""))
     payload = safe_payload
     provider = provider_override or _provider()
-    if provider in {"gemini", "groq", "openrouter", "cloudflare"}:
+    if provider in {"gemini", "groq", "openrouter", "cloudflare", "sambanova"}:
         user_input = payload.get("input", "")
         if isinstance(user_input, list):
             conversation = []
@@ -217,6 +220,10 @@ def _provider_request(
             base = "https://openrouter.ai/api/v1"
             endpoint = base + "/chat/completions"
             api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+            body["stream"] = False
+        elif provider == "sambanova":
+            endpoint = "https://api.sambanova.ai/v1/chat/completions"
+            api_key = os.getenv("SAMBANOVA_API_KEY", "").strip()
             body["stream"] = False
         else:
             account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
@@ -313,7 +320,7 @@ def _log_provider_rejection(response: httpx.Response, request_id: str) -> None:
             provider_message = f"unexpected provider JSON type: {type(body).__name__}"
     except (ValueError, TypeError):
         provider_message = response.text[:320] or "empty non-JSON provider error response"
-    for secret_name in ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "CLOUDFLARE_API_TOKEN", "OPENAI_API_KEY"):
+    for secret_name in ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "CLOUDFLARE_API_TOKEN", "SAMBANOVA_API_KEY", "OPENAI_API_KEY"):
         secret = os.getenv(secret_name, "").strip()
         if secret:
             provider_message = provider_message.replace(secret, "[REDACTED]")
@@ -459,11 +466,11 @@ def ai_provider_status(authorization: str | None = Header(default=None)):
                 "configured": True,
                 "model": _model(name),
                 "api_style": "gemini_openai_compatible" if name == "gemini" else (
-                    "openai_responses" if name == "openai" else "cloudflare_openai_compatible_chat" if name == "cloudflare" else "openai_compatible_chat"
+                    "openai_responses" if name == "openai" else "cloudflare_openai_compatible_chat" if name == "cloudflare" else "sambanova_openai_compatible_chat" if name == "sambanova" else "openai_compatible_chat"
                 ),
                 "web_search": name == "gemini",
-                "function_calling_api_compatible": name in {"gemini", "groq", "openrouter"},
-                "tier": "free_tier_requested" if name in {"gemini", "openrouter", "cloudflare"} else ("provider_account_plan" if name == "groq" else "paid"),
+                "function_calling_api_compatible": name in {"gemini", "groq", "openrouter", "sambanova"},
+                "tier": "free_tier_requested" if name in {"gemini", "openrouter", "cloudflare", "sambanova"} else ("provider_account_plan" if name == "groq" else "paid"),
             }
             for name in configured
         ],
