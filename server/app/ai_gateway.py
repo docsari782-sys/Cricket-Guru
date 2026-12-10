@@ -1237,7 +1237,7 @@ async def ai_agent_turn(
         "before answering. When they ask for match counts, statuses or stale scores, call "
         "inspect_match_monitoring or inspect_match_catalogue. Do not claim you cannot inspect the app "
         "or that no health-check option exists; report the actual diagnostic evidence and clearly label "
-        "anything that cannot be checked from this backend. When asked about live stream source health, "
+        "anything that cannot be checked from this backend. When the Owner asks to find, discover, or verify upcoming cricket matches or source coverage, MUST call inspect_fixture_discovery_sources. Use CricketWorld as the timezone-explicit canonical source; TodayMatchPrediction is secondary evidence only. Do not turn an unmatched secondary candidate into a match or invent its timezone. This inspection is read-only and never imports matches. When asked about live stream source health, "
         "call inspect_stream_health; use inspect_channel_catalogue, inspect_match_stream_sources and inspect_discovery_candidates to retrieve exact IDs and safe status before proposing changes. Never reveal stream URLs. When asked to change a match schedule, "
         "stream source approval/enabled state/priority, automation bot state, maintenance mode, or a discovered "
         "source candidate, use the matching propose_* tool. These tools only create expiring Owner approval "
