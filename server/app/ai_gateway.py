@@ -904,12 +904,20 @@ def _is_cricket_fixture_discovery_request(message: str) -> bool:
 def _is_football_fixture_discovery_request(message: str) -> bool:
     """Identify football fixture discovery requests for read-only official-source research."""
     normalized = " ".join((message or "").casefold().split())
-    football = any(term in normalized for term in (
-        "ফুটবল", "football", "soccer", "premier league", "la liga", "bundesliga",
-        "serie a", "ligue 1", "champions league", "europa league", "conference league",
-        "world cup", "asian cup", "copa libertadores", "mls",
+    # Generic "World Cup" and "Asian Cup" wording is ambiguous in this
+    # cricket-first product. Only route those tournaments to football when
+    # the user explicitly names football/soccer or the FIFA/AFC competition.
+    explicit_football = any(term in normalized for term in (
+        "ফুটবল", "football", "soccer", "fifa world cup", "fifa women's world cup",
+        "fifa women world cup", "afc asian cup", "afc women's asian cup",
+        "afc women asian cup",
     ))
-    return football and _is_fixture_discovery_intent(normalized)
+    football_competition = any(term in normalized for term in (
+        "premier league", "la liga", "bundesliga", "serie a", "ligue 1",
+        "champions league", "europa league", "conference league",
+        "copa libertadores", "mls",
+    ))
+    return (explicit_football or football_competition) and _is_fixture_discovery_intent(normalized)
 
 
 def _is_fixture_discovery_intent(normalized: str) -> bool:
