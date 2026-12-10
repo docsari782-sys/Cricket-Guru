@@ -6,6 +6,9 @@ from collections import deque
 from contextlib import asynccontextmanager
 import os
 import hmac
+import json
+import logging
+import re
 import time
 import httpx
 from fastapi import FastAPI, Request, HTTPException
@@ -15,6 +18,60 @@ app = FastAPI(title="Cricket Guru AI Relay", docs_url=None, redoc_url=None)
 UPSTREAM = "https://generativelanguage.googleapis.com"
 RELAY_TOKEN = os.getenv("CRICKET_GURU_AI_RELAY_TOKEN", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+logger = logging.getLogger("cricket_guru.ai_relay")
+
+
+def _log_upstream_error(upstream: httpx.Response, endpoint: str, attempt: int) -> None:
+    """Log provider diagnostics without recording prompts, headers, or credentials."""
+    try:
+        payload = upstream.json()
+    except (ValueError, json.JSONDecodeError):
+        payload = {}
+
+    error = payload.get("error", {}) if isinstance(payload, dict) else {}
+    if not isinstance(error, dict):
+        error = {}
+
+    message = str(error.get("message", ""))[:600]
+    message = re.sub(r"AIza[0-9A-Za-z_-]{20,}", "[REDACTED]", message)
+    message = re.sub(r"(?i)(key=)[^&\\s]+", r"\\1[REDACTED]", message)
+    message = re.sub(r"(?i)Bearer\\s+\\S+", "Bearer [REDACTED]", message)
+
+    safe_details = []
+    details = error.get("details", [])
+    if isinstance(details, list):
+        for item in details[:8]:
+            if not isinstance(item, dict):
+                continue
+            safe_item = {}
+            for key in ("@type", "reason", "domain"):
+                value = item.get(key)
+                if isinstance(value, (str, int, float)):
+                    safe_item[key] = str(value)[:160]
+            metadata = item.get("metadata")
+            if isinstance(metadata, dict):
+                safe_metadata = {}
+                for key in ("service", "quota_metric", "quota_id", "quota_limit", "quota_location", "retry_delay"):
+                    value = metadata.get(key)
+                    if isinstance(value, (str, int, float)):
+                        safe_metadata[key] = str(value)[:160]
+                if safe_metadata:
+                    safe_item["metadata"] = safe_metadata
+            if safe_item:
+                safe_details.append(safe_item)
+
+    logger.warning(
+        "Gemini upstream failure endpoint=%s http_status=%s attempt=%s provider_code=%s "
+        "provider_status=%s provider_message=%s provider_details=%s retry_after=%s",
+        endpoint,
+        upstream.status_code,
+        attempt,
+        error.get("code"),
+        str(error.get("status", ""))[:80],
+        message,
+        json.dumps(safe_details, ensure_ascii=True, separators=(",", ":")),
+        upstream.headers.get("retry-after", ""),
+    )
 
 
 def _authorize(request: Request) -> None:
@@ -136,6 +193,9 @@ async def gemini_chat(request: Request):
                     delay = 1.0 * (2 ** attempt)
                 await asyncio.sleep(delay)
 
+    if upstream.status_code >= 400:
+        _log_upstream_error(upstream, "openai/chat/completions", attempt + 1)
+
     response_headers = {}
     for name in ("content-type", "retry-after"):
         if name in upstream.headers:
@@ -186,6 +246,9 @@ async def gemini_grounded_generate(model_name: str, request: Request):
                 except ValueError:
                     delay = 1.0 * (2 ** attempt)
                 await asyncio.sleep(delay)
+
+    if upstream.status_code >= 400:
+        _log_upstream_error(upstream, f"models/{model_name}:generateContent", attempt + 1)
 
     response_headers = {
         name: upstream.headers[name]
