@@ -1146,11 +1146,11 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
 
     def visible_text(raw: str) -> str:
         # Remove executable/style payloads before extracting page text; never execute page content.
-        raw = re.sub(r"(?is)<(script|style|noscript)\\b[^>]*>.*?</\\1\\s*>", " ", raw)
+        raw = re.sub(r"(?is)<(script|style|noscript)\b[^>]*>.*?</\1\s*>", " ", raw)
         raw = re.sub(r"(?s)<!--.*?-->", " ", raw)
         raw = re.sub(r"(?s)<[^>]+>", " ", raw)
         raw = html.unescape(raw)
-        return re.sub(r"\\s+", " ", raw).strip()
+        return re.sub(r"\s+", " ", raw).strip()
 
     found: list[tuple[str, str, str, str]] = []
     async with httpx.AsyncClient(
@@ -1242,7 +1242,7 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
         "discrepancy; never silently reconcile. Label secondary-source claims as secondary. Never create or "
         "alter match records."
     )
-    return "\\n".join(lines)[:11000], sources
+    return "\n".join(lines)[:11000], sources
 
 
 async def _web_search_with_fallback(
