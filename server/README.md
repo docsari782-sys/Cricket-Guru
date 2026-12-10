@@ -1177,3 +1177,28 @@ Backups uploaded before this checksum metadata was introduced will not pass the 
 - This endpoint does **not** import the snapshot, create a local retained backup, or replace/modify the live database. The response explicitly reports `live_database_changed: false`.
 - Failed encrypted uploads, automatic daily snapshot failures, manual snapshot failures, and failed recovery drills enqueue a deduplicated Owner alert through the existing persistent Telegram notification outbox. Delivery still requires Telegram to be configured and enabled; queued alerts are retried by the existing worker.
 - A successful drill proves that the selected object can be downloaded, decrypted, and opened as a valid SQLite database at that time. It does not prove that application-level data is semantically correct or that the production service can be restored without a separate controlled restore exercise.
+
+
+## Cricket fixture discovery sources (read-only)
+
+The Owner-only endpoint GET /v1/admin/sports/fixture-provider/preview?limit=30
+and the Admin AI read-only tool inspect_fixture_discovery_sources inspect two
+authorized cricket fixture sources without writing to the match database:
+
+- CricketWorld upcoming and live pages are the canonical source because their
+  fixture rows include explicit GMT/UTC schedule times and match identities.
+- TodayMatchPrediction's dedicated today/tomorrow cricket pages provide
+  secondary fixture candidates. Their displayed time zone is not explicit, so
+  the backend does not convert a secondary-only candidate into scheduled_at.
+- A secondary candidate is marked corroborated only when both team identities,
+  day/month, and displayed clock time exactly match a CricketWorld event.
+  Unmatched candidates remain non-importable and are returned for further
+  verification; prediction/odds content is never imported.
+- The preview reports source availability, parsed counts, cross-source matches,
+  and bounded fixture/candidate samples. It is strictly read-only
+  (database_writes: 0) and requires Owner authentication.
+- The existing CRICKET_GURU_FIXTURE_SYNC_ENABLED switch remains disabled by
+  default. Do not enable production fixture ingestion until the Owner explicitly
+  approves the ingestion policy and validates the source results.
+
+The Viewer and Admin Flutter apps are not modified by this backend-only feature.
