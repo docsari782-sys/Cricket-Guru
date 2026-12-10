@@ -1132,13 +1132,13 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
         ),
         (
             "ICC — Bangladesh T20I Tour Squad and Schedule",
-            "https://www.icc-cricket.com/news/bangladesh-name-t20i-squad-for-south-africa-t20i-tour",
+            "https://www.icc-cricket.com/news/pacer-returns-in-south-africa-s-squads-for-bangladesh-series",
             {"www.icc-cricket.com", "icc-cricket.com"},
             "icc",
         ),
         (
             "Cricbuzz — Bangladesh Tour of South Africa 2026 Matches",
-            "https://www.cricbuzz.com/cricket-series/11606/bangladesh-tour-of-south-africa-2026/matches",
+            "https://www.cricbuzz.com/cricket-series/11606/sa-v-ban-2026",
             {"www.cricbuzz.com", "cricbuzz.com"},
             "publisher",
         ),
