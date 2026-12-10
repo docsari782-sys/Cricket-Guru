@@ -132,6 +132,45 @@ class AIGatewayTests(unittest.TestCase):
             ai_gateway._reserve_request("two")
         self.assertEqual(limited.exception.status_code, 429)
 
+    def test_fixture_discovery_falls_back_to_official_web_search_read_only(self):
+        import asyncio
+        empty_adapter = {
+            "ok": False, "read_only": True, "database_writes": 0,
+            "fixtures": [], "sources": {
+                "cricketworld": {"errors": ["http_status_403"]},
+                "todaymatchprediction": {"errors": ["http_status_403"]},
+            },
+        }
+        research = (
+            "ICC official fixtures: Bangladesh vs South Africa, 1st T20I. "
+            "CSA official schedule: 10 December, 18:00 local, Kimberley Oval."
+        )
+        sources = [
+            {"title": "ICC Fixtures & Results", "url": "https://www.icc-cricket.com/fixtures-results"},
+            {"title": "Cricket South Africa", "url": "https://www.cricket.co.za/up-next/"},
+        ]
+
+        async def run():
+            with patch("app.fixture_provider.preview_fixture_sources", return_value=empty_adapter), \
+                 patch("app.ai_gateway._web_search_with_fallback",
+                       new=AsyncMock(return_value=(research, sources, "groq"))):
+                return await ai_gateway.ai_agent_turn(
+                    ai_gateway.AIAgentTurnRequest(messages=[{
+                        "role": "user",
+                        "content": "বাংলাদেশ বনাম দক্ষিণ আফ্রিকা T20 fixtures খুঁজে দাও",
+                    }]),
+                    "Bearer owner-ai-secret",
+                )
+
+        result = asyncio.run(run())
+        self.assertIn("CSA official schedule", result["reply"])
+        self.assertEqual(result["provider"], "groq")
+        self.assertEqual(result["data_source"], "official_web_search_plus_structured_sources")
+        self.assertFalse(result["executed"])
+        self.assertFalse(result["ready_for_owner_review"])
+        self.assertEqual(result["fixture_discovery"]["database_writes"], 0)
+        self.assertIn("https://www.icc-cricket.com/fixtures-results", str(result["web_sources"]))
+
 
     def test_stream_analysis_is_exact_match_sanitized_and_read_only(self):
         recommendations = {

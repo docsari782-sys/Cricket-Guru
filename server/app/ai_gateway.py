@@ -905,31 +905,43 @@ def _is_cricket_fixture_discovery_request(message: str) -> bool:
     return cricket and discovery
 
 
-def _fixture_discovery_reply(result: dict[str, Any]) -> str:
-    """Render only source-verified fixture facts; never invent missing schedule details."""
+def _fixture_discovery_reply(
+    result: dict[str, Any],
+    web_research: str | None = None,
+    web_sources: list[dict[str, str]] | None = None,
+) -> str:
+    """Render fixture adapter and live official-web research without inventing facts."""
     fixtures = result.get("fixtures") if isinstance(result, dict) else []
     fixtures = fixtures if isinstance(fixtures, list) else []
-    lines = ["অনুমোদিত তথ্যসূত্র পরীক্ষা করে ম্যাচের তথ্য পাওয়া গেছে:"]
-    if not fixtures:
-        lines.append("এই মুহূর্তে নির্ভরযোগ্য সময়সহ কোনো ক্রিকেট ফিক্সচার পাওয়া যায়নি।")
-    for item in fixtures[:20]:
-        if not isinstance(item, dict):
-            continue
-        title = str(item.get("title") or "নাম পাওয়া যায়নি")
-        status = str(item.get("status") or "unknown")
-        scheduled = str(item.get("scheduled_at") or "সময়/টাইমজোন নিশ্চিত নয়")
-        venue = str(item.get("venue") or "").strip()
-        lines.append(f"- {title} | {status} | {scheduled}" + (f" | {venue}" if venue else ""))
+    lines = ["অনুমোদিত ক্রিকেট ফিক্সচার উৎস পরীক্ষা:"]
+    if fixtures:
+        lines.append("Structured fixture adapter থেকে পাওয়া তথ্য:")
+        for item in fixtures[:20]:
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title") or "নাম পাওয়া যায়নি")
+            status = str(item.get("status") or "unknown")
+            scheduled = str(item.get("scheduled_at") or "সময়/টাইমজোন নিশ্চিত নয়")
+            venue = str(item.get("venue") or "").strip()
+            lines.append(f"- {title} | {status} | {scheduled}" + (f" | {venue}" if venue else ""))
+    elif not web_research:
+        lines.append("Structured fixture adapter থেকে কোনো নিশ্চিত ম্যাচ পাওয়া যায়নি।")
     secondary = result.get("cross_source", {}) if isinstance(result, dict) else {}
     if isinstance(secondary, dict) and secondary.get("secondary_candidates"):
         lines.append(
-            f"অতিরিক্ত {secondary.get('secondary_candidates', 0)}টি প্রার্থী পাওয়া গেছে; "
-            f"এর মধ্যে {secondary.get('corroborated_candidates', 0)}টি মিলেছে। "
-            "যেগুলোর সময়/টাইমজোন নিশ্চিত নয় সেগুলো ম্যাচ হিসেবে যোগ করা হয়নি।"
+            f"Secondary source candidate: {secondary.get('secondary_candidates', 0)}টি; "
+            f"cross-confirmed: {secondary.get('corroborated_candidates', 0)}টি। "
+            "টাইমজোন নিশ্চিত নয় এমন প্রার্থী import-এর জন্য ব্যবহার করা হয়নি।"
         )
+    if web_research:
+        lines.extend(["", "সরাসরি ওয়েব সার্চের ফল (official board/ICC-first):", web_research[:9000]])
+    if web_sources:
+        lines.append("যাচাইয়ের জন্য পাওয়া URL:")
+        for source in web_sources[:8]:
+            if isinstance(source, dict) and source.get("url"):
+                lines.append(f"- {str(source.get('title') or 'Source')}: {str(source['url'])[:1000]}")
     lines.append("এটি শুধু read-only যাচাই; কোনো ম্যাচ ডেটাবেসে যোগ বা পরিবর্তন করা হয়নি।")
     return "\n".join(lines)
-
 
 def _is_live_football_analysis_request(message: str) -> bool:
     normalized = " ".join((message or "").casefold().split())
@@ -961,8 +973,12 @@ async def _gemini_grounded_web_search(message: str, request_id: str) -> tuple[st
         "current or time-sensitive sports questions from model memory alone. Research any sport, including "
         "cricket, football/soccer, basketball, tennis, badminton, hockey, rugby, motorsport and other sports. "
         "For live scores/results, fixtures, schedules, standings, lineups, injuries, venues and breaking sports "
-        "news, retrieve current sources and state the retrieval date/time. Prioritize official governing bodies, "
-        "teams, leagues, tournament organizers and rights-holders, then reputable established sports publishers. "
+        "news, retrieve current sources and state the retrieval date/time. For cricket fixtures, prioritize the ICC "
+        "and the relevant national governing board's own fixtures page or schedule announcement: Cricket South Africa, "
+        "Bangladesh Cricket Board/TigerCricket, BCCI, ECB, Cricket Australia, Pakistan Cricket Board, New Zealand Cricket, "
+        "Sri Lanka Cricket, Cricket West Indies, Afghanistan Cricket Board, Cricket Ireland and Zimbabwe Cricket. "
+        "Use official tournament/league organizers where relevant, then reputable established sports publishers such as "
+        "ESPNcricinfo. Never treat an aggregator or prediction site as an official source. "
         "Cross-check important dates, scores and claims against at least two independent sources when available; "
         "identify when only one source is available or sources disagree. Distinguish confirmed facts, reports and "
         "analysis. State timezone for schedules and the source's update time for live scores when provided. "
@@ -1075,11 +1091,15 @@ async def _web_search_with_fallback(
         prompt = (
             "You are Cricket Guru's real-time web research assistant. You MUST use the "
             "browser_search tool for this request; do not answer from model memory alone. "
-            "Prioritize official and primary sources, cross-check important claims where "
-            "possible, distinguish confirmed facts from reports, and state the retrieval "
-            "date/time. Answer in Bengali when the user writes Bengali. Never invent facts "
-            "or sources. Include a short Sources section with the actual source names and "
-            "full URLs returned by browser search. User request: " + message.strip()
+            "For cricket fixtures, search the ICC and the relevant national board's own fixtures page "
+            "or schedule announcement first: Cricket South Africa, Bangladesh Cricket Board/TigerCricket, BCCI, "
+            "ECB, Cricket Australia, Pakistan Cricket Board, New Zealand Cricket, Sri Lanka Cricket, Cricket West Indies, "
+            "Afghanistan Cricket Board, Cricket Ireland and Zimbabwe Cricket. Use official tournament organizers "
+            "where relevant; then cross-check with established publishers such as ESPNcricinfo. Never treat an "
+            "aggregator or prediction site as an official source. Prioritize official and primary sources, cross-check "
+            "important claims where possible, distinguish confirmed facts from reports, and state the retrieval date/time. "
+            "Answer in Bengali when the user writes Bengali. Never invent facts or sources. Include a short Sources "
+            "section with actual source names and full URLs returned by browser search. User request: " + message.strip()
         )
         payload = {
             "model": "openai/gpt-oss-20b",
@@ -1459,18 +1479,45 @@ async def ai_agent_turn(
         try:
             discovery = preview_fixture_sources(limit=30)
         except Exception as exc:
-            _record(request_id, "fixture_discovery_failed")
-            raise HTTPException(status_code=502, detail="Authorized cricket fixture sources are temporarily unavailable") from exc
+            _record(request_id, "fixture_discovery_adapter_failed")
+            discovery = {
+                "ok": False, "read_only": True, "database_writes": 0,
+                "fixtures": [], "sources": {},
+                "adapter_error": type(exc).__name__,
+            }
+        # Legacy structured adapters are not a complete international fixture index.
+        # Always use live web research as a second path; this remains read-only.
+        web_research = None
+        web_sources: list[dict[str, str]] = []
+        web_search_provider = None
+        web_search_error = None
+        try:
+            web_research, web_sources, web_search_provider = await _web_search_with_fallback(
+                "Find current or announced cricket fixtures for this request: "
+                + latest_user_message
+                + ". Search ICC fixtures-results and the relevant national cricket board's official "
+                  "fixtures page or schedule announcement first. Cross-check with a reputable established "
+                  "cricket publisher. Return dates, local start times with timezone, venues, competition "
+                  "and direct source URLs. Explicitly disclose disagreements and unavailable fields; never guess.",
+                request_id,
+            )
+        except HTTPException as exc:
+            web_search_error = str(exc.detail)[:240]
         _record(request_id, "fixture_discovery_read_only")
+        reply = _fixture_discovery_reply(discovery, web_research, web_sources)
+        if web_search_error:
+            reply += "\nLive official-web search unavailable: " + web_search_error
         return {
             "ok": True, "request_id": request_id, "model": "Cricket Guru Match Discovery",
-            "provider": "internal_sources", "reply": _fixture_discovery_reply(discovery),
+            "provider": web_search_provider or "internal_sources",
+            "reply": reply,
             "intent": "none", "match_draft": None, "ready_for_owner_review": False,
             "match_operation": None, "operation_ready": False,
             "analysis_mode": "read_only_fixture_discovery",
-            "data_source": "authorized_cricket_sources",
+            "data_source": "official_web_search_plus_structured_sources",
             "data_retrieved_at": datetime.now(timezone.utc).isoformat(),
-            "fixture_discovery": discovery, "executed": False,
+            "fixture_discovery": discovery, "web_sources": web_sources,
+            "web_search_error": web_search_error, "executed": False,
         }
     if not _enabled():
         raise HTTPException(status_code=503, detail="No AI provider is enabled. Configure an explicitly opted-in provider.")
