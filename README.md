@@ -99,3 +99,12 @@ The production safety runbook documents Owner security, legal stream-source appr
 - Results are stored only in the existing Owner Pending Discovery queue. They are not automatically registered, approved, enabled, or shown to viewers.
 - The Main Admin Panel includes **Internet-wide Search Status**. If the key is missing, this feature remains disabled; configured M3U/JSON feed discovery continues independently.
 - Only HTTPS direct playlist-manifest URLs ending in .m3u8, .m3u, or .mpd are admitted; credential-bearing URLs and non-manifest pages are rejected. These are still unverified candidates, not proof of playback rights. Owner review and the existing source health/approval workflow remain mandatory.
+
+
+## Global cricket and football source discovery (read-only preview)
+
+- Owner-only `GET /v1/admin/sports/partner-sources/preview` now checks allowlisted public pages for ICC and FIFA (official source tier), plus ESPNcricinfo, Cricbuzz, and Sofascore cricket/football pages (secondary cross-check tier).
+- The preview accepts only structured event records with explicit home/away teams and an absolute, timezone-aware kickoff. It preserves sport, source tier, provider identity, and UTC kickoff.
+- Reuters Sports, ESPN, ESPNcricinfo, and Cricbuzz are listed as news research sources. This is a source directory, not a licensed news feed or an automatic article importer.
+- The endpoint is Owner-authenticated and read-only: it performs zero database writes and does not change match records or public Viewer responses. It does not bypass paywalls, login, bot challenges, rate limits, or other access controls.
+- This is the initial source-discovery foundation, not complete global live-score/fixture/news coverage. Pages that do not expose supported structured event data will return no parsed events. A licensed/authorized live data provider and a separately reviewed ingestion/publication workflow are still required before claiming worldwide completeness or publishing scores/results to viewers.
