@@ -4140,7 +4140,7 @@ def viewer_match_detail(match_id: str):
     with connect() as db:
         row = db.execute(
             """SELECT m.id,m.title,m.sport,m.status,m.scheduled_at,m.finished_at,m.updated_at,
-                      d.venue,d.summary,d.teams_json,d.statistics_json,d.updated_at AS details_updated_at,d.provider_source
+                      d.venue,d.summary,d.teams_json,d.statistics_json,d.updated_at AS details_updated_at
                FROM matches m LEFT JOIN match_details d ON d.match_id=m.id WHERE m.id=?""",
             (normalized_id,),
         ).fetchone()
