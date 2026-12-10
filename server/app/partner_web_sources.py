@@ -132,6 +132,7 @@ def _parse_structured_events(html: str, provider: str) -> list[dict]:
             start_value = _first(
                 item, "startDate", "startTime", "scheduled_at",
                 "scheduledAt", "startDateTime", "matchStartTime",
+                "startTimestamp", "start_time_timestamp",
             )
 
             # Accept schema.org events or unmistakable match objects from embedded app state.
@@ -139,7 +140,7 @@ def _parse_structured_events(html: str, provider: str) -> list[dict]:
                 entry.endswith("sportsevent") or entry.endswith("event")
                 for entry in kinds
             )
-            match_shaped = bool(home and away and start_value is not None and name)
+            match_shaped = bool(home and away and start_value is not None)
             if not explicit_event and not match_shaped:
                 continue
             if not name:
@@ -147,12 +148,19 @@ def _parse_structured_events(html: str, provider: str) -> list[dict]:
             if not home or not away:
                 continue
             try:
-                if not isinstance(start_value, str):
-                    continue
-                parsed_start = datetime.fromisoformat(
-                    start_value.strip().replace("Z", "+00:00")
-                )
-                if parsed_start.tzinfo is None or parsed_start.utcoffset() is None:
+                if isinstance(start_value, (int, float)) and not isinstance(start_value, bool):
+                    # Unix timestamps are absolute instants; accept seconds or milliseconds.
+                    epoch = float(start_value)
+                    if epoch > 100_000_000_000:
+                        epoch /= 1000.0
+                    parsed_start = datetime.fromtimestamp(epoch, tz=timezone.utc)
+                elif isinstance(start_value, str):
+                    parsed_start = datetime.fromisoformat(
+                        start_value.strip().replace("Z", "+00:00")
+                    )
+                    if parsed_start.tzinfo is None or parsed_start.utcoffset() is None:
+                        continue
+                else:
                     continue
                 scheduled_at = parsed_start.astimezone(timezone.utc).isoformat(
                     timespec="seconds"
