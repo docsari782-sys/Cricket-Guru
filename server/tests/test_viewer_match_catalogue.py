@@ -108,10 +108,17 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
         self.assertTrue(all("stream_url" not in item for item in result["matches"]))
 
     def test_public_match_detail_returns_safe_exact_match_metadata(self):
+        with main.connect() as db:
+            db.execute(
+                "INSERT INTO match_details(match_id,provider_source) VALUES(?,?)",
+                ("upcoming-1", "internal-partner:private-event-reference"),
+            )
         result = main.viewer_match_detail("upcoming-1")
         self.assertEqual(result["match"]["id"], "upcoming-1")
         self.assertEqual(result["match"]["title"], "Bangladesh vs India")
         self.assertNotIn("stream_url", result["match"])
+        self.assertNotIn("provider_source", result["match"])
+        self.assertNotIn("private-event-reference", str(result["match"]))
 
     def test_public_match_detail_rejects_missing_or_invalid_id(self):
         with self.assertRaises(HTTPException) as missing:
