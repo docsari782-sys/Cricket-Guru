@@ -49,6 +49,8 @@ async def main() -> int:
                 pos = html.lower().rfind(term.lower())
                 if pos >= 0:
                     contexts[term] = html[max(0, pos - 500):min(len(html), pos + 900)]
+            row_match = re.search(r'<a class="match-row[^"]*"[^>]*>.*?</a>', html, flags=re.IGNORECASE | re.DOTALL)
+            first_match_row = row_match.group(0)[:5000] if row_match else ""
             relevant_classes = sorted({
                 value for value in re.findall(r'class="([^"]+)"', html, flags=re.IGNORECASE)
                 if re.search(r"match|fixture|event|schedule|score|game", value, flags=re.IGNORECASE)
@@ -63,6 +65,7 @@ async def main() -> int:
                 "json_ld_script_count": sum("ld+json" in kind.lower() for kind in script_types),
                 "event_html_contexts": contexts,
                 "relevant_classes": relevant_classes,
+                "first_match_row": first_match_row,
                 "sample": [
                     {
                         "id": event.get("id"),
