@@ -221,9 +221,8 @@ def _provider_request(
             "max_tokens": int(payload.get("max_output_tokens", 700)),
         }
         if isinstance(payload.get("tools"), list) and payload["tools"]:
-            tools = payload["tools"]
-            if provider == "groq":
-                tools = _groq_compatible_schema(tools)
+            # Providers using OpenAI-compatible function schemas reject nullable type arrays.
+            tools = _groq_compatible_schema(payload["tools"])
             body["tools"] = tools
             body["tool_choice"] = "auto"
         if payload.get("json_output") is True:
