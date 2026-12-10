@@ -44,8 +44,10 @@ PROVIDERS = {
 def _configured_pages(provider: str) -> list[str]:
     if provider not in PROVIDERS:
         raise ValueError("unsupported_partner_provider")
-    defaults = "\n".join(PROVIDERS[provider]["default_pages"])
-    raw = os.getenv(PROVIDERS[provider]["env"], defaults)
+    details = PROVIDERS[provider]
+    feed_url = os.getenv(f"CRICKET_GURU_{provider.upper()}_FEED_URL", "").strip()
+    defaults = feed_url or "\n".join(details["default_pages"])
+    raw = os.getenv(details["env"], defaults) if not feed_url else feed_url
     pages = [item.strip() for item in raw.splitlines() if item.strip()]
     if len(pages) > MAX_PAGES_PER_PROVIDER:
         raise ValueError("partner_page_limit_exceeded")
@@ -136,10 +138,22 @@ def _parse_structured_events(html: str, provider: str) -> list[dict]:
     return events
 
 
+def _configured_proxy() -> str | None:
+    """Read the partner-approved proxy from server environment; never log its credentials."""
+    value = os.getenv("CRICKET_GURU_PARTNER_HTTP_PROXY", "").strip()
+    if not value:
+        return None
+    parsed = urlsplit(value)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.fragment:
+        raise ValueError("partner_proxy_configuration_invalid")
+    return value
+
+
 def preview_authorized_partner_sources() -> dict:
-    """Read configured partner pages and return a private, read-only preview."""
+    """Read configured partner feeds/pages and return a private, read-only preview."""
     results = {}
-    with httpx.Client(timeout=TIMEOUT, follow_redirects=False) as client:
+    proxy = _configured_proxy()
+    with httpx.Client(timeout=TIMEOUT, follow_redirects=False, proxy=proxy) as client:
         for provider, details in PROVIDERS.items():
             pages = _configured_pages(provider)
             status = {"configured_pages": len(pages), "pages_checked": 0,
@@ -177,6 +191,7 @@ def preview_authorized_partner_sources() -> dict:
         "database_writes": 0,
         "viewer_source_labels": False,
         "provenance_retained_internally": True,
+        "transport": {"proxy_configured": bool(proxy)},
         "providers": results,
         "policy": "Only explicitly configured HTTPS pages are read. No login, paywall, bot challenge, rate limit, or other access control is bypassed. Events lacking explicit teams and timezone-aware startDate are excluded.",
     }
