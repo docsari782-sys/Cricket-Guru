@@ -37,7 +37,9 @@ class CSAOfficialDirectFallbackTests(unittest.IsolatedAsyncioTestCase):
         def handler(request):
             if "up-next" in str(request.url):
                 return httpx.Response(200, text=current_page, headers={"content-type": "text/html"})
-            return httpx.Response(200, text=announcement, headers={"content-type": "text/html"})
+            if "links.cricket.co.za" in request.url.host:
+                return httpx.Response(200, text=announcement, headers={"content-type": "text/html"})
+            return httpx.Response(403, text="blocked", headers={"content-type": "text/html"})
 
         original_client = httpx.AsyncClient
 
@@ -62,6 +64,39 @@ class CSAOfficialDirectFallbackTests(unittest.IsolatedAsyncioTestCase):
             "https://www.cricket.co.za/up-next/?fixture_type=111",
         )
         self.assertIn("links.cricket.co.za", sources[1]["url"])
+
+
+    async def test_uses_icc_and_publisher_when_csa_blocks_server_fetches(self):
+        icc_page = "<html><body>Bangladesh T20I series starts December 10 in Kimberley.</body></html>"
+        publisher_page = "<html><body>Bangladesh tour of South Africa 2026 1st T20I December 10; 2nd T20I December 12; 3rd T20I December 13.</body></html>"
+
+        def handler(request):
+            if "cricket.co.za" in request.url.host:
+                return httpx.Response(403, text="forbidden", headers={"content-type": "text/html"})
+            if "icc-cricket.com" in request.url.host:
+                return httpx.Response(200, text=icc_page, headers={"content-type": "text/html"})
+            if "cricbuzz.com" in request.url.host:
+                return httpx.Response(200, text=publisher_page, headers={"content-type": "text/html"})
+            return httpx.Response(404)
+
+        original_client = httpx.AsyncClient
+
+        def make_client(**kwargs):
+            return original_client(transport=httpx.MockTransport(handler), **kwargs)
+
+        with patch("app.ai_gateway.httpx.AsyncClient", side_effect=make_client):
+            result = await _csa_official_fixture_fallback(
+                "Cricket South Africa Bangladesh T20I fixtures"
+            )
+
+        self.assertIsNotNone(result)
+        research, sources = result
+        self.assertEqual(len(sources), 2)
+        self.assertIn("ICC OFFICIAL CROSS-CHECK", research)
+        self.assertIn("SECONDARY PUBLISHER CROSS-CHECK", research)
+        self.assertIn("Label secondary-source claims as secondary", research)
+        self.assertTrue(any("icc-cricket.com" in item["url"] for item in sources))
+        self.assertTrue(any("cricbuzz.com" in item["url"] for item in sources))
 
 
 if __name__ == "__main__":
