@@ -1120,10 +1120,12 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
         (
             "Cricket South Africa — Current Fixtures",
             "https://www.cricket.co.za/up-next/?fixture_type=111",
+            {"www.cricket.co.za", "cricket.co.za"},
         ),
         (
             "Cricket South Africa — 2026/27 Official Season Announcement",
             "https://links.cricket.co.za/csa-announces-unmissable-2026-27-home-season-for-the-proteas-men/",
+            {"links.cricket.co.za"},
         ),
     )
 
@@ -1138,16 +1140,16 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
     found: list[tuple[str, str]] = []
     async with httpx.AsyncClient(
         timeout=httpx.Timeout(18.0, connect=6.0),
-        follow_redirects=True,
+        follow_redirects=False,
         headers={
             "Accept": "text/html,application/xhtml+xml",
             "User-Agent": "CricketGuru-OfficialFixtureResearch/1.0 (+read-only)",
         },
     ) as client:
-        for title, url in pages:
+        for title, url, allowed_hosts in pages:
             try:
                 response = await client.get(url)
-                if response.status_code != 200:
+                if response.status_code != 200 or response.url.host not in allowed_hosts:
                     continue
                 if len(response.content) > 2 * 1024 * 1024:
                     continue
@@ -1177,7 +1179,7 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
     for title, text in found:
         sources.append({
             "title": title,
-            "url": next(url for page_title, url in pages if page_title == title),
+            "url": next(url for page_title, url, _hosts in pages if page_title == title),
         })
         lower = text.casefold()
         if "current fixtures" in title.casefold():
