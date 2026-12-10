@@ -32,7 +32,8 @@ PROVIDERS = {
 def _configured_pages(provider: str) -> list[str]:
     if provider not in PROVIDERS:
         raise ValueError("unsupported_partner_provider")
-    raw = os.getenv(PROVIDERS[provider]["env"], "")
+    default_page = "https://www.cricbuzz.com/" if provider == "cricbuzz" else "https://www.sofascore.com/"
+    raw = os.getenv(PROVIDERS[provider]["env"], default_page)
     pages = [item.strip() for item in raw.splitlines() if item.strip()]
     if len(pages) > MAX_PAGES_PER_PROVIDER:
         raise ValueError("partner_page_limit_exceeded")
