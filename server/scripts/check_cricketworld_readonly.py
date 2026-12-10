@@ -40,9 +40,9 @@ async def main() -> int:
             html = response.text
             events = extract_cricketworld_events(html, url)
             total += len(events)
-            script_types = re.findall(
-                r'<script\\b[^>]*type=["\\']([^"\\']+)["\\'][^>]*>',
-                html, flags=re.IGNORECASE,
+            script_types = (
+                re.findall(r'type="([^"]+)"', html, flags=re.IGNORECASE)
+                + re.findall(r"type='([^']+)'", html, flags=re.IGNORECASE)
             )
             contexts = []
             for match in list(re.finditer(r"Bangladesh|South Africa|Scheduled|Starts at", html, flags=re.IGNORECASE))[:4]:
