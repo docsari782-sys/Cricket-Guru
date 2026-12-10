@@ -30,14 +30,14 @@ class FixtureProviderTests(unittest.TestCase):
 
     def test_imports_cricketworld_fixture_and_deduplicates(self):
         future = (datetime.now(timezone.utc) + timedelta(days=2)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-        html = f"""<html><script type="application/ld+json">
+        html = """<html><script type="application/ld+json">
         {"@type":"SportsEvent","@id":"https://www.cricketworld.com/match/abc",
          "name":"Bangladesh vs South Africa, 1st T20I",
          "eventStatus":"https://schema.org/EventScheduled",
-         "startDate":"{future}",
+         "startDate":"__FUTURE__",
          "competitor":[{"name":"South Africa"},{"name":"Bangladesh"}],
          "superEvent":{"name":"Bangladesh tour of South Africa"}}
-        </script></html>"""
+        </script></html>""".replace("__FUTURE__", future)
         class Response:
             content = html.encode()
             text = html
