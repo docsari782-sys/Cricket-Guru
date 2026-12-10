@@ -2001,7 +2001,45 @@ async def ai_agent_turn(
                         status_code=503,
                         detail="AI provider could not complete the tool-assisted response",
                     )
-                _log_provider_rejection(response, request_id)
+                if response.status_code in {400, 422}:
+                    # Some OpenAI-compatible providers can emit an invalid phantom
+                    # tool call (for example, a tool named "json") on the final turn.
+                    # Retry once with the already-collected tool results but with
+                    # function calling disabled. This is read-only and cannot execute
+                    # any additional action or bypass Owner Approval.
+                    fallback_payload = {
+                        "model": _model(response_provider),
+                        "instructions": instructions + (
+                            " Function calling is disabled for this final response. "
+                            "Do not request, invent, or call any tool. Use only the verified "
+                            "tool results already present in the conversation. If a check "
+                            "failed or was not performed, say so clearly. Never claim an "
+                            "unexecuted action succeeded. Reply in the user's language."
+                        ),
+                        "input": tool_history,
+                        "max_output_tokens": 500,
+                        "store": False,
+                    }
+                    fallback_url, fallback_headers, fallback_body = _provider_request(
+                        fallback_payload, request_id, provider_override=response_provider
+                    )
+                    async with httpx.AsyncClient(
+                        timeout=httpx.Timeout(25.0, connect=6.0), follow_redirects=False
+                    ) as fallback_client:
+                        fallback_response = await fallback_client.post(
+                            fallback_url, headers=fallback_headers, json=fallback_body
+                        )
+                    if fallback_response.status_code != 200:
+                        _log_provider_rejection(
+                            fallback_response, request_id, provider=response_provider
+                        )
+                        raise HTTPException(
+                            status_code=503 if fallback_response.status_code == 429 or fallback_response.status_code >= 500 else 502,
+                            detail="AI provider could not complete the safe final response",
+                        )
+                    provider_body = fallback_response.json()
+                    break
+                _log_provider_rejection(response, request_id, provider=response_provider)
                 raise HTTPException(status_code=502, detail="AI provider rejected the tool-assisted response")
             provider_body = response.json()
         raw = _extract_text(provider_body)
