@@ -113,7 +113,9 @@ def _configured_providers() -> list[str]:
     raw_order = os.getenv("CRICKET_GURU_AI_PROVIDER_ORDER", "gemini,groq,openai")
     order = [item.strip().lower() for item in raw_order.split(",") if item.strip()]
     order.extend(name for name in ("gemini", "groq", "openrouter", "cloudflare", "sambanova", "cohere", "deepseek", "openai") if name not in order)
-    return [name for name in order if name in available and available[name]]
+    enabled = [name for name in order if name in available and available[name]]
+    # Cohere Trial is retained only as the final test fallback, never a primary.
+    return [name for name in enabled if name != "cohere"] + (["cohere"] if "cohere" in enabled else [])
 
 
 def _provider() -> str | None:
