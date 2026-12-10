@@ -70,7 +70,7 @@ def _name(value):
 def _parse_structured_events(html: str, provider: str) -> list[dict]:
     events = []
     for match in re.finditer(
-        r'<script\\b[^>]*type=["\\']application/ld\\+json["\\'][^>]*>(.*?)</script>',
+        r'<script\b[^>]*type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
         html,
         flags=re.IGNORECASE | re.DOTALL,
     ):
