@@ -1002,7 +1002,7 @@ async def _gemini_grounded_web_search(message: str, request_id: str) -> tuple[st
     if response.status_code == 429:
         raise HTTPException(status_code=503, detail="Google Search grounding quota/rate limit reached")
     if response.status_code != 200:
-        _log_provider_rejection(response, request_id)
+        _log_provider_rejection(response, request_id, provider="gemini")
         raise HTTPException(status_code=502, detail="Gemini online search was rejected; check provider/model access")
     try:
         data = response.json()
