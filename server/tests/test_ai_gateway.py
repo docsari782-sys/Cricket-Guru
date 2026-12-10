@@ -750,5 +750,19 @@ class AIGatewayTests(unittest.TestCase):
         self.assertEqual(headers["Authorization"], "Bearer server-only-gemini-key")
 
 
+    def test_football_fixture_discovery_uses_explicit_football_intent(self):
+        self.assertTrue(ai_gateway._is_football_fixture_discovery_request(
+            "Find upcoming Bangladesh football fixtures and kickoff times"
+        ))
+        self.assertTrue(ai_gateway._is_football_fixture_discovery_request(
+            "আগামী ফুটবল ম্যাচের সূচি খুঁজে দাও"
+        ))
+        self.assertFalse(ai_gateway._is_football_fixture_discovery_request(
+            "Find upcoming Bangladesh cricket fixtures"
+        ))
+        self.assertTrue(ai_gateway._is_cricket_fixture_discovery_request(
+            "Find upcoming Bangladesh cricket fixtures"
+        ))
+
 if __name__ == "__main__":
     unittest.main()
