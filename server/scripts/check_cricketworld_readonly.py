@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import sys
 
 import httpx
@@ -36,14 +37,25 @@ async def main() -> int:
                 raise RuntimeError(f"unexpected_content_type:{content_type[:80]}")
             if len(response.content) > MAX_RESPONSE_BYTES:
                 raise RuntimeError("response_too_large")
-            events = extract_cricketworld_events(response.text, url)
+            html = response.text
+            events = extract_cricketworld_events(html, url)
             total += len(events)
+            script_types = re.findall(
+                r'<script\\b[^>]*type=["\\']([^"\\']+)["\\'][^>]*>',
+                html, flags=re.IGNORECASE,
+            )
+            contexts = []
+            for match in list(re.finditer(r"Bangladesh|South Africa|Scheduled|Starts at", html, flags=re.IGNORECASE))[:4]:
+                contexts.append(html[max(0, match.start() - 280):min(len(html), match.end() + 420)])
             print(json.dumps({
                 "page": url,
                 "http_status": response.status_code,
                 "content_type": content_type,
                 "response_bytes": len(response.content),
                 "structured_events": len(events),
+                "script_type_counts": {kind: script_types.count(kind) for kind in sorted(set(script_types))},
+                "json_ld_script_count": sum("ld+json" in kind.lower() for kind in script_types),
+                "event_html_contexts": contexts,
                 "sample": [
                     {
                         "id": event.get("id"),
