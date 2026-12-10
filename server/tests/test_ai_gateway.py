@@ -151,7 +151,7 @@ class AIGatewayTests(unittest.TestCase):
         ]
 
         async def run():
-            with patch("app.fixture_provider.preview_fixture_sources", return_value=empty_adapter), \\
+            with patch("app.fixture_provider.preview_fixture_sources", return_value=empty_adapter), \
                  patch("app.ai_gateway._web_search_with_fallback",
                        new=AsyncMock(return_value=(research, sources, "groq"))):
                 return await ai_gateway.ai_agent_turn(
