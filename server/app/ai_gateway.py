@@ -135,7 +135,7 @@ def _model(provider_override: str | None = None) -> str:
     if provider == "groq":
         return os.getenv("CRICKET_GURU_GROQ_MODEL", "openai/gpt-oss-120b").strip() or "openai/gpt-oss-120b"
     if provider == "openrouter":
-        return os.getenv("CRICKET_GURU_OPENROUTER_MODEL", "openai/gpt-oss-120b:free").strip() or "openai/gpt-oss-120b:free"
+        return os.getenv("CRICKET_GURU_OPENROUTER_MODEL", "openrouter/free").strip() or "openrouter/free"
     if provider == "cloudflare":
         return os.getenv("CRICKET_GURU_CLOUDFLARE_MODEL", "@cf/openai/gpt-oss-20b").strip() or "@cf/openai/gpt-oss-20b"
     if provider == "sambanova":
@@ -346,7 +346,9 @@ def _reserve_request(request_id: str) -> None:
 
 
 
-def _log_provider_rejection(response: httpx.Response, request_id: str) -> None:
+def _log_provider_rejection(
+    response: httpx.Response, request_id: str, provider: str = "unspecified",
+) -> None:
     """Log bounded provider error details only; never log request payloads or credentials."""
     provider_status = ""
     provider_code = ""
@@ -378,8 +380,8 @@ def _log_provider_rejection(response: httpx.Response, request_id: str) -> None:
     provider_message = " ".join(provider_message.replace("\\n", " ").replace("\\r", " ").split())[:320]
     content_type = response.headers.get("content-type", "")[:80]
     logging.getLogger("cricket_guru.ai").error(
-        "Gemini request rejected request_id=%s http_status=%s content_type=%s provider_status=%s provider_code=%s provider_message=%s",
-        request_id, response.status_code, content_type, provider_status, provider_code, provider_message,
+        "AI provider rejected provider=%s request_id=%s http_status=%s content_type=%s provider_status=%s provider_code=%s provider_message=%s",
+        provider, request_id, response.status_code, content_type, provider_status, provider_code, provider_message,
     )
 
 def _extract_agent_tool_calls(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -636,7 +638,6 @@ async def propose_operation(body: AIActionIntentRequest, authorization: str | No
         _record(request_id, "provider_error")
         raise HTTPException(status_code=502, detail="AI provider is temporarily unavailable")
     if response.status_code != 200:
-        _log_provider_rejection(response, request_id)
         _record(request_id, "provider_rejected")
         raise HTTPException(status_code=502, detail="AI provider rejected the request")
     try:
@@ -1663,6 +1664,7 @@ async def ai_agent_turn(
                 if candidate_response.status_code == 200:
                     response_provider = candidate
                     break
+                _log_provider_rejection(candidate_response, request_id, provider=candidate)
             if response is None:
                 _record(request_id, "agent_turn_network_error")
                 raise HTTPException(status_code=502, detail="All enabled AI providers failed to connect")
