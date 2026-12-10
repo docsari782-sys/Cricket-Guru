@@ -103,11 +103,12 @@ def _configured_providers() -> list[str]:
                 and bool(os.getenv("CRICKET_GURU_AI_RELAY_TOKEN", "").strip()))
         ),
         "groq": _flag("CRICKET_GURU_AI_GROQ_API_ENABLED") and bool(os.getenv("GROQ_API_KEY", "").strip()),
+        "openrouter": _flag("CRICKET_GURU_AI_OPENROUTER_ENABLED") and bool(os.getenv("OPENROUTER_API_KEY", "").strip()),
         "openai": _flag("CRICKET_GURU_AI_PAID_API_ENABLED") and bool(os.getenv("OPENAI_API_KEY", "").strip()),
     }
     raw_order = os.getenv("CRICKET_GURU_AI_PROVIDER_ORDER", "gemini,groq,openai")
     order = [item.strip().lower() for item in raw_order.split(",") if item.strip()]
-    order.extend(name for name in ("gemini", "groq", "openai") if name not in order)
+    order.extend(name for name in ("gemini", "groq", "openrouter", "openai") if name not in order)
     return [name for name in order if name in available and available[name]]
 
 
@@ -127,6 +128,8 @@ def _model(provider_override: str | None = None) -> str:
         return os.getenv("CRICKET_GURU_GEMINI_MODEL", "gemini-3.1-flash-lite").strip() or "gemini-3.1-flash-lite"
     if provider == "groq":
         return os.getenv("CRICKET_GURU_GROQ_MODEL", "openai/gpt-oss-120b").strip() or "openai/gpt-oss-120b"
+    if provider == "openrouter":
+        return os.getenv("CRICKET_GURU_OPENROUTER_MODEL", "openai/gpt-oss-120b:free").strip() or "openai/gpt-oss-120b:free"
     return os.getenv("CRICKET_GURU_OPENAI_MODEL", "gpt-6.2-astra").strip() or "gpt-6.2-astra"
 
 
@@ -162,7 +165,7 @@ def _provider_request(
     safe_payload["input"] = _redact_provider_input(payload.get("input", ""))
     payload = safe_payload
     provider = provider_override or _provider()
-    if provider in {"gemini", "groq"}:
+    if provider in {"gemini", "groq", "openrouter"}:
         user_input = payload.get("input", "")
         if isinstance(user_input, list):
             conversation = []
@@ -203,10 +206,16 @@ def _provider_request(
                 base = "https://generativelanguage.googleapis.com"
                 api_key = os.getenv("GEMINI_API_KEY", "").strip()
             endpoint = base + "/v1beta/openai/chat/completions"
-        else:
+        elif provider == "groq":
             base = os.getenv("CRICKET_GURU_GROQ_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
             endpoint = base + "/chat/completions"
             api_key = os.getenv("GROQ_API_KEY", "").strip()
+        else:
+            base = "https://openrouter.ai/api/v1"
+            endpoint = base + "/chat/completions"
+            api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+            body["max_tokens"] = body.pop("max_tokens", 700)
+            body["stream"] = False
         return (
             endpoint,
             {"Authorization": f"Bearer {api_key}",
@@ -297,7 +306,7 @@ def _log_provider_rejection(response: httpx.Response, request_id: str) -> None:
             provider_message = f"unexpected provider JSON type: {type(body).__name__}"
     except (ValueError, TypeError):
         provider_message = response.text[:320] or "empty non-JSON provider error response"
-    for secret_name in ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY"):
+    for secret_name in ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY"):
         secret = os.getenv(secret_name, "").strip()
         if secret:
             provider_message = provider_message.replace(secret, "[REDACTED]")
@@ -446,8 +455,8 @@ def ai_provider_status(authorization: str | None = Header(default=None)):
                     "openai_responses" if name == "openai" else "openai_compatible_chat"
                 ),
                 "web_search": name == "gemini",
-                "function_calling_api_compatible": name in {"gemini", "groq"},
-                "tier": "free_tier_requested" if name == "gemini" else ("provider_account_plan" if name == "groq" else "paid"),
+                "function_calling_api_compatible": name in {"gemini", "groq", "openrouter"},
+                "tier": "free_tier_requested" if name in {"gemini", "openrouter"} else ("provider_account_plan" if name == "groq" else "paid"),
             }
             for name in configured
         ],
@@ -472,7 +481,7 @@ def ai_status(authorization: str | None = Header(default=None)):
         "provider_tier": "free_tier_requested" if provider == "gemini" else ("provider_account_plan" if provider == "groq" else ("paid" if provider == "openai" else "none")),
         "provider_data_notice": "Gemini Free tier may use submitted content to improve Google products; do not send secrets or personal data." if provider == "gemini" else None,
         "available_providers": [
-            {"name": name, "model": _model(name), "tier": "free_tier_requested" if name == "gemini" else ("provider_account_plan" if name == "groq" else "paid")}
+            {"name": name, "model": _model(name), "tier": "free_tier_requested" if name in {"gemini", "openrouter"} else ("provider_account_plan" if name == "groq" else "paid")}
             for name in _configured_providers()
         ],
         "provider_failover_enabled": _flag("CRICKET_GURU_AI_PROVIDER_FAILOVER_ENABLED"),
