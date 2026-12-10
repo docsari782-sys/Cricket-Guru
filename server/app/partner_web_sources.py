@@ -1,9 +1,7 @@
-"""Authorized partner website discovery (read-only, no access-control bypass).
+"""Authorized public sports source discovery (read-only, no access-control bypass).
 
-Partner identities and source URLs are internal operational metadata. This module
-never exposes partner branding in viewer-facing match payloads. It only reads
-explicitly configured HTTPS pages on the two approved hosts, parses public
-structured SportsEvent JSON-LD, and keeps provenance internally for audit.
+Only public structured event data with explicit teams and timezone-aware kickoff
+is returned. This module does not write fixtures or change the match catalogue.
 """
 from __future__ import annotations
 
@@ -19,39 +17,72 @@ from fastapi import APIRouter, Header
 from .security import require_owner_access
 
 router = APIRouter()
-
-MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+MAX_RESPONSE_BYTES = 2 *  1024 * 1024
 MAX_PAGES_PER_PROVIDER = 10
 TIMEOUT = httpx.Timeout(15.0, connect=5.0)
+
+# Public pages only. These are discovery candidates, not guarantees of API access
+# or permission to redistribute a provider's proprietary data.
 PROVIDERS = {
+    "icc": {
+        "host": "www.icc-cricket.com", "sport": "Cricket",
+        "env": "CRICKET_GURU_ICC_PAGES",
+        "default_pages": ("https://www.icc-cricket.com/tournaments/fixtures",),
+        "tier": "official",
+    },
+    "fifa": {
+        "host": "www.fifa.com", "sport": "Football",
+        "env": "CRICKET_GURU_FIFA_PAGES",
+        "default_pages": ("https://www.fifa.com/en/tournaments",),
+        "tier": "official",
+    },
+    "espncricinfo": {
+        "host": "www.espncricinfo.com", "sport": "Cricket",
+        "env": "CRICKET_GURU_ESPNCRICINFO_PAGES",
+        "default_pages": ("https://www.espncricinfo.com/cricket-fixtures",),
+        "tier": "secondary",
+    },
     "cricbuzz": {
-        "host": "www.cricbuzz.com",
+        "host": "www.cricbuzz.com", "sport": "Cricket",
         "env": "CRICKET_GURU_CRICBUZZ_PAGES",
         "default_pages": (
             "https://www.cricbuzz.com/cricket-match/live-scores",
             "https://www.cricbuzz.com/cricket-schedule/upcoming-series/international",
             "https://www.cricbuzz.com/cricket-match/live-scores/upcoming-matches",
         ),
+        "tier": "secondary",
     },
-    "sofascore": {
-        "host": "www.sofascore.com",
-        "env": "CRICKET_GURU_SOFASCORE_PAGES",
+    "sofascore_cricket": {
+        "host": "www.sofascore.com", "sport": "Cricket",
+        "env": "CRICKET_GURU_SOFASCORE_CRICKET_PAGES",
         "default_pages": ("https://www.sofascore.com/cricket",),
+        "tier": "secondary",
+    },
+    "sofascore_football": {
+        "host": "www.sofascore.com", "sport": "Football",
+        "env": "CRICKET_GURU_SOFASCORE_FOOTBALL_PAGES",
+        "default_pages": ("https://www.sofascore.com/football",),
+        "tier": "secondary",
     },
 }
+
+NEWS_SOURCES = [
+    {"name": "Reuters Sports", "url": "https://www.reuters.com/sports/", "tier": "major_news"},
+    {"name": "ESPN", "url": "https://www.espn.com/", "tier": "major_news"},
+    {"name": "ESPNcricinfo", "url": "https://www.espncricinfo.com/", "tier": "cricket_news"},
+    {"name": "Cricbuzz", "url": "https://www.cricbuzz.com/", "tier": "cricket_news"},
+]
 
 
 def _configured_pages(provider: str) -> list[str]:
     if provider not in PROVIDERS:
         raise ValueError("unsupported_partner_provider")
     details = PROVIDERS[provider]
-    feed_url = os.getenv(f"CRICKET_GURU_{provider.upper()}_FEED_URL", "").strip()
-    defaults = feed_url or "\n".join(details["default_pages"])
-    raw = os.getenv(details["env"], defaults) if not feed_url else feed_url
+    raw = os.getenv(details["env"], "\\n".join(details["default_pages"]))
     pages = [item.strip() for item in raw.splitlines() if item.strip()]
     if len(pages) > MAX_PAGES_PER_PROVIDER:
         raise ValueError("partner_page_limit_exceeded")
-    host = PROVIDERS[provider]["host"]
+    host = details["host"]
     for page in pages:
         parsed = urlsplit(page)
         if parsed.scheme != "https" or parsed.hostname != host or parsed.username or parsed.password:
@@ -60,7 +91,6 @@ def _configured_pages(provider: str) -> list[str]:
 
 
 def _walk_jsonld(value):
-    """Walk nested public JSON/JSON-LD application state without assuming one schema."""
     if isinstance(value, list):
         for item in value:
             yield from _walk_jsonld(item)
@@ -91,20 +121,19 @@ def _first(item: dict, *keys):
 
 
 def _parse_structured_events(html: str, provider: str) -> list[dict]:
-    """Extract only event-shaped objects with explicit teams and timezone-aware time."""
-    events = []
-    documents = []
+    """Extract only event-shaped objects with explicit teams and absolute kickoff."""
+    if provider not in PROVIDERS:
+        return []
+    events, documents = [], []
     stripped = html.strip()
-    if stripped.startswith("{") or stripped.startswith("["):
+    if stripped.startswith(("{", "[")):
         try:
             documents.append(json.loads(stripped))
         except (json.JSONDecodeError, TypeError):
             pass
-
-    # Public pages commonly embed their rendered state in Next/Nuxt or JSON scripts.
     script_pattern = (
-        r'<script\b(?=[^>]*(?:type=["\']application/(?:ld\+json|json)["\']'
-        r'|id=["\'](?:__NEXT_DATA__|__NUXT_DATA__)["\']))[^>]*>(.*?)</script>'
+        r'<script\\b(?=[^>]*(?:type=["\\']application/(?:ld\\+json|json)["\\']'
+        r'|id=["\\'](?:__NEXT_DATA__|__NUXT_DATA__)["\\']))[^>]*>(.*?)</script>'
     )
     for match in re.finditer(script_pattern, html, flags=re.IGNORECASE | re.DOTALL):
         try:
@@ -119,45 +148,33 @@ def _parse_structured_events(html: str, provider: str) -> list[dict]:
             kinds = {kind.lower()} if isinstance(kind, str) else {
                 str(entry).lower() for entry in kind
             } if isinstance(kind, list) else set()
-
             event_id = _first(item, "@id", "url", "eventId", "matchId", "id", "slug")
             if isinstance(event_id, (int, float)):
                 event_id = str(event_id)
             if not isinstance(event_id, str) or not event_id.strip():
                 continue
-
             name = _name(_first(item, "name", "title", "matchTitle", "eventName"))
             home = _name(_first(item, "homeTeam", "home_team", "homeTeamName", "home"))
             away = _name(_first(item, "awayTeam", "away_team", "awayTeamName", "away"))
             start_value = _first(
-                item, "startDate", "startTime", "scheduled_at",
-                "scheduledAt", "startDateTime", "matchStartTime",
-                "startTimestamp", "start_time_timestamp",
+                item, "startDate", "startTime", "scheduled_at", "scheduledAt",
+                "startDateTime", "matchStartTime", "startTimestamp", "start_time_timestamp",
             )
-
-            # Accept schema.org events or unmistakable match objects from embedded app state.
-            explicit_event = any(
-                entry.endswith("sportsevent") or entry.endswith("event")
-                for entry in kinds
-            )
-            match_shaped = bool(home and away and start_value is not None)
-            if not explicit_event and not match_shaped:
+            explicit_event = any(entry.endswith("sportsevent") or entry.endswith("event") for entry in kinds)
+            if not (explicit_event or (home and away and start_value is not None)):
+                continue
+            if not home or not away:
                 continue
             if not name:
                 name = f"{home} vs {away}"
-            if not home or not away:
-                continue
             try:
                 if isinstance(start_value, (int, float)) and not isinstance(start_value, bool):
-                    # Unix timestamps are absolute instants; accept seconds or milliseconds.
                     epoch = float(start_value)
                     if epoch > 100_000_000_000:
                         epoch /= 1000.0
                     parsed_start = datetime.fromtimestamp(epoch, tz=timezone.utc)
                 elif isinstance(start_value, str):
-                    parsed_start = datetime.fromisoformat(
-                        start_value.strip().replace("Z", "+00:00")
-                    )
+                    parsed_start = datetime.fromisoformat(start_value.strip().replace("Z", "+00:00"))
                     if parsed_start.tzinfo is None or parsed_start.utcoffset() is None:
                         continue
                 else:
@@ -165,31 +182,28 @@ def _parse_structured_events(html: str, provider: str) -> list[dict]:
                 scheduled_at = parsed_start.astimezone(timezone.utc).isoformat(
                     timespec="seconds"
                 ).replace("+00:00", "Z")
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 continue
-
-            dedupe_key = (provider, event_id.strip())
-            if dedupe_key in seen:
+            identity = (provider, event_id.strip())
+            if identity in seen:
                 continue
-            seen.add(dedupe_key)
-            competition = _name(_first(
-                item, "superEvent", "competition", "seriesName", "tournament"
-            ))
+            seen.add(identity)
+            competition = _name(_first(item, "superEvent", "competition", "seriesName", "tournament"))
             events.append({
                 "provider_event_id": event_id.strip()[:300],
                 "title": name[:240],
-                "sport": "Cricket",
+                "sport": PROVIDERS[provider]["sport"],
                 "home_team": home,
                 "away_team": away,
                 "scheduled_at": scheduled_at,
                 "competition": competition,
                 "provider": provider,
+                "source_tier": PROVIDERS[provider]["tier"],
             })
     return events
 
 
 def _configured_proxy() -> str | None:
-    """Read the partner-approved proxy from server environment; never log its credentials."""
     value = os.getenv("CRICKET_GURU_PARTNER_HTTP_PROXY", "").strip()
     if not value:
         return None
@@ -200,19 +214,20 @@ def _configured_proxy() -> str | None:
 
 
 def preview_authorized_partner_sources() -> dict:
-    """Read configured partner feeds/pages and return a private, read-only preview."""
+    """Fetch public structured sports events; strictly read-only."""
     results = {}
     proxy = _configured_proxy()
     with httpx.Client(timeout=TIMEOUT, follow_redirects=False, proxy=proxy) as client:
         for provider, details in PROVIDERS.items():
             pages = _configured_pages(provider)
-            status = {"configured_pages": len(pages), "pages_checked": 0,
+            status = {"sport": details["sport"], "tier": details["tier"],
+                      "configured_pages": len(pages), "pages_checked": 0,
                       "parsed_events": 0, "errors": []}
             events = []
             for page in pages:
                 try:
                     response = client.get(page, headers={
-                        "Accept": "text/html,application/xhtml+xml",
+                        "Accept": "text/html,application/xhtml+xml,application/json",
                         "User-Agent": "CricketGuru-AuthorizedSportsDiscovery/1.0",
                     })
                     response.raise_for_status()
@@ -244,7 +259,19 @@ def preview_authorized_partner_sources() -> dict:
         "provenance_retained_internally": True,
         "transport": {"proxy_configured": bool(proxy)},
         "providers": results,
-        "policy": "Only explicitly configured HTTPS pages are read. No login, paywall, bot challenge, rate limit, or other access control is bypassed. Events lacking explicit teams and timezone-aware startDate are excluded.",
+        "news_sources": NEWS_SOURCES,
+        "coverage": {
+            "sports": ["Cricket", "Football"],
+            "official_sources": ["ICC", "FIFA"],
+            "secondary_sources": ["ESPNcricinfo", "Cricbuzz", "Sofascore"],
+            "news_sources": ["Reuters Sports", "ESPN", "ESPNcricinfo", "Cricbuzz"],
+        },
+        "policy": (
+            "Only public, explicitly allowlisted HTTPS pages are read. No login, paywall, "
+            "bot challenge, rate limit, or other access control is bypassed. Events without "
+            "explicit teams and timezone-aware kickoff are excluded. This preview does not "
+            "write fixtures, scores, results, or news into the public catalogue."
+        ),
     }
 
 
