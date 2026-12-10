@@ -1385,14 +1385,24 @@ async def _web_search_with_fallback(
             "You are Cricket Guru's real-time web research assistant. You MUST use the "
             "browser_search tool for this request; do not answer from model memory alone. "
             "For cricket fixtures, search the ICC and the relevant national board's own fixtures page "
-            "or schedule announcement first: Cricket South Africa, Bangladesh Cricket Board/TigerCricket, BCCI, "
-            "ECB, Cricket Australia, Pakistan Cricket Board, New Zealand Cricket, Sri Lanka Cricket, Cricket West Indies, "
-            "Afghanistan Cricket Board, Cricket Ireland and Zimbabwe Cricket. Use official tournament organizers "
-            "where relevant; then cross-check with established publishers such as ESPNcricinfo. Never treat an "
-            "aggregator or prediction site as an official source. Prioritize official and primary sources, cross-check "
-            "important claims where possible, distinguish confirmed facts from reports, and state the retrieval date/time. "
-            "Answer in Bengali when the user writes Bengali. Never invent facts or sources. Include a short Sources "
-            "section with actual source names and full URLs returned by browser search. User request: " + message.strip()
+            "or schedule announcement first, including the board responsible for the teams/competition "
+            "(for example Cricket South Africa, Bangladesh Cricket Board/TigerCricket, BCCI, ECB, "
+            "Cricket Australia, Pakistan Cricket Board, New Zealand Cricket, Sri Lanka Cricket, "
+            "Cricket West Indies, Afghanistan Cricket Board, Cricket Ireland and Zimbabwe Cricket). "
+            "For football, search FIFA, the relevant confederation (UEFA, AFC, CAF, CONCACAF, CONMEBOL "
+            "or OFC), and the official league, club or competition organizer first. For other sports, "
+            "search the governing federation or event organizer first. Then cross-check cricket with "
+            "ESPNcricinfo/Cricbuzz and football with Sofascore plus reputable sports publishers; these "
+            "are secondary sources, not governing authorities. For major sports news, check Reuters "
+            "Sports and the relevant official organization statement, then ESPN and established "
+            "sport-specific publishers. Never treat an aggregator, prediction site, fan page or social "
+            "post as an official source. Cross-check important dates, venues, scores and claims where "
+            "possible; if sources disagree, report each source's value separately and flag the discrepancy. "
+            "Distinguish confirmed facts from reports and analysis, state retrieval date/time, timezone and "
+            "source update time when available, and never infer that no event exists from a missing search "
+            "result. Answer in Bengali when the user writes Bengali. Never invent facts or sources. Include "
+            "a short Sources section with actual source names and full URLs returned by browser search. "
+            "User request: " + message.strip()
         )
         payload = {
             "model": "openai/gpt-oss-20b",
