@@ -6,6 +6,7 @@ import json
 import logging
 import sqlite3
 import re
+import html
 import difflib
 import time
 import uuid
@@ -1107,6 +1108,114 @@ async def _gemini_grounded_web_search(message: str, request_id: str) -> tuple[st
 
 
 
+async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[str, str]]] | None:
+    """Read CSA's own current fixtures and season announcement when search APIs are rate-limited."""
+    normalized = " ".join((message or "").casefold().split())
+    if not any(term in normalized for term in (
+        "south africa", "দক্ষিণ আফ্রিকা", "সাউথ আফ্রিকা", "cricket south africa", "csa",
+    )):
+        return None
+
+    pages = (
+        (
+            "Cricket South Africa — Current Fixtures",
+            "https://www.cricket.co.za/up-next/?fixture_type=111",
+        ),
+        (
+            "Cricket South Africa — 2026/27 Official Season Announcement",
+            "https://links.cricket.co.za/csa-announces-unmissable-2026-27-home-season-for-the-proteas-men/",
+        ),
+    )
+
+    def visible_text(raw: str) -> str:
+        # Remove executable/style payloads before extracting page text; never execute page content.
+        raw = re.sub(r"(?is)<(script|style|noscript)\b[^>]*>.*?</\1\s*>", " ", raw)
+        raw = re.sub(r"(?s)<!--.*?-->", " ", raw)
+        raw = re.sub(r"(?s)<[^>]+>", " ", raw)
+        raw = html.unescape(raw)
+        return re.sub(r"\s+", " ", raw).strip()
+
+    found: list[tuple[str, str]] = []
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(18.0, connect=6.0),
+        follow_redirects=True,
+        headers={
+            "Accept": "text/html,application/xhtml+xml",
+            "User-Agent": "CricketGuru-OfficialFixtureResearch/1.0 (+read-only)",
+        },
+    ) as client:
+        for title, url in pages:
+            try:
+                response = await client.get(url)
+                if response.status_code != 200:
+                    continue
+                if len(response.content) > 2 * 1024 * 1024:
+                    continue
+                content_type = response.headers.get("content-type", "").lower()
+                if "text/html" not in content_type:
+                    continue
+                text = visible_text(response.text)
+                if len(text) > 100000:
+                    text = text[:100000]
+                if any(token in text.casefold() for token in (
+                    "bangladesh", "t20i", "t20 international",
+                )):
+                    found.append((title, text))
+            except httpx.HTTPError:
+                continue
+
+    if not found:
+        return None
+
+    lines = [
+        "CSA official-source direct retrieval fallback (live page text; read-only).",
+        f"Retrieved at UTC: {datetime.now(timezone.utc).isoformat()}",
+        "The browser-search APIs were unavailable, so this result was fetched directly from CSA pages; "
+        "it is not a general web search and does not establish facts beyond the returned page text.",
+    ]
+    sources: list[dict[str, str]] = []
+    for title, text in found:
+        sources.append({
+            "title": title,
+            "url": next(url for page_title, url in pages if page_title == title),
+        })
+        lower = text.casefold()
+        if "current fixtures" in title.casefold():
+            labels = (
+                "bangladesh men's 1st t20i",
+                "bangladesh men’s 1st t20i",
+                "bangladesh men's 2nd t20i",
+                "bangladesh men’s 2nd t20i",
+                "bangladesh men's 3rd t20i",
+                "bangladesh men’s 3rd t20i",
+            )
+            snippets = []
+            for label in labels:
+                idx = lower.find(label)
+                if idx >= 0:
+                    snippets.append(text[max(0, idx - 180):min(len(text), idx + 650)])
+            if snippets:
+                lines.append("CURRENT FIXTURES PAGE — matching entries:")
+                lines.extend(f"- {snippet}" for snippet in snippets)
+            else:
+                lines.append("CURRENT FIXTURES PAGE was fetched, but the requested T20I labels were not found in its returned text; do not infer absence.")
+        else:
+            marker = lower.find("t20i series against bangladesh")
+            if marker < 0:
+                marker = lower.find("t20i series")
+            if marker >= 0:
+                lines.append("OFFICIAL SEASON ANNOUNCEMENT — T20I schedule section:")
+                lines.append(text[marker:min(len(text), marker + 1800)])
+            else:
+                lines.append("OFFICIAL SEASON ANNOUNCEMENT was fetched, but its Bangladesh T20I section was not found in returned text; do not infer absence.")
+
+    lines.append(
+        "Compare the two CSA source excerpts as separate statements. If their times differ, report both verbatim "
+        "and flag the discrepancy; do not silently reconcile them. Do not create or alter match records."
+    )
+    return "\n".join(lines)[:9000], sources
+
+
 async def _web_search_with_fallback(
     message: str, request_id: str,
 ) -> tuple[str, list[dict[str, str]], str]:
@@ -1549,6 +1658,20 @@ async def ai_agent_turn(
             )
         except HTTPException as exc:
             web_search_error = str(exc.detail)[:240]
+            # Keep fixture research useful when both hosted search APIs are rate-limited:
+            # fetch only the explicitly allowlisted CSA primary pages, never a search-engine proxy.
+            try:
+                direct_result = await _csa_official_fixture_fallback(latest_user_message)
+                if direct_result:
+                    web_research, web_sources = direct_result
+                    web_search_provider = "csa_official_direct"
+                    web_search_error = None
+                    _record(request_id, "csa_official_direct_fallback_success")
+            except Exception as fallback_exc:
+                logging.getLogger("cricket_guru.ai").warning(
+                    "CSA direct official fallback failed request_id=%s error_type=%s",
+                    request_id, type(fallback_exc).__name__,
+                )
         _record(request_id, "fixture_discovery_read_only")
         reply = _fixture_discovery_reply(discovery, web_research, web_sources)
         if web_search_error:
