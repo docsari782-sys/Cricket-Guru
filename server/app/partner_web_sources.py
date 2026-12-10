@@ -17,7 +17,7 @@ from fastapi import APIRouter, Header
 from .security import require_owner_access
 
 router = APIRouter()
-MAX_RESPONSE_BYTES = 2 *  1024 * 1024
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_PAGES_PER_PROVIDER = 10
 TIMEOUT = httpx.Timeout(15.0, connect=5.0)
 
@@ -52,9 +52,9 @@ PROVIDERS = {
         ),
         "tier": "secondary",
     },
-    "sofascore_cricket": {
+    "sofascore": {
         "host": "www.sofascore.com", "sport": "Cricket",
-        "env": "CRICKET_GURU_SOFASCORE_CRICKET_PAGES",
+        "env": "CRICKET_GURU_SOFASCORE_PAGES",
         "default_pages": ("https://www.sofascore.com/cricket",),
         "tier": "secondary",
     },
@@ -78,7 +78,9 @@ def _configured_pages(provider: str) -> list[str]:
     if provider not in PROVIDERS:
         raise ValueError("unsupported_partner_provider")
     details = PROVIDERS[provider]
-    raw = os.getenv(details["env"], "\n".join(details["default_pages"]))
+    feed_url = os.getenv(f"CRICKET_GURU_{provider.upper()}_FEED_URL", "").strip()
+    defaults = feed_url or "\n".join(details["default_pages"])
+    raw = os.getenv(details["env"], defaults) if not feed_url else feed_url
     pages = [item.strip() for item in raw.splitlines() if item.strip()]
     if len(pages) > MAX_PAGES_PER_PROVIDER:
         raise ValueError("partner_page_limit_exceeded")
