@@ -40,6 +40,36 @@ class ChannelSecretHeaderTests(unittest.TestCase):
         with patch.dict(os.environ, {"CRICKET_GURU_STREAM_SECRET_KEY": ""}):
             self.assertEqual(channels.encrypt_secret_headers({}), "")
 
+    def test_m3u_import_persists_encrypted_credentials_without_sql_mismatch(self):
+        import tempfile
+        from pathlib import Path
+
+        key = Fernet.generate_key().decode("ascii")
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = str(Path(directory) / "channels.sqlite3")
+            payload = channels.ChannelImport(channels=[
+                channels.ChannelInput(
+                    channel_id="credential-test",
+                    name="Test Channel",
+                    country="Bangladesh",
+                    stream_url="https://1.1.1.1/live.m3u8",
+                    secret_headers={"Authorization": "Bearer demo-token"},
+                )
+            ])
+            with patch.object(channels, "DB_PATH", db_path), \\
+                 patch.object(channels, "require_admin"), \\
+                 patch.object(channels, "validate_public_url"), \\
+                 patch.dict(os.environ, {"CRICKET_GURU_STREAM_SECRET_KEY": key}):
+                result = channels.import_channels(payload, authorization="Bearer owner")
+                self.assertEqual(result["imported"], 1)
+                with channels.db_connect(db_path) as db:
+                    row = db.execute(
+                        "SELECT secret_headers_encrypted FROM channels WHERE channel_id=?",
+                        ("credential-test",),
+                    ).fetchone()
+                self.assertTrue(row["secret_headers_encrypted"])
+                self.assertNotIn("demo-token", row["secret_headers_encrypted"])
+
 
 if __name__ == "__main__":
     unittest.main()
