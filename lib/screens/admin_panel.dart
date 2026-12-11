@@ -2363,7 +2363,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   Future<void> _manageMatchStreams() async {
     final matchId = TextEditingController(text: _lastCreatedMatchId);
     final sourceId = TextEditingController();
-    final label = TextEditingController();
+    final label = TextEditingController(text: 'Live Stream');
     final url = TextEditingController();
     final quality240 = TextEditingController();
     final quality360 = TextEditingController();
@@ -2373,7 +2373,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final priority = TextEditingController(text: '100');
     final disableSourceId = TextEditingController();
     final priorityProposalId = TextEditingController();
-    bool approved = false;
+    bool approved = true;
     String sourceType = 'live';
     String resultText = '';
     bool busy = false;
@@ -2391,14 +2391,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _streamField(matchId, 'Match ID (Add Match থেকে পাওয়া ID)'),
+                  _streamField(matchId, 'ম্যাচ ID (সর্বশেষ যোগ করা ম্যাচ অটো-ভরা)'),
                   const Divider(color: Colors.white24),
-                  _streamField(label, 'Stream-এর নাম'),
-                  _streamField(url, 'M3U8 / Stream Link'),
+                  _streamField(label, 'Stream-এর নাম (ঐচ্ছিক)'),
+                  _streamField(url, 'লাইভ Stream Link (M3U8 / HLS / Direct URL)'),
                   const Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'Quality ও Backup থাকলে Player নিজে সামলাবে। আলাদা লিংক দেওয়া বাধ্যতামূলক নয়।',
+                      'শুধু সরাসরি লাইভ লিংক দিন। M3U playlist হলে Channel Directory → Import M3U ব্যবহার করুন। Quality link না দিলেও চলবে।',
                       style: TextStyle(color: Colors.white54, fontSize: 11),
                     ),
                   ),
@@ -2406,15 +2406,15 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     data: Theme.of(dialogContext).copyWith(dividerColor: Colors.transparent),
                     child: ExpansionTile(
                       tilePadding: EdgeInsets.zero,
-                      title: const Text('Advanced settings (optional)',
+                      title: const Text('অতিরিক্ত সেটিংস (ঐচ্ছিক)',
                           style: TextStyle(color: Colors.white70, fontSize: 13)),
                       children: [
-                        _streamField(quality240, '240p link'),
-                        _streamField(quality360, '360p link'),
-                        _streamField(quality480, '480p link'),
-                        _streamField(quality720, '720p link'),
-                        _streamField(quality1080, '1080p link'),
-                        _streamField(priority, 'Playback order (default 100)', keyboard: TextInputType.number),
+                        _streamField(quality240, '240p লিংক'),
+                        _streamField(quality360, '360p লিংক'),
+                        _streamField(quality480, '480p লিংক'),
+                        _streamField(quality720, '720p লিংক'),
+                        _streamField(quality1080, '1080p লিংক'),
+                        _streamField(priority, 'চালানোর অগ্রাধিকার (ডিফল্ট 100)', keyboard: TextInputType.number),
                         _streamField(disableSourceId, 'Source ID to disable'),
                         _streamField(priorityProposalId, 'Priority Proposal ID'),
                       ],
@@ -2423,7 +2423,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   CheckboxListTile(
                     value: approved,
                     onChanged: (value) => setDialogState(() => approved = value ?? false),
-                    title: const Text('Approve for viewers', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                    title: const Text('স্বাস্থ্য পরীক্ষা পাস করলে দর্শকদের দেখান', style: TextStyle(color: Colors.white70, fontSize: 13)), 
                     activeColor: Colors.green,
                     contentPadding: EdgeInsets.zero,
                   ),
@@ -2923,18 +2923,24 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 final generatedSourceId = sourceId.text.trim().isEmpty
                     ? 'source-' + DateTime.now().millisecondsSinceEpoch.toString()
                     : sourceId.text.trim();
-                if (matchId.text.trim().isEmpty || label.text.trim().isEmpty ||
-                    url.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Source label ও Stream URL দিন।');
+                final streamUri = Uri.tryParse(url.text.trim());
+                if (matchId.text.trim().isEmpty || url.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'ম্যাচ ID ও লাইভ Stream Link দিন।');
                   return;
                 }
-                setDialogState(() { busy = true; resultText = 'Saving source...'; });
+                if (streamUri == null ||
+                    !{'http', 'https'}.contains(streamUri.scheme) ||
+                    streamUri.host.isEmpty) {
+                  setDialogState(() => resultText = 'সঠিক http:// অথবা https:// লাইভ লিংক দিন।');
+                  return;
+                }
+                setDialogState(() { busy = true; resultText = 'লাইভ সোর্স সংরক্ষণ হচ্ছে...'; });
                 try {
                   await StreamSourceService.adminRequest(
                     matchId: matchId.text.trim(),
                     adminToken: _streamAdminToken,
                     sourceId: generatedSourceId,
-                    label: label.text.trim(),
+                    label: label.text.trim().isEmpty ? 'Live Stream' : label.text.trim(),
                     url: url.text.trim(),
                     priority: p,
                     approved: approved,
@@ -2947,7 +2953,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       if (quality1080.text.trim().isNotEmpty) '1080p': quality1080.text.trim(),
                     },
                   );
-                  setDialogState(() => resultText = '${sourceType.toUpperCase()} source saved. It remains subject to server health checks and explicit approval.');
+                  setDialogState(() => resultText = 'লাইভ সোর্স সংরক্ষিত হয়েছে। সার্ভারের Health Check পাস করলে এবং অনুমোদন চালু থাকলে Viewer-এ দেখা যাবে.');
                   _showSnackBar('Stream source saved for exact match.', Colors.green);
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
@@ -2956,7 +2962,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 }
               },
               style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
-              child: const Text('Add / Update Source', style: TextStyle(color: Colors.black)),
+              child: const Text('লাইভ লিংক সংরক্ষণ করুন', style: TextStyle(color: Colors.black)),
             ),
           ],
         ),
