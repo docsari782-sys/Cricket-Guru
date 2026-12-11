@@ -464,6 +464,7 @@ class AIGatewayTests(unittest.TestCase):
             with patch.dict(os.environ, {
                 "CRICKET_GURU_AI_PAID_API_ENABLED": "true",
                 "CRICKET_GURU_AI_PAID_API_FALLBACK_ENABLED": "true",
+                "CRICKET_GURU_AI_PROVIDER_ORDER": "groq,openai,gemini",
                 "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
                 "GEMINI_API_KEY": "gemini-secret",
                 "CRICKET_GURU_AI_GROQ_API_ENABLED": "true",
@@ -864,7 +865,7 @@ class AIGatewayTests(unittest.TestCase):
         self.assertEqual(result["match_draft"]["title"], "Bangladesh vs India")
         self.assertEqual(result["match_draft"]["scheduled_at"], "2026-12-10T13:00:00Z")
         payload = client.post.call_args.kwargs["json"]
-        self.assertNotIn("response_format", payload)
+        self.assertEqual(payload["response_format"], {"type": "json_object"})
         self.assertTrue(payload["tools"])
         self.assertEqual(payload["messages"][1]["role"], "user")
         self.assertEqual(payload["messages"][2]["role"], "assistant")
