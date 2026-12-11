@@ -330,6 +330,29 @@ class StreamSourceService {
     );
   }
 
+  static Future<String> fetchCopyrightText() async {
+    final result = await _fetchProviderJson('/v1/copyright');
+    if (result['text'] is! String) {
+      throw const FormatException('Invalid copyright response.');
+    }
+    return result['text'] as String;
+  }
+
+  static Future<Map<String, dynamic>> updateCopyrightText({
+    required String adminToken,
+    required String text,
+  }) async {
+    if (text.length > 20000) {
+      throw ArgumentError.value(text.length, 'text', 'Copyright text must be at most 20,000 characters.');
+    }
+    return _priorityProposalRequest(
+      _endpoint('/v1/copyright'),
+      adminToken,
+      method: 'PUT',
+      body: {'text': text},
+    );
+  }
+
   static Future<Map<String, dynamic>> fetchAnnouncement() async {
     final uri = _endpoint('/v1/announcement');
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
