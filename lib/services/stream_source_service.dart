@@ -438,6 +438,37 @@ class StreamSourceService {
     }
   }
 
+  static Future<Map<String, dynamic>> _fetchProviderJson(String path) async {
+    final uri = _endpoint(path);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.getUrl(uri).timeout(const Duration(seconds: 6));
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(const Duration(seconds: 12));
+      final raw = await response.transform(utf8.decoder).join();
+      final decoded = raw.isEmpty ? <String, dynamic>{} : jsonDecode(raw);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final detail = decoded is Map ? decoded['detail'] : null;
+        throw Exception(detail ?? 'Sports data request failed (${response.statusCode}).');
+      }
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('Invalid sports provider response.');
+      }
+      return decoded;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<Map<String, dynamic>> fetchCricketFixtures(DateTime localDate) =>
+      _fetchProviderJson('/v1/cricket/fixtures/${localDate.year.toString().padLeft(4, '0')}-${localDate.month.toString().padLeft(2, '0')}-${localDate.day.toString().padLeft(2, '0')}');
+
+  static Future<Map<String, dynamic>> fetchCricketLive() =>
+      _fetchProviderJson('/v1/cricket/live');
+
+  static Future<Map<String, dynamic>> fetchFootballFixtures(DateTime localDate) =>
+      _fetchProviderJson('/v1/football/fixtures/${localDate.year.toString().padLeft(4, '0')}-${localDate.month.toString().padLeft(2, '0')}-${localDate.day.toString().padLeft(2, '0')}');
+
   static Future<Map<String, dynamic>> upsertMatch({
     required String adminToken,
     required String id,
