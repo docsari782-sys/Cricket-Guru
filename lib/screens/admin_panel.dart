@@ -64,7 +64,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   }
 
   int get _healthySourceCount => _sourceCount('healthy');
-  int get _channelHealthyCount => _channelCountByHealth('healthy_count');
+  int get _channelসুস্থCount => _channelCountByHealth('healthy_count');
   int get _channelDegradedCount => _channelCountByHealth('degraded_count');
   int get _channelUnhealthyCount => _channelCountByHealth('unhealthy_count');
   int get _unhealthySourceCount =>
@@ -195,21 +195,21 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Live Match Stream Sources',
+        const Text('ম্যাচের লাইভ লিংক',
             style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
-        _buildServerRow('Total enabled live sources',
+        _buildServerRow('চালু লাইভ লিংক',
             (_streamHealth?['live_source_count'] ?? '—').toString(), Colors.white70),
-        _buildServerRow('Healthy',
+        _buildServerRow('সুস্থ',
             _streamHealth == null ? '—' : '$_healthySourceCount', Colors.greenAccent),
-        _buildServerRow('Degraded / Unhealthy',
+        _buildServerRow('সমস্যাযুক্ত',
             _streamHealth == null ? '—' : '$_unhealthySourceCount', Colors.redAccent),
         const SizedBox(height: 8),
         if (_streamHealth == null)
-          const Text('Connect admin API to load stream source monitoring.',
+          const Text('লাইভ লিংকের তথ্য পেতে সার্ভার সংযোগ করুন।',
               style: TextStyle(color: Colors.white38, fontSize: 11))
         else if (sources.isEmpty)
-          const Text('No enabled live match sources are currently reported.',
+          const Text('এখন কোনো চালু ম্যাচের লাইভ লিংক পাওয়া যায়নি।',
               style: TextStyle(color: Colors.white54, fontSize: 11))
         else ...sources.map((source) {
           final label = (source['label'] ?? source['source_id'] ?? 'Source').toString();
@@ -260,26 +260,26 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   ],
                 ),
                 if (sourceId.isNotEmpty)
-                  Text('Source ID: $sourceId',
+                  Text('লিংক আইডি: $sourceId',
                       style: const TextStyle(color: Colors.white38, fontSize: 9)),
                 const SizedBox(height: 4),
-                Text('Probe failures: $failures • Last check: $checkedAt',
+                Text('পরীক্ষায় ব্যর্থ: $failures • সর্বশেষ পরীক্ষা: $checkedAt',
                     style: const TextStyle(color: Colors.white60, fontSize: 10)),
                 if (lastError.isNotEmpty)
-                  Text('Latest probe error: $lastError',
+                  Text('সর্বশেষ সমস্যা: $lastError',
                       style: const TextStyle(color: Colors.redAccent, fontSize: 10)),
                 const Divider(color: Colors.white10, height: 12),
-                Text('Player reports (15 min): Started $started • Stalled $stalled • Failed $failed • Recovered $recovered',
+                Text('Player রিপোর্ট (১৫ মিনিট): শুরু $started • Stalled $stalled • Failed $failed • Recovered $recovered',
                     style: const TextStyle(color: Colors.white70, fontSize: 9)),
-                Text('Feedback samples: $samples'
-                    '${score == null ? '' : ' • Feedback score: $score'}',
+                Text('রিপোর্ট সংখ্যা: $samples'
+                    '${score == null ? '' : ' • রিপোর্ট স্কোর: $score'}',
                     style: const TextStyle(color: Colors.white38, fontSize: 9)),
-                Text('Avg playback before recovery: ${recoveredAverageMs ?? '—'} ms'
+                Text('পুনরুদ্ধারের আগে গড় চলার সময়: ${recoveredAverageMs ?? '—'} ms'
                     ' • Before failure/stall: ${failureAverageMs ?? '—'} ms',
                     style: const TextStyle(color: Colors.white38, fontSize: 9)),
-                Text('Reliability score: $reliabilityScore / 100 • $priorityAdvice',
+                Text('নির্ভরযোগ্যতার স্কোর: $reliabilityScore / 100 • $priorityAdvice',
                     style: const TextStyle(color: Colors.amberAccent, fontSize: 9)),
-                Text('12-hour domain history ($historicalDomain): '
+                Text('গত ১২ ঘণ্টার ডোমেইন ইতিহাস ($historicalDomain): '
                     '${historicalUsed ? 'score $historicalScore/100 • $historicalSamples reports across $historicalMatches other matches' : 'not enough independent history ($historicalSamples reports / $historicalMatches matches)'}',
                     style: const TextStyle(color: Colors.white38, fontSize: 9)),
               ],
@@ -305,20 +305,20 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Country Channel Monitoring',
+        const Text('দেশভিত্তিক চ্যানেল পর্যবেক্ষণ',
             style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
-        _buildServerRow('Channels monitored',
+        _buildServerRow('পর্যবেক্ষণে থাকা চ্যানেল',
             _channelHealth == null ? '—' : '$channelTotal', Colors.white70),
-        _buildServerRow('Healthy sources', _channelHealth == null ? '—' : '$_channelHealthyCount', Colors.greenAccent),
-        _buildServerRow('Degraded sources', _channelHealth == null ? '—' : '$_channelDegradedCount', Colors.orangeAccent),
-        _buildServerRow('Unhealthy sources', _channelHealth == null ? '—' : '$_channelUnhealthyCount', Colors.redAccent),
+        _buildServerRow('সুস্থ sources', _channelHealth == null ? '—' : '$_channelসুস্থCount', Colors.greenAccent),
+        _buildServerRow('সমস্যাযুক্ত লিংক', _channelHealth == null ? '—' : '$_channelDegradedCount', Colors.orangeAccent),
+        _buildServerRow('বন্ধ/অকার্যকর লিংক', _channelHealth == null ? '—' : '$_channelUnhealthyCount', Colors.redAccent),
         const SizedBox(height: 6),
         if (_channelHealth == null)
-          const Text('Connect admin API to load channel monitoring.',
+          const Text('চ্যানেলের তথ্য পেতে সার্ভার সংযোগ করুন।',
               style: TextStyle(color: Colors.white38, fontSize: 11))
         else if (issues.isEmpty)
-          const Text('No channel with degraded or unhealthy sources reported.',
+          const Text('কোনো সমস্যাযুক্ত চ্যানেল পাওয়া যায়নি।',
               style: TextStyle(color: Colors.greenAccent, fontSize: 11))
         else
           ...issues.map((channel) {
@@ -339,7 +339,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             onPressed: _channelCheckBusy || _healthBusy || _streamAdminToken.isEmpty
                 ? null : _checkChannelsNow,
             icon: Icon(_channelCheckBusy ? Icons.sync : Icons.health_and_safety, color: Colors.amber),
-            label: Text(_channelCheckBusy ? 'Checking Channels...' : 'Run Channel Health Check Now',
+            label: Text(_channelCheckBusy ? 'চ্যানেল পরীক্ষা হচ্ছে...' : 'চ্যানেলের লিংক এখন পরীক্ষা করুন',
                 style: const TextStyle(color: Colors.amber)),
           ),
         ),
@@ -421,14 +421,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   Future<void> _showServerActivityLog() async {
     if (_streamAdminToken.isEmpty) {
-      _showSnackBar('Connect to the server first.', Colors.orange);
+      _showSnackBar('Admin সেশন পাওয়া যায়নি। আবার লগইন করুন।', Colors.orange);
       return;
     }
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: const Color(0xFF1c222d),
-        title: const Text('Server Activity & Error Log',
+        title: const Text('সার্ভারের কাজ ও সমস্যার ইতিহাস',
             style: TextStyle(color: Colors.amber)),
         content: SizedBox(
           width: double.maxFinite,
@@ -445,12 +445,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 );
               }
               if (snapshot.hasError) {
-                return Text('Could not load server log: ${snapshot.error}',
+                return Text('সার্ভারের ইতিহাস আনা যায়নি: ${snapshot.error}',
                     style: const TextStyle(color: Colors.redAccent));
               }
               final events = snapshot.data?['events'];
               if (events is! List || events.isEmpty) {
-                return const Text('No server events recorded.',
+                return const Text('এখনো কোনো সার্ভার ইভেন্ট নেই।',
                     style: TextStyle(color: Colors.white70));
               }
               return SizedBox(
@@ -489,7 +489,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Close'),
+            child: const Text('বন্ধ করুন'),
           ),
         ],
       ),
@@ -498,7 +498,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   Future<void> _showAnnouncementEditor() async {
     if (_streamAdminToken.isEmpty) {
-      _showSnackBar('Connect to the server before editing announcements.', Colors.orange);
+      _showSnackBar('ঘোষণা সম্পাদনার জন্য Admin সেশন প্রয়োজন।', Colors.orange);
       return;
     }
     final message = TextEditingController();
@@ -533,7 +533,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           }
           return AlertDialog(
             backgroundColor: const Color(0xFF1c222d),
-            title: const Text('Home Screen Announcement',
+            title: const Text('হোম পেজের ঘোষণা',
                 style: TextStyle(color: Colors.white)),
             content: SizedBox(
               width: double.maxFinite,
@@ -541,11 +541,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _streamField(message, 'Announcement text (max 240)', maxLines: 2),
-                    _streamField(link, 'Optional HTTP/HTTPS link'),
+                    _streamField(message, 'ঘোষণার লেখা (সর্বোচ্চ ২৪০ অক্ষর)', maxLines: 2),
+                    _streamField(link, 'ঐচ্ছিক ওয়েব লিংক'),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Show announcement',
+                      title: const Text('ঘোষণা দেখান',
                           style: TextStyle(color: Colors.white)),
                       value: enabled,
                       activeColor: Colors.amber,
@@ -566,11 +566,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   });
                   await load();
                 },
-                child: const Text('Reload'),
+                child: const Text('আবার লোড করুন'),
               ),
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Close'),
+                child: const Text('বন্ধ করুন'),
               ),
               ElevatedButton(
                 onPressed: busy ? null : () async {
@@ -595,7 +595,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   }
                 },
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
-                child: Text(busy ? 'Loading...' : 'Save',
+                child: Text(busy ? 'Loading...' : 'সংরক্ষণ করুন',
                     style: const TextStyle(color: Colors.black)),
               ),
             ],
@@ -644,7 +644,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           if (busy && lastSync.isEmpty && errorText == null) load();
           return AlertDialog(
             backgroundColor: const Color(0xFF1c222d),
-            title: const Text('Automatic Match Status',
+            title: const Text('ম্যাচের অবস্থা স্বয়ংক্রিয় নিয়ন্ত্রণ',
                 style: TextStyle(color: Colors.lightBlueAccent)),
             content: SizedBox(
               width: double.maxFinite,
@@ -655,12 +655,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   const Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'Uses the existing encrypted Trusted Live Score Provider. No separate provider endpoint or token is created.',
+                      'Uses the existing encrypted Trusted লাইভ স্কোরের উৎস. No separate provider endpoint or token is created.',
                       style: TextStyle(color: Colors.white70, fontSize: 12),
                     ),
                   ),
                   const SizedBox(height: 12),
-                  _buildServerRow('Shared Live Score Provider',
+                  _buildServerRow('Shared লাইভ স্কোরের উৎস',
                       providerEnabled ? 'Enabled' : 'Not enabled / configured',
                       providerEnabled ? Colors.greenAccent : Colors.orangeAccent),
                   _buildServerRow('Last attempt',
@@ -682,7 +682,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Enable automatic match status',
+                    title: const Text('ম্যাচের অবস্থা স্বয়ংক্রিয়ভাবে বদলান',
                         style: TextStyle(color: Colors.white)),
                     subtitle: const Text(
                       'Only exact-match trusted provider signals can change Upcoming → Live or Live → Finished.',
@@ -727,8 +727,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     if (mounted) {
                       _showSnackBar(
                         result['enabled'] == true
-                            ? 'Automatic Match Status enabled.'
-                            : 'Automatic Match Status disabled.',
+                            ? 'ম্যাচের অবস্থা স্বয়ংক্রিয় নিয়ন্ত্রণ enabled.'
+                            : 'ম্যাচের অবস্থা স্বয়ংক্রিয় নিয়ন্ত্রণ disabled.',
                         Colors.green,
                       );
                     }
@@ -738,7 +738,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   }
                 },
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.lightBlueAccent),
-                child: Text(busy ? 'Working...' : 'Save',
+                child: Text(busy ? 'Working...' : 'সংরক্ষণ করুন',
                     style: const TextStyle(color: Colors.black)),
               ),
             ],
@@ -799,7 +799,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           }
           return AlertDialog(
             backgroundColor: const Color(0xFF1c222d),
-            title: const Text('Live Score Provider',
+            title: const Text('লাইভ স্কোরের উৎস',
               style: TextStyle(color: Colors.amber)),
             content: SizedBox(
               width: double.maxFinite,
@@ -837,7 +837,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'Saved token: ${tokenConfigured ? 'configured (hidden)' : 'not configured'}',
+                      'সংরক্ষণ করুনd token: ${tokenConfigured ? 'configured (hidden)' : 'not configured'}',
                       style: const TextStyle(color: Colors.white60, fontSize: 12),
                     ),
                   ),
@@ -855,7 +855,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   const Divider(color: Colors.white24),
                   const Align(
                     alignment: Alignment.centerLeft,
-                    child: Text('Provider Connection Health',
+                    child: Text('স্কোরের উৎস সংযোগ',
                       style: TextStyle(color: Colors.lightGreenAccent,
                         fontWeight: FontWeight.bold)),
                   ),
@@ -891,7 +891,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   const SizedBox(height: 6),
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: Text('Recent failures',
+                    child: Text('সাম্প্রতিক ব্যর্থতা',
                       style: TextStyle(color: Colors.orangeAccent,
                         fontWeight: FontWeight.w600, fontSize: 12)),
                   ),
@@ -919,7 +919,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   const Divider(color: Colors.white24),
                   const Align(
                     alignment: Alignment.centerLeft,
-                    child: Text('Scorecard Accuracy Monitor',
+                    child: Text('স্কোরকার্ডের নির্ভুলতা',
                       style: TextStyle(color: Colors.lightBlueAccent,
                         fontWeight: FontWeight.bold)),
                   ),
@@ -967,7 +967,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         load();
                       },
                       icon: const Icon(Icons.refresh, size: 16),
-                      label: const Text('Refresh status'),
+                      label: const Text('অবস্থা হালনাগাদ'),
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -1007,7 +1007,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           ? const SizedBox(width: 16, height: 16,
                               child: CircularProgressIndicator(strokeWidth: 2))
                           : const Icon(Icons.wifi_tethering, color: Colors.cyanAccent),
-                      label: Text(testingConnection ? 'Testing connection...' : 'Test Provider Connection',
+                      label: Text(testingConnection ? 'Testing connection...' : 'উৎসের সংযোগ পরীক্ষা',
                         style: const TextStyle(color: Colors.cyanAccent)),
                     ),
                   ),
@@ -1025,7 +1025,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Enable automatic score polling',
+                    title: const Text('স্বয়ংক্রিয়ভাবে স্কোর হালনাগাদ',
                       style: TextStyle(color: Colors.white)),
                     subtitle: const Text('Only the configured HTTPS provider is polled.',
                       style: TextStyle(color: Colors.white54, fontSize: 11)),
@@ -1060,8 +1060,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     if (mounted) {
                       final active = result['enabled'] == true;
                       _showSnackBar(
-                        active ? 'Live Score Provider saved and enabled.' :
-                          'Live Score Provider settings saved (disabled).',
+                        active ? 'লাইভ স্কোরের উৎস saved and enabled.' :
+                          'লাইভ স্কোরের উৎস settings saved (disabled).',
                         Colors.green,
                       );
                     }
@@ -1070,7 +1070,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   }
                 },
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
-                child: Text(busy ? 'Working...' : 'Save',
+                child: Text(busy ? 'Working...' : 'সংরক্ষণ করুন',
                   style: const TextStyle(color: Colors.black)),
               ),
             ],
@@ -1133,7 +1133,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   const Divider(color: Colors.white24),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Show maintenance notice',
+                    title: const Text('রক্ষণাবেক্ষণের বার্তা দেখান',
                       style: TextStyle(color: Colors.white)),
                     subtitle: const Text('Displays a notice only; it does not block the app.',
                       style: TextStyle(color: Colors.white54, fontSize: 11)),
@@ -1155,11 +1155,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   setDialogState(() { busy = true; errorText = null; });
                   load();
                 },
-                child: const Text('Reload'),
+                child: const Text('আবার লোড করুন'),
               ),
               TextButton(
                 onPressed: busy ? null : () => Navigator.pop(dialogContext),
-                child: const Text('Close'),
+                child: const Text('বন্ধ করুন'),
               ),
               ElevatedButton(
                 onPressed: busy ? null : () async {
@@ -1179,7 +1179,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   }
                 },
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
-                child: Text(busy ? 'Working...' : 'Save',
+                child: Text(busy ? 'Working...' : 'সংরক্ষণ করুন',
                   style: const TextStyle(color: Colors.black)),
               ),
             ],
@@ -1213,8 +1213,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         firebaseConfigured = status['configured'] == true;
         inboxCount = status['inbox_count'] is int ? status['inbox_count'] as int : 0;
         setDialogState(() => statusText = firebaseConfigured == true
-            ? 'Firebase Admin credentials: Configured\\nPush topic: ${status['topic']}\\nSaved inbox messages: $inboxCount'
-            : 'Firebase Admin credentials: Not configured\\nDelivery: In-app inbox only\\nSaved inbox messages: $inboxCount');
+            ? 'Firebase Admin credentials: Configured\\nPush topic: ${status['topic']}\\nসংরক্ষণ করুনd inbox messages: $inboxCount'
+            : 'Firebase Admin credentials: Not configured\\nDelivery: In-app inbox only\\nসংরক্ষণ করুনd inbox messages: $inboxCount');
       } catch (error) {
         setDialogState(() => statusText = 'Could not check delivery status: $error');
       }
@@ -1251,14 +1251,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Delivery Status', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+                      const Text('পাঠানোর অবস্থা', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 5),
                       Text(statusText, style: const TextStyle(color: Colors.white70, fontSize: 11)),
                       Align(
                         alignment: Alignment.centerRight,
                         child: TextButton(
                           onPressed: busy ? null : () => loadStatus(setDialogState),
-                          child: const Text('Refresh status'),
+                          child: const Text('অবস্থা হালনাগাদ'),
                         ),
                       ),
                     ],
@@ -1281,7 +1281,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           actions: [
             TextButton(
               onPressed: busy ? null : () => Navigator.pop(dialogContext),
-              child: const Text('Close'),
+              child: const Text('বন্ধ করুন'),
             ),
             ElevatedButton(
               onPressed: busy ? null : () async {
@@ -1298,19 +1298,19 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   );
                   final delivery = result['push_delivery']?.toString() ?? 'unknown';
                   final detail = delivery == 'sent_to_fcm'
-                      ? 'Saved to inbox; Firebase accepted the push. ID: ${result['message_id'] ?? '—'}'
+                      ? 'সংরক্ষণ করুনd to inbox; Firebase accepted the push. ID: ${result['message_id'] ?? '—'}'
                       : delivery == 'inbox_only'
-                          ? 'Saved to the in-app inbox. Firebase push is not configured.'
-                          : 'Saved to inbox, but Firebase push failed: ${result['delivery_error'] ?? 'unknown error'}';
+                          ? 'সংরক্ষণ করুনd to the in-app inbox. Firebase push is not configured.'
+                          : 'সংরক্ষণ করুনd to inbox, but Firebase push failed: ${result['delivery_error'] ?? 'unknown error'}';
                   setDialogState(() => resultText =
                       result['ok'] == true ? detail : 'Notification was not saved.');
                 } catch (error) {
-                  setDialogState(() => resultText = 'Send failed: $error');
+                  setDialogState(() => resultText = 'পাঠান failed: $error');
                 } finally {
                   setDialogState(() => busy = false);
                 }
               },
-              child: Text(busy ? 'Sending...' : 'Send'),
+              child: Text(busy ? 'পাঠানing...' : 'পাঠান'),
             ),
           ],
         );
@@ -1388,7 +1388,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Close'),
+                child: const Text('বন্ধ করুন'),
               ),
             ],
           );
@@ -1459,7 +1459,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             actions: [
               TextButton(onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text('Close')),
+                  child: const Text('বন্ধ করুন')),
             ],
           );
         },
@@ -1689,7 +1689,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   title: const Text('Restore preflight blocked'),
                   content: SingleChildScrollView(child: Text(report)),
                   actions: [TextButton(onPressed: () => Navigator.pop(ctx),
-                    child: const Text('Close'))],
+                    child: const Text('বন্ধ করুন'))],
                 ),
               );
               setDialogState(() => busy = false);
@@ -1788,7 +1788,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Text('BACKUP HEALTH OVERVIEW',
+                        const Text('ব্যাকআপের অবস্থা',
                           style: TextStyle(color: Colors.white,
                             fontWeight: FontWeight.bold, fontSize: 12)),
                         const SizedBox(height: 6),
@@ -1841,7 +1841,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         if (backupHealth['recent_backup_events'] is List &&
                             (backupHealth['recent_backup_events'] as List).isNotEmpty) ...[
                           const Divider(color: Colors.white12, height: 16),
-                          const Text('RECENT BACKUP EVENTS',
+                          const Text('সাম্প্রতিক ব্যাকআপ',
                             style: TextStyle(color: Colors.white,
                               fontWeight: FontWeight.bold, fontSize: 10)),
                           ...((backupHealth['recent_backup_events'] as List)
@@ -1863,7 +1863,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                             style: const TextStyle(color: Colors.orangeAccent, fontSize: 10)),
                         if (backupAlerts.isNotEmpty) ...[
                           const Divider(color: Colors.white12, height: 16),
-                          const Text('BACKUP FAILURE ALERTS',
+                          const Text('ব্যাকআপ সমস্যার সতর্কতা',
                             style: TextStyle(color: Colors.white,
                               fontWeight: FontWeight.bold, fontSize: 10)),
                           ...backupAlerts.take(8).map((alert) {
@@ -2019,10 +2019,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 child: const Text('Refresh')),
               ElevatedButton(
                 onPressed: busy || loading ? null : create,
-                child: Text(busy ? 'Working…' : 'Create Backup'),
+                child: Text(busy ? 'Working…' : 'ব্যাকআপ তৈরি করুন'),
               ),
               TextButton(onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Close')),
+                child: const Text('বন্ধ করুন')),
             ],
           );
         },
@@ -2072,7 +2072,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Background Worker Activity',
+          const Text('স্বয়ংক্রিয় কাজের অবস্থা',
               style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
           _buildServerRow('Worker Process', status == null ? '—' : (running ? 'Running' : 'Stopped'),
@@ -2095,7 +2095,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               lastPhase?.toString() ?? '—', Colors.white70),
           if (phaseDurations.isNotEmpty) ...[
             const SizedBox(height: 6),
-            const Text('Recent Phase Durations',
+            const Text('সাম্প্রতিক কাজের সময়',
                 style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
             ...phaseDurations.entries.take(8).map((entry) =>
                 _buildServerRow(entry.key.toString(),
@@ -2103,7 +2103,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           ],
           _buildServerRow('Completed Cycles', cycleCount.toString(), Colors.white70),
           const SizedBox(height: 8),
-          const Text('Worker Phase Errors',
+          const Text('স্বয়ংক্রিয় কাজের সমস্যা',
               style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
           if (phaseErrors.isEmpty)
             const Text('No unresolved phase errors.',
@@ -2149,7 +2149,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   style: const TextStyle(color: Colors.redAccent, fontSize: 11)),
             ),
           const SizedBox(height: 12),
-          const Text('Latest Server Events',
+          const Text('সাম্প্রতিক সার্ভার কাজ',
               style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
           const SizedBox(height: 6),
           if (events.isEmpty)
@@ -2497,7 +2497,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Match ID এবং সঠিক সময় স্বয়ংক্রিয়ভাবে তৈরি হবে। সময় আপনার ফোনের স্থানীয় সময় অনুযায়ী নেওয়া হবে।',
+                    'ম্যাচ আইডি এবং সঠিক সময় স্বয়ংক্রিয়ভাবে তৈরি হবে। সময় আপনার ফোনের স্থানীয় সময় অনুযায়ী নেওয়া হবে।',
                     style: TextStyle(color: Colors.white54, fontSize: 11),
                   ),
                   if (errorText != null)
@@ -2535,7 +2535,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   );
                   _lastCreatedMatchId = matchId;
                   if (dialogContext.mounted) Navigator.pop(dialogContext);
-                  if (mounted) _showSnackBar('Match saved. Stream যোগ করতে Match ID স্বয়ংক্রিয়ভাবে বসানো হবে: ' + matchId, Colors.green);
+                  if (mounted) _showSnackBar('Match saved. Stream যোগ করতে ম্যাচ আইডি স্বয়ংক্রিয়ভাবে বসানো হবে: ' + matchId, Colors.green);
                   await _refreshServerHealth();
                 } catch (error) {
                   setDialogState(() {
@@ -2545,7 +2545,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 }
               },
               style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
-              child: Text(busy ? 'Saving...' : 'Save Match',
+              child: Text(busy ? 'Saving...' : 'সংরক্ষণ করুন Match',
                   style: const TextStyle(color: Colors.black)),
             ),
           ],
@@ -2760,7 +2760,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID দিতে হবে।');
+                  setDialogState(() => resultText = 'ম্যাচ আইডি দিতে হবে।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Building a priority proposal from qualified sources...'; });
@@ -2794,7 +2794,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID দিতে হবে।');
+                  setDialogState(() => resultText = 'ম্যাচ আইডি দিতে হবে।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Loading latest priority proposal...'; });
@@ -2834,7 +2834,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty ||
                     priorityProposalId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID এবং Proposal ID দিতে হবে।');
+                  setDialogState(() => resultText = 'ম্যাচ আইডি এবং Proposal ID দিতে হবে।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Rechecking proposal snapshot and applying approved priorities...'; });
@@ -2866,7 +2866,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty ||
                     priorityProposalId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID এবং Proposal ID দিতে হবে।');
+                  setDialogState(() => resultText = 'ম্যাচ আইডি এবং Proposal ID দিতে হবে।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Rejecting proposal...'; });
@@ -2890,7 +2890,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID দিতে হবে।');
+                  setDialogState(() => resultText = 'ম্যাচ আইডি দিতে হবে।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Analyzing failover candidates for this exact match...'; });
@@ -2925,7 +2925,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID দিতে হবে।');
+                  setDialogState(() => resultText = 'ম্যাচ আইডি দিতে হবে।');
                   return;
                 }
                 setDialogState(() {
@@ -2971,7 +2971,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID দিতে হবে।');
+                  setDialogState(() => resultText = 'ম্যাচ আইডি দিতে হবে।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Building exact-match recovery report...'; });
@@ -3039,7 +3039,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID দিতে হবে।');
+                  setDialogState(() => resultText = 'ম্যাচ আইডি দিতে হবে।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Comparing source quality for this exact match...'; });
@@ -3077,7 +3077,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID দিতে হবে।');
+                  setDialogState(() => resultText = 'ম্যাচ আইডি দিতে হবে।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Loading Player runtime timeline...'; });
@@ -3167,7 +3167,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID দিতে হবে।');
+                  setDialogState(() => resultText = 'ম্যাচ আইডি দিতে হবে।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Loading source list...'; });
@@ -3197,7 +3197,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty ||
                     disableSourceId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID ও Source ID দিন।');
+                  setDialogState(() => resultText = 'ম্যাচ আইডি ও লিংক আইডি দিন।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Enabling source...'; });
@@ -3221,7 +3221,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID দিন।');
+                  setDialogState(() => resultText = 'ম্যাচ আইডি দিন।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Checking up to 20 enabled sources for this match...'; });
@@ -3249,7 +3249,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty ||
                     disableSourceId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID এবং Source ID দিতে হবে।');
+                  setDialogState(() => resultText = 'ম্যাচ আইডি এবং লিংক আইডি দিতে হবে।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Disabling source...'; });
@@ -3480,7 +3480,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               ]),
             )),
             actions: [
-              TextButton(onPressed: busy ? null : () => Navigator.pop(dialogContext), child: const Text('Close')),
+              TextButton(onPressed: busy ? null : () => Navigator.pop(dialogContext), child: const Text('বন্ধ করুন')),
               TextButton(onPressed: busy ? null : () => submit(setStateDialog, true),
                 child: const Text('Resend selected', style: TextStyle(color: Colors.orangeAccent))),
               ElevatedButton(onPressed: busy ? null : () => submit(setStateDialog, false),
@@ -3615,7 +3615,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Close'),
+                child: const Text('বন্ধ করুন'),
               ),
               ElevatedButton(
                 onPressed: busy ? null : () => refresh(setDialogState),
@@ -3669,7 +3669,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
           backgroundColor: const Color(0xFF1c222d),
-          title: const Text('Telegram Bot Integration',
+          title: const Text('Telegram Bot সংযোগ',
               style: TextStyle(color: Colors.white)),
           content: SizedBox(
             width: double.maxFinite,
@@ -3712,7 +3712,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   setDialogState(() => statusText = 'Admin API Token is required.');
                   return;
                 }
-                setDialogState(() { busy = true; statusText = 'Sending Telegram test message...'; });
+                setDialogState(() { busy = true; statusText = 'পাঠানing Telegram test message...'; });
                 try {
                   final result = await StreamSourceService.sendTelegramTest(
                     adminToken: token.text.trim(),
@@ -3727,11 +3727,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   setDialogState(() => busy = false);
                 }
               },
-              child: Text(busy ? 'Please wait...' : 'Send Test Message'),
+              child: Text(busy ? 'Please wait...' : 'পাঠান Test Message'),
             ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Close'),
+              child: const Text('বন্ধ করুন'),
             ),
           ],
         ),
@@ -3787,7 +3787,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
           backgroundColor: const Color(0xFF1c222d),
-          title: const Text('Source Reliability Alerts',
+          title: const Text('লাইভ লিংকের নির্ভরযোগ্যতার সতর্কতা',
               style: TextStyle(color: Colors.white)),
           content: SizedBox(
             width: double.maxFinite,
@@ -3878,7 +3878,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Close'),
+              child: const Text('বন্ধ করুন'),
             ),
           ],
         ),
@@ -4030,7 +4030,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             actions: [
               TextButton(
                 onPressed: busy ? null : () => Navigator.pop(dialogContext),
-                child: const Text('Close'),
+                child: const Text('বন্ধ করুন'),
               ),
               ElevatedButton(
                 onPressed: busy ? null : () async {
@@ -4185,7 +4185,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               TextButton(onPressed: busy ? null : load,
                 child: const Text('Refresh')),
               TextButton(onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Close')),
+                child: const Text('বন্ধ করুন')),
             ],
           );
         },
@@ -4208,7 +4208,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           backgroundColor: const Color(0xFF1c222d),
-          title: const Text('Internet-wide Match Discovery',
+          title: const Text('অনলাইনে ম্যাচ খোঁজা',
               style: TextStyle(color: Colors.amber)),
           content: SizedBox(
             width: double.maxFinite,
@@ -4265,7 +4265,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Close')),
+                child: const Text('বন্ধ করুন')),
           ],
         ),
       );
@@ -4397,7 +4397,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   child: Text(locked ? 'Deactivate Lock' : 'Activate Lock'),
                 ),
               TextButton(onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text('Close')),
+                  child: const Text('বন্ধ করুন')),
             ],
           );
         },
@@ -4567,7 +4567,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               ),
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Close'),
+                child: const Text('বন্ধ করুন'),
               ),
             ],
           );
@@ -4621,7 +4621,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
           return AlertDialog(
             backgroundColor: const Color(0xFF1c222d),
-            title: const Text('Stream Failure Analytics',
+            title: const Text('লাইভ সমস্যা বিশ্লেষণ',
                 style: TextStyle(color: Colors.white)),
             content: SizedBox(
               width: double.maxFinite,
@@ -4731,7 +4731,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             actions: [
               TextButton(
                 onPressed: busy ? null : () => Navigator.pop(dialogContext),
-                child: const Text('Close'),
+                child: const Text('বন্ধ করুন'),
               ),
               ElevatedButton(
                 onPressed: busy
