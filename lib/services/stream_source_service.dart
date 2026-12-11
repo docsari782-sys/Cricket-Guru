@@ -1449,11 +1449,12 @@ class StreamSourceService {
     required String path,
     required String adminToken,
     required Map<String, dynamic> body,
+    String method = 'POST',
   }) async {
     final uri = _endpoint(path);
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     try {
-      final request = await client.postUrl(uri).timeout(const Duration(seconds: 10));
+      final request = await client.openUrl(method, uri).timeout(const Duration(seconds: 10));
       await _setAdminHeaders(request, adminToken);
       request.headers.contentType = ContentType.json;
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
