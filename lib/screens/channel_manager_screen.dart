@@ -45,6 +45,8 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
   final _userAgentController = TextEditingController();
   final _refererController = TextEditingController();
   final _originController = TextEditingController();
+  final _acceptController = TextEditingController();
+  String _selectedStreamType = 'auto';
   final _sourceHeadersController = TextEditingController();
   final _idController = TextEditingController();
   final _playlistController = TextEditingController();
@@ -61,7 +63,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     for (final controller in [
       _nameController, _countryController, _categoryController,
       _logoController, _urlController, _backupUrlsController, _userAgentController,
-      _refererController, _originController, _sourceHeadersController, _idController,
+      _refererController, _originController, _acceptController, _sourceHeadersController, _idController,
       _playlistController, _searchController,
     ]) {
       controller.dispose();
@@ -99,6 +101,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     'user_agent': ((item['http_headers'] is Map ? item['http_headers'] as Map : const {})['User-Agent'] ?? item['user_agent'] ?? '').toString(),
     'referer': ((item['http_headers'] is Map ? item['http_headers'] as Map : const {})['Referer'] ?? item['referer'] ?? '').toString(),
     'origin': ((item['http_headers'] is Map ? item['http_headers'] as Map : const {})['Origin'] ?? item['origin'] ?? '').toString(),
+    'accept': ((item['http_headers'] is Map ? item['http_headers'] as Map : const {})['Accept'] ?? item['accept'] ?? '').toString(),
     'source_headers': item['source_headers'] is Map ? jsonEncode(item['source_headers']) : (item['source_headers'] ?? '{}').toString(),
   };
 
@@ -354,6 +357,9 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     _userAgentController.text = old?['user_agent'] ?? '';
     _refererController.text = old?['referer'] ?? '';
     _originController.text = old?['origin'] ?? '';
+    _acceptController.text = old?['accept'] ?? '';
+    _selectedStreamType = old?['stream_type'] ?? _detectStreamType(old?['url'] ?? '');
+    if (!{'auto', 'hls', 'dash', 'mp4'}.contains(_selectedStreamType)) _selectedStreamType = 'auto';
     _sourceHeadersController.text = old?['source_headers'] ?? '{}';
 
     final result = await showDialog<bool>(
@@ -370,6 +376,24 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               _field(_countryController, 'দেশ'),
               _field(_categoryController, 'ধরন / ক্যাটাগরি'),
               _field(_urlController, 'প্রোভাইডারের লাইভ Feed URL *'),
+              DropdownButtonFormField<String>(
+                value: _selectedStreamType,
+                dropdownColor: const Color(0xFF1c222d),
+                decoration: const InputDecoration(
+                  labelText: 'স্ট্রিম ফরম্যাট',
+                  labelStyle: TextStyle(color: Colors.white60),
+                  enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white24)),
+                ),
+                style: const TextStyle(color: Colors.white),
+                items: const [
+                  DropdownMenuItem(value: 'auto', child: Text('Auto Detect (প্রস্তাবিত)')),
+                  DropdownMenuItem(value: 'hls', child: Text('HLS / M3U8')),
+                  DropdownMenuItem(value: 'dash', child: Text('MPEG-DASH / MPD')),
+                  DropdownMenuItem(value: 'mp4', child: Text('MP4 / সরাসরি ভিডিও')),
+                ],
+                onChanged: (value) { if (value != null) _selectedStreamType = value; },
+              ),
+              const SizedBox(height: 10),
               const Align(
                 alignment: Alignment.centerLeft,
                 child: Padding(
@@ -392,6 +416,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                     _field(_userAgentController, 'User-Agent (প্রয়োজন হলে)'),
                     _field(_refererController, 'Referer (প্রয়োজন হলে)'),
                     _field(_originController, 'Origin (প্রয়োজন হলে)'),
+                    _field(_acceptController, 'Accept (প্রয়োজন হলে)'),
                     _field(_sourceHeadersController, 'Advanced Headers JSON (শুধু Developer-এর জন্য)'),
                     const Align(
                       alignment: Alignment.centerLeft,
@@ -435,8 +460,9 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       'user_agent': _userAgentController.text.trim(),
       'referer': _refererController.text.trim(),
       'origin': _originController.text.trim(),
+      'accept': _acceptController.text.trim(),
       'source_headers': _sourceHeadersController.text.trim().isEmpty ? '{}' : _sourceHeadersController.text.trim(),
-      'stream_type': _detectStreamType(_urlController.text.trim()),
+      'stream_type': _selectedStreamType == 'auto' ? _detectStreamType(_urlController.text.trim()) : _selectedStreamType,
     };
     final primaryUri = Uri.tryParse(channel['url'] ?? '');
     if (primaryUri == null || !primaryUri.hasAuthority ||
@@ -474,6 +500,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
             if ((channel['user_agent'] ?? '').isNotEmpty) 'User-Agent': channel['user_agent'],
             if ((channel['referer'] ?? '').isNotEmpty) 'Referer': channel['referer'],
             if ((channel['origin'] ?? '').isNotEmpty) 'Origin': channel['origin'],
+            if ((channel['accept'] ?? '').isNotEmpty) 'Accept': channel['accept'],
           },
           'source_headers': sourceHeaders,
           'stream_type': channel['stream_type'],
@@ -494,7 +521,9 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     final path = Uri.tryParse(rawUrl)?.path.toLowerCase() ?? rawUrl.toLowerCase();
     if (path.endsWith('.mpd')) return 'dash';
     if (path.endsWith('.m3u8')) return 'hls';
-    if (path.endsWith('.m3u')) return 'm3u';
+    if (path.endsWith('.mp4') || path.endsWith('.m4v')) return 'mp4';
+    // .m3u is a playlist container, not a player stream type. Import it
+    // through the M3U importer; individual channel URLs are detected separately.
     return 'auto';
   }
 
