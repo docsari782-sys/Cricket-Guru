@@ -3,6 +3,9 @@ class MatchModel {
   final String title;
   final String team1;
   final String team2;
+  final String team1LogoUrl;
+  final String team2LogoUrl;
+  final String tournamentLogoUrl;
   final bool isLive;
   final bool isFinished;
   final String time;
@@ -25,6 +28,9 @@ class MatchModel {
     required this.title,
     required this.team1,
     required this.team2,
+    this.team1LogoUrl = '',
+    this.team2LogoUrl = '',
+    this.tournamentLogoUrl = '',
     required this.isLive,
     this.isFinished = false,
     required this.time,
