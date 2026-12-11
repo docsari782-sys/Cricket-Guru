@@ -232,7 +232,7 @@ def _provider_request(
             # Normalize nullable JSON Schema unions for OpenAI-compatible function-call providers.
             tools = _groq_compatible_schema(payload["tools"])
             body["tools"] = tools
-            body["tool_choice"] = "auto"
+            body["tool_choice"] = payload.get("tool_choice", "auto")
         # Gemini OpenAI compatibility currently rejects Cricket Guru agent tool generation (HTTP 422).
         # Keep Gemini available for normal JSON chat, but do not send unsupported function tools.
         if payload.get("json_output") is True and not (
@@ -305,7 +305,7 @@ def _provider_request(
             if isinstance(item, dict) and isinstance(item.get("function"), dict)
             and isinstance(item["function"].get("name"), str)
         ]
-        openai_payload["tool_choice"] = "auto"
+        openai_payload["tool_choice"] = payload.get("tool_choice", "auto")
     json_output = openai_payload.pop("json_output", False)
     if json_output:
         openai_payload["text"] = {"format": {"type": "json_object"}}
@@ -1623,6 +1623,27 @@ async def _web_search_with_fallback(
     raise HTTPException(status_code=503, detail="No online search provider is enabled")
 
 
+def _agent_tool_required_for_request(message: str) -> bool:
+    """Require a registered tool for explicit operational inspection or action requests."""
+    normalized = " ".join((message or "").casefold().split())
+    operational_terms = (
+        "check", "inspect", "diagnose", "monitor", "health", "system status",
+        "server status", "provider status", "database status", "list matches",
+        "show matches", "list channels", "show channels", "stream health",
+        "add match", "create match", "update match", "set match", "make live",
+        "finish match", "enable channel", "disable channel", "start bot",
+        "stop bot", "maintenance mode", "approve source", "reject source",
+        "চেক", "পরীক্ষা", "নিরীক্ষা", "ডায়াগনস্টিক", "ডায়াগনস্টিক",
+        "অবস্থা", "স্বাস্থ্য", "সার্ভার", "ডাটাবেস", "ডেটাবেস", "প্রোভাইডার",
+        "ম্যাচের তালিকা", "ম্যাচগুলো দেখ", "চ্যানেলের তালিকা", "চ্যানেল দেখ",
+        "স্ট্রিমের অবস্থা", "ম্যাচ যোগ", "ম্যাচ এড", "ম্যাচ অ্যাড",
+        "ম্যাচ তৈরি", "ম্যাচ আপডেট", "লাইভ করো", "ফিনিশ করো",
+        "চ্যানেল চালু", "চ্যানেল বন্ধ", "বট চালু", "বট বন্ধ",
+        "মেইনটেন্যান্স", "অনুমোদন করো", "বাতিল করো",
+    )
+    return any(term in normalized for term in operational_terms)
+
+
 def _is_explicit_match_add_request(message: str) -> bool:
     """Only explicit owner commands may trigger researched match creation."""
     normalized = " ".join((message or "").casefold().split())
@@ -2283,6 +2304,7 @@ async def ai_agent_turn(
     payload = {
         "model": _model(), "instructions": instructions, "input": history,
         "max_output_tokens": 500, "store": False, "json_output": True,
+        "tool_choice": "required" if _agent_tool_required_for_request(latest_user_message) else "auto",
         "tools": TOOL_DEFINITIONS,
     }
     response = None
@@ -2318,7 +2340,9 @@ async def ai_agent_turn(
                     if not (_flag("CRICKET_GURU_AI_PAID_API_FALLBACK_ENABLED")
                             and _flag("CRICKET_GURU_AI_PAID_API_ENABLED")):
                         continue
-                elif candidate != response_provider and not _flag("CRICKET_GURU_AI_PROVIDER_FAILOVER_ENABLED"):
+                elif (candidate != response_provider
+                      and not _flag("CRICKET_GURU_AI_PROVIDER_FAILOVER_ENABLED")
+                      and not _agent_tool_required_for_request(latest_user_message)):
                     continue
                 try:
                     url, headers, provider_payload = _provider_request(
@@ -2335,6 +2359,8 @@ async def ai_agent_turn(
                         from .ai_agent_tools import TOOL_DEFINITIONS
                         candidate_calls, _ = _extract_agent_tool_calls(candidate_body)
                         _validate_agent_tool_calls(candidate_calls)
+                        if _agent_tool_required_for_request(latest_user_message) and not candidate_calls:
+                            raise ValueError("Provider did not produce the required operational tool call")
                     except (ValueError, TypeError):
                         # HTTP 200 is not enough: reject phantom/invalid tool calls
                         # before dispatch, then let the configured provider failover run.
@@ -2379,6 +2405,7 @@ async def ai_agent_turn(
             calls, assistant_message = _extract_agent_tool_calls(provider_body)
             if not calls:
                 break
+            _validate_agent_tool_calls(calls)
             # Hard bounds: at most four model/tool rounds and six executed tools per turn.
             # If the model exceeds either bound, ask for a final answer with tools disabled.
             if tool_rounds >= 4 or tool_call_count + len(calls) > 6 or len(calls) > 3:
