@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:better_player_enhanced/better_player.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/match_model.dart';
 import '../services/stream_source_service.dart';
 import '../services/channel_service.dart';
@@ -17,6 +18,8 @@ class PlayerScreen extends StatefulWidget {
 
 class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver {
   late BetterPlayerController _controller;
+  final GlobalKey<State<StatefulWidget>> _betterPlayerKey = GlobalKey<State<StatefulWidget>>();
+  String _preferredQuality = 'Auto';
   late List<String> _sources;
   int _sourceIndex = 0;
   bool _isSwitching = false;
@@ -103,6 +106,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       // according to the current network. Direct single-bitrate URLs cannot.
       controlsConfiguration: BetterPlayerControlsConfiguration(
         enableQualities: true,
+        enablePip: true,
       ),
     );
 
@@ -115,6 +119,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     );
 
     _controller.addEventsListener(_handlePlayerEvent);
+    unawaited(_loadPreferredQuality());
     _startPlaybackWatchdog();
     if (!_isChannelMatch && !widget.match.isLive && !widget.match.isFinished) {
       _loadRemotePreviewSources();
@@ -199,6 +204,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     } finally {
       _isLoadingRemoteSourceRecords = false;
       if (mounted) setState(() => _isLoadingRemoteSources = false);
+      if (mounted) unawaited(_applyPreferredQuality());
     }
   }
 
@@ -367,6 +373,69 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     } finally {
       _isLoadingRemoteSourceRecords = false;
       if (mounted) setState(() => _isLoadingRemoteSources = false);
+      if (mounted) unawaited(_applyPreferredQuality());
+    }
+  }
+
+  Future<void> _loadPreferredQuality() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final value = prefs.getString('cricket_guru_preferred_quality_v1') ?? 'Auto';
+      if (!mounted || !{'Auto', '240p', '360p', '480p'}.contains(value)) return;
+      _preferredQuality = value;
+      await _applyPreferredQuality();
+    } catch (_) {
+      // Automatic/adaptive quality remains the safe default.
+    }
+  }
+
+  Future<void> _applyPreferredQuality() async {
+    if (!mounted || _preferredQuality == 'Auto' || _isSwitching ||
+        _sourceIndex < 0 || _sourceIndex >= _sources.length) return;
+    final sourceUrl = _sources[_sourceIndex];
+    final targetUrl = _qualityUrlsBySourceUrl[sourceUrl]?[_preferredQuality];
+    if (targetUrl == null || targetUrl.isEmpty ||
+        (_activePlaybackUrls[sourceUrl] ?? sourceUrl) == targetUrl) return;
+    _pendingSeekPosition ??= _isLiveNow ? null : _capturePlaybackPosition();
+    _isSwitching = true;
+    _setupFailedDuringSwitch = false;
+    try {
+      _sourceSetupGeneration++;
+      await _controller.setupDataSource(
+        _buildDataSource(sourceUrl, playbackUrl: targetUrl),
+      );
+      if (_setupFailedDuringSwitch) {
+        throw StateError('Preferred quality failed during setup');
+      }
+      _activePlaybackUrls[sourceUrl] = targetUrl;
+      _resetPlaybackWatchdog();
+      if (_pendingSeekPosition != null && !_isLiveNow) {
+        unawaited(_restorePlaybackPosition());
+      }
+    } catch (_) {
+      // Keep the already working adaptive stream if the requested rendition is unavailable.
+    } finally {
+      _isSwitching = false;
+    }
+  }
+
+  Future<void> _enterPictureInPicture() async {
+    try {
+      final supported = await _controller.isPictureInPictureSupported();
+      if (!mounted) return;
+      if (!supported) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('এই ডিভাইসে Picture-in-Picture সমর্থিত নয়।')),
+        );
+        return;
+      }
+      await _controller.enablePictureInPicture(_betterPlayerKey);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Floating Player চালু করা যায়নি: $error')),
+        );
+      }
     }
   }
 
@@ -1156,6 +1225,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           style: const TextStyle(fontSize: 14),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Floating Player',
+            onPressed: _enterPictureInPicture,
+            icon: const Icon(Icons.picture_in_picture_alt),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 15.0),
             child: Row(
@@ -1195,7 +1269,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                 : Stack(
                     fit: StackFit.expand,
                     children: [
-                      BetterPlayer(controller: _controller),
+                      BetterPlayer(key: _betterPlayerKey, controller: _controller),
                       if (_allSourcesFailed)
                         Container(
                           color: Colors.black87,
