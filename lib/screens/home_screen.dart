@@ -46,6 +46,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String? _loadMoreError;
   final ScrollController _matchScrollController = ScrollController();
   Timer? _matchUpdateTimer;
+  Timer? _clockTimer;
+  int _clockTick = 0;
   bool _isSyncingMatchUpdates = false;
   String _announcementText = '';
   String _announcementLink = '';
@@ -89,6 +91,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _matchUpdateTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
         unawaited(_syncMatchUpdates());
+      }
+    });
+    _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        setState(() => _clockTick++);
       }
     });
     _loadFavorites();
@@ -152,6 +159,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _matchUpdateTimer?.cancel();
+    _clockTimer?.cancel();
     _matchScrollController
       ..removeListener(_onMatchScroll)
       ..dispose();
@@ -446,9 +454,73 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  String _twoDigits(int value) => value.toString().padLeft(2, '0');
+
+  String _formatMatchDate(DateTime value) =>
+      '\${_twoDigits(value.day)}/\${_twoDigits(value.month)}/\${value.year}';
+
+  String _formatMatchTime(DateTime value) {
+    final hour = value.hour % 12 == 0 ? 12 : value.hour % 12;
+    return '\${_twoDigits(hour)}:\${_twoDigits(value.minute)} \${value.hour >= 12 ? 'PM' : 'AM'}';
+  }
+
+  String _formatDuration(Duration value) {
+    final seconds = value.inSeconds < 0 ? 0 : value.inSeconds;
+    final hours = seconds ~/ 3600;
+    final minutes = (seconds % 3600) ~/ 60;
+    final remaining = seconds % 60;
+    return '\${_twoDigits(hours)}:\${_twoDigits(minutes)}:\${_twoDigits(remaining)}';
+  }
+
+  Widget _teamIdentity(String name, String logoUrl, {required bool alignEnd}) {
+    final logo = logoUrl.trim().isNotEmpty
+        ? Image(
+            image: _matchLogoProvider(logoUrl),
+            width: 48,
+            height: 48,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) =>
+                const Icon(Icons.shield_outlined, color: Colors.white54, size: 42),
+          )
+        : const Icon(Icons.shield_outlined, color: Colors.white54, size: 42);
+    final label = Flexible(
+      child: Text(
+        name,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        textAlign: alignEnd ? TextAlign.right : TextAlign.left,
+        style: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w700,
+          fontSize: 13,
+        ),
+      ),
+    );
+    return Row(
+      mainAxisAlignment: alignEnd ? MainAxisAlignment.end : MainAxisAlignment.start,
+      children: alignEnd
+          ? [label, const SizedBox(width: 7), logo]
+          : [logo, const SizedBox(width: 7), label],
+    );
+  }
+
   Widget _matchCard(MatchModel match) {
     final live = match.isLive && !match.isFinished;
     final favorite = _favoriteMatches.contains(match.id);
+    final scheduled = match.scheduledAt;
+    final now = DateTime.now();
+    final remaining = scheduled == null ? null : scheduled.difference(now);
+    final elapsed = scheduled == null ? null : now.difference(scheduled);
+    final liveElapsed = elapsed == null || elapsed.isNegative
+        ? Duration.zero
+        : elapsed;
+    final upcomingTime = scheduled == null ? 'TIME TBA' : _formatMatchTime(scheduled);
+    final countdown = remaining == null
+        ? 'Kick-off time to be announced'
+        : remaining.inSeconds <= 0
+            ? 'Starting soon'
+            : 'Starts in \${_formatDuration(remaining)}';
+
     return GestureDetector(
       onTap: () {
         unawaited(StreamSourceService.trackViewerEvent(
@@ -463,118 +535,186 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         );
       },
       child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(13),
+        margin: const EdgeInsets.only(bottom: 13),
+        padding: const EdgeInsets.all(2),
         decoration: BoxDecoration(
-          color: panel,
-          borderRadius: BorderRadius.circular(17),
-          border: Border.all(
-            color: live ? Colors.redAccent : const Color(0xFF00C8F0),
-            width: 2,
+          gradient: LinearGradient(
+            colors: live
+                ? [const Color(0xFFFF4757), const Color(0xFFFF6B00)]
+                : [const Color(0xFFFF6B00), const Color(0xFFFF3D35)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
           ),
+          borderRadius: BorderRadius.circular(25),
         ),
-        child: Column(
-          children: [
-            Row(
-              children: [
-                if (live)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: Colors.red,
-                      borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(11, 11, 11, 12),
+          decoration: BoxDecoration(
+            color: const Color(0xFF192331),
+            borderRadius: BorderRadius.circular(23),
+          ),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  if (match.tournamentLogoUrl.trim().isNotEmpty)
+                    Image(
+                      image: _matchLogoProvider(match.tournamentLogoUrl),
+                      height: 25,
+                      width: 28,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) =>
+                          const Icon(Icons.emoji_events, color: orange, size: 22),
+                    )
+                  else
+                    Icon(
+                      match.sport.toLowerCase().contains('football')
+                          ? Icons.sports_soccer
+                          : Icons.sports_cricket,
+                      color: orange,
+                      size: 22,
                     ),
-                    child: const Text('● LIVE', style: TextStyle(
-                      color: Colors.white, fontWeight: FontWeight.bold)),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      match.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                    ),
                   ),
-                const Spacer(),
-                Flexible(
-                  child: Text(match.title,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white,
-                      fontWeight: FontWeight.bold, fontSize: 13)),
-                ),
-                const Spacer(),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () async {
-                    setState(() {
-                      if (favorite) {
-                        _favoriteMatches.remove(match.id);
-                      } else {
-                        _favoriteMatches.add(match.id);
-                      }
-                    });
-                    await _saveFavorites();
-                  },
-                  icon: Icon(favorite ? Icons.favorite : Icons.favorite_border,
-                    color: favorite ? Colors.redAccent : Colors.white70),
-                ),
-              ],
-            ),
-            if (match.tournamentLogoUrl.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 4, bottom: 5),
-                child: Image(
-                  image: _matchLogoProvider(match.tournamentLogoUrl),
-                  height: 34,
-                  width: 110,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+                    padding: EdgeInsets.zero,
+                    onPressed: () async {
+                      setState(() {
+                        if (favorite) {
+                          _favoriteMatches.remove(match.id);
+                        } else {
+                          _favoriteMatches.add(match.id);
+                        }
+                      });
+                      await _saveFavorites();
+                    },
+                    icon: Icon(
+                      favorite ? Icons.favorite : Icons.favorite_border,
+                      color: favorite ? Colors.redAccent : Colors.white54,
+                      size: 20,
+                    ),
+                  ),
+                ],
               ),
-            if (match.team1LogoUrl.isNotEmpty ||
-                match.team2LogoUrl.isNotEmpty ||
-                match.tournamentLogoUrl.isNotEmpty)
-              const Align(
-                alignment: Alignment.centerRight,
-                child: Text('Image source: Wikimedia Commons',
-                  style: TextStyle(color: Colors.white30, fontSize: 8)),
+              const SizedBox(height: 13),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    flex: 4,
+                    child: _teamIdentity(match.team1, match.team1LogoUrl, alignEnd: false),
+                  ),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    flex: 3,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (live) ...[
+                          AnimatedOpacity(
+                            opacity: _clockTick.isEven ? 1 : 0.35,
+                            duration: const Duration(milliseconds: 450),
+                            child: const Text(
+                              '● LIVE',
+                              style: TextStyle(
+                                color: Color(0xFFFF5265),
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1.2,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            _formatDuration(liveElapsed),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 21,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ] else if (match.isFinished) ...[
+                          const Text(
+                            'FULL TIME',
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ] else ...[
+                          Text(
+                            upcomingTime,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Color(0xFF43C8FF),
+                              fontSize: 19,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            scheduled == null ? 'Date TBA' : _formatMatchDate(scheduled),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    flex: 4,
+                    child: _teamIdentity(match.team2, match.team2LogoUrl, alignEnd: true),
+                  ),
+                ],
               ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(child: Column(
-                  children: [
-                    if (match.team1LogoUrl.isNotEmpty)
-                      Image(image: _matchLogoProvider(match.team1LogoUrl), height: 38, width: 54,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => const Icon(Icons.shield, color: Colors.white38, size: 32))
-                    else
-                      const Icon(Icons.shield, color: Colors.white38, size: 32),
-                    Text(match.team1,
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF101923),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Text(
+                  live
+                      ? 'MATCH IN PROGRESS'
+                      : match.isFinished
+                          ? 'MATCH COMPLETED'
+                          : countdown,
                   textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white,
-                      fontWeight: FontWeight.bold, fontSize: 14)),
-                  ],
-                )),
-                Expanded(
-                  child: Column(
-                    children: [
-                      Text(match.isFinished ? 'FINISHED' : (live ? 'LIVE NOW' : match.time),
-                        style: TextStyle(color: match.isFinished ? Colors.white54 : (live ? Colors.redAccent : orange),
-                          fontSize: 15, fontWeight: FontWeight.bold)),
-                      Text(match.isFinished ? 'FULL TIME' : (live ? 'LIVE NOW' : 'UPCOMING'),
-                        style: const TextStyle(color: Colors.white70, fontSize: 10)),
-                    ],
+                  style: TextStyle(
+                    color: live
+                        ? const Color(0xFFFF6574)
+                        : match.isFinished
+                            ? Colors.white60
+                            : Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                Expanded(child: Column(
-                  children: [
-                    if (match.team2LogoUrl.isNotEmpty)
-                      Image(image: _matchLogoProvider(match.team2LogoUrl), height: 38, width: 54,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => const Icon(Icons.shield, color: Colors.white38, size: 32))
-                    else
-                      const Icon(Icons.shield, color: Colors.white38, size: 32),
-                    Text(match.team2, textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white,
-                        fontWeight: FontWeight.bold, fontSize: 14)),
-                  ],
-                )),
-              ],
-            ),
-          ],
+              ),
+            ],
+          ),
         ),
       ),
     );
