@@ -85,6 +85,7 @@ def ensure_branding_schema(db_path=None):
             db.execute("ALTER TABLE match_branding ADD COLUMN source_title TEXT NOT NULL DEFAULT ''")
         if "source_sport" not in columns:
             db.execute("ALTER TABLE match_branding ADD COLUMN source_sport TEXT NOT NULL DEFAULT ''")
+        db.execute("UPDATE match_branding SET status='approved' WHERE status='pending'")
 
 
 def _ai_entities(title: str, sport: str) -> dict:
