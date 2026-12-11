@@ -2575,6 +2575,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     String resultText = '';
     bool busy = false;
     bool showAdvancedTools = false;
+    List<Map<String, dynamic>> managedSources = [];
 
     await showDialog<void>(
       context: context,
@@ -2588,7 +2589,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _streamField(matchId, 'ম্যাচ ID (সর্বশেষ যোগ করা ম্যাচ অটো-ভরা)'),
+                  _streamField(matchId, 'ম্যাচ নির্বাচন: নতুন ম্যাচের ID স্বয়ংক্রিয়ভাবে বসবে'),
                   const Divider(color: Colors.white24),
                   _streamField(label, 'Stream-এর নাম (ঐচ্ছিক)'),
                   _streamField(url, 'লাইভ Stream Link (M3U8 / HLS / Direct URL)'),
@@ -2612,8 +2613,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         _streamField(quality720, '720p লিংক'),
                         _streamField(quality1080, '1080p লিংক'),
                         _streamField(priority, 'চালানোর অগ্রাধিকার (ডিফল্ট 100)', keyboard: TextInputType.number),
-                        _streamField(disableSourceId, 'Source ID to disable'),
-                        _streamField(priorityProposalId, 'Priority Proposal ID'),
                       ],
                     ),
                   ),
@@ -2624,9 +2623,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     activeColor: Colors.green,
                     contentPadding: EdgeInsets.zero,
                   ),
-                  if (resultText.isNotEmpty)
-                    Align(
-                      alignment: Alignment.centerLeft,
+                            alignment: Alignment.centerLeft,
                       child: Text(resultText, style: const TextStyle(color: Colors.amber, fontSize: 12)),
                     ),
                 ],
@@ -2994,39 +2991,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               child: const Text('View Player Runtime Timeline'),
             ),
             ],
-            TextButton(
-              onPressed: busy ? null : () async {
-                if (matchId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID দিতে হবে।');
-                  return;
-                }
-                setDialogState(() { busy = true; resultText = 'Loading source list...'; });
-                try {
-                  final data = await StreamSourceService.adminRequest(
-                    matchId: matchId.text.trim(),
-                    adminToken: _streamAdminToken,
-                  );
-                  final items = (data['sources'] as List? ?? const []);
-                  setDialogState(() => resultText = items.isEmpty
-                      ? 'No sources registered for this match.'
-                      : items.map((item) {
-                          if (item is! Map) return '';
-                          final qualities = item['quality_urls'] is Map
-                              ? (item['quality_urls'] as Map).keys.join(', ')
-                              : '';
-                          final history = item['health_history'] is List
-                              ? (item['health_history'] as List).take(3).map((event) {
-                                  if (event is! Map) return '';
-                                  return '  ${event['previous_health']} → ${event['current_health']} • ${event['checked_at']}'
-                                      '${(event['reason'] ?? '').toString().isEmpty ? '' : ' • ${event['reason']}'}';
-                                }).join('\n')
-                              : '';
-                          return '${item['label']} • ${(item['source_type'] ?? 'live').toString().toUpperCase()} • ${item['health']} • priority ${item['priority']}'
-                              ' • ${item['approved'] == true ? 'Approved' : 'Pending Approval'}'
-                              ' • ${item['enabled'] == true ? 'Enabled' : 'Disabled'}'
-                              '${qualities.isEmpty ? '' : ' • Quality: $qualities'}'
-                              '${history.isEmpty ? '' : '\nRecent health changes:\n$history'}';
-                        }).join('\n\n'));
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
                 } finally {
@@ -3117,43 +3081,50 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ElevatedButton(
               onPressed: busy ? null : () async {
                 final p = int.tryParse(priority.text.trim()) ?? 100;
-                final generatedSourceId = sourceId.text.trim().isEmpty
-                    ? 'source-' + DateTime.now().millisecondsSinceEpoch.toString()
-                    : sourceId.text.trim();
-                final streamUri = Uri.tryParse(url.text.trim());
-                if (matchId.text.trim().isEmpty || url.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'ম্যাচ ID ও লাইভ Stream Link দিন।');
+                final urls = url.text.split(RegExp(r'\\r?\\n'))
+                    .map((value) => value.trim()).where((value) => value.isNotEmpty).toList();
+                if (matchId.text.trim().isEmpty || urls.isEmpty) {
+                  setDialogState(() => resultText = 'ম্যাচ নির্বাচন করুন এবং অন্তত একটি লাইভ লিংক দিন।');
                   return;
                 }
-                if (streamUri == null ||
-                    !{'http', 'https'}.contains(streamUri.scheme) ||
-                    streamUri.host.isEmpty) {
-                  setDialogState(() => resultText = 'সঠিক http:// অথবা https:// লাইভ লিংক দিন।');
-                  return;
+                for (final raw in urls) {
+                  final uri = Uri.tryParse(raw);
+                  if (uri == null || !{'http', 'https'}.contains(uri.scheme) || uri.host.isEmpty) {
+                    setDialogState(() => resultText = 'একটি লিংক সঠিক নয়: $raw');
+                    return;
+                  }
                 }
-                setDialogState(() { busy = true; resultText = 'লাইভ সোর্স সংরক্ষণ হচ্ছে...'; });
+                setDialogState(() { busy = true; resultText = 'মোট ${urls.length}টি লাইভ লিংক সংরক্ষণ হচ্ছে...'; });
+                var saved = 0;
                 try {
-                  await StreamSourceService.adminRequest(
-                    matchId: matchId.text.trim(),
-                    adminToken: _streamAdminToken,
-                    sourceId: generatedSourceId,
-                    label: label.text.trim().isEmpty ? 'Live Stream' : label.text.trim(),
-                    url: url.text.trim(),
-                    priority: p,
-                    approved: approved,
-                    sourceType: sourceType,
-                    qualityUrls: {
-                      if (quality240.text.trim().isNotEmpty) '240p': quality240.text.trim(),
-                      if (quality360.text.trim().isNotEmpty) '360p': quality360.text.trim(),
-                      if (quality480.text.trim().isNotEmpty) '480p': quality480.text.trim(),
-                      if (quality720.text.trim().isNotEmpty) '720p': quality720.text.trim(),
-                      if (quality1080.text.trim().isNotEmpty) '1080p': quality1080.text.trim(),
-                    },
-                  );
-                  setDialogState(() => resultText = 'লাইভ সোর্স সংরক্ষিত হয়েছে। সার্ভারের Health Check পাস করলে এবং অনুমোদন চালু থাকলে Viewer-এ দেখা যাবে.');
-                  _showSnackBar('Stream source saved for exact match.', Colors.green);
+                  for (var i = 0; i < urls.length; i++) {
+                    final generatedSourceId = 'source-${DateTime.now().millisecondsSinceEpoch}-${i + 1}';
+                    final sourceLabel = label.text.trim().isEmpty
+                        ? (i == 0 ? 'প্রধান Live' : 'Backup ${i}')
+                        : (urls.length == 1 ? label.text.trim() : '${label.text.trim()} ${i == 0 ? 'প্রধান' : 'Backup ${i}'}');
+                    await StreamSourceService.adminRequest(
+                      matchId: matchId.text.trim(),
+                      adminToken: _streamAdminToken,
+                      sourceId: generatedSourceId,
+                      label: sourceLabel,
+                      url: urls[i],
+                      priority: p + i,
+                      approved: approved,
+                      sourceType: sourceType,
+                      qualityUrls: {
+                        if (urls.length == 1 && quality240.text.trim().isNotEmpty) '240p': quality240.text.trim(),
+                        if (urls.length == 1 && quality360.text.trim().isNotEmpty) '360p': quality360.text.trim(),
+                        if (urls.length == 1 && quality480.text.trim().isNotEmpty) '480p': quality480.text.trim(),
+                        if (urls.length == 1 && quality720.text.trim().isNotEmpty) '720p': quality720.text.trim(),
+                        if (urls.length == 1 && quality1080.text.trim().isNotEmpty) '1080p': quality1080.text.trim(),
+                      },
+                    );
+                    saved++;
+                  }
+                  setDialogState(() => resultText = '$savedটি লিংক সংরক্ষিত হয়েছে। সার্ভার যাচাইয়ের পর সচল লিংক দর্শকদের কাছে যাবে। নিচে “লিংকগুলো দেখুন” চাপলে চালু/বন্ধ করতে পারবেন।');
+                  _showSnackBar('$savedটি লাইভ লিংক সংরক্ষিত হয়েছে।', Colors.green);
                 } catch (error) {
-                  setDialogState(() => resultText = error.toString());
+                  setDialogState(() => resultText = '$savedটি সংরক্ষিত হয়েছে; পরের লিংকে সমস্যা: $error');
                 } finally {
                   setDialogState(() => busy = false);
                 }
