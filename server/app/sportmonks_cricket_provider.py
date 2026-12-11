@@ -101,9 +101,10 @@ async def _request_collection(path: str, params: dict[str, str], cache_ttl: int)
         body = response.json()
     except ValueError as exc:
         raise HTTPException(status_code=502, detail="Cricket provider returned invalid JSON") from exc
-    if not isinstance(body, dict) or not isinstance(body.get("data"), list):
+    if not isinstance(body, dict) or not isinstance(body.get("data"), (list, dict)):
         raise HTTPException(status_code=502, detail="Cricket provider response schema was invalid")
-    matches = [row for row in (_normalize_match(item) for item in body["data"]) if row]
+    source_rows = body["data"] if isinstance(body["data"], list) else [body["data"]]
+    matches = [row for row in (_normalize_match(item) for item in source_rows) if row]
     payload = {"sport": "Cricket", "provider": "Sportmonks", "count": len(matches),
                "matches": matches[:100], "pagination": _safe_value(body.get("meta"))}
     _CACHE[cache_key] = (time.monotonic() + cache_ttl, payload)
@@ -173,7 +174,7 @@ async def get_cricket_continents(include: str = Query(default="", max_length=80)
 
 @router.get("/v1/cricket/fixtures/{fixture_date}")
 async def get_cricket_fixtures(fixture_date: str, include: str = Query(default="localteam,visitorteam,league", max_length=120)):
-    if not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}", fixture_date):
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", fixture_date):
         raise HTTPException(status_code=422, detail="fixture_date must be YYYY-MM-DD")
     from datetime import date
     try:
