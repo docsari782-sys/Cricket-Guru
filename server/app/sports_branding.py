@@ -5,7 +5,6 @@ import json
 import re
 from difflib import SequenceMatcher
 from datetime import datetime, timezone
-from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, Header, HTTPException
@@ -45,9 +44,16 @@ def _db():
           tournament_logo_url TEXT NOT NULL DEFAULT '',
           tournament_source TEXT NOT NULL DEFAULT '',
           status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+          source_title TEXT NOT NULL DEFAULT '',
+          source_sport TEXT NOT NULL DEFAULT '',
           updated_at TEXT NOT NULL
         )
     """)
+    columns = {row['name'] for row in db.execute('PRAGMA table_info(match_branding)').fetchall()}
+    if 'source_title' not in columns:
+        db.execute("ALTER TABLE match_branding ADD COLUMN source_title TEXT NOT NULL DEFAULT ''")
+    if 'source_sport' not in columns:
+        db.execute("ALTER TABLE match_branding ADD COLUMN source_sport TEXT NOT NULL DEFAULT ''")
     return db
 
 
@@ -69,9 +75,16 @@ def ensure_branding_schema(db_path=None):
               tournament_logo_url TEXT NOT NULL DEFAULT '',
               tournament_source TEXT NOT NULL DEFAULT '',
               status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+              source_title TEXT NOT NULL DEFAULT '',
+              source_sport TEXT NOT NULL DEFAULT '',
               updated_at TEXT NOT NULL
             )
         """)
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(match_branding)").fetchall()}
+        if "source_title" not in columns:
+            db.execute("ALTER TABLE match_branding ADD COLUMN source_title TEXT NOT NULL DEFAULT ''")
+        if "source_sport" not in columns:
+            db.execute("ALTER TABLE match_branding ADD COLUMN source_sport TEXT NOT NULL DEFAULT ''")
 
 
 def _ai_entities(title: str, sport: str) -> dict:
@@ -188,6 +201,27 @@ async def _wikidata_image(search_name: str, property_id: str) -> tuple[str, str]
 @router.post("/v1/branding/resolve")
 async def resolve_match_branding(body: BrandingResolveInput, authorization: str | None = Header(default=None)):
     require_owner_access(authorization)
+    with _db() as db:
+        cached = db.execute("""
+            SELECT * FROM match_branding
+            WHERE match_id=? AND source_title=? AND source_sport=?
+              AND status IN ('pending','approved')
+        """, (body.match_id, body.title.strip(), body.sport.strip())).fetchone()
+    if cached is not None:
+        return {
+            "ok": True, "status": cached["status"], "recognition": "AI",
+            "cached": True,
+            "teams": [
+                {"name": cached["team1_name"], "type": "unknown", "country": "",
+                 "image_url": cached["team1_logo_url"], "source": cached["team1_source"]},
+                {"name": cached["team2_name"], "type": "unknown", "country": "",
+                 "image_url": cached["team2_logo_url"], "source": cached["team2_source"]},
+            ],
+            "tournament": {"name": cached["tournament_name"],
+                           "image_url": cached["tournament_logo_url"],
+                           "source": cached["tournament_source"]},
+            "message": "Previously verified AI suggestions were reused.",
+        }
     parsed = _ai_entities(body.title, body.sport)
     teams = parsed["teams"]
     results = []
@@ -211,23 +245,25 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
         "team2_source": results[1]["source"],
         "tournament_name": tournament_name, "tournament_logo_url": tournament_url,
         "tournament_source": tournament_source, "status": "pending",
+        "source_title": body.title.strip(), "source_sport": body.sport.strip(),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     with _db() as db:
         db.execute("""
             INSERT INTO match_branding(
               match_id,team1_name,team1_logo_url,team1_source,team2_name,team2_logo_url,
-              team2_source,tournament_name,tournament_logo_url,tournament_source,status,updated_at
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+              team2_source,tournament_name,tournament_logo_url,tournament_source,status,source_title,source_sport,updated_at
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(match_id) DO UPDATE SET
               team1_name=excluded.team1_name,team1_logo_url=excluded.team1_logo_url,
               team1_source=excluded.team1_source,team2_name=excluded.team2_name,
               team2_logo_url=excluded.team2_logo_url,team2_source=excluded.team2_source,
               tournament_name=excluded.tournament_name,tournament_logo_url=excluded.tournament_logo_url,
-              tournament_source=excluded.tournament_source,status='pending',updated_at=excluded.updated_at
+              tournament_source=excluded.tournament_source,status='pending',
+              source_title=excluded.source_title,source_sport=excluded.source_sport,updated_at=excluded.updated_at
         """, tuple(record[key] for key in (
             "match_id","team1_name","team1_logo_url","team1_source","team2_name","team2_logo_url",
-            "team2_source","tournament_name","tournament_logo_url","tournament_source","status","updated_at"
+            "team2_source","tournament_name","tournament_logo_url","tournament_source","status","source_title","source_sport","updated_at"
         )))
     return {"ok": True, "status": "pending", "recognition": "AI", "teams": results,
             "tournament": {"name": tournament_name, "image_url": tournament_url, "source": tournament_source},
