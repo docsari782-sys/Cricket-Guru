@@ -20,6 +20,19 @@ from .security import require_owner_access, emergency_lock_status
 router = APIRouter()
 
 
+def _record_telegram_event(level: str, event: str, details: str = "") -> None:
+    """Write redacted Telegram diagnostics without importing main.py (avoids a cycle)."""
+    try:
+        path = Path(os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3"))
+        with connect_sqlite(path, timeout=10) as db:
+            db.execute(
+                "INSERT INTO events(level,event,details,created_at) VALUES(?,?,?,datetime('now'))",
+                (level, event, details[:1000]),
+            )
+    except Exception:
+        pass
+
+
 def telegram_configured() -> bool:
     return bool(
         os.getenv("CRICKET_GURU_TELEGRAM_BOT_TOKEN", "").strip()
@@ -161,6 +174,12 @@ async def poll_telegram_commands(
     }
     allowed_users = _allowed_user_ids()
     if not enabled or not token or not configured_chat or not allowed_users:
+        missing = []
+        if not enabled: missing.append("disabled")
+        if not token: missing.append("token_missing")
+        if not configured_chat: missing.append("chat_id_missing")
+        if not allowed_users: missing.append("owner_id_missing_or_invalid")
+        _record_telegram_event("WARNING", "telegram_poll_not_configured", ",".join(missing))
         return {"polled": False, "commands_enabled": False, "commands_processed": 0}
     try:
         with _telegram_db() as db:
@@ -188,31 +207,33 @@ async def poll_telegram_commands(
                 )
                 cleanup_data = cleanup.json() if cleanup.status_code == 200 else {}
                 if isinstance(cleanup_data, dict) and cleanup_data.get("ok") is True:
-                    record_event("WARNING", "telegram_webhook_removed",
+                    _record_telegram_event("WARNING", "telegram_webhook_removed",
                                  "Removed stale webhook so Telegram polling can run")
                     response = await client.get(
                         f"https://api.telegram.org/bot{token}/getUpdates",
                         params=updates_params,
                     )
                 else:
-                    record_event("ERROR", "telegram_webhook_conflict",
+                    _record_telegram_event("ERROR", "telegram_webhook_conflict",
                                  "Telegram polling is blocked by a webhook; automatic cleanup failed")
                     return {"polled": True, "commands_enabled": True, "commands_processed": 0,
                             "error": "telegram_webhook_conflict"}
             if response.status_code != 200:
-                record_event("ERROR", "telegram_poll_http_error",
+                _record_telegram_event("ERROR", "telegram_poll_http_error",
                              f"Telegram getUpdates returned HTTP {response.status_code}")
                 return {"polled": True, "commands_enabled": True, "commands_processed": 0,
                         "error": f"telegram_http_{response.status_code}"}
             data = response.json()
             if not isinstance(data, dict) or data.get("ok") is not True:
                 error_code = data.get("error_code") if isinstance(data, dict) else None
-                record_event("ERROR", "telegram_poll_api_rejected",
+                _record_telegram_event("ERROR", "telegram_poll_api_rejected",
                              f"Telegram getUpdates rejected the request; code={error_code}")
                 return {"polled": True, "commands_enabled": True, "commands_processed": 0,
                         "error": "telegram_api_rejected"}
             updates = data.get("result") if isinstance(data.get("result"), list) else []
             processed = 0
+            authorized_messages = 0
+            rejected_messages = 0
             for update in updates[:min(max(limit, 1), 50)]:
                 if not isinstance(update, dict) or not isinstance(update.get("update_id"), int):
                     continue
@@ -225,6 +246,7 @@ async def poll_telegram_commands(
                     user_id = str(sender.get("id", ""))
                     command_text = message.get("text")
                     if chat_id == configured_chat and user_id in allowed_users and isinstance(command_text, str):
+                        authorized_messages += 1
                         command = command_text.strip().split()[0].split("@", 1)[0].lower() if command_text.strip() else ""
                         cooldown = 120 if command == "/check" else 3
                         current_time = time.time()
@@ -256,11 +278,16 @@ async def poll_telegram_commands(
                                       "disable_web_page_preview": True},
                             )
                             if sent.status_code != 200:
+                                _record_telegram_event("ERROR", "telegram_send_http_error", f"HTTP {sent.status_code}")
                                 break
                             sent_data = sent.json()
                             if not isinstance(sent_data, dict) or sent_data.get("ok") is not True:
+                                send_code = sent_data.get("error_code") if isinstance(sent_data, dict) else None
+                                _record_telegram_event("ERROR", "telegram_send_api_rejected", f"error_code={send_code}")
                                 break
                         processed += 1
+                    elif isinstance(message, dict):
+                        rejected_messages += 1
                 with _telegram_db() as db:
                     db.execute(
                         "INSERT OR IGNORE INTO telegram_processed_updates(update_id,processed_at) VALUES(?,datetime('now'))",
@@ -273,8 +300,13 @@ async def poll_telegram_commands(
                           ORDER BY update_id DESC LIMIT 5000
                         )
                     """)
+            _record_telegram_event(
+                "INFO", "telegram_poll_cycle",
+                f"updates={len(updates)};authorized={authorized_messages};rejected={rejected_messages};replies_processed={processed}",
+            )
             return {"polled": True, "commands_enabled": True, "commands_processed": processed}
-    except (httpx.HTTPError, ValueError, TypeError, KeyError):
+    except Exception as exc:
+        _record_telegram_event("ERROR", "telegram_poll_exception", type(exc).__name__)
         return {"polled": True, "commands_enabled": True, "commands_processed": 0,
                 "error": "telegram_poll_failed"}
 
