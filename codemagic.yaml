@@ -114,42 +114,46 @@ workflows:
 
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           content = manifest.read_text()
-          for attribute, message in (
-              ('android:supportsPictureInPicture="true"', "Could not enable Android Picture-in-Picture on the Flutter activity"),
-              ('android:resizeableActivity="true"', "Could not enable a resizable Android PiP activity"),
+          activity_match = re.search(r'<activity\b[^>]*>', content, flags=re.DOTALL)
+          if not activity_match:
+              raise SystemExit("Flutter MainActivity declaration not found in AndroidManifest.xml")
+          activity = activity_match.group(0)
+          for attribute in (
+              'android:supportsPictureInPicture="true"',
+              'android:resizeableActivity="true"',
           ):
-              if attribute not in content:
-                  updated, count = re.subn(
-                      r'(<activity\b[^>]*)(>)',
-                      r'\1 ' + attribute + r'\2',
-                      content,
-                      count=1,
-                      flags=re.DOTALL,
-                  )
-                  if count != 1:
-                      raise SystemExit(message)
-                  content = updated
+              if attribute not in activity:
+                  activity = activity[:-1] + " " + attribute + ">"
+          config = re.search(r'android:configChanges="([^"]*)"', activity)
+          required = ("screenSize", "smallestScreenSize", "screenLayout", "orientation")
+          if config:
+              values = config.group(1).split("|")
+              values.extend(value for value in required if value not in values)
+              activity = activity[:config.start(1)] + "|".join(values) + activity[config.end(1):]
+          else:
+              activity = activity[:-1] + ' android:configChanges="' + "|".join(required) + '">'
+          content = content[:activity_match.start()] + activity + content[activity_match.end():]
           manifest.write_text(content)
-          print("Android Picture-in-Picture and resizable activity configured.")
-          PY
-      - name: Enable automatic PiP when the user leaves the Viewer
-        script: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
 
-          candidates = list(Path("android/app/src/main").rglob("MainActivity.kt"))
+          candidates = (
+              list(Path("android/app/src/main").rglob("MainActivity.kt")) +
+              list(Path("android/app/src/main").rglob("MainActivity.java"))
+          )
           if len(candidates) != 1:
-              raise SystemExit("Expected exactly one generated Kotlin MainActivity.kt, found " + str(len(candidates)))
-          activity = candidates[0]
-          original = activity.read_text()
-          match = re.search(r"^package\s+([A-Za-z0-9_.]+)", original, flags=re.MULTILINE)
-          if not match:
-              raise SystemExit("Could not determine generated Android MainActivity package")
-          package = match.group(1)
-          source = f'''package {package}
+              raise SystemExit("Expected exactly one generated MainActivity.kt/java, found " + str(len(candidates)))
+          activity_file = candidates[0]
+          original = activity_file.read_text()
+          package_match = re.search(r"^package\s+([A-Za-z0-9_.]+)\s*;?", original, flags=re.MULTILINE)
+          if not package_match:
+              raise SystemExit("Could not determine generated MainActivity package")
+          package = package_match.group(1)
+
+          if activity_file.suffix == ".kt":
+              source = f'''package {package}
 
           import android.app.PictureInPictureParams
+          import android.content.pm.PackageManager
+          import android.content.res.Configuration
           import android.os.Build
           import android.util.Rational
           import io.flutter.embedding.android.FlutterActivity
@@ -157,24 +161,30 @@ workflows:
           import io.flutter.plugin.common.MethodChannel
 
           class MainActivity : FlutterActivity() {{
+              private var pipChannel: MethodChannel? = null
               private var pipAutoEnterEnabled = false
 
               override fun configureFlutterEngine(flutterEngine: FlutterEngine) {{
                   super.configureFlutterEngine(flutterEngine)
-                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cricket_guru/pip")
-                      .setMethodCallHandler {{ call, result ->
-                          if (call.method == "setAutoEnterEnabled") {{
-                              pipAutoEnterEnabled = call.argument<Boolean>("enabled") ?: false
-                              updatePictureInPictureParams(pipAutoEnterEnabled)
-                              result.success(null)
-                          }} else {{
-                              result.notImplemented()
-                          }}
+                  pipChannel = MethodChannel(
+                      flutterEngine.dartExecutor.binaryMessenger,
+                      "cricket_guru/pip"
+                  )
+                  pipChannel?.setMethodCallHandler {{ call, result ->
+                      if (call.method == "setAutoEnterEnabled") {{
+                          pipAutoEnterEnabled = call.argument<Boolean>("enabled") ?: false
+                          updatePictureInPictureParams(pipAutoEnterEnabled)
+                          result.success(null)
+                      }} else {{
+                          result.notImplemented()
                       }}
+                  }}
               }}
 
               private fun updatePictureInPictureParams(enabled: Boolean) {{
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                      packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+                  ) {{
                       val builder = PictureInPictureParams.Builder()
                           .setAspectRatio(Rational(16, 9))
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {{
@@ -188,18 +198,121 @@ workflows:
                   super.onUserLeaveHint()
                   if (pipAutoEnterEnabled &&
                       Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                      Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+                      Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
+                      packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
                   ) {{
-                      val params = PictureInPictureParams.Builder()
-                          .setAspectRatio(Rational(16, 9))
-                          .build()
-                      enterPictureInPictureMode(params)
+                      enterPictureInPictureMode(
+                          PictureInPictureParams.Builder()
+                              .setAspectRatio(Rational(16, 9))
+                              .build()
+                      )
+                  }}
+              }}
+
+              override fun onPictureInPictureModeChanged(
+                  isInPictureInPictureMode: Boolean,
+                  newConfig: Configuration
+              ) {{
+                  super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+                  pipChannel?.invokeMethod("onPipModeChanged", isInPictureInPictureMode)
+              }}
+
+              override fun onPause() {{
+                  super.onPause()
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                      !isInPictureInPictureMode
+                  ) {{
+                      pipChannel?.invokeMethod("pausePlaybackOutsidePip", null)
                   }}
               }}
           }}
           '''
-          activity.write_text(source)
-          print("Automatic PiP wired to Android Home/app-switch lifecycle.")
+          else:
+              source = f'''package {package};
+
+          import android.app.PictureInPictureParams;
+          import android.content.pm.PackageManager;
+          import android.content.res.Configuration;
+          import android.os.Build;
+          import android.util.Rational;
+          import io.flutter.embedding.android.FlutterActivity;
+          import io.flutter.embedding.engine.FlutterEngine;
+          import io.flutter.plugin.common.MethodChannel;
+
+          public class MainActivity extends FlutterActivity {{
+              private MethodChannel pipChannel;
+              private boolean pipAutoEnterEnabled = false;
+
+              @Override
+              public void configureFlutterEngine(FlutterEngine flutterEngine) {{
+                  super.configureFlutterEngine(flutterEngine);
+                  pipChannel = new MethodChannel(
+                      flutterEngine.getDartExecutor().getBinaryMessenger(),
+                      "cricket_guru/pip"
+                  );
+                  pipChannel.setMethodCallHandler((call, result) -> {{
+                      if ("setAutoEnterEnabled".equals(call.method)) {{
+                          Boolean enabled = call.argument("enabled");
+                          pipAutoEnterEnabled = Boolean.TRUE.equals(enabled);
+                          updatePictureInPictureParams(pipAutoEnterEnabled);
+                          result.success(null);
+                      }} else {{
+                          result.notImplemented();
+                      }}
+                  }});
+              }}
+
+              private void updatePictureInPictureParams(boolean enabled) {{
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                      getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {{
+                      PictureInPictureParams.Builder builder = new PictureInPictureParams.Builder()
+                          .setAspectRatio(new Rational(16, 9));
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {{
+                          builder.setAutoEnterEnabled(enabled);
+                      }}
+                      setPictureInPictureParams(builder.build());
+                  }}
+              }}
+
+              @Override
+              public void onUserLeaveHint() {{
+                  super.onUserLeaveHint();
+                  if (pipAutoEnterEnabled &&
+                      Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                      Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
+                      getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {{
+                      enterPictureInPictureMode(
+                          new PictureInPictureParams.Builder()
+                              .setAspectRatio(new Rational(16, 9))
+                              .build()
+                      );
+                  }}
+              }}
+
+              @Override
+              public void onPictureInPictureModeChanged(
+                  boolean isInPictureInPictureMode,
+                  Configuration newConfig
+              ) {{
+                  super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+                  if (pipChannel != null) {{
+                      pipChannel.invokeMethod("onPipModeChanged", isInPictureInPictureMode);
+                  }}
+              }}
+
+              @Override
+              protected void onPause() {{
+                  super.onPause();
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isInPictureInPictureMode()) {{
+                      if (pipChannel != null) {{
+                          pipChannel.invokeMethod("pausePlaybackOutsidePip", null);
+                      }}
+                  }}
+              }}
+          }}
+          '''
+          activity_file.write_text(source)
+          print("Configured native PiP for Kotlin/Java MainActivity with playback-state callbacks.")
           PY
       - name: Configure Firebase Android app when Codemagic config is supplied
         script: |
