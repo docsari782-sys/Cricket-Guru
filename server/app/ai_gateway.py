@@ -2196,7 +2196,9 @@ async def ai_agent_turn(
             )
             operation_kind = "new_match_created_and_verified"
 
-        _record(request_id, "agent_researched_match_proposal" if proposal else "agent_researched_match_existing")
+        _record(request_id, "agent_researched_match_action_executed"
+                if operation_result and operation_result.get("executed")
+                else "agent_researched_match_existing_or_unchanged")
         proposal_tool_result = ({
             "tool": "execute_researched_match_operation",
             "result": operation_result,
