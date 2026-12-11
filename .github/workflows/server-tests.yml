@@ -3,6 +3,7 @@ name: Cricket Guru Server Tests
 on:
   push:
     branches:
+      - release/cricket-guru-v1.0.0
       - release/cricket-guru-v1.0.0-build1
   pull_request:
     branches:
