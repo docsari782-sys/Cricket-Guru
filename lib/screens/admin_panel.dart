@@ -115,7 +115,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           });
         } catch (error) {
           if (!mounted) return;
-          setState(() => _healthError = 'Server reachable; admin telemetry unavailable: $error');
+          setState(() => _healthError = 'সার্ভার চালু, তবে Admin-এর অতিরিক্ত তথ্য পাওয়া যায়নি: $error');
         }
       }
     } catch (error) {
@@ -349,7 +349,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   Future<void> _connectServerHealth() async {
     if (_streamAdminToken.isEmpty) {
-      _showSnackBar('Admin session expired. Please sign in again.', Colors.orange);
+      _showSnackBar('Admin সেশনের মেয়াদ শেষ। আবার লগইন করুন।', Colors.orange);
       return;
     }
     await _refreshServerHealth();
@@ -371,7 +371,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   Future<void> _setBotEnabled(bool enabled) async {
     if (_streamAdminToken.isEmpty) {
-      _showSnackBar('Connect Server Health and enter the admin token first.', Colors.orange);
+      _showSnackBar('Admin সেশন পাওয়া যায়নি। আবার লগইন করুন।', Colors.orange);
       return;
     }
     if (_botControlBusy) return;
@@ -383,11 +383,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       );
       await _refreshServerHealth();
       if (mounted) {
-        _showSnackBar(enabled ? 'Automation Bot enabled on server.' : 'Automation Bot disabled on server.',
+        _showSnackBar(enabled ? 'স্বয়ংক্রিয় ব্যবস্থাপনা enabled on server.' : 'স্বয়ংক্রিয় ব্যবস্থাপনা disabled on server.',
             enabled ? Colors.green : Colors.orange);
       }
     } catch (error) {
-      if (mounted) _showSnackBar('Bot control failed: $error', Colors.red);
+      if (mounted) _showSnackBar('স্বয়ংক্রিয় ব্যবস্থা পরিবর্তন করা যায়নি: $error', Colors.red);
     } finally {
       if (mounted) setState(() => _botControlBusy = false);
     }
@@ -395,7 +395,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   Future<void> _setMaintenanceMode(bool enabled) async {
     if (_streamAdminToken.isEmpty) {
-      _showSnackBar('Connect to the server before changing Maintenance Mode.', Colors.orange);
+      _showSnackBar('Connect to the server before changing রক্ষণাবেক্ষণ মোড.', Colors.orange);
       return;
     }
     if (_botControlBusy) return;
@@ -408,12 +408,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       await _refreshServerHealth();
       if (mounted) {
         _showSnackBar(
-          enabled ? 'Maintenance Mode enabled on server.' : 'Maintenance Mode disabled on server.',
+          enabled ? 'রক্ষণাবেক্ষণ মোড enabled on server.' : 'রক্ষণাবেক্ষণ মোড disabled on server.',
           enabled ? Colors.orange : Colors.green,
         );
       }
     } catch (error) {
-      if (mounted) _showSnackBar('Maintenance Mode update failed: $error', Colors.red);
+      if (mounted) _showSnackBar('রক্ষণাবেক্ষণ মোড update failed: $error', Colors.red);
     } finally {
       if (mounted) setState(() => _botControlBusy = false);
     }
@@ -1122,7 +1122,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           }
           return AlertDialog(
             backgroundColor: const Color(0xFF1c222d),
-            title: const Text('Remote App Configuration',
+            title: const Text('অ্যাপের সাধারণ সেটিংস',
               style: TextStyle(color: Colors.amber)),
             content: SizedBox(
               width: double.maxFinite,
@@ -1230,7 +1230,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           }
           return AlertDialog(
           backgroundColor: const Color(0xFF1c222d),
-          title: const Text('Send Push Notification',
+          title: const Text('মোবাইলে নোটিফিকেশন পাঠান',
               style: TextStyle(color: Colors.amber)),
           content: SingleChildScrollView(
             child: Column(
@@ -1339,7 +1339,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               : <Map>[];
           return AlertDialog(
             backgroundColor: const Color(0xFF1c222d),
-            title: const Text('API Performance Monitor',
+            title: const Text('সার্ভারের গতি পরীক্ষা',
                 style: TextStyle(color: Colors.white)),
             content: SizedBox(
               width: 460,
@@ -1415,7 +1415,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               : <Map>[];
           return AlertDialog(
             backgroundColor: const Color(0xFF1c222d),
-            title: const Text('Production Readiness Audit',
+            title: const Text('রিলিজের প্রস্তুতি পরীক্ষা',
                 style: TextStyle(color: Colors.white)),
             content: SizedBox(
               width: 420,
@@ -1764,7 +1764,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           );
           return AlertDialog(
             backgroundColor: const Color(0xFF1c222d),
-            title: const Text('Database Backup & Recovery',
+            title: const Text('ডেটা ব্যাকআপ ও পুনরুদ্ধার',
                 style: TextStyle(color: Colors.white)),
             content: SizedBox(
               width: 440,
@@ -2352,7 +2352,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
           backgroundColor: const Color(0xFF1c222d),
-          title: const Text('Add Match', style: TextStyle(color: Colors.white)),
+          title: const Text('নতুন ম্যাচ যোগ করুন', style: TextStyle(color: Colors.white)),
           content: SizedBox(
             width: double.maxFinite,
             child: SingleChildScrollView(
@@ -3360,7 +3360,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 }
               },
               style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
-              child: const Text('লাইভ লিংক যোগ করুন', style: TextStyle(color: Colors.black)),
+              child: const Text('ম্যাচের লাইভ লিংক যোগ করুন', style: TextStyle(color: Colors.black)),
             ),
           ],
         ),
@@ -3422,7 +3422,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           final color = health == 'ok' ? Colors.greenAccent : health == 'needs_attention' ? Colors.redAccent : Colors.orangeAccent;
           return AlertDialog(
             backgroundColor: const Color(0xFF1c222d),
-            title: const Text('Daily Recovery Report Dashboard', style: TextStyle(color: Colors.white)),
+            title: const Text('দৈনিক লাইভ পুনরুদ্ধার রিপোর্ট', style: TextStyle(color: Colors.white)),
             content: SizedBox(width: double.maxFinite, child: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 _streamField(token, 'Admin API Token', obscure: true),
@@ -3534,7 +3534,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   : Colors.orangeAccent;
           return AlertDialog(
             backgroundColor: const Color(0xFF1c222d),
-            title: const Text('Worker Alert Delivery History',
+            title: const Text('সতর্কবার্তার ইতিহাস',
                 style: TextStyle(color: Colors.white)),
             content: SizedBox(
               width: double.maxFinite,
@@ -3928,7 +3928,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
           return AlertDialog(
             backgroundColor: const Color(0xFF1c222d),
-            title: const Text('Player Recovery Performance',
+            title: const Text('Player-এর পুনরুদ্ধার ক্ষমতা',
                 style: TextStyle(color: Colors.white)),
             content: SizedBox(
               width: double.maxFinite,
@@ -4096,7 +4096,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           }
           return AlertDialog(
             backgroundColor: const Color(0xFF1c222d),
-            title: const Text('App Stability Monitoring',
+            title: const Text('অ্যাপের স্থিতিশীলতা',
               style: TextStyle(color: Colors.amber)),
             content: SizedBox(
               width: double.maxFinite,
@@ -4348,7 +4348,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           final locked = status?['emergency_lock'] == true;
           return AlertDialog(
             backgroundColor: const Color(0xFF1c222d),
-            title: const Text('Security & Emergency Lock',
+            title: const Text('নিরাপত্তা ও জরুরি লক',
                 style: TextStyle(color: Colors.amber)),
             content: SizedBox(
               width: double.maxFinite,
@@ -4460,7 +4460,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           }
           return AlertDialog(
             backgroundColor: const Color(0xFF1c222d),
-            title: const Text('Viewer Analytics', style: TextStyle(color: Colors.amber)),
+            title: const Text('দর্শক পরিসংখ্যান', style: TextStyle(color: Colors.amber)),
             content: SizedBox(
               width: double.maxFinite,
               child: SingleChildScrollView(
@@ -4809,7 +4809,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             Icon(Icons.admin_panel_settings, color: Colors.amber, size: 24),
             SizedBox(width: 8),
             Text(
-              'Admin Dashboard',
+              'অ্যাডমিন ড্যাশবোর্ড',
               style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, letterSpacing: 1),
             ),
           ],
@@ -4837,20 +4837,20 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             // 🌟 ১. লাইভ স্ট্যাটস কার্ড
             // ==========================================
             const Text(
-              'System Overview',
+              'সিস্টেমের অবস্থা',
               style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 12),
             Row(
               children: [
                 _buildStatCard(
-                  'API Status',
-                  (_serverHealth?['status'] ?? 'Not connected').toString().toUpperCase(),
+                  'সার্ভার সংযোগ',
+                  (_serverHealth?['status'] ?? 'সংযোগ নেই').toString().toUpperCase(),
                   Icons.cloud_done,
                   _serverHealth?['status'] == 'ok' ? Colors.greenAccent : Colors.orangeAccent,
                 ),
                 const SizedBox(width: 12),
-                _buildStatCard('Server Uptime', _serverUptime, Icons.timer, Colors.blueAccent),
+                _buildStatCard('সার্ভার চালু আছে', _serverUptime, Icons.timer, Colors.blueAccent),
               ],
             ),
 
@@ -4860,7 +4860,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             // 🌟 ২. সার্ভার হেলথ
             // ==========================================
             const Text(
-              'Server Health Monitor',
+              'সার্ভার ও লাইভ পর্যবেক্ষণ',
               style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 12),
@@ -4873,23 +4873,23 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               ),
               child: Column(
                 children: [
-                  _buildServerRow('Healthy Live Sources', _streamHealth == null ? '—' : '$_healthySourceCount', Colors.greenAccent),
+                  _buildServerRow('সঠিকভাবে চলা লাইভ লিংক', _streamHealth == null ? '—' : '$_healthySourceCount', Colors.greenAccent),
                   const Divider(color: Colors.white10, height: 20),
-                  _buildServerRow('Unhealthy / Degraded Sources', _streamHealth == null ? '—' : '$_unhealthySourceCount', Colors.redAccent),
+                  _buildServerRow('সমস্যাযুক্ত লাইভ লিংক', _streamHealth == null ? '—' : '$_unhealthySourceCount', Colors.redAccent),
                   const Divider(color: Colors.white10, height: 20),
                   _buildStreamSourceHealthDetails(),
                   const Divider(color: Colors.white10, height: 20),
                   _buildChannelHealthDetails(),
                   const Divider(color: Colors.white10, height: 20),
-                  _buildServerRow('Measured API Response', _serverPing == null ? '—' : '${_serverPing!.inMilliseconds}ms', Colors.amber),
+                  _buildServerRow('সার্ভারের সাড়া দেওয়ার সময়', _serverPing == null ? '—' : '${_serverPing!.inMilliseconds}ms', Colors.amber),
                   const Divider(color: Colors.white10, height: 20),
-                  _buildServerRow('Automation Bot', _serverHealth == null ? '—' : (_serverHealth!['bot_enabled'] == true ? 'Enabled' : 'Disabled'), Colors.blueAccent),
+                  _buildServerRow('স্বয়ংক্রিয় ব্যবস্থাপনা', _serverHealth == null ? '—' : (_serverHealth!['bot_enabled'] == true ? 'Enabled' : 'Disabled'), Colors.blueAccent),
                   if (_healthCheckedAt != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 10),
                       child: Align(
                         alignment: Alignment.centerLeft,
-                        child: Text('Last checked: ${_healthCheckedAt!.toLocal()}',
+                        child: Text('সর্বশেষ পরীক্ষা: ${_healthCheckedAt!.toLocal()}',
                             style: const TextStyle(color: Colors.white38, fontSize: 10)),
                       ),
                     ),
@@ -4907,7 +4907,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: ElevatedButton.icon(
                       onPressed: _healthBusy ? null : _connectServerHealth,
                       icon: Icon(_healthBusy ? Icons.sync : Icons.cloud_sync, color: Colors.black),
-                      label: Text(_healthBusy ? 'Checking...' : (_streamAdminToken.isEmpty ? 'Connect / Check Server' : 'Refresh Server Health'),
+                      label: Text(_healthBusy ? 'Checking...' : (_streamAdminToken.isEmpty ? 'সার্ভার পরীক্ষা করুন' : 'সার্ভারের অবস্থা হালনাগাদ'),
                           style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                       style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
                     ),
@@ -4919,13 +4919,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             const SizedBox(height: 24),
 
             // ==========================================
-            // 🌟 ৩. Server Automation Bot
+            // 🌟 ৩. Server স্বয়ংক্রিয় ব্যবস্থাপনা
             // ==========================================
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text(
-                  'Server Automation Bot',
+                  'Server স্বয়ংক্রিয় ব্যবস্থাপনা',
                   style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 Switch(
@@ -4955,16 +4955,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       Expanded(
                         child: Text(
                           _botStatus == null
-                              ? 'Connect to load actual worker status'
-                              : (isBotOnline ? 'Automation is enabled' : 'Automation is disabled'),
+                              ? 'অবস্থা দেখতে সার্ভার সংযোগ করুন'
+                              : (isBotOnline ? 'স্বয়ংক্রিয় ব্যবস্থা চালু' : 'স্বয়ংক্রিয় ব্যবস্থা বন্ধ'),
                           style: TextStyle(color: isBotOnline ? Colors.white : Colors.grey, fontSize: 13),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 10),
-                  _buildServerRow('Match Records', (_botStatus?['matches'] ?? '—').toString(), Colors.white70),
-                  _buildServerRow('Maintenance Mode',
+                  _buildServerRow('ম্যাচের সংখ্যা', (_botStatus?['matches'] ?? '—').toString(), Colors.white70),
+                  _buildServerRow('রক্ষণাবেক্ষণ মোড',
                       _botStatus == null ? '—' : (isMaintenanceMode ? 'Enabled' : 'Disabled'),
                       isMaintenanceMode ? Colors.orangeAccent : Colors.white70),
                   const SizedBox(height: 12),
@@ -4975,19 +4975,19 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: OutlinedButton.icon(
                       onPressed: _streamAdminToken.isEmpty ? null : _showServerActivityLog,
                       icon: const Icon(Icons.receipt_long, color: Colors.amber),
-                      label: const Text('View Full Server Activity Log',
+                      label: const Text('সার্ভারের কাজের ইতিহাস দেখুন',
                           style: TextStyle(color: Colors.amber)),
                     ),
                   ),
                   if (_botStatus == null)
-                    const Text('Bot telemetry requires a valid Admin API Token and a running server.',
+                    const Text('Admin লগইন ও সার্ভার সংযোগ থাকলে এই তথ্য দেখা যাবে।',
                         style: TextStyle(color: Colors.white38, fontSize: 10)),
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
                       onPressed: _showWorkerAlertDeliveryDashboard,
                       icon: const Icon(Icons.outbox, color: Colors.cyanAccent),
-                      label: const Text('Worker Alert Delivery History',
+                      label: const Text('সতর্কবার্তার ইতিহাস',
                           style: TextStyle(color: Colors.cyanAccent)),
                     ),
                   ),
@@ -4996,7 +4996,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: OutlinedButton.icon(
                       onPressed: _healthBusy ? null : _connectServerHealth,
                       icon: const Icon(Icons.refresh, color: Colors.amber),
-                      label: const Text('Refresh Worker Status',
+                      label: const Text('অবস্থা হালনাগাদ করুন',
                           style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
                     ),
                   ),
@@ -5019,7 +5019,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   const Row(children: [
                     Icon(Icons.auto_awesome, color: Colors.deepPurpleAccent),
                     SizedBox(width: 8),
-                    Text('AI Assistant & Owner Approval',
+                    Text('AI সহকারী ও অনুমোদন',
                         style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                   ]),
                   const SizedBox(height: 8),
@@ -5036,7 +5036,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         MaterialPageRoute(builder: (_) => AdminAiAssistantScreen(adminToken: _streamAdminToken)),
                       ),
                       icon: const Icon(Icons.admin_panel_settings, color: Colors.black),
-                      label: const Text('Open AI & Approval Dashboard',
+                      label: const Text('AI সহকারী খুলুন',
                           style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.amber,
@@ -5055,7 +5055,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         ),
                       ),
                       icon: const Icon(Icons.savings, color: Colors.greenAccent),
-                      label: const Text('Zero-Cost AI & Developer Access',
+                      label: const Text('AI ও ডেভেলপার নিয়ন্ত্রণ',
                           style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold)),
                     ),
                   ),
@@ -5065,7 +5065,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
             const SizedBox(height: 20),
             const Text(
-              'Global Sports Source Discovery',
+              'খেলার উৎস খোঁজা ও পরিচালনা',
               style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 10),
@@ -5092,7 +5092,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         MaterialPageRoute(builder: (_) => DiscoveryFeedManagerScreen(adminToken: _streamAdminToken)),
                       ),
                       icon: const Icon(Icons.travel_explore, color: Colors.black),
-                      label: const Text('Manage Global Sports Feeds',
+                      label: const Text('খেলার Feed পরিচালনা',
                           style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.amber,
@@ -5106,7 +5106,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: OutlinedButton.icon(
                       onPressed: _showWebSearchDiscoveryStatus,
                       icon: const Icon(Icons.travel_explore, color: Colors.cyanAccent),
-                      label: const Text('Internet-wide Search Status',
+                      label: const Text('অনলাইন অনুসন্ধানের অবস্থা',
                           style: TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)),
                       style: OutlinedButton.styleFrom(
                         side: const BorderSide(color: Colors.cyanAccent),
@@ -5123,7 +5123,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         MaterialPageRoute(builder: (_) => DiscoveryReviewScreen(adminToken: _streamAdminToken)),
                       ),
                       icon: const Icon(Icons.fact_check, color: Colors.amber),
-                      label: const Text('Review Discovered Sources',
+                      label: const Text('খুঁজে পাওয়া উৎস যাচাই',
                           style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
                       style: OutlinedButton.styleFrom(
                         side: const BorderSide(color: Colors.amber),
@@ -5137,7 +5137,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
             const SizedBox(height: 24),
             const Text(
-              'Match Management',
+              'ম্যাচ পরিচালনা',
               style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 10),
@@ -5147,7 +5147,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   child: ElevatedButton.icon(
                     onPressed: _showAddMatchDialog,
                     icon: const Icon(Icons.add, color: Colors.black),
-                    label: const Text('Add Match',
+                    label: const Text('নতুন ম্যাচ যোগ করুন',
                         style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                     style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
                   ),
@@ -5157,7 +5157,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   child: OutlinedButton.icon(
                     onPressed: _manageMatchStreams,
                     icon: const Icon(Icons.link, color: Colors.amber),
-                    label: const Text('লাইভ লিংক যোগ করুন',
+                    label: const Text('ম্যাচের লাইভ লিংক যোগ করুন',
                         style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
                     style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.amber)),
                   ),
@@ -5166,7 +5166,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             const SizedBox(height: 24),
             const Text(
-              'ম্যাচের লাইভ স্ট্রিম পরিচালনা',
+              'ম্যাচের লাইভ সম্প্রচার',
               style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 12),
@@ -5190,7 +5190,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: ElevatedButton.icon(
                       onPressed: _manageMatchStreams,
                       icon: const Icon(Icons.playlist_add, color: Colors.black),
-                      label: const Text('লাইভ লিংক যোগ / পরিচালনা করুন',
+                      label: const Text('লাইভ লিংক যোগ ও পরিচালনা',
                           style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.amber,
@@ -5213,7 +5213,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               child: ElevatedButton.icon(
                 onPressed: _showDailyReportDashboard,
                 icon: const Icon(Icons.summarize, color: Colors.black),
-                label: const Text('Daily Recovery Report Dashboard',
+                label: const Text('দৈনিক লাইভ পুনরুদ্ধার রিপোর্ট',
                     style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.deepPurpleAccent,
@@ -5226,7 +5226,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               child: ElevatedButton.icon(
                 onPressed: _showAppStability,
                 icon: const Icon(Icons.health_and_safety, color: Colors.black),
-                label: const Text('App Stability Monitoring',
+                label: const Text('অ্যাপের স্থিতিশীলতা',
                   style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.lightGreenAccent,
@@ -5240,7 +5240,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               child: ElevatedButton.icon(
                 onPressed: _showSecurityDashboard,
                 icon: const Icon(Icons.security, color: Colors.white),
-                label: const Text('Security & Emergency Lock',
+                label: const Text('নিরাপত্তা ও জরুরি লক',
                   style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.redAccent,
@@ -5254,7 +5254,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               child: ElevatedButton.icon(
                 onPressed: _showViewerAnalytics,
                 icon: const Icon(Icons.people_alt, color: Colors.black),
-                label: const Text('Viewer Analytics',
+                label: const Text('দর্শক পরিসংখ্যান',
                   style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.cyanAccent,
@@ -5264,7 +5264,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             const SizedBox(height: 20),
             const Text(
-              'Stream Failure & Recovery Analytics',
+              'লাইভ সমস্যা ও পুনরুদ্ধার রিপোর্ট',
               style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 10),
@@ -5288,7 +5288,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: ElevatedButton.icon(
                       onPressed: _showStreamFailureAnalytics,
                       icon: const Icon(Icons.analytics, color: Colors.black),
-                      label: const Text('View Stream Analytics',
+                      label: const Text('লাইভ রিপোর্ট দেখুন',
                           style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.amber,
@@ -5302,7 +5302,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: ElevatedButton.icon(
                       onPressed: _showTelegramSettings,
                       icon: const Icon(Icons.send, color: Colors.black),
-                      label: const Text('Telegram Bot Setup & Test',
+                      label: const Text('Telegram Bot সেটআপ ও পরীক্ষা',
                           style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.lightBlueAccent,
@@ -5316,7 +5316,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: ElevatedButton.icon(
                       onPressed: _showReliabilityAlerts,
                       icon: const Icon(Icons.notification_important, color: Colors.black),
-                      label: const Text('Source Reliability Alerts & Recommendations',
+                      label: const Text('লাইভ লিংকের সতর্কতা ও পরামর্শ',
                           style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.orangeAccent,
@@ -5330,7 +5330,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: ElevatedButton.icon(
                       onPressed: _showRecoveryPerformance,
                       icon: const Icon(Icons.monitor_heart, color: Colors.black),
-                      label: const Text('Player Recovery Performance',
+                      label: const Text('Player-এর পুনরুদ্ধার ক্ষমতা',
                           style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.cyanAccent,
@@ -5344,7 +5344,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
             const SizedBox(height: 20),
             const Text(
-              'Country Channel Directory',
+              'দেশভিত্তিক চ্যানেল',
               style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 10),
@@ -5376,7 +5376,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                          ),
                       ),
                       icon: const Icon(Icons.public, color: Colors.black),
-                      label: const Text('Manage Country Channels',
+                      label: const Text('চ্যানেল পরিচালনা করুন',
                           style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.amber,
@@ -5392,7 +5392,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             // 🌟 ৪. অ্যাপ সেটিংস
             // ==========================================
             const Text(
-              'App Settings',
+              'অ্যাপের সেটিংস',
               style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 12),
@@ -5412,7 +5412,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         children: [
                           Icon(Icons.build, color: Colors.orangeAccent),
                           SizedBox(width: 10),
-                          Text('Maintenance Mode', style: TextStyle(color: Colors.white, fontSize: 14)),
+                          Text('রক্ষণাবেক্ষণ মোড', style: TextStyle(color: Colors.white, fontSize: 14)),
                         ],
                       ),
                       Switch(
@@ -5430,7 +5430,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: OutlinedButton.icon(
                       onPressed: _showLiveScoreProviderEditor,
                       icon: const Icon(Icons.scoreboard, color: Colors.lightGreenAccent),
-                      label: const Text('Live Score Provider Configuration',
+                      label: const Text('লাইভ স্কোরের উৎস সেটিংস',
                         style: TextStyle(color: Colors.lightGreenAccent)),
                     ),
                   ),
@@ -5440,7 +5440,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: OutlinedButton.icon(
                       onPressed: _showMatchStatusAutomation,
                       icon: const Icon(Icons.sync_alt, color: Colors.lightBlueAccent),
-                      label: const Text('Automatic Match Status Control',
+                      label: const Text('ম্যাচের অবস্থা স্বয়ংক্রিয়ভাবে নিয়ন্ত্রণ',
                           style: TextStyle(color: Colors.lightBlueAccent)),
                     ),
                   ),
@@ -5450,7 +5450,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: OutlinedButton.icon(
                       onPressed: _showAppConfigEditor,
                       icon: const Icon(Icons.tune, color: Colors.amber),
-                      label: const Text('Remote App Configuration',
+                      label: const Text('অ্যাপের সাধারণ সেটিংস',
                         style: TextStyle(color: Colors.amber)),
                     ),
                   ),
@@ -5460,7 +5460,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: OutlinedButton.icon(
                       onPressed: _showApiPerformance,
                       icon: const Icon(Icons.speed, color: Colors.cyanAccent),
-                      label: const Text('API Performance Monitor',
+                      label: const Text('সার্ভারের গতি পরীক্ষা',
                           style: TextStyle(color: Colors.cyanAccent)),
                     ),
                   ),
@@ -5470,7 +5470,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: OutlinedButton.icon(
                       onPressed: _showProductionReadiness,
                       icon: const Icon(Icons.fact_check, color: Colors.lightBlueAccent),
-                      label: const Text('Production Readiness Audit',
+                      label: const Text('রিলিজের প্রস্তুতি পরীক্ষা',
                           style: TextStyle(color: Colors.lightBlueAccent)),
                     ),
                   ),
@@ -5480,7 +5480,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: OutlinedButton.icon(
                       onPressed: _showDatabaseBackupManager,
                       icon: const Icon(Icons.backup, color: Colors.amber),
-                      label: const Text('Database Backup & Recovery',
+                      label: const Text('ডেটা ব্যাকআপ ও পুনরুদ্ধার',
                           style: TextStyle(color: Colors.amber)),
                     ),
                   ),
@@ -5490,7 +5490,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: OutlinedButton.icon(
                       onPressed: _showAnnouncementEditor,
                       icon: const Icon(Icons.campaign, color: Colors.amber),
-                      label: const Text('Manage Home Announcement',
+                      label: const Text('হোম পেজের ঘোষণা',
                           style: TextStyle(color: Colors.amber)),
                     ),
                   ),
@@ -5500,7 +5500,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: ElevatedButton.icon(
                       onPressed: _showPushNotificationComposer,
                       icon: const Icon(Icons.notifications_active, color: Colors.white),
-                      label: const Text('Send Push Notification'),
+                      label: const Text('মোবাইলে নোটিফিকেশন পাঠান'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.purpleAccent,
                         padding: const EdgeInsets.symmetric(vertical: 12),
