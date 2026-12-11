@@ -1883,6 +1883,44 @@ class StreamSourceService {
     },
   );
 
+  static Future<Map<String, dynamic>> saveManualMatchBranding({
+    required String adminToken,
+    required String matchId,
+    required String asset,
+    String imageUrl = '',
+    String imageData = '',
+  }) {
+    if (!{'team1', 'team2', 'tournament'}.contains(asset)) {
+      throw ArgumentError.value(asset, 'asset');
+    }
+    return _brandingRequest(
+      path: '/v1/branding/$matchId/manual',
+      adminToken: adminToken,
+      method: 'PUT',
+      body: {
+        'asset': asset,
+        'image_url': imageUrl.trim(),
+        'image_data': imageData,
+      },
+    );
+  }
+
+  static Future<Map<String, dynamic>> clearManualMatchBranding({
+    required String adminToken,
+    required String matchId,
+    required String asset,
+  }) {
+    if (!{'team1', 'team2', 'tournament'}.contains(asset)) {
+      throw ArgumentError.value(asset, 'asset');
+    }
+    return _brandingRequest(
+      path: '/v1/branding/$matchId/manual/$asset',
+      adminToken: adminToken,
+      method: 'DELETE',
+      body: const {},
+    );
+  }
+
   static Future<Map<String, dynamic>> approveMatchBranding({
     required String adminToken,
     required String matchId,
