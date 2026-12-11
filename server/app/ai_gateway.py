@@ -2315,17 +2315,25 @@ async def ai_agent_turn(
             # Choose a provider that receives the function schemas so inspection
             # and Owner-approval proposal tools can actually be invoked.
             configured = _configured_providers()
+            requires_tool_call = _agent_tool_required_for_request(latest_user_message)
+            # Gemini remains eligible for ordinary text-only turns; exclude it only
+            # when this request explicitly requires function calling.
             candidates = [
                 name for name in configured
-                if name != "gemini"
-                and (
-                    name != "openai"
+                if not (requires_tool_call and name == "gemini")
+            ]
+            # An explicitly ordered OpenAI primary is permitted by the paid-provider
+            # opt-in. The separate paid-fallback opt-in applies only when OpenAI is
+            # a secondary provider, preventing surprise paid fallback usage.
+            if candidates and candidates[0] != "openai":
+                candidates = [
+                    name for name in candidates
+                    if name != "openai"
                     or (
                         _flag("CRICKET_GURU_AI_PAID_API_ENABLED")
                         and _flag("CRICKET_GURU_AI_PAID_API_FALLBACK_ENABLED")
                     )
-                )
-            ]
+                ]
             if not candidates:
                 _record(request_id, "agent_tools_provider_unavailable")
                 raise HTTPException(
