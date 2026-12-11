@@ -25,6 +25,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   Timer? _healthTimer;
   String _streamAdminToken = '';
+  String _lastCreatedMatchId = '';
   Map<String, dynamic>? _serverHealth;
   Map<String, dynamic>? _streamHealth;
   Map<String, dynamic>? _channelHealth;
@@ -2337,8 +2338,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     status: status,
                     scheduledAt: kickoffUtc,
                   );
+                  _lastCreatedMatchId = matchId;
                   if (dialogContext.mounted) Navigator.pop(dialogContext);
-                  if (mounted) _showSnackBar('Match saved successfully.', Colors.green);
+                  if (mounted) _showSnackBar('Match saved. Stream যোগ করতে Match ID স্বয়ংক্রিয়ভাবে বসানো হবে: ' + matchId, Colors.green);
                   await _refreshServerHealth();
                 } catch (error) {
                   setDialogState(() {
@@ -2359,7 +2361,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   }
 
   Future<void> _manageMatchStreams() async {
-    final matchId = TextEditingController();
+    final matchId = TextEditingController(text: _lastCreatedMatchId);
     final sourceId = TextEditingController();
     final label = TextEditingController();
     final url = TextEditingController();
