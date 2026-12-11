@@ -108,11 +108,11 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Revoke AI Developer access?'),
+        title: const Text('AI Developer-এর প্রবেশ বন্ধ করবেন?'),
         content: const Text('The active temporary AI Developer session will be revoked immediately.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('Revoke')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('বাতিল')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('প্রবেশ বন্ধ করুন')),
         ],
       ),
     );
@@ -174,7 +174,7 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFF0a0d14),
       appBar: AppBar(
-        title: const Text('CRICKET_GURU AI • Zero-Cost Control'),
+        title: const Text('Cricket Guru AI ও খরচ নিয়ন্ত্রণ'),
         backgroundColor: const Color(0xFF1c222d),
         actions: [IconButton(onPressed: _busy ? null : _refresh, icon: const Icon(Icons.refresh))],
       ),
@@ -226,7 +226,7 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
                 SizedBox(width: double.infinity, child: OutlinedButton.icon(
                   onPressed: _busy ? null : _revoke,
                   icon: const Icon(Icons.lock, color: Colors.redAccent),
-                  label: const Text('Revoke AI Developer Access', style: TextStyle(color: Colors.redAccent)),
+                  label: const Text('প্রবেশ বন্ধ করুন AI Developer Access', style: TextStyle(color: Colors.redAccent)),
                 )),
               ],
             ]),
@@ -314,7 +314,7 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
           if (_aiStatus == null && _developerStatus == null && !_busy)
             const Padding(
               padding: EdgeInsets.only(top: 12),
-              child: Text('Server status is unavailable. Check API URL, deployment, and Owner token.',
+              child: Text('সার্ভারের অবস্থা পাওয়া যায়নি। Admin লগইন ও সার্ভার সংযোগ পরীক্ষা করুন।',
                   style: TextStyle(color: Colors.white54)),
             ),
         ],
@@ -333,15 +333,15 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(approve ? 'Create this match?' : 'Reject match request?'),
+        title: Text(approve ? 'এই ম্যাচ তৈরি করবেন?' : 'ম্যাচের অনুরোধ বাতিল করবেন?'),
         content: Text(approve
             ? 'This will create a NEW match in Cricket Guru and make it available to the Viewer.\n\n$title\nSport: $sport\nStatus: $status\nKickoff (UTC): $scheduled\n\nA new server-generated ID will be used. Existing matches will not be overwritten.'
             : 'Reject this AI match request? No match will be created.\n\n$title'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('বাতিল')),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text(approve ? 'Confirm & Create Match' : 'Reject'),
+            child: Text(approve ? 'নিশ্চিত করে ম্যাচ তৈরি' : 'Reject'),
           ),
         ],
       ),
@@ -376,13 +376,13 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(approve ? 'Approve for implementation?' : 'Reject proposal?'),
+        title: Text(approve ? 'বাস্তবায়নের জন্য অনুমোদন করবেন?' : 'প্রস্তাব বাতিল করবেন?'),
         content: Text(approve
             ? 'This records Owner approval for planning/implementation. It does NOT execute code or change the app.'
             : 'This will mark the proposal as rejected.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel')),
+              child: const Text('বাতিল')),
           ElevatedButton(onPressed: () => Navigator.pop(context, true),
               child: Text(approve ? 'Approve' : 'Reject')),
         ],
@@ -416,7 +416,7 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
     if (_busy) return;
     final label = decision == 'resolved'
         ? 'Mark as resolved'
-        : decision == 'dismissed' ? 'Dismiss finding' : 'Acknowledge finding';
+        : decision == 'dismissed' ? 'বাদ দিন finding' : 'দেখেছি finding';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -424,9 +424,9 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
         content: const Text('This records the Owner review only. It does not modify repository files or execute any code.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel')),
+              child: const Text('বাতিল')),
           ElevatedButton(onPressed: () => Navigator.pop(context, true),
-              child: const Text('Confirm')),
+              child: const Text('নিশ্চিত করুন')),
         ],
       ),
     );
@@ -506,15 +506,15 @@ class _AiZeroCostControlScreenState extends State<AiZeroCostControlScreen> {
             Wrap(spacing: 6, children: [
               OutlinedButton(
                 onPressed: _busy ? null : () => _reviewFinding(item, 'acknowledged'),
-                child: const Text('Acknowledge'),
+                child: const Text('দেখেছি'),
               ),
               OutlinedButton(
                 onPressed: _busy ? null : () => _reviewFinding(item, 'resolved'),
-                child: const Text('Resolved'),
+                child: const Text('সমাধান হয়েছে'),
               ),
               OutlinedButton(
                 onPressed: _busy ? null : () => _reviewFinding(item, 'dismissed'),
-                child: const Text('Dismiss'),
+                child: const Text('বাদ দিন'),
               ),
             ]),
           ],
