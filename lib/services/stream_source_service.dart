@@ -1840,4 +1840,33 @@ class StreamSourceService {
   );
 
 
+
+  static Future<Map<String, dynamic>> resolveMatchBranding({
+    required String adminToken,
+    required String matchId,
+    required String title,
+    required String sport,
+  }) => _discoveryFeedRequest(
+    path: '/v1/branding/resolve',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {
+      'match_id': matchId,
+      'title': title.trim(),
+      'sport': sport.trim(),
+    },
+  );
+
+  static Future<Map<String, dynamic>> approveMatchBranding({
+    required String adminToken,
+    required String matchId,
+    required bool approved,
+  }) => _discoveryFeedRequest(
+    path: '/v1/branding/$matchId/approval',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'approved': approved},
+  );
+
+
 }
