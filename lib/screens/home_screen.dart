@@ -48,6 +48,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Timer? _clockTimer;
   int _clockTick = 0;
   bool _isSyncingMatchUpdates = false;
+  bool _isLoadingProviderMatches = false;
+  DateTime? _lastProviderRefresh;
+  Timer? _providerRefreshTimer;
+  final List<MatchModel> _providerMatches = [];
   String _announcementText = '';
   String _announcementLink = '';
   bool _announcementEnabled = false;
@@ -66,6 +70,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _providerRefreshTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        unawaited(_loadProviderMatches());
+      }
+    });
     _matchUpdateTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
         unawaited(_syncMatchUpdates());
@@ -79,6 +88,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(StreamSourceService.trackViewerEvent(eventName: 'app_open'));
     _matchScrollController.addListener(_onMatchScroll);
     _loadMatches();
+    _loadProviderMatches();
     _loadAnnouncement();
     _loadAppConfig();
   }
@@ -87,6 +97,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_syncMatchUpdates());
+      final last = _lastProviderRefresh;
+      if (last == null || DateTime.now().difference(last) >= const Duration(minutes: 5)) {
+        unawaited(_loadProviderMatches());
+      }
     }
   }
 
@@ -136,6 +150,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _matchUpdateTimer?.cancel();
+    _providerRefreshTimer?.cancel();
     _clockTimer?.cancel();
     _matchScrollController
       ..removeListener(_onMatchScroll)
@@ -226,6 +241,190 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _isLoadingMoreMatches = false;
         _loadMoreError = error.toString().replaceFirst('Exception: ', '');
       });
+    }
+  }
+
+  Map<String, dynamic>? _providerPayload(Map<String, dynamic>? response) {
+    if (response == null) return null;
+    final raw = response['matches'] ?? response['data'];
+    if (raw is! List) return <String, dynamic>{'matches': <dynamic>[]};
+    return <String, dynamic>{'matches': raw};
+  }
+
+  Map<String, dynamic>? _nestedProviderTeam(dynamic value) {
+    if (value is! Map) return null;
+    final data = value['data'];
+    if (data is Map) return Map<String, dynamic>.from(data);
+    return Map<String, dynamic>.from(value);
+  }
+
+  String _providerText(dynamic value, [String fallback = '']) {
+    if (value == null) return fallback;
+    final text = value.toString().trim();
+    return text.isEmpty ? fallback : text;
+  }
+
+  MatchModel? _footballProviderMatch(Map<String, dynamic> row) {
+    final id = _providerText(row['fixture_id'] ?? row['id']);
+    final home = _providerText(row['home_team']);
+    final away = _providerText(row['away_team']);
+    if (id.isEmpty || home.isEmpty || away.isEmpty) return null;
+    final rawStatus = _providerText(row['status']).toUpperCase();
+    const liveStatuses = {'LIVE', 'HT', '1H', '2H', 'ET', 'PENS', 'INPLAY', 'IN_PLAY'};
+    const finishedStatuses = {'FT', 'AET', 'PEN', 'FINISHED', 'COMPLETED', 'FULL_TIME'};
+    final live = liveStatuses.contains(rawStatus);
+    final finished = finishedStatuses.contains(rawStatus);
+    final kickoff = DateTime.tryParse(_providerText(row['kickoff_utc']))?.toLocal();
+    final homeGoals = row['home_goals'];
+    final awayGoals = row['away_goals'];
+    final hasScore = homeGoals is num && awayGoals is num;
+    final score = hasScore ? '${homeGoals.toInt()} - ${awayGoals.toInt()}' : '';
+    final minute = _providerText(row['minute']);
+    final league = _providerText(row['league'], 'Football');
+    final title = '$home vs $away';
+    final details = <String, dynamic>{
+      'id': 'sportapi-$id', 'title': title, 'sport': 'Football',
+      'status': live ? 'live' : finished ? 'finished' : 'upcoming',
+      'scheduled_at': kickoff?.toUtc().toIso8601String(),
+      'updated_at': null, 'venue': '',
+      'provider_source': 'SportAPI.ai',
+      'summary': [league, _providerText(row['country']), if (minute.isNotEmpty) minute,
+        if (score.isNotEmpty) score].where((part) => part.isNotEmpty).join(' • '),
+      'teams': [
+        {'team_name': home, 'score': homeGoals?.toString() ?? ''},
+        {'team_name': away, 'score': awayGoals?.toString() ?? ''},
+      ],
+      'statistics': <dynamic>[],
+    };
+    return MatchModel(
+      id: 'sportapi-$id', title: title, team1: home, team2: away,
+      isLive: live, isFinished: finished,
+      time: live ? 'LIVE NOW' : finished ? 'FINISHED' : 'SCHEDULED',
+      streamUrl: '', sport: 'Football', tournamentName: league,
+      scheduledAt: kickoff, scoreText: score, providerSource: 'SportAPI.ai',
+      externalData: details,
+    );
+  }
+
+  String _cricketTeamName(Map<String, dynamic>? team, dynamic fallbackId) =>
+      _providerText(team?['name'], 'Team ${_providerText(fallbackId, 'TBA')}');
+
+  String _cricketRunText(dynamic runs, dynamic teamId) {
+    if (runs is! List) return '';
+    for (final item in runs.whereType<Map>()) {
+      final run = Map<String, dynamic>.from(item);
+      if (_providerText(run['team_id']) != _providerText(teamId)) continue;
+      final score = _providerText(run['score']);
+      final wickets = run['wickets'];
+      final overs = _providerText(run['overs']);
+      if (score.isEmpty) return '';
+      return '$score${wickets is num ? '/${wickets.toInt()}' : ''}${overs.isNotEmpty ? ' ($overs ov)' : ''}';
+    }
+    return '';
+  }
+
+  MatchModel? _cricketProviderMatch(Map<String, dynamic> row) {
+    final id = _providerText(row['id']);
+    if (id.isEmpty) return null;
+    final homeTeam = _nestedProviderTeam(row['localteam']);
+    final awayTeam = _nestedProviderTeam(row['visitorteam']);
+    final home = _cricketTeamName(homeTeam, row['localteam_id']);
+    final away = _cricketTeamName(awayTeam, row['visitorteam_id']);
+    final rawStatus = _providerText(row['status']).toLowerCase();
+    final finished = rawStatus.contains('finish') || rawStatus.contains('result') ||
+        rawStatus.contains('abandon') || rawStatus.contains('cancel');
+    final live = !finished && (row['live'] == true ||
+        rawStatus.contains('inning') || rawStatus.contains('stump') ||
+        rawStatus.contains('break') || rawStatus.contains('tea') ||
+        rawStatus.contains('lunch') || rawStatus.contains('day '));
+    final kickoff = DateTime.tryParse(_providerText(row['starting_at']))?.toLocal();
+    final homeScore = _cricketRunText(row['runs'], row['localteam_id']);
+    final awayScore = _cricketRunText(row['runs'], row['visitorteam_id']);
+    final score = [homeScore, awayScore].where((value) => value.isNotEmpty).join('  •  ');
+    final league = _providerText(_nestedProviderTeam(row['league'])?['name'], 'Cricket');
+    final title = '$home vs $away';
+    final details = <String, dynamic>{
+      'id': 'sportmonks-$id', 'title': title, 'sport': 'Cricket',
+      'status': live ? 'live' : finished ? 'finished' : 'upcoming',
+      'scheduled_at': kickoff?.toUtc().toIso8601String(),
+      'updated_at': _providerText(row['updated_at']),
+      'venue': _providerText(_nestedProviderTeam(row['venue'])?['name']),
+      'provider_source': 'Sportmonks',
+      'summary': [league, _providerText(row['note']), if (score.isNotEmpty) score]
+          .where((part) => part.isNotEmpty).join(' • '),
+      'teams': [
+        {'team_name': home, 'score': homeScore},
+        {'team_name': away, 'score': awayScore},
+      ],
+      'statistics': <dynamic>[],
+    };
+    return MatchModel(
+      id: 'sportmonks-$id', title: title, team1: home, team2: away,
+      team1LogoUrl: _providerText(homeTeam?['image_path']),
+      team2LogoUrl: _providerText(awayTeam?['image_path']),
+      isLive: live, isFinished: finished,
+      time: live ? 'LIVE NOW' : finished ? 'FINISHED' : 'SCHEDULED',
+      streamUrl: '', sport: 'Cricket', tournamentName: league,
+      scheduledAt: kickoff, scoreText: score, providerSource: 'Sportmonks',
+      externalData: details,
+    );
+  }
+
+  Future<void> _loadProviderMatches() async {
+    if (_isLoadingProviderMatches) return;
+    _isLoadingProviderMatches = true;
+    _lastProviderRefresh = DateTime.now();
+    final today = DateTime.now();
+    Future<Map<String, dynamic>?> safe(Future<Map<String, dynamic>> request) async {
+      try { return await request; } catch (_) { return null; }
+    }
+    try {
+      final responses = await Future.wait<Map<String, dynamic>?>([
+        safe(StreamSourceService.fetchCricketFixtures(today)),
+        safe(StreamSourceService.fetchCricketLive()),
+        safe(StreamSourceService.fetchFootballFixtures(today)),
+      ]);
+      if (!mounted) return;
+      // A failed provider must not erase its last successful feed. Successful
+      // empty responses are authoritative and may clear stale provider matches.
+      final next = <String, MatchModel>{};
+      final cricketAvailable = responses[0] != null || responses[1] != null;
+      final footballAvailable = responses[2] != null;
+      if (cricketAvailable) {
+        for (final response in responses.take(2)) {
+          final payload = _providerPayload(response);
+          for (final item in (payload?['matches'] as List? ?? const [])) {
+            if (item is Map) {
+              final match = _cricketProviderMatch(Map<String, dynamic>.from(item));
+              if (match != null) next[match.id] = match;
+            }
+          }
+        }
+      } else {
+        for (final match in _providerMatches.where((item) => item.sport == 'Cricket')) {
+          next[match.id] = match;
+        }
+      }
+      if (footballAvailable) {
+        final payload = _providerPayload(responses[2]);
+        for (final item in (payload?['matches'] as List? ?? const [])) {
+          if (item is Map) {
+            final match = _footballProviderMatch(Map<String, dynamic>.from(item));
+            if (match != null) next[match.id] = match;
+          }
+        }
+      } else {
+        for (final match in _providerMatches.where((item) => item.sport == 'Football')) {
+          next[match.id] = match;
+        }
+      }
+      setState(() {
+        _providerMatches
+          ..clear()
+          ..addAll(next.values);
+      });
+    } finally {
+      _isLoadingProviderMatches = false;
     }
   }
 
@@ -324,7 +523,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       (match.sport.isNotEmpty ? match.sport : match.title).toLowerCase().contains('football');
 
   List<MatchModel> get _visibleMatches {
-    return matches.where((match) {
+    return [...matches, ..._providerMatches].where((match) {
       final categoryMatches = _category == 'All Sports' ||
           (_category == 'Cricket' && _isCricket(match)) ||
           (_category == 'Football' && _isFootball(match));
@@ -600,9 +799,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           ),
                           const SizedBox(height: 5),
                           Text(
-                            actualStarted == null
-                                ? 'TIME UNVERIFIED'
-                                : _formatDuration(liveElapsed),
+                            match.scoreText.isNotEmpty
+                                ? match.scoreText
+                                : actualStarted == null
+                                    ? 'TIME UNVERIFIED'
+                                    : _formatDuration(liveElapsed),
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: actualStarted == null ? Colors.white70 : Colors.white,
@@ -611,8 +812,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             ),
                           ),
                         ] else if (match.isFinished) ...[
-                          const Text(
-                            'FULL TIME',
+                          Text(
+                            match.scoreText.isNotEmpty ? match.scoreText : 'FULL TIME',
                             style: TextStyle(
                               color: Colors.white70,
                               fontSize: 13,
@@ -659,9 +860,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
                 child: Text(
                   live
-                      ? (actualStarted == null ? 'LIVE • START TIME NOT VERIFIED' : 'MATCH IN PROGRESS')
+                      ? (match.scoreText.isNotEmpty ? 'LIVE • ${match.scoreText}' : actualStarted == null ? 'LIVE • START TIME NOT VERIFIED' : 'MATCH IN PROGRESS')
                       : match.isFinished
-                          ? 'MATCH COMPLETED'
+                          ? (match.scoreText.isNotEmpty ? 'MATCH COMPLETED • ${match.scoreText}' : 'MATCH COMPLETED')
                           : countdown,
                   textAlign: TextAlign.center,
                   style: TextStyle(
@@ -779,6 +980,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 _searchText = '';
               });
               _loadMatches();
+              _loadProviderMatches();
             },
           ),
           IconButton(
