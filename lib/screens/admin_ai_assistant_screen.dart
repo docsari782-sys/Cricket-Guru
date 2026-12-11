@@ -332,16 +332,16 @@ String _streamAnalysis = '';
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Approve AI action?'),
+          title: const Text('AI-এর কাজ অনুমোদন করবেন?'),
           content: Text(
             'এই পরিবর্তনটি Backend-এ বাস্তবায়িত হবে। আগে তথ্য যাচাই করুন।\n\n'
             '${action['summary']}\n\nConfirmation: $phrase',
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel')),
+                child: const Text('বাতিল')),
             ElevatedButton(onPressed: () => Navigator.pop(context, true),
-                child: const Text('Approve & Execute')),
+                child: const Text('অনুমোদন ও চালু')),
           ],
         ),
       );
@@ -376,7 +376,7 @@ String _streamAnalysis = '';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Confirm & Add Match?'),
+        title: const Text('ম্যাচ যোগ নিশ্চিত করবেন?'),
         content: Text(
           'তথ্যগুলো যাচাই করুন। Confirm করলে ম্যাচটি সরাসরি Cricket Guru Backend-এ যোগ হবে এবং Viewer catalogue-এ যাচাই করা হবে.\n\n'
           '${draft['title']}\nSport: ${draft['sport']}\nStatus: ${draft['status']}\n'
@@ -384,9 +384,9 @@ String _streamAnalysis = '';
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false),
-              child: const Text('Edit / Cancel')),
+              child: const Text('Edit / বাতিল')),
           ElevatedButton(onPressed: () => Navigator.pop(context, true),
-              child: const Text('Confirm & Add Match')),
+              child: const Text('নিশ্চিত করে ম্যাচ যোগ')),
         ],
       ),
     );
@@ -420,7 +420,7 @@ String _streamAnalysis = '';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Confirm Match Status Change?'),
+        title: const Text('ম্যাচের অবস্থা পরিবর্তন করবেন?'),
         content: Text(
           'নির্দিষ্ট ম্যাচের স্ট্যাটাস পরিবর্তন করবেন?\n\n'
           'Match ID: $matchId\n'
@@ -430,9 +430,9 @@ String _streamAnalysis = '';
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel')),
+              child: const Text('বাতিল')),
           ElevatedButton(onPressed: () => Navigator.pop(context, true),
-              child: const Text('Confirm Status Change')),
+              child: const Text('পরিবর্তন নিশ্চিত করুন')),
         ],
       ),
     );
@@ -578,7 +578,7 @@ String _streamAnalysis = '';
 
   Future<void> _cancel(String id) => _run(() async {
     await _request('/v1/ai/actions/$id/cancel', method: 'POST',
-        body: {'reason': 'Cancelled by Owner from Admin Panel'});
+        body: {'reason': 'বাতিলled by Owner from Admin Panel'});
     await _loadRequests();
   });
 
@@ -607,7 +607,7 @@ String _streamAnalysis = '';
     final content = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Import M3U playlist'),
+        title: const Text('M3U তালিকা যোগ করুন'),
         content: SizedBox(
           width: double.maxFinite,
           child: TextField(
@@ -623,9 +623,9 @@ String _streamAnalysis = '';
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel')),
+              child: const Text('বাতিল')),
           ElevatedButton(onPressed: () => Navigator.pop(context, controller.text),
-              child: const Text('Import to Review')),
+              child: const Text('যাচাইয়ের জন্য যোগ')),
         ],
       ),
     );
@@ -692,7 +692,7 @@ String _streamAnalysis = '';
       backgroundColor: const Color(0xFF0a0d14),
       appBar: AppBar(
         backgroundColor: const Color(0xFF1c222d),
-        title: Text(_showTools ? 'AI Tools & Approvals' : 'Cricket Guru AI',
+        title: Text(_showTools ? 'AI ও অনুমোদন' : 'Cricket Guru AI সহকারী',
             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
         actions: [
           IconButton(
@@ -716,24 +716,24 @@ String _streamAnalysis = '';
         padding: const EdgeInsets.all(16),
         children: [
           _panel(
-            'Owner Server Connection',
+            'Admin সংযোগ',
             Column(children: [
               TextField(
                 controller: _token,
                 obscureText: true,
                 style: const TextStyle(color: Colors.white),
-                decoration: _decoration('Owner Bearer Token'),
+                decoration: _decoration('Admin Token'),
               ),
               const SizedBox(height: 8),
               const Text('টোকেন শুধু এই স্ক্রিনের মেমোরিতে থাকে; অ্যাপে বা সার্ভারে সংরক্ষণ করা হয় না।',
                   style: TextStyle(color: Colors.white54, fontSize: 11)),
               const SizedBox(height: 8),
-              _button('Load Approval Requests', Icons.sync, _loadRequests),
+              _button('অনুমোদনের কাজ দেখুন', Icons.sync, _loadRequests),
             ]),
           ),
           const SizedBox(height: 14),
           _panel(
-            'Modern AI Provider Connections',
+            'AI সংযোগের অবস্থা',
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               const Text(
                 'Gemini, Groq ও ঐচ্ছিক OpenAI Provider-এর বর্তমান server configuration দেখুন। Connection Test করলে active provider-এ একটি ছোট test request যাবে; কোনো API key স্ক্রিনে দেখানো হবে না।',
@@ -741,7 +741,7 @@ String _streamAnalysis = '';
               ),
               const SizedBox(height: 8),
               Row(children: [
-                Expanded(child: _button('Load Provider Status', Icons.hub, _loadProviderStatus)),
+                Expanded(child: _button('AI সংযোগ দেখুন', Icons.hub, _loadProviderStatus)),
                 const SizedBox(width: 8),
                 Expanded(child: _button('Test Connection', Icons.network_check, _checkProviderHealth)),
               ]),
@@ -825,7 +825,7 @@ String _streamAnalysis = '';
                   Row(children: [
                     Expanded(child: _button('Approve', Icons.verified, () => _reviewSource(source, 'approved'))),
                     const SizedBox(width: 8),
-                    Expanded(child: _button('Reject', Icons.block, () => _reviewSource(source, 'rejected'))),
+                    Expanded(child: _button('বাতিল করুন', Icons.block, () => _reviewSource(source, 'rejected'))),
                   ]),
                 ]),
               )),
@@ -840,7 +840,7 @@ String _streamAnalysis = '';
               if (_operations == null)
                 const Padding(
                   padding: EdgeInsets.only(top: 10),
-                  child: Text('Owner token দিয়ে Load Approval Requests চাপলে operational summary আসবে।',
+                  child: Text('Owner token দিয়ে অনুমোদনের কাজ দেখুন চাপলে operational summary আসবে।',
                       style: TextStyle(color: Colors.white54, fontSize: 12)),
                 )
               else ...[
@@ -914,7 +914,7 @@ String _streamAnalysis = '';
                 ),
               if (_pendingOwnerActions.isNotEmpty) ...[
                 const SizedBox(height: 10),
-                const Text('AI Action Approval Queue',
+                const Text('AI-এর কাজ অনুমোদন তালিকা',
                     style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
                 ..._pendingOwnerActions.map((action) => Container(
                   margin: const EdgeInsets.only(top: 8, bottom: 6),
@@ -936,11 +936,11 @@ String _streamAnalysis = '';
                     Wrap(spacing: 8, children: [
                       ElevatedButton(
                         onPressed: _busy ? null : () => _reviewOwnerAction(action, 'approve'),
-                        child: const Text('Review & Approve'),
+                        child: const Text('যাচাই ও অনুমোদন'),
                       ),
                       OutlinedButton(
                         onPressed: _busy ? null : () => _reviewOwnerAction(action, 'reject'),
-                        child: const Text('Reject'),
+                        child: const Text('বাতিল করুন'),
                       ),
                     ]),
                   ]),
@@ -977,7 +977,7 @@ String _streamAnalysis = '';
                 const SizedBox(width: 8),
                 OutlinedButton(
                   onPressed: _busy ? null : _clearAgentConversation,
-                  child: const Text('New Chat'),
+                  child: const Text('নতুন কথোপকথন'),
                 ),
               ]),
               if (_agentDraft != null) ...[
@@ -989,7 +989,7 @@ String _streamAnalysis = '';
                 _operationLine('Status', (_agentDraft!['status'] ?? '—').toString()),
                 _operationLine('Kickoff (UTC)', (_agentDraft!['scheduled_at'] ?? '—').toString()),
                 if (_agentReady)
-                  _button('Confirm & Add Match', Icons.add_circle, _submitAgentMatchDraft)
+                  _button('নিশ্চিত করে ম্যাচ যোগ', Icons.add_circle, _submitAgentMatchDraft)
                 else
                   const Text('আরও তথ্য প্রয়োজন। AI-এর পরের প্রশ্নের উত্তর দিন।',
                       style: TextStyle(color: Colors.orangeAccent, fontSize: 11)),
@@ -1071,7 +1071,7 @@ String _streamAnalysis = '';
                     const SizedBox(width: 8),
                     Expanded(child: OutlinedButton(
                       onPressed: _busy ? null : () => _cancel((_streamProposal!['action_id']).toString()),
-                      child: const Text('Cancel'),
+                      child: const Text('বাতিল'),
                     )),
                   ]),
                 ],
@@ -1121,11 +1121,11 @@ String _streamAnalysis = '';
                     decoration: _decoration('Enter confirmation code to approve')),
                 const SizedBox(height: 8),
                 Row(children: [
-                  Expanded(child: _button('Approve & Execute', Icons.verified, () => _approve((_proposal!['action_id']).toString()))),
+                  Expanded(child: _button('অনুমোদন ও চালু', Icons.verified, () => _approve((_proposal!['action_id']).toString()))),
                   const SizedBox(width: 8),
                   Expanded(child: OutlinedButton(
                     onPressed: _busy ? null : () => _cancel((_proposal!['action_id']).toString()),
-                    child: const Text('Cancel'),
+                    child: const Text('বাতিল'),
                   )),
                 ]),
               ],
@@ -1161,7 +1161,7 @@ String _streamAnalysis = '';
                         Align(alignment: Alignment.centerRight,
                           child: TextButton(
                             onPressed: _busy ? null : () => _cancel(item['action_id'].toString()),
-                            child: const Text('Cancel request'),
+                            child: const Text('বাতিল request'),
                           )),
                     ]),
                   );
@@ -1199,7 +1199,7 @@ String _streamAnalysis = '';
                 ),
                 const SizedBox(height: 18),
                 const Center(
-                  child: Text('আমি Cricket Guru AI',
+                  child: Text('আমি Cricket Guru AI সহকারী',
                     style: TextStyle(color: Colors.white, fontSize: 23,
                       fontWeight: FontWeight.w600)),
                 ),
@@ -1261,7 +1261,7 @@ String _streamAnalysis = '';
                     border: Border.all(color: Colors.white12),
                   ),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('Match details', style: TextStyle(color: Colors.white,
+                    const Text('ম্যাচের তথ্য', style: TextStyle(color: Colors.white,
                       fontWeight: FontWeight.w600)),
                     const SizedBox(height: 8),
                     _operationLine('Match', (_agentDraft!['title'] ?? '—').toString()),
@@ -1270,7 +1270,7 @@ String _streamAnalysis = '';
                     _operationLine('Start time', (_agentDraft!['scheduled_at'] ?? '—').toString()),
                     if (_agentReady) ...[
                       const SizedBox(height: 8),
-                      _button('Confirm & Add Match', Icons.add_circle, _submitAgentMatchDraft),
+                      _button('নিশ্চিত করে ম্যাচ যোগ', Icons.add_circle, _submitAgentMatchDraft),
                     ],
                   ]),
                 ),
@@ -1284,7 +1284,7 @@ String _streamAnalysis = '';
                     border: Border.all(color: Colors.white12),
                   ),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('Match status change', style: TextStyle(color: Colors.white,
+                    const Text('ম্যাচের অবস্থা পরিবর্তন', style: TextStyle(color: Colors.white,
                       fontWeight: FontWeight.w600)),
                     _operationLine('Match ID', (_agentStatusOperation!['match_id'] ?? '—').toString()),
                     _operationLine('New status', (_agentStatusOperation!['target_status'] ?? '—').toString()),
@@ -1325,7 +1325,7 @@ String _streamAnalysis = '';
                 child: Row(children: [
                   Icon(Icons.lock_outline, color: Colors.orangeAccent, size: 18),
                   SizedBox(width: 8),
-                  Expanded(child: Text('Owner session সংযুক্ত করতে Tools খুলুন',
+                  Expanded(child: Text('Admin সেশন সংযোগ করতে Tools খুলুন',
                     style: TextStyle(color: Colors.white70, fontSize: 12))),
                   Icon(Icons.chevron_right, color: Colors.white70),
                 ]),
@@ -1367,7 +1367,7 @@ String _streamAnalysis = '';
                   color: const Color(0xFFFF8A24),
                   shape: const CircleBorder(),
                   child: IconButton(
-                    tooltip: 'Send message',
+                    tooltip: 'বার্তা পাঠান',
                     onPressed: _busy ? null : _agentTurn,
                     icon: const Icon(Icons.arrow_upward, color: Colors.black),
                   ),
