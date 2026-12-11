@@ -2558,7 +2558,17 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   }
 
   Future<void> _manageMatchStreams() async {
+    List<Map<String, dynamic>> availableMatches = [];
+    String? matchLoadError;
+    try {
+      availableMatches = await StreamSourceService.fetchMatches(limit: 100);
+    } catch (error) {
+      matchLoadError = error.toString();
+    }
     final matchId = TextEditingController(text: _lastCreatedMatchId);
+    String? selectedMatchId = availableMatches.any(
+      (item) => (item['id'] ?? '').toString() == _lastCreatedMatchId,
+    ) ? _lastCreatedMatchId : null;
     final label = TextEditingController(text: 'Live Stream');
     final url = TextEditingController();
     final quality240 = TextEditingController();
@@ -2588,7 +2598,49 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _streamField(matchId, 'ম্যাচ ID (সর্বশেষ যোগ করা ম্যাচ অটো-ভরা)'),
+                  if (availableMatches.isNotEmpty)
+                    DropdownButtonFormField<String>(
+                      value: selectedMatchId,
+                      isExpanded: true,
+                      dropdownColor: const Color(0xFF1c222d),
+                      decoration: const InputDecoration(
+                        labelText: 'যে ম্যাচে লাইভ চালাবেন সেটি বেছে নিন',
+                        labelStyle: TextStyle(color: Colors.white70),
+                        enabledBorder: UnderlineInputBorder(
+                          borderSide: BorderSide(color: Colors.white24),
+                        ),
+                      ),
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      items: availableMatches.map((item) {
+                        final id = (item['id'] ?? '').toString();
+                        final title = (item['title'] ?? id).toString();
+                        final status = (item['status'] ?? '').toString();
+                        return DropdownMenuItem<String>(
+                          value: id,
+                          child: Text(
+                            '$title • ${status == 'live' ? 'চলছে' : status == 'upcoming' ? 'আসন্ন' : 'শেষ'}',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        );
+                      }).toList(),
+                      onChanged: busy ? null : (value) {
+                        setDialogState(() {
+                          selectedMatchId = value;
+                          matchId.text = value ?? '';
+                          managedSources = [];
+                          resultText = 'ম্যাচ নির্বাচন হয়েছে। “লিংকগুলো দেখুন” চাপুন।';
+                        });
+                      },
+                    )
+                  else ...[
+                    _streamField(matchId, 'ম্যাচ ID'),
+                    if (matchLoadError != null)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text('ম্যাচের তালিকা পাওয়া যায়নি: $matchLoadError',
+                            style: const TextStyle(color: Colors.orangeAccent, fontSize: 10)),
+                      ),
+                  ],
                   const Divider(color: Colors.white24),
                   _streamField(label, 'Stream-এর নাম (ঐচ্ছিক)'),
                   _streamField(url, 'এক বা একাধিক লাইভ লিংক দিন (প্রতি লাইনে একটি M3U8 / HLS / Direct URL)', maxLines: 5),
@@ -3056,7 +3108,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   setDialogState(() => busy = false);
                 }
               },
-              child: const Text('Load Sources'),
+              child: const Text('লিংকগুলো দেখুন'),
             ),
             if (showAdvancedTools) ...[
             TextButton(
@@ -3189,7 +3241,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 }
               },
               style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
-              child: const Text('লাইভ লিংক সংরক্ষণ করুন', style: TextStyle(color: Colors.black)),
+              child: const Text('লাইভ লিংক যোগ করুন', style: TextStyle(color: Colors.black)),
             ),
           ],
         ),
