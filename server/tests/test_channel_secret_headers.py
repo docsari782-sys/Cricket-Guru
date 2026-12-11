@@ -34,7 +34,7 @@ class ChannelSecretHeaderTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             channels.validate_secret_headers({"X-Evil-Header": "demo"})
         with self.assertRaises(HTTPException):
-            channels.validate_secret_headers({"Cookie": "session=demo\\r\\nInjected: yes"})
+            channels.validate_secret_headers({"Cookie": "session=demo\r\nInjected: yes"})
 
     def test_empty_credentials_do_not_require_encryption_key(self):
         with patch.dict(os.environ, {"CRICKET_GURU_STREAM_SECRET_KEY": ""}):
