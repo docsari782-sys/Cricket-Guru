@@ -906,6 +906,20 @@ class MatchInput(SafeInputModel):
     finished_at: str | None = Field(default=None, max_length=64)
     stream_url: str = Field(default="", max_length=2048)
 
+    @model_validator(mode="after")
+    def require_timezone_aware_match_times(self):
+        for field_name in ("scheduled_at", "started_at", "finished_at"):
+            value = getattr(self, field_name)
+            if value is None:
+                continue
+            try:
+                parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise ValueError(f"{field_name}_invalid") from exc
+            if parsed.tzinfo is None or parsed.utcoffset() is None:
+                raise ValueError(f"{field_name}_timezone_required")
+        return self
+
 
 class AnnouncementInput(SafeInputModel):
     text: str = Field(min_length=1, max_length=240)
