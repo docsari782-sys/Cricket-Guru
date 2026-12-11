@@ -777,184 +777,234 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     )));
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final countryValues = _channels.map((e) => e['country'] ?? 'Other').toSet().toList()..sort();
-    final categoryValues = _channels.map((e) => e['category'] ?? 'Other').toSet().toList()..sort();
-    final countries = ['All Countries', ...countryValues];
-    final categories = ['All Categories', ...categoryValues];
-    final visible = _visibleChannels;
-    return Scaffold(
-      backgroundColor: const Color(0xFF0a0d14),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF1c222d),
-        title: Text(widget.adminMode ? 'চ্যানেল পরিচালনা' : 'লাইভ চ্যানেল',
-            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        actions: [
-          if (widget.adminMode)
-            IconButton(
-              tooltip: 'Xtream সংযোগ',
-              onPressed: () async {
-                await Navigator.push(context, MaterialPageRoute(
-                  builder: (_) => XtreamManagerScreen(adminToken: _adminToken),
-                ));
-              },
-              icon: const Icon(Icons.cloud_sync, color: Colors.orangeAccent),
-            ),
-          IconButton(tooltip: 'রিফ্রেশ', onPressed: _loading ? null : _refreshRemote, icon: const Icon(Icons.refresh)),
-        ],
-      ),
-      floatingActionButton: widget.adminMode
-          ? FloatingActionButton.extended(
-              backgroundColor: const Color(0xFFff6b00),
-              onPressed: () => _showChannelForm(),
-              icon: const Icon(Icons.add),
-              label: const Text('নতুন চ্যানেল যোগ করুন'),
-            )
-          : null,
-      body: _loading ? const Center(child: CircularProgressIndicator()) : Column(
-        children: [
-          Container(
-            width: double.infinity,
-            margin: const EdgeInsets.all(12),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFF1c222d),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: Colors.white12),
-            ),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${_channels.length}টি চ্যানেল • ${countries.length - 1}টি দেশ',
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-              Text(_remoteAvailable ? 'সার্ভারের চ্যানেল তালিকা' : 'সার্ভার সংযোগ নেই',
-                  style: const TextStyle(color: Colors.white54, fontSize: 11)),
-              if (_loadError != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(_loadError!, style: const TextStyle(color: Colors.orangeAccent, fontSize: 11)),
-                ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _searchController,
-                onChanged: (value) => setState(() => _search = value.trim()),
-                style: const TextStyle(color: Colors.white),
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search), hintText: 'চ্যানেল, দেশ বা ধরন খুঁজুন',
-                  isDense: true, border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(children: [
-                Expanded(child: DropdownButtonFormField<String>(
-                  value: _country, isExpanded: true,
-                  dropdownColor: const Color(0xFF1c222d),
-                  items: countries.map((value) => DropdownMenuItem(value: value, child: Text(value, overflow: TextOverflow.ellipsis))).toList(),
-                  onChanged: (value) => setState(() => _country = value ?? 'All Countries'),
-                  decoration: const InputDecoration(labelText: 'দেশ', isDense: true),
-                )),
-                const SizedBox(width: 8),
-                Expanded(child: DropdownButtonFormField<String>(
-                  value: _category, isExpanded: true,
-                  dropdownColor: const Color(0xFF1c222d),
-                  items: categories.map((value) => DropdownMenuItem(value: value, child: Text(value, overflow: TextOverflow.ellipsis))).toList(),
-                  onChanged: (value) => setState(() => _category = value ?? 'All Categories'),
-                  decoration: const InputDecoration(labelText: 'ধরন', isDense: true),
-                )),
+  String _countryFlag(String country) {
+    const flags = <String, String>{
+      'bangladesh':'🇧🇩','india':'🇮🇳','pakistan':'🇵🇰','sri lanka':'🇱🇰',
+      'nepal':'🇳🇵','afghanistan':'🇦🇫','united arab emirates':'🇦🇪','uae':'🇦🇪',
+      'qatar':'🇶🇦','saudi arabia':'🇸🇦','united kingdom':'🇬🇧','uk':'🇬🇧',
+      'united states':'🇺🇸','usa':'🇺🇸','canada':'🇨🇦','australia':'🇦🇺',
+      'new zealand':'🇳🇿','south africa':'🇿🇦','west indies':'🏝️','ireland':'🇮🇪',
+      'zimbabwe':'🇿🇼','kenya':'🇰🇪','hong kong':'🇭🇰','singapore':'🇸🇬',
+      'malaysia':'🇲🇾','indonesia':'🇮🇩','japan':'🇯🇵','south korea':'🇰🇷',
+      'china':'🇨🇳','turkey':'🇹🇷','france':'🇫🇷','germany':'🇩🇪',
+      'italy':'🇮🇹','spain':'🇪🇸','brazil':'🇧🇷','argentina':'🇦🇷',
+    };
+    return flags[country.trim().toLowerCase()] ?? '🌍';
+  }
+
+  Widget _buildChannelTile(Map<String, String> channel) {
+    final id = _channelId(channel);
+    final favorite = _favorites.contains(id);
+    final logo = (channel['logo'] ?? '').trim();
+    final category = (channel['category'] ?? 'General').trim();
+    return Card(
+      color: const Color(0xFF1c222d), elevation: 0,
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Colors.white10)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _playChannel(channel),
+        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          child: Row(children: [
+            Container(width: 54, height: 54, padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(color: const Color(0xFF101722), borderRadius: BorderRadius.circular(11)),
+              child: logo.isNotEmpty
+                ? Image.network(logo, fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => const Icon(Icons.live_tv_rounded, color: Color(0xFFff6b00), size: 28))
+                : const Icon(Icons.live_tv_rounded, color: Color(0xFFff6b00), size: 28)),
+            const SizedBox(width: 13),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(channel['name'] ?? 'Live Channel', maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 5),
+              Text(category.isEmpty ? 'General' : category, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white54, fontSize: 11)),
+              const SizedBox(height: 7),
+              const Row(children: [
+                Icon(Icons.play_circle_outline, color: Colors.greenAccent, size: 13),
+                SizedBox(width: 4),
+                Text('Tap to watch', style: TextStyle(color: Colors.white38, fontSize: 10)),
               ]),
-              const SizedBox(height: 4),
-              Wrap(spacing: 8, children: [
-                if (widget.adminMode) ...[
-                  OutlinedButton.icon(onPressed: _importM3u, icon: const Icon(Icons.playlist_add), label: const Text('M3U তালিকা যোগ করুন')),
-                  OutlinedButton.icon(
-                    onPressed: _checkingHealth ? null : _runChannelHealthCheck,
-                    icon: _checkingHealth
-                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.monitor_heart),
-                    label: Text(_checkingHealth ? 'পরীক্ষা হচ্ছে...' : 'লাইভ লিংক পরীক্ষা'),
-                  ),
-                ],
-                OutlinedButton.icon(
-                  onPressed: () => setState(() => _favoritesOnly = !_favoritesOnly),
-                  icon: Icon(_favoritesOnly ? Icons.favorite : Icons.favorite_border),
-                  label: Text(_favoritesOnly ? 'সব চ্যানেল' : 'প্রিয় চ্যানেল'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => setState(() {
-                    _country = 'All Countries'; _category = 'All Categories'; _search = ''; _searchController.clear();
-                  }),
-                  icon: const Icon(Icons.filter_alt_off), label: const Text('ফিল্টার মুছুন'),
-                ),
-              ]),
-            ]),
-          ),
-          Expanded(
-            child: visible.isEmpty
-                ? const Center(child: Text('এই ফিল্টারে কোনো চ্যানেল পাওয়া যায়নি।', style: TextStyle(color: Colors.white54)))
-                : ListView.builder(
-                    itemCount: visible.length,
-                    itemBuilder: (context, index) {
-                      final channel = visible[index];
-                      final id = _channelId(channel);
-                      final isFavorite = _favorites.contains(id);
-                      return Card(
-                        color: const Color(0xFF1c222d),
-                        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                        child: ListTile(
-                          onTap: () => _playChannel(channel),
-                          leading: (channel['logo'] ?? '').isNotEmpty
-                              ? ClipRRect(
-                                  borderRadius: BorderRadius.circular(6),
-                                  child: Image.network(channel['logo']!, width: 44, height: 44, fit: BoxFit.contain,
-                                    errorBuilder: (_, __, ___) => const Icon(Icons.live_tv, color: Color(0xFFff6b00))),
-                                )
-                              : const Icon(Icons.live_tv, color: Color(0xFFff6b00), size: 30),
-                          title: Text(channel['name'] ?? '', style: const TextStyle(color: Colors.white)),
-                          subtitle: Builder(builder: (context) {
-                            final health = _healthByChannel[id];
-                            final total = (health?['source_count'] as num?)?.toInt() ?? 0;
-                            final good = (health?['healthy_count'] as num?)?.toInt() ?? 0;
-                            final weak = (health?['degraded_count'] as num?)?.toInt() ?? 0;
-                            final bad = (health?['unhealthy_count'] as num?)?.toInt() ?? 0;
-                            final status = total == 0
-                                ? 'Health: not checked'
-                                : 'Feeds $good healthy • $weak degraded • $bad unhealthy';
-                            return Text('${channel['country']} • ${channel['category']}\\nঅবস্থা: $status',
-                              maxLines: 2, overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: bad > 0 ? Colors.orangeAccent : Colors.white54, fontSize: 11));
-                          }),
-                          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                            if (widget.adminMode)
-                              IconButton(
-                                tooltip: 'লাইভ লিংকের অবস্থা',
-                                onPressed: () => _showChannelHealth(channel),
-                                icon: const Icon(Icons.info_outline, color: Colors.lightBlueAccent),
-                              ),
-                            IconButton(
-                              tooltip: 'প্রিয় তালিকায় রাখুন',
-                              onPressed: () => _toggleFavorite(channel),
-                              icon: Icon(isFavorite ? Icons.favorite : Icons.favorite_border,
-                                  color: isFavorite ? Colors.redAccent : Colors.white54),
-                            ),
-                            if (widget.adminMode)
-                              PopupMenuButton<String>(
-                                onSelected: (value) {
-                                  final originalIndex = _channels.indexOf(channel);
-                                  if (value == 'edit') _showChannelForm(editIndex: originalIndex);
-                                  if (value == 'delete') _deleteChannel(originalIndex);
-                                },
-                                itemBuilder: (_) => const [
-                                  PopupMenuItem(value: 'edit', child: Text('সম্পাদনা')),
-                                  PopupMenuItem(value: 'delete', child: Text('মুছে ফেলুন')),
-                                ],
-                              ),
-                          ]),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
+            ])),
+            IconButton(tooltip: favorite ? 'Remove from favorites' : 'Add to favorites',
+              onPressed: () => _toggleFavorite(channel),
+              icon: Icon(favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                color: favorite ? Colors.redAccent : Colors.white38, size: 21)),
+            if (widget.adminMode) ...[
+              IconButton(tooltip: 'Source health', onPressed: () => _showChannelHealth(channel),
+                icon: const Icon(Icons.monitor_heart_outlined, color: Colors.lightBlueAccent)),
+              PopupMenuButton<String>(
+                iconColor: Colors.white54,
+                onSelected: (value) {
+                  final index = _channels.indexOf(channel);
+                  if (value == 'edit') _showChannelForm(editIndex: index);
+                  if (value == 'delete') _deleteChannel(index);
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'edit', child: Text('Edit channel')),
+                  PopupMenuItem(value: 'delete', child: Text('Delete channel')),
+                ]),
+            ],
+            const Icon(Icons.play_circle_fill_rounded, color: Color(0xFFff6b00), size: 27),
+          ])),
       ),
     );
   }
-}
+
+  @override
+  Widget build(BuildContext context) {
+    final countryValues = _channels.map((e) => (e['country'] ?? 'Other').trim()).where((v) => v.isNotEmpty).toSet().toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final categoryValues = _channels.map((e) => (e['category'] ?? 'Other').trim()).where((v) => v.isNotEmpty).toSet().toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final countries = ['All Countries', ...countryValues];
+    final categories = ['All Categories', ...categoryValues];
+    final visible = _visibleChannels;
+    final grouped = <String, List<Map<String, String>>>{};
+    for (final channel in visible) {
+      final country = (channel['country'] ?? 'Other').trim();
+      grouped.putIfAbsent(country.isEmpty ? 'Other' : country, () => []).add(channel);
+    }
+    final countryNames = grouped.keys.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    for (final items in grouped.values) {
+      items.sort((a, b) => (a['name'] ?? '').toLowerCase().compareTo((b['name'] ?? '').toLowerCase()));
+    }
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF0a0d14),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF101722), elevation: 0, titleSpacing: 18,
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(widget.adminMode ? 'Channel Manager' : 'Live Channels',
+            style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+          const Text('INTERNATIONAL TV DIRECTORY',
+            style: TextStyle(color: Colors.white38, fontSize: 9, letterSpacing: 1.3)),
+        ]),
+        actions: [
+          if (widget.adminMode) IconButton(tooltip: 'Connect Xtream provider',
+            onPressed: () async { await Navigator.push(context, MaterialPageRoute(
+              builder: (_) => XtreamManagerScreen(adminToken: _adminToken))); },
+            icon: const Icon(Icons.cloud_sync_rounded, color: Colors.orangeAccent)),
+          IconButton(tooltip: 'Refresh channels', onPressed: _loading ? null : _refreshRemote,
+            icon: const Icon(Icons.refresh_rounded, color: Colors.white)),
+          const SizedBox(width: 4),
+        ],
+      ),
+      floatingActionButton: widget.adminMode ? FloatingActionButton.extended(
+        backgroundColor: const Color(0xFFff6b00), foregroundColor: Colors.white,
+        onPressed: () => _showChannelForm(), icon: const Icon(Icons.add_rounded), label: const Text('Add channel'),
+      ) : null,
+      body: _loading ? const Center(child: CircularProgressIndicator(color: Color(0xFFff6b00))) : Column(children: [
+        Container(
+          width: double.infinity, margin: const EdgeInsets.fromLTRB(12, 12, 12, 8), padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+              colors: [Color(0xFF202b3b), Color(0xFF151d29)]),
+            borderRadius: BorderRadius.circular(18), border: Border.all(color: Colors.white10)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              const Icon(Icons.public_rounded, color: Color(0xFFff8a36), size: 22),
+              const SizedBox(width: 8),
+              Expanded(child: Text(_channels.length.toString() + ' Channels  •  ' + countryValues.length.toString() + ' Countries',
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14))),
+              Icon(_remoteAvailable ? Icons.cloud_done_rounded : Icons.cloud_off_rounded,
+                color: _remoteAvailable ? Colors.greenAccent : Colors.orangeAccent, size: 18),
+            ]),
+            const SizedBox(height: 5),
+            Text(_remoteAvailable ? 'Browse live TV from around the world' : 'Channel service is currently unavailable',
+              style: const TextStyle(color: Colors.white54, fontSize: 11)),
+            if (_loadError != null) Padding(padding: const EdgeInsets.only(top: 6),
+              child: Text(_loadError!, style: const TextStyle(color: Colors.orangeAccent, fontSize: 11))),
+            const SizedBox(height: 13),
+            TextField(
+              controller: _searchController, onChanged: (v) => setState(() => _search = v.trim()),
+              style: const TextStyle(color: Colors.white, fontSize: 13),
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search_rounded, color: Colors.white54),
+                hintText: 'Search channels, countries or categories',
+                hintStyle: const TextStyle(color: Colors.white38, fontSize: 12),
+                filled: true, fillColor: const Color(0xFF0d1420), isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 13),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none)),
+            ),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: DropdownButtonFormField<String>(
+                value: countries.contains(_country) ? _country : 'All Countries', isExpanded: true,
+                dropdownColor: const Color(0xFF1c222d), style: const TextStyle(color: Colors.white, fontSize: 12),
+                items: countries.map((v) => DropdownMenuItem(value: v, child: Text(v, overflow: TextOverflow.ellipsis))).toList(),
+                onChanged: (v) => setState(() => _country = v ?? 'All Countries'),
+                decoration: InputDecoration(labelText: 'Country', labelStyle: const TextStyle(color: Colors.white54, fontSize: 11),
+                  filled: true, fillColor: const Color(0xFF0d1420), contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(11), borderSide: BorderSide.none)),
+              )),
+              const SizedBox(width: 9),
+              Expanded(child: DropdownButtonFormField<String>(
+                value: categories.contains(_category) ? _category : 'All Categories', isExpanded: true,
+                dropdownColor: const Color(0xFF1c222d), style: const TextStyle(color: Colors.white, fontSize: 12),
+                items: categories.map((v) => DropdownMenuItem(value: v, child: Text(v, overflow: TextOverflow.ellipsis))).toList(),
+                onChanged: (v) => setState(() => _category = v ?? 'All Categories'),
+                decoration: InputDecoration(labelText: 'Category', labelStyle: const TextStyle(color: Colors.white54, fontSize: 11),
+                  filled: true, fillColor: const Color(0xFF0d1420), contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(11), borderSide: BorderSide.none)),
+              )),
+            ]),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 2, children: [
+              FilterChip(selected: _favoritesOnly, label: Text(_favoritesOnly ? 'Favorites only' : 'Favorites'),
+                avatar: Icon(_favoritesOnly ? Icons.favorite : Icons.favorite_border, size: 16),
+                onSelected: (v) => setState(() => _favoritesOnly = v),
+                selectedColor: const Color(0xFF713044), backgroundColor: const Color(0xFF0d1420),
+                labelStyle: const TextStyle(color: Colors.white, fontSize: 11), checkmarkColor: Colors.white, side: BorderSide.none),
+              ActionChip(avatar: const Icon(Icons.filter_alt_off_rounded, size: 16, color: Colors.white70),
+                label: const Text('Clear filters'),
+                onPressed: () => setState(() {
+                  _country = 'All Countries'; _category = 'All Categories'; _search = ''; _favoritesOnly = false; _searchController.clear();
+                }),
+                backgroundColor: const Color(0xFF0d1420), labelStyle: const TextStyle(color: Colors.white70, fontSize: 11), side: BorderSide.none),
+              if (widget.adminMode) ActionChip(avatar: const Icon(Icons.playlist_add_rounded, size: 16, color: Colors.white70),
+                label: const Text('Import M3U playlist'), onPressed: _importM3u,
+                backgroundColor: const Color(0xFF0d1420), labelStyle: const TextStyle(color: Colors.white70, fontSize: 11), side: BorderSide.none),
+              if (widget.adminMode) ActionChip(avatar: const Icon(Icons.monitor_heart_outlined, size: 16, color: Colors.white70),
+                label: Text(_checkingHealth ? 'Checking streams…' : 'Check streams'),
+                onPressed: _checkingHealth ? null : _runChannelHealthCheck,
+                backgroundColor: const Color(0xFF0d1420), labelStyle: const TextStyle(color: Colors.white70, fontSize: 11), side: BorderSide.none),
+            ]),
+          ]),
+        ),
+        Expanded(child: visible.isEmpty
+          ? Center(child: Padding(padding: const EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.live_tv_outlined, color: Colors.white24, size: 54),
+              const SizedBox(height: 12),
+              const Text('No channels found', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 5),
+              const Text('Try another country or clear your filters.', textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white54, fontSize: 12)),
+              if (widget.adminMode) ...[
+                const SizedBox(height: 14),
+                OutlinedButton.icon(onPressed: _importM3u, icon: const Icon(Icons.playlist_add_rounded), label: const Text('Import M3U playlist')),
+              ],
+            ])))
+          : ListView.builder(
+              padding: const EdgeInsets.only(bottom: 96, top: 2),
+              itemCount: countryNames.length,
+              itemBuilder: (context, index) {
+                final country = countryNames[index];
+                final channels = grouped[country]!;
+                return Padding(padding: const EdgeInsets.only(bottom: 8), child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Padding(padding: const EdgeInsets.fromLTRB(16, 15, 16, 5), child: Row(children: [
+                      Text(_countryFlag(country), style: const TextStyle(fontSize: 23)),
+                      const SizedBox(width: 9),
+                      Expanded(child: Text(country, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800))),
+                      Text(channels.length.toString() + (channels.length == 1 ? ' CHANNEL' : ' CHANNELS'),
+                        style: const TextStyle(color: Colors.white38, fontSize: 9, letterSpacing: 1)),
+                    ])),
+                    ...channels.map(_buildChannelTile),
+                  ],
+                ));
+              },
+            )),
+      ]),
+    );
+  }
