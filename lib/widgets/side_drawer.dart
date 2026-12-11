@@ -1,18 +1,60 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class SideDrawer extends StatelessWidget {
   final ValueChanged<String> onSelectSport;
   final VoidCallback onOpenChannels;
+  final String telegramUrl;
+  final String contactEmail;
+  final String updateUrl;
+  final String copyrightText;
 
   const SideDrawer({
     super.key,
     required this.onSelectSport,
     required this.onOpenChannels,
+    this.telegramUrl = '',
+    this.contactEmail = '',
+    this.updateUrl = '',
+    this.copyrightText = 'All rights reserved.',
   });
 
   static const Color _background = Color(0xFF10141D);
   static const Color _panel = Color(0xFF1C222D);
   static const Color _orange = Color(0xFFFF6B00);
+
+  Future<void> _openConfiguredLink(BuildContext context, String value) async {
+    final uri = Uri.tryParse(value.trim());
+    if (uri == null || !{'https', 'http'}.contains(uri.scheme) || uri.host.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This link has not been configured yet.')),
+      );
+      return;
+    }
+    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!opened && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open this link.')),
+      );
+    }
+  }
+
+  Future<void> _contactByEmail(BuildContext context) async {
+    final email = contactEmail.trim();
+    if (email.isEmpty || !RegExp(r'^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$').hasMatch(email)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Contact email has not been configured yet.')),
+      );
+      return;
+    }
+    final uri = Uri(scheme: 'mailto', path: email, queryParameters: {'subject': 'Cricket Guru Support'});
+    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!opened && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No email app is available on this device.')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -36,17 +78,14 @@ class SideDrawer extends StatelessWidget {
               child: const Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  CircleAvatar(
-                    radius: 25,
-                    backgroundColor: Color(0x22FF6B00),
-                    child: Icon(Icons.sports, color: _orange, size: 28),
-                  ),
+                  CircleAvatar(radius: 25, backgroundColor: Color(0x22FF6B00),
+                    child: Icon(Icons.sports, color: _orange, size: 28)),
                   SizedBox(height: 13),
-                  Text('Cricket Guru', style: TextStyle(
-                    color: Colors.white, fontSize: 23, fontWeight: FontWeight.w900)),
+                  Text('Cricket Guru', style: TextStyle(color: Colors.white,
+                    fontSize: 23, fontWeight: FontWeight.w900)),
                   SizedBox(height: 4),
-                  Text('Your sports information hub', style: TextStyle(
-                    color: Colors.white60, fontSize: 12)),
+                  Text('Your sports information hub',
+                    style: TextStyle(color: Colors.white60, fontSize: 12)),
                 ],
               ),
             ),
@@ -55,54 +94,87 @@ class SideDrawer extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(12, 16, 12, 16),
                 children: [
                   _sectionLabel('SPORTS INFORMATION'),
-                  _menuTile(
-                    icon: Icons.sports_soccer,
-                    title: 'Football Info',
-                    subtitle: 'Fixtures, live scores and results',
-                    onTap: () {
+                  _menuTile(context, Icons.sports_soccer, 'Football Info',
+                    'Fixtures, live scores and results', () {
                       Navigator.pop(context);
                       onSelectSport('Football');
-                    },
-                  ),
-                  _menuTile(
-                    icon: Icons.sports_cricket,
-                    title: 'Cricket Info',
-                    subtitle: 'Fixtures, live scores and results',
-                    onTap: () {
+                    }),
+                  _menuTile(context, Icons.sports_cricket, 'Cricket Info',
+                    'Fixtures, live scores and results', () {
                       Navigator.pop(context);
                       onSelectSport('Cricket');
-                    },
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Divider(color: Colors.white12, height: 1),
-                  ),
+                    }),
+                  const Padding(padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Divider(color: Colors.white12, height: 1)),
                   _sectionLabel('YOUR CONTENT'),
-                  _menuTile(
-                    icon: Icons.live_tv,
-                    title: 'Channels',
-                    subtitle: 'Browse available channels',
-                    onTap: () {
+                  _menuTile(context, Icons.live_tv, 'Channels',
+                    'Browse available channels', () {
                       Navigator.pop(context);
                       onOpenChannels();
-                    },
-                  ),
+                    }),
+                  const Padding(padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Divider(color: Colors.white12, height: 1)),
+                  _sectionLabel('APP & SUPPORT'),
+                  if (telegramUrl.trim().isNotEmpty)
+                    _menuTile(context, Icons.send_rounded, 'Telegram',
+                      'News and community updates',
+                      () => _openConfiguredLink(context, telegramUrl)),
+                  if (contactEmail.trim().isNotEmpty)
+                    _menuTile(context, Icons.email_outlined, 'Contact by Email',
+                      'Send a message to support',
+                      () => _contactByEmail(context)),
+                  if (updateUrl.trim().isNotEmpty)
+                    _menuTile(context, Icons.system_update_alt, 'Update App',
+                      'Open the latest app release',
+                      () => _openConfiguredLink(context, updateUrl)),
+                  _menuTile(context, Icons.copyright_outlined, 'Copyright',
+                    'App ownership and usage information', () {
+                      showDialog<void>(
+                        context: context,
+                        builder: (dialogContext) => AlertDialog(
+                          backgroundColor: _panel,
+                          title: const Text('Copyright'),
+                          content: Text(copyrightText.trim().isEmpty
+                            ? 'Cricket Guru. All rights reserved.' : copyrightText),
+                          actions: [TextButton(
+                            onPressed: () => Navigator.pop(dialogContext),
+                            child: const Text('Close'))],
+                        ),
+                      );
+                    }),
+                  _menuTile(context, Icons.share_outlined, 'Share App',
+                    'Share Cricket Guru with others', () {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text(
+                          'App sharing will be enabled when the official store link is configured.')),
+                      );
+                    }),
+                  _menuTile(context, Icons.picture_in_picture_alt,
+                    'Floating Player', 'Picture-in-picture playback', () {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text(
+                          'Floating playback is not enabled in this build yet.')),
+                      );
+                    }),
+                  _menuTile(context, Icons.high_quality_outlined,
+                    'Low Quality', 'Reduce video data usage', () {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text(
+                          'Quality control is available from the player quality selector.')),
+                      );
+                    }),
                 ],
               ),
             ),
             const Padding(
               padding: EdgeInsets.fromLTRB(18, 8, 18, 18),
-              child: Row(
-                children: [
-                  Icon(Icons.shield_outlined, color: Colors.white38, size: 16),
-                  SizedBox(width: 7),
-                  Text('Cricket Guru', style: TextStyle(
-                    color: Colors.white38, fontSize: 11)),
-                  Spacer(),
-                  Text('Version 1.0.0', style: TextStyle(
-                    color: Colors.white38, fontSize: 11)),
-                ],
-              ),
+              child: Row(children: [
+                Icon(Icons.shield_outlined, color: Colors.white38, size: 16),
+                SizedBox(width: 7),
+                Text('Cricket Guru', style: TextStyle(color: Colors.white38, fontSize: 11)),
+                Spacer(),
+                Text('Version 1.0.0', style: TextStyle(color: Colors.white38, fontSize: 11)),
+              ]),
             ),
           ],
         ),
@@ -112,17 +184,12 @@ class SideDrawer extends StatelessWidget {
 
   Widget _sectionLabel(String text) => Padding(
     padding: const EdgeInsets.fromLTRB(10, 2, 10, 9),
-    child: Text(text, style: const TextStyle(
-      color: Colors.white38, fontSize: 10, fontWeight: FontWeight.w800,
-      letterSpacing: 1.2)),
+    child: Text(text, style: const TextStyle(color: Colors.white38,
+      fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
   );
 
-  Widget _menuTile({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-  }) => Padding(
+  Widget _menuTile(BuildContext context, IconData icon, String title,
+    String subtitle, VoidCallback onTap) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
     child: Material(
       color: _panel,
@@ -132,31 +199,21 @@ class SideDrawer extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13),
-          child: Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: _orange.withOpacity(0.12),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, color: _orange, size: 22),
-              ),
-              const SizedBox(width: 12),
-              Expanded(child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: const TextStyle(
-                    color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 3),
-                  Text(subtitle, style: const TextStyle(
-                    color: Colors.white54, fontSize: 11)),
-                ],
-              )),
-              const Icon(Icons.chevron_right, color: Colors.white38, size: 20),
-            ],
-          ),
+          child: Row(children: [
+            Container(width: 42, height: 42,
+              decoration: BoxDecoration(color: _orange.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(12)),
+              child: Icon(icon, color: _orange, size: 22)),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: const TextStyle(color: Colors.white,
+                  fontSize: 14, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 3),
+                Text(subtitle, style: const TextStyle(color: Colors.white54, fontSize: 11)),
+              ])),
+            const Icon(Icons.chevron_right, color: Colors.white38, size: 20),
+          ]),
         ),
       ),
     ),
