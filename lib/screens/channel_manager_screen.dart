@@ -37,7 +37,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
   String? _loadError;
 
   final _nameController = TextEditingController();
-  final _countryController = TextEditingController(text: 'Bangladesh');
+  final _countryController = TextEditingController(text: 'International');
   final _categoryController = TextEditingController(text: 'Sports');
   final _logoController = TextEditingController();
   final _urlController = TextEditingController();
@@ -92,7 +92,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
   Map<String, String> _normalize(Map item) => {
     'id': (item['channel_id'] ?? item['id'] ?? 'local-${(item['name'] ?? 'channel').toString().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}').toString(),
     'name': (item['name'] ?? '').toString(),
-    'country': (item['country'] ?? 'Bangladesh').toString(),
+    'country': (item['country'] ?? 'International').toString(),
     'category': (item['category'] ?? 'Other').toString(),
     'logo': (item['logo_url'] ?? item['logo'] ?? '').toString(),
     'url': (item['stream_url'] ?? item['url'] ?? '').toString(),
@@ -349,7 +349,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     final old = editIndex == null ? null : _channels[editIndex];
     _idController.text = old?['id'] ?? '';
     _nameController.text = old?['name'] ?? '';
-    _countryController.text = old?['country'] ?? 'Bangladesh';
+    _countryController.text = old?['country'] ?? 'International';
     _categoryController.text = old?['category'] ?? 'Sports';
     _logoController.text = old?['logo'] ?? '';
     _urlController.text = old?['url'] ?? '';
@@ -439,7 +439,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     final channel = <String, String>{
       'id': old?['id'] ?? _makeChannelId(_nameController.text),
       'name': _nameController.text.trim(),
-      'country': _countryController.text.trim().isEmpty ? 'Bangladesh' : _countryController.text.trim(),
+      'country': _countryController.text.trim().isEmpty ? 'International' : _countryController.text.trim(),
       'category': _categoryController.text.trim().isEmpty ? 'Other' : _categoryController.text.trim(),
       'logo': _logoController.text.trim(),
       'url': _urlController.text.trim(),
@@ -616,7 +616,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     String? name;
     String category = 'Other';
     String logo = '';
-    String country = 'Bangladesh';
+    String country = 'International';
     String attribute(String key, String line) =>
         RegExp('$key="([^"]*)"', caseSensitive: false).firstMatch(line)?.group(1) ?? '';
 
@@ -630,7 +630,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         if (name.isEmpty) name = 'Unnamed Channel';
         category = attribute('group-title', line).isNotEmpty ? attribute('group-title', line) : 'Other';
         logo = attribute('tvg-logo', line);
-        country = attribute('tvg-country', line).isNotEmpty ? attribute('tvg-country', line) : 'Bangladesh';
+        country = attribute('tvg-country', line).isNotEmpty ? attribute('tvg-country', line) : 'International';
         continue;
       }
       if (line.startsWith('#')) continue;
@@ -640,7 +640,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       }
       final feedUrl = feedUri.toString();
       if (!existingUrls.add(feedUrl)) {
-        name = null; category = 'Other'; logo = ''; country = 'Bangladesh';
+        name = null; category = 'Other'; logo = ''; country = 'International';
         continue;
       }
       final channelName = name?.trim().isNotEmpty == true ? name!.trim() : 'Unnamed Channel';
@@ -661,7 +661,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         'url': feedUrl,
         'stream_type': path.endsWith('.mpd') ? 'dash' : path.endsWith('.m3u8') ? 'hls' : 'auto',
       });
-      name = null; category = 'Other'; logo = ''; country = 'Bangladesh';
+      name = null; category = 'Other'; logo = ''; country = 'International';
     }
 
     if (imported.isEmpty) {
