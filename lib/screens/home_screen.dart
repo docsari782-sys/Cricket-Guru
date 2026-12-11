@@ -329,6 +329,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       team1LogoUrl: (record['team1_logo_url'] ?? '').toString(),
       team2LogoUrl: (record['team2_logo_url'] ?? '').toString(),
       tournamentLogoUrl: (record['tournament_logo_url'] ?? '').toString(),
+      tournamentName: (record['tournament_name'] ?? '').toString(),
       isLive: status == 'live',
       isFinished: status == 'finished',
       time: time,
@@ -580,7 +581,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   const SizedBox(width: 7),
                   Expanded(
                     child: Text(
-                      match.title,
+                      match.tournamentName.trim().isNotEmpty
+                          ? match.tournamentName
+                          : match.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
