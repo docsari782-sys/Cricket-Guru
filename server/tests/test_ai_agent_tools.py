@@ -89,6 +89,37 @@ class AIAgentReadToolTests(unittest.TestCase):
         self.assertFalse(result["secrets_exposed"])
         self.assertEqual(result["tool"], "inspect_ai_provider_status")
 
+    def test_external_api_status_reports_configuration_without_secrets(self):
+        with patch.dict(os.environ, {
+            "CRICKET_GURU_API_FOOTBALL_KEY": "football-secret",
+            "CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_JSON": '{"private_key":"firebase-secret"}',
+            "CRICKET_GURU_FIREBASE_PROJECT_ID": "cricket-guru",
+        }), patch("app.ai_gateway.ai_provider_status", return_value={
+            "ok": True, "providers": [{"name": "groq", "configured": True}],
+            "secrets_exposed": False,
+        }), patch("app.web_search_discovery.web_search_discovery_status", return_value={
+            "configured": True, "provider": "Brave Search API", "last_status": "success",
+        }), patch("app.provider_config.load_provider_config", return_value={
+            "url": "https://scores.example.com/api", "enabled": True,
+            "token": "live-score-secret", "token_configured": True,
+        }), patch("app.telegram.telegram_status", return_value={
+            "configured": True, "enabled": True, "token_present": True,
+            "chat_id_present": True, "commands_enabled": True,
+        }):
+            result = ai_agent_tools.execute_agent_tool(
+                "inspect_external_api_status", {}, "Bearer owner-session"
+            )
+        self.assertTrue(result["read_only"])
+        self.assertTrue(result["api_football"]["configured"])
+        self.assertTrue(result["brave_search"]["configured"])
+        self.assertTrue(result["live_cricket_score_provider"]["enabled"])
+        self.assertEqual(result["live_cricket_score_provider"]["endpoint_host"], "scores.example.com")
+        self.assertTrue(result["telegram"]["commands_enabled"])
+        self.assertTrue(result["firebase"]["service_account_configured"])
+        self.assertFalse(result["secrets_exposed"])
+        for secret in ("football-secret", "firebase-secret", "live-score-secret"):
+            self.assertNotIn(secret, str(result))
+
     def test_unknown_tool_is_never_executed(self):
         with self.assertRaises(HTTPException):
             ai_agent_tools.execute_read_tool("run_shell_command", {"command": "id"})
