@@ -31,6 +31,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   bool _isLoadingRemoteSources = false;
   bool _isRefreshingChannelHealth = false;
   bool _isAppInForeground = true;
+  bool _isInPictureInPictureMode = false;
   bool _hasPlaybackStarted = false;
   bool _userPausedPlayback = false;
   DateTime? _stoppedPlaybackSince;
@@ -86,6 +87,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   @override
   void initState() {
     super.initState();
+    _pipChannel.setMethodCallHandler(_handlePipNativeCall);
     WidgetsBinding.instance.addObserver(this);
     _startViewerTracking();
     _connectivitySubscription = Connectivity().onConnectivityChanged.listen(
@@ -102,6 +104,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     }
     final config = const BetterPlayerConfiguration(
       aspectRatio: 16 / 9,
+      // Native PiP decides whether to keep playback alive in the background.
+      handleLifecycle: false,
       fit: BoxFit.contain,
       autoPlay: true,
       // HLS/DASH adaptive streams can select the best available rendition
@@ -973,8 +977,13 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   }
 
   void _handlePlayerEvent(BetterPlayerEvent event) {
-    if (!_isAppInForeground) return;
     final type = event.betterPlayerEventType;
+    // PiP controls remain interactive while the app is backgrounded.
+    if (type == BetterPlayerEventType.play) {
+      unawaited(_setAutomaticPictureInPicture(true));
+    } else if (type == BetterPlayerEventType.pause) {
+    }
+    if (!_isAppInForeground) return;
     if (type == BetterPlayerEventType.bufferingStart) {
       _reportRuntimeEvent('buffering_start');
       // A long buffering episode is treated as a possible stalled source.
@@ -991,7 +1000,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         _reportRuntimeEvent('buffering_end');
       }
       if (type == BetterPlayerEventType.play) {
-        unawaited(_setAutomaticPictureInPicture(true));
         _hasPlaybackStarted = true;
         _userPausedPlayback = false;
         _stoppedPlaybackSince = null;
@@ -1212,6 +1220,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   @override
   void dispose() {
+    _pipChannel.setMethodCallHandler(null);
     unawaited(_setAutomaticPictureInPicture(false));
     _bufferingTimer?.cancel();
     _playbackWatchdog?.cancel();
@@ -1232,6 +1241,17 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   @override
   Widget build(BuildContext context) {
+    if (_isInPictureInPictureMode) {
+      return Scaffold(
+        backgroundColor: Colors.black,
+        body: Center(
+          child: AspectRatio(
+            aspectRatio: 16 / 9,
+            child: BetterPlayer(key: _betterPlayerKey, controller: _controller),
+          ),
+        ),
+      );
+    }
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
