@@ -2495,7 +2495,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       'Pending Admin Approval • Proposal: $proposalId\n'
                       'Expires: ${report['expires_at']}\n'
                       'No priorities have changed. Review the order, then explicitly approve.\n\n$lines');
-                  _streamAdminToken = _streamAdminToken;
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
                 } finally {
@@ -2627,7 +2626,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   setDialogState(() => resultText = items.isEmpty
                       ? 'No enabled sources registered for this match.'
                       : 'Match: ${report['match_id']} • Eligible: ${report['viewer_eligible_count']}/${report['candidate_count']}\nAdvisory order only; stored priority is unchanged.\n\n$lines');
-                  _streamAdminToken = _streamAdminToken;
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
                 } finally {
@@ -2674,7 +2672,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       'DRY RUN ONLY • No stream was opened or modified.\n'
                       'Match: ${matchId.text.trim()}\n\n$lines\n\n'
                       'All simulations are exact-match scoped; source health, priority, approval and playback feedback were not changed.');
-                  _streamAdminToken = _streamAdminToken;
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
                 } finally {
@@ -2743,7 +2740,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       '\n\nPER-SOURCE DETAILS\n$lines'
                       '\n\nHOURLY ACTIVITY\n$hourlyLines'
                       '\n\nExact-match only. Quality scores are advisory; no source priority or health state was changed.');
-                  _streamAdminToken = _streamAdminToken;
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
                 } finally {
@@ -2782,7 +2778,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       ? 'No sources registered for this exact match.'
                       : 'Match: ${report['match_id']} • Window: ${report['window_hours']}h • Ranked: ${report['ranked_source_count']}/${report['source_count']}'
                         '\nExact-match comparison only. Quality score is advisory; stored priorities were not changed. Low-confidence sources are not ranked.\n\n$lines');
-                  _streamAdminToken = _streamAdminToken;
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
                 } finally {
@@ -2814,7 +2809,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         ' • Source ${item['source_id']}$duration'
                         '${detail.isEmpty ? '' : ' • $detail'}';
                   }).where((line) => line.isNotEmpty).join('\\n');
-                  _streamAdminToken = _streamAdminToken;
                   setDialogState(() => resultText = events.isEmpty
                       ? 'No Player runtime events recorded for this match yet.'
                       : 'PLAYER RUNTIME TIMELINE • Exact match: ${report['match_id']}\\n'
@@ -2828,6 +2822,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               },
               child: const Text('View Player Runtime Timeline'),
             ),
+            ],
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
@@ -2861,7 +2856,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                               '${qualities.isEmpty ? '' : ' • Quality: $qualities'}'
                               '${history.isEmpty ? '' : '\nRecent health changes:\n$history'}';
                         }).join('\n\n'));
-                  _streamAdminToken = _streamAdminToken;
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
                 } finally {
@@ -2870,13 +2864,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               },
               child: const Text('Load Sources'),
             ),
-            ],
             if (showAdvancedTools) ...[
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty ||
                     disableSourceId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Enter Match ID, admin token and Source ID to enable.');
+                  setDialogState(() => resultText = 'Match ID ও Source ID দিন।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Enabling source...'; });
@@ -2887,7 +2880,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     adminToken: _streamAdminToken,
                     enabled: true,
                   );
-                  _streamAdminToken = _streamAdminToken;
                   setDialogState(() => resultText = 'Source enabled. It must pass a server health probe before viewers receive it.');
                   _showSnackBar('Stream source enabled.', Colors.green);
                 } catch (error) {
@@ -2901,7 +2893,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Enter Match ID and admin token to run a health recheck.');
+                  setDialogState(() => resultText = 'Match ID দিন।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Checking up to 20 enabled sources for this match...'; });
@@ -2916,7 +2908,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   final unhealthy = report['unhealthy'] ?? 0;
                   setDialogState(() => resultText =
                       'Recheck complete: $checked checked • $healthy healthy • $degraded degraded • $unhealthy unhealthy.\nLoad Sources to view updated health history.');
-                  _streamAdminToken = _streamAdminToken;
                   _showSnackBar('Match stream health recheck completed.', Colors.green);
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
@@ -2982,7 +2973,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       if (quality1080.text.trim().isNotEmpty) '1080p': quality1080.text.trim(),
                     },
                   );
-                  _streamAdminToken = _streamAdminToken;
                   setDialogState(() => resultText = '${sourceType.toUpperCase()} source saved. It remains subject to server health checks and explicit approval.');
                   _showSnackBar('Stream source saved for exact match.', Colors.green);
                 } catch (error) {
