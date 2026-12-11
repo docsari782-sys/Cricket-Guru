@@ -2210,6 +2210,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       return;
     }
     final title = TextEditingController();
+    final team1Name = TextEditingController();
+    final team2Name = TextEditingController();
     String sport = 'Cricket';
     String status = 'upcoming';
     DateTime scheduledLocal = DateTime.now().add(const Duration(hours: 1));
@@ -2309,8 +2311,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     void scheduleBrandingLookup(StateSetter updateDialog, BuildContext dialogContext) {
       final requestVersion = ++brandingRequestVersion;
       final enteredTitle = title.text.trim();
+      final enteredTeam1 = team1Name.text.trim();
+      final enteredTeam2 = team2Name.text.trim();
       final selectedSport = sport;
-      if (enteredTitle.isEmpty) {
+      if (enteredTitle.isEmpty || enteredTeam1.isEmpty || enteredTeam2.isEmpty) {
         updateDialog(() {
           brandingBusy = false;
           brandingPreview = null;
@@ -2328,6 +2332,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             adminToken: _streamAdminToken,
             matchId: matchId,
             title: enteredTitle,
+            team1Name: enteredTeam1,
+            team2Name: enteredTeam2,
             sport: selectedSport,
           );
           if (!dialogContext.mounted || requestVersion != brandingRequestVersion) return;
@@ -2361,7 +2367,18 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 children: [
                   _streamField(
                     title,
-                    'ম্যাচের নাম (যেমন: বাংলাদেশ বনাম ভারত)',
+                    'ম্যাচের শিরোনাম (যেমন: ICC T20 World Cup)',
+                  ),
+                  const SizedBox(height: 8),
+                  _streamField(
+                    team1Name,
+                    'প্রথম দলের নাম (যেমন: Bangladesh)',
+                    onChanged: (_) => scheduleBrandingLookup(setDialogState, dialogContext),
+                  ),
+                  const SizedBox(height: 8),
+                  _streamField(
+                    team2Name,
+                    'দ্বিতীয় দলের নাম (যেমন: South Africa)',
                     onChanged: (_) => scheduleBrandingLookup(setDialogState, dialogContext),
                   ),
                   Align(
@@ -2518,8 +2535,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ElevatedButton(
               onPressed: busy ? null : () async {
                 final matchTitle = title.text.trim();
-                if (matchTitle.isEmpty) {
-                  setDialogState(() => errorText = 'ম্যাচের নাম লিখুন।');
+                if (matchTitle.isEmpty || team1Name.text.trim().isEmpty ||
+                    team2Name.text.trim().isEmpty) {
+                  setDialogState(() => errorText = 'ম্যাচের শিরোনাম এবং দুই দলের নাম লিখুন।');
                   return;
                 }
                 final kickoffUtc = scheduledLocal.toUtc().toIso8601String();
@@ -2529,6 +2547,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     adminToken: _streamAdminToken,
                     id: matchId,
                     title: matchTitle,
+                    team1Name: team1Name.text.trim(),
+                    team2Name: team2Name.text.trim(),
                     sport: sport,
                     status: status,
                     scheduledAt: kickoffUtc,
@@ -2553,6 +2573,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       ),
     );
     title.dispose();
+    team1Name.dispose();
+    team2Name.dispose();
     team1LogoUrl.dispose();
     team2LogoUrl.dispose();
     tournamentLogoUrl.dispose();
