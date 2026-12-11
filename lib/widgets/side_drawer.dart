@@ -7,6 +7,7 @@ class SideDrawer extends StatelessWidget {
   final ValueChanged<String> onSelectSport;
   final VoidCallback onOpenChannels;
   final VoidCallback onOpenFloatingPlayer;
+  final VoidCallback onOpenMultiScreen;
   final String telegramUrl;
   final String contactEmail;
   final String updateUrl;
@@ -17,6 +18,7 @@ class SideDrawer extends StatelessWidget {
     required this.onSelectSport,
     required this.onOpenChannels,
     required this.onOpenFloatingPlayer,
+    required this.onOpenMultiScreen,
     this.telegramUrl = '',
     this.contactEmail = '',
     this.updateUrl = '',
@@ -163,6 +165,11 @@ class SideDrawer extends StatelessWidget {
                     'Browse available channels', () {
                       Navigator.pop(context);
                       onOpenChannels();
+                    }),
+                  _menuTile(context, Icons.grid_view_rounded, '4-Match Multi-View',
+                    'Watch four approved live matches together', () {
+                      Navigator.pop(context);
+                      onOpenMultiScreen();
                     }),
                   const Padding(padding: EdgeInsets.symmetric(vertical: 12),
                     child: Divider(color: Colors.white12, height: 1)),
