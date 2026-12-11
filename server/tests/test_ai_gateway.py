@@ -744,7 +744,7 @@ class AIGatewayTests(unittest.TestCase):
         self.assertNotIn("gemini-test-secret", str(result))
         self.assertNotIn("groq-test-secret", str(result))
 
-    def test_researched_match_is_queued_for_owner_approval_not_written(self):
+    def test_researched_match_is_created_and_verified_in_owner_session(self):
         async def fake_research(*args, **kwargs):
             return ("Verified fixture from official source", [{"title": "Official fixture", "url": "https://example.org/fixture"}])
 
@@ -774,6 +774,10 @@ class AIGatewayTests(unittest.TestCase):
                  patch("app.ai_gateway._extract_researched_match", side_effect=fake_extract), \
                  patch("app.ai_gateway._find_existing_match_for_researched_title", return_value=None), \
                  patch("app.ai_action_approvals.create_action_request", return_value=proposal) as create_request, \
+                 patch("app.ai_action_approvals.review_action_request", return_value={
+                     "executed": True, "status": "executed",
+                     "result": {"match_id": "new-match", "created": True, "verified": True},
+                 }) as review_request, \
                  patch("app.ai_gateway.create_agent_match") as direct_create, \
                  patch("app.ai_gateway.update_agent_match_status") as direct_update:
                 result = await ai_gateway.ai_agent_turn(
@@ -792,9 +796,10 @@ class AIGatewayTests(unittest.TestCase):
 
         import asyncio
         result = asyncio.run(run())
-        self.assertFalse(result["executed"])
-        self.assertEqual(result["tool_execution"]["proposal"]["status"], "pending_owner_approval")
-        self.assertIn("অনুমোদন", result["reply"])
+        self.assertTrue(result["executed"])
+        self.assertTrue(result["tool_execution"]["write_executed"])
+        self.assertFalse(result["tool_execution"]["requires_owner_confirmation"])
+        self.assertIn("কাজটি সম্পন্ন", result["reply"])
 
     def test_guided_agent_turn_returns_match_draft_without_executing(self):
         response = Mock(status_code=200, headers={})
@@ -877,11 +882,11 @@ class AIGatewayTests(unittest.TestCase):
         self.assertNotIn("scheduled_at", result["match_draft"])
         self.assertIn("টাইমজোন", result["reply"])
 
-    def test_ask_calls_responses_api_without_tools_or_persistent_storage(self):
+    def test_ask_compatibility_endpoint_uses_agent_provider_without_persistent_storage(self):
         response = Mock(status_code=200, headers={"x-request-id": "provider-request"})
         response.json.return_value = {
             "output": [{"type": "message", "content": [
-                {"type": "output_text", "text": "Read-only recommendation"}
+                {"type": "output_text", "text": "Cricket Guru helps manage sports matches."}
             ]}]
         }
         client = Mock()
@@ -892,20 +897,21 @@ class AIGatewayTests(unittest.TestCase):
         async def run():
             with patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
                 return await ai_gateway.ask_ai(
-                    ai_gateway.AIAskRequest(message="Review server health safely"),
+                    ai_gateway.AIAskRequest(message="Explain what Cricket Guru does"),
                     "Bearer owner-ai-secret",
                 )
 
         import asyncio
         result = asyncio.run(run())
         self.assertTrue(result["ok"])
-        self.assertEqual(result["answer"], "Read-only recommendation")
-        self.assertEqual(result["mode"], "read_only_advisory")
+        self.assertEqual(result["answer"], "Cricket Guru helps manage sports matches.")
+        self.assertEqual(result["mode"], "conversation")
         args, kwargs = client.post.call_args
         self.assertEqual(args[0], "https://api.openai.com/v1/responses")
         self.assertEqual(kwargs["headers"]["Authorization"], "Bearer provider-secret")
         self.assertFalse(kwargs["json"]["store"])
-        self.assertNotIn("tools", kwargs["json"])
+        self.assertTrue(kwargs["json"]["tools"])
+        self.assertEqual(kwargs["json"]["tool_choice"], "auto")
         self.assertNotIn("provider-secret", str(result))
 
 
