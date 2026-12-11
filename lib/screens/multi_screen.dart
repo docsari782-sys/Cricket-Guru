@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:better_player_enhanced/better_player.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/match_model.dart';
 import '../services/stream_source_service.dart';
 
@@ -48,11 +49,17 @@ class _MultiScreenState extends State<MultiScreen> {
         final value = first['quality:$q'];
         if (value != null) qualities[q] = value;
       }
+      final prefs = await SharedPreferences.getInstance();
+      final preferredQuality =
+          prefs.getString('cricket_guru_preferred_quality_v1') ?? 'Auto';
+      final selectedQualityUrl = preferredQuality == 'Auto'
+          ? url
+          : (qualities[preferredQuality] ?? url);
       setState(() {
         if (_selected.length < 4) {
           _selected.add(match);
           _sources[match.id] = {
-            'url': qualities['360p'] ?? qualities['240p'] ?? url,
+            'url': selectedQualityUrl,
             'source_url': url,
             ...qualities.map((k,v) => MapEntry('quality:$k',v)),
           };
