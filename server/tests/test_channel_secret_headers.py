@@ -56,10 +56,12 @@ class ChannelSecretHeaderTests(unittest.TestCase):
                     secret_headers={"Authorization": "Bearer demo-token"},
                 )
             ])
-            with patch.object(channels, "DB_PATH", db_path), \\
-                 patch.object(channels, "require_admin"), \\
-                 patch.object(channels, "validate_public_url"), \\
-                 patch.dict(os.environ, {"CRICKET_GURU_STREAM_SECRET_KEY": key}):
+            with (
+                patch.object(channels, "DB_PATH", db_path),
+                patch.object(channels, "require_admin"),
+                patch.object(channels, "validate_public_url"),
+                patch.dict(os.environ, {"CRICKET_GURU_STREAM_SECRET_KEY": key}),
+            ):
                 result = channels.import_channels(payload, authorization="Bearer owner")
                 self.assertEqual(result["imported"], 1)
                 with channels.db_connect(db_path) as db:
