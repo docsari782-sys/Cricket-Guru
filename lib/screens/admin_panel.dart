@@ -2211,6 +2211,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     String status = 'upcoming';
     DateTime scheduledLocal = DateTime.now().add(const Duration(hours: 1));
     bool busy = false;
+    bool brandingBusy = false;
+    Map<String, dynamic>? brandingPreview;
+    final matchId = 'match-' + DateTime.now().millisecondsSinceEpoch.toString();
     String? errorText;
 
     String formatSchedule() {
@@ -2234,6 +2237,92 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   _streamField(title, 'Match title (e.g. Bangladesh vs India)'),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: busy || brandingBusy ? null : () async {
+                        if (title.text.trim().isEmpty) {
+                          setDialogState(() => errorText = 'আগে ম্যাচের নাম লিখুন।');
+                          return;
+                        }
+                        setDialogState(() { brandingBusy = true; errorText = null; });
+                        try {
+                          final result = await StreamSourceService.resolveMatchBranding(
+                            adminToken: _streamAdminToken,
+                            matchId: matchId,
+                            title: title.text.trim(),
+                            sport: sport,
+                          );
+                          if (!dialogContext.mounted) return;
+                          setDialogState(() {
+                            brandingPreview = result;
+                            brandingBusy = false;
+                          });
+                        } catch (error) {
+                          if (!dialogContext.mounted) return;
+                          setDialogState(() {
+                            brandingBusy = false;
+                            errorText = 'AI লোগো খুঁজতে পারেনি: $error';
+                          });
+                        }
+                      },
+                      icon: Icon(brandingBusy ? Icons.sync : Icons.auto_awesome,
+                          color: Colors.amber),
+                      label: Text(brandingBusy ? 'AI খুঁজছে...' : 'AI দিয়ে দল ও টুর্নামেন্টের লোগো খুঁজুন',
+                          style: const TextStyle(color: Colors.amber)),
+                    ),
+                  ),
+                  if (brandingPreview != null) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF10151e),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.amber.withOpacity(0.35)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('AI লোগো প্রিভিউ — Save করলে অনুমোদিত হবে',
+                              style: TextStyle(color: Colors.amber, fontSize: 12)),
+                          const SizedBox(height: 8),
+                          Builder(builder: (_) {
+                            final teams = brandingPreview!['teams'] is List
+                                ? brandingPreview!['teams'] as List : const [];
+                            final tournament = brandingPreview!['tournament'] is Map
+                                ? Map<String, dynamic>.from(brandingPreview!['tournament'] as Map)
+                                : <String, dynamic>{};
+                            Widget previewItem(String name, String url) => Row(
+                              children: [
+                                if (url.isNotEmpty)
+                                  Image.network(url, width: 42, height: 42, fit: BoxFit.contain,
+                                    errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported, color: Colors.white38)),
+                                const SizedBox(width: 8),
+                                Expanded(child: Text(name.isEmpty ? 'মিল পাওয়া যায়নি' : name,
+                                  style: const TextStyle(color: Colors.white70, fontSize: 12))),
+                              ],
+                            );
+                            final first = teams.isNotEmpty && teams[0] is Map
+                                ? Map<String, dynamic>.from(teams[0] as Map) : <String, dynamic>{};
+                            final second = teams.length > 1 && teams[1] is Map
+                                ? Map<String, dynamic>.from(teams[1] as Map) : <String, dynamic>{};
+                            return Column(children: [
+                              previewItem((first['name'] ?? '').toString(), (first['image_url'] ?? '').toString()),
+                              previewItem((second['name'] ?? '').toString(), (second['image_url'] ?? '').toString()),
+                              if ((tournament['name'] ?? '').toString().isNotEmpty)
+                                previewItem((tournament['name'] ?? '').toString(),
+                                  (tournament['image_url'] ?? '').toString()),
+                            ]);
+                          }),
+                          const Text('ছবির উৎস: Wikimedia Commons / Wikidata। ভুল মনে হলে AI লোগো ব্যবহার করবেন না।',
+                            style: TextStyle(color: Colors.white38, fontSize: 10)),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
                     value: sport,
@@ -2326,7 +2415,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   setDialogState(() => errorText = 'Match title দিতে হবে।');
                   return;
                 }
-                final matchId = 'match-' + DateTime.now().millisecondsSinceEpoch.toString();
                 final kickoffUtc = scheduledLocal.toUtc().toIso8601String();
                 setDialogState(() { busy = true; errorText = null; });
                 try {
@@ -2338,6 +2426,17 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     status: status,
                     scheduledAt: kickoffUtc,
                   );
+                  if (brandingPreview != null) {
+                    try {
+                      await StreamSourceService.approveMatchBranding(
+                        adminToken: _streamAdminToken,
+                        matchId: matchId,
+                        approved: true,
+                      );
+                    } catch (_) {
+                      // Match save remains successful; unapproved suggestions stay hidden in Viewer.
+                    }
+                  }
                   _lastCreatedMatchId = matchId;
                   if (dialogContext.mounted) Navigator.pop(dialogContext);
                   if (mounted) _showSnackBar('Match saved. Stream যোগ করতে Match ID স্বয়ংক্রিয়ভাবে বসানো হবে: ' + matchId, Colors.green);
