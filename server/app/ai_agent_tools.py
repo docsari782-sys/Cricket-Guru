@@ -38,6 +38,14 @@ TOOL_DEFINITIONS = [
     {
         "type": "function",
         "function": {
+            "name": "inspect_external_api_status",
+            "description": "Inspect safe configuration status for external integrations used by Cricket Guru: AI providers, Brave Search, Live Cricket score provider, API-Football, Telegram and Firebase. Never returns credentials. Reports configured/last-known status, not a guaranteed live connectivity test.",
+            "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "inspect_match_catalogue",
             "description": "List exact match records from Cricket Guru. Read-only; never includes stream URLs.",
             "parameters": {
@@ -212,6 +220,59 @@ def execute_read_tool(name: str, arguments: dict[str, Any], authorization: str |
             raise ValueError("inspect_ai_provider_status takes no arguments")
         from .ai_gateway import ai_provider_status
         return {"tool": name, **ai_provider_status(authorization)}
+    if name == "inspect_external_api_status":
+        if arguments:
+            raise ValueError("inspect_external_api_status takes no arguments")
+        import os
+        from pathlib import Path
+        from urllib.parse import urlsplit
+        from . import main as app_main
+        from .ai_gateway import ai_provider_status
+        from .provider_config import load_provider_config
+        from .telegram import telegram_status
+        from .web_search_discovery import web_search_discovery_status
+
+        result: dict[str, Any] = {
+            "tool": name,
+            "read_only": True,
+            "secrets_included": False,
+            "ai_providers": ai_provider_status(authorization),
+            "brave_search": web_search_discovery_status(),
+            "api_football": {
+                "configured": bool(os.getenv("CRICKET_GURU_API_FOOTBALL_KEY", "").strip()),
+                "connection_test": "not_performed",
+            },
+            "telegram": telegram_status(),
+            "firebase": {
+                "service_account_configured": bool(
+                    os.getenv("CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+                ),
+                "project_id_configured": bool(
+                    os.getenv("CRICKET_GURU_FIREBASE_PROJECT_ID", "").strip()
+                ),
+                "connection_test": "not_performed",
+            },
+        }
+        db_path = Path(os.getenv("CRICKET_GURU_DB_PATH", str(app_main.DB_PATH)))
+        try:
+            live_config = load_provider_config(str(db_path))
+            provider_url = str(live_config.get("url") or "")
+            result["live_cricket_score_provider"] = {
+                "configured": bool(provider_url and live_config.get("token_configured")),
+                "enabled": bool(live_config.get("enabled")),
+                "token_configured": bool(live_config.get("token_configured")),
+                "endpoint_host": urlsplit(provider_url).hostname if provider_url else None,
+                "connection_test": "not_performed",
+            }
+        except Exception as exc:
+            result["live_cricket_score_provider"] = {
+                "configured": False,
+                "status": "configuration_unavailable",
+                "error_type": type(exc).__name__,
+                "connection_test": "not_performed",
+            }
+        result["secrets_exposed"] = False
+        return result
     if name == "inspect_fixture_discovery_sources":
         if set(arguments) - {"limit"}:
             raise ValueError("Unsupported fixture discovery argument")
@@ -413,7 +474,7 @@ def execute_read_tool(name: str, arguments: dict[str, Any], authorization: str |
 
 def execute_agent_tool(name: str, arguments: dict[str, Any], authorization: str | None = None) -> dict[str, Any]:
     """Dispatch a typed tool. Routine owner-requested match/channel actions execute and verify immediately; sensitive actions remain approval-gated."""
-    if name in {"inspect_app_health", "inspect_ai_provider_status", "inspect_match_monitoring", "inspect_match_catalogue", "inspect_stream_health", "inspect_channel_catalogue", "inspect_match_stream_sources", "inspect_discovery_candidates", "inspect_fixture_discovery_sources"}:
+    if name in {"inspect_app_health", "inspect_ai_provider_status", "inspect_external_api_status", "inspect_match_monitoring", "inspect_match_catalogue", "inspect_stream_health", "inspect_channel_catalogue", "inspect_match_stream_sources", "inspect_discovery_candidates", "inspect_fixture_discovery_sources"}:
         return execute_read_tool(name, arguments, authorization)
     mapping = {
         "propose_match_creation": "create_match",
