@@ -1630,18 +1630,19 @@ def _agent_tool_required_for_request(message: str) -> bool:
         "check", "inspect", "diagnose", "monitor", "health", "system status",
         "server status", "provider status", "database status", "list matches",
         "show matches", "list channels", "show channels", "stream health",
-        "add match", "create match", "update match", "set match", "make live",
-        "finish match", "enable channel", "disable channel", "start bot",
-        "stop bot", "maintenance mode", "approve source", "reject source",
+        "update match", "set match", "make live", "finish match",
+        "enable channel", "disable channel", "start bot", "stop bot",
+        "maintenance mode", "approve source", "reject source",
         "চেক", "পরীক্ষা", "নিরীক্ষা", "ডায়াগনস্টিক", "ডায়াগনস্টিক",
         "অবস্থা", "স্বাস্থ্য", "সার্ভার", "ডাটাবেস", "ডেটাবেস", "প্রোভাইডার",
         "ম্যাচের তালিকা", "ম্যাচগুলো দেখ", "চ্যানেলের তালিকা", "চ্যানেল দেখ",
-        "স্ট্রিমের অবস্থা", "ম্যাচ যোগ", "ম্যাচ এড", "ম্যাচ অ্যাড",
-        "ম্যাচ তৈরি", "ম্যাচ আপডেট", "লাইভ করো", "ফিনিশ করো",
+        "স্ট্রিমের অবস্থা", "ম্যাচ আপডেট", "লাইভ করো", "ফিনিশ করো",
         "চ্যানেল চালু", "চ্যানেল বন্ধ", "বট চালু", "বট বন্ধ",
         "মেইনটেন্যান্স", "অনুমোদন করো", "বাতিল করো",
     )
-    return any(term in normalized for term in operational_terms)
+    return _is_explicit_match_add_request(message) or any(
+        term in normalized for term in operational_terms
+    )
 
 
 def _is_explicit_match_add_request(message: str) -> bool:
