@@ -442,6 +442,8 @@ class StreamSourceService {
     required String adminToken,
     required String id,
     required String title,
+    String team1Name = '',
+    String team2Name = '',
     required String sport,
     required String status,
     String? scheduledAt,
@@ -465,6 +467,8 @@ class StreamSourceService {
       body: {
         'id': normalizedId,
         'title': normalizedTitle,
+        'team1_name': team1Name.trim(),
+        'team2_name': team2Name.trim(),
         'sport': sport.trim(),
         'status': status,
         'scheduled_at': scheduledAt,
@@ -1872,6 +1876,8 @@ class StreamSourceService {
     required String adminToken,
     required String matchId,
     required String title,
+    required String team1Name,
+    required String team2Name,
     required String sport,
   }) => _brandingRequest(
     path: '/v1/branding/resolve',
@@ -1880,6 +1886,8 @@ class StreamSourceService {
     body: {
       'match_id': matchId,
       'title': title.trim(),
+      'team1_name': team1Name.trim(),
+      'team2_name': team2Name.trim(),
       'sport': sport.trim(),
     },
   );
