@@ -4134,7 +4134,9 @@ def viewer_matches(limit: int = 100, status: str | None = None, offset: int = 0)
                 """SELECT m.id,m.title,m.team1_name,m.team2_name,m.sport,m.status,m.scheduled_at,m.started_at,m.finished_at,m.updated_at,
                           COALESCE(b.team1_logo_url,'') AS team1_logo_url,
                           COALESCE(b.team2_logo_url,'') AS team2_logo_url,
-                          COALESCE(b.tournament_logo_url,'') AS tournament_logo_url
+                          COALESCE(b.tournament_logo_url,'') AS tournament_logo_url,
+                          COALESCE(b.tournament_name,'') AS tournament_name,
+                          COALESCE(b.tournament_name,'') AS tournament_name
                    FROM matches m LEFT JOIN match_branding b
                      ON b.match_id=m.id AND b.status='approved'
                    ORDER BY CASE m.status WHEN 'live' THEN 0 WHEN 'upcoming' THEN 1 ELSE 2 END,
