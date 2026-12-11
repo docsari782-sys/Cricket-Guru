@@ -601,13 +601,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _openFloatingPlayer() async {
     final unique = <String, MatchModel>{};
-    for (final match in [...matches, ..._providerMatches]) {
-      if (match.isLive && match.externalData.isEmpty &&
-          match.orderedStreamUrls.isNotEmpty) {
+    for (final match in matches) {
+      if (match.isLive && match.externalData.isEmpty) {
         unique.putIfAbsent(match.id, () => match);
       }
     }
-    final available = unique.values.toList();
+    final available = <MatchModel>[];
+    for (final match in unique.values) {
+      try {
+        final sources = await StreamSourceService.fetchHealthySourceRecords(match.id);
+        if (sources.isNotEmpty) available.add(match);
+      } catch (_) {
+        // Skip matches whose approved live sources cannot be verified right now.
+      }
+    }
     if (available.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -633,7 +640,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ListTile(
                 leading: const Icon(Icons.play_circle_fill, color: orange),
                 title: Text(match.title, style: const TextStyle(color: Colors.white)),
-                subtitle: const Text('Verified live stream',
+                subtitle: const Text('Verified approved live source',
                   style: TextStyle(color: Colors.white60)),
                 onTap: () => Navigator.pop(sheetContext, match),
               ),
