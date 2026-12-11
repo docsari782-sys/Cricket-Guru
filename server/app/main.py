@@ -952,6 +952,10 @@ class AppConfigInput(SafeInputModel):
     maintenance_message: str = Field(default="", max_length=160)
 
 
+class CopyrightInput(SafeInputModel):
+    text: str = Field(default="", max_length=20000)
+
+
 class MatchStatusAutomationInput(SafeInputModel):
     enabled: bool = False
 
@@ -3877,10 +3881,10 @@ def update_announcement(payload: AnnouncementInput):
 @app.get("/v1/app-config")
 def public_app_config():
     """Public, read-only dynamic app configuration; never returns secrets."""
-    keys = ("app_name", "home_message", "maintenance_enabled", "maintenance_message")
+    keys = ("app_name", "home_message", "maintenance_enabled", "maintenance_message", "copyright_text")
     with connect() as db:
         rows = db.execute(
-            "SELECT key,value FROM settings WHERE key IN (?,?,?,?)", keys
+            "SELECT key,value FROM settings WHERE key IN (?,?,?,?,?)", keys
         ).fetchall()
     settings = {row["key"]: row["value"] for row in rows}
     stored_app_name = settings.get("app_name", "Cricket Guru")
@@ -3892,7 +3896,28 @@ def public_app_config():
         "home_message": settings.get("home_message", ""),
         "maintenance_enabled": settings.get("maintenance_enabled", "0") == "1",
         "maintenance_message": settings.get("maintenance_message", ""),
+        "copyright_text": settings.get("copyright_text", ""),
     }
+
+
+@app.get("/v1/copyright")
+def public_copyright():
+    with connect() as db:
+        row = db.execute("SELECT value FROM settings WHERE key='copyright_text'").fetchone()
+    return {"text": row["value"] if row else ""}
+
+
+@app.put("/v1/copyright", dependencies=[Depends(require_admin)])
+def update_copyright(payload: CopyrightInput):
+    text = payload.text
+    with connect() as db:
+        db.execute(
+            "INSERT INTO settings(key,value) VALUES('copyright_text',?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (text,),
+        )
+    record_event("INFO", "copyright_text_updated", f"characters={len(text)}")
+    return {"ok": True, "text": text}
 
 
 @app.put("/v1/app-config", dependencies=[Depends(require_admin)])
