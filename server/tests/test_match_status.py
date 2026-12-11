@@ -33,12 +33,26 @@ class AutomaticMatchStatusTests(unittest.TestCase):
 
     def test_exact_upcoming_match_can_become_live(self):
         data = normalize_status_payload(
-            {"match_id":"up-1","status":"live","source":"Trusted","source_version":"1"},
+            {"match_id":"up-1","status":"live","source":"Trusted","source_version":"1",
+             "started_at":"2026-12-05T12:05:00Z"},
             "up-1","upcoming")
         self.assertEqual(data["status"], "live")
+        self.assertEqual(data["started_at"], "2026-12-05T12:05:00+00:00")
         self.assertTrue(apply_status_transition("up-1","upcoming",data,self.db_path))
         with main.connect() as db:
-            self.assertEqual(db.execute("SELECT status FROM matches WHERE id='up-1'").fetchone()[0],"live")
+            row = db.execute("SELECT status,started_at FROM matches WHERE id='up-1'").fetchone()
+        self.assertEqual(row["status"], "live")
+        self.assertEqual(row["started_at"], "2026-12-05T12:05:00+00:00")
+
+    def test_live_transition_requires_timezone_aware_actual_start(self):
+        base = {"match_id":"up-1","status":"live","source":"Trusted"}
+        with self.assertRaisesRegex(ValueError,"started_at_required"):
+            normalize_status_payload(base,"up-1","upcoming")
+        with self.assertRaisesRegex(ValueError,"started_at_timezone_required"):
+            normalize_status_payload({**base,"started_at":"2026-12-05T12:00:00"},"up-1","upcoming")
+        data = normalize_status_payload(
+            {**base,"started_at":"2026-12-05T18:00:00+06:00"},"up-1","upcoming")
+        self.assertEqual(data["started_at"],"2026-12-05T12:00:00+00:00")
 
     def test_live_match_requires_timezone_aware_finished_at(self):
         base = {"match_id":"live-1","status":"finished","source":"Trusted"}
