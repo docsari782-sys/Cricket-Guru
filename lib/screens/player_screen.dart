@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:better_player_enhanced/better_player.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -17,6 +18,7 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver {
+  static const MethodChannel _pipChannel = MethodChannel('cricket_guru/pip');
   late BetterPlayerController _controller;
   final GlobalKey<State<StatefulWidget>> _betterPlayerKey = GlobalKey<State<StatefulWidget>>();
   String _preferredQuality = 'Auto';
@@ -416,6 +418,17 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       if (_pendingSeekPosition != null && !_isLiveNow) {
         unawaited(_restorePlaybackPosition());
       }
+    }
+  }
+
+  Future<void> _setAutomaticPictureInPicture(bool enabled) async {
+    try {
+      await _pipChannel.invokeMethod<void>(
+        'setAutoEnterEnabled',
+        <String, dynamic>{'enabled': enabled},
+      );
+    } catch (_) {
+      // Non-Android platforms or older native hosts may not expose auto PiP.
     }
   }
 
@@ -978,6 +991,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         _reportRuntimeEvent('buffering_end');
       }
       if (type == BetterPlayerEventType.play) {
+        unawaited(_setAutomaticPictureInPicture(true));
         _hasPlaybackStarted = true;
         _userPausedPlayback = false;
         _stoppedPlaybackSince = null;
@@ -996,6 +1010,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _bufferingTimer?.cancel();
       _resetPlaybackWatchdog();
     } else if (type == BetterPlayerEventType.pause) {
+      unawaited(_setAutomaticPictureInPicture(false));
       // A deliberate user pause must never be mistaken for a network stall.
       if (!_isSwitching) {
         _userPausedPlayback = true;
@@ -1197,6 +1212,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
   @override
   void dispose() {
+    unawaited(_setAutomaticPictureInPicture(false));
     _bufferingTimer?.cancel();
     _playbackWatchdog?.cancel();
     _channelHealthRefreshTimer?.cancel();
