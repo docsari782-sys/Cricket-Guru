@@ -4759,7 +4759,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   child: OutlinedButton.icon(
                     onPressed: _manageMatchStreams,
                     icon: const Icon(Icons.link, color: Colors.amber),
-                    label: const Text('Check Links',
+                    label: const Text('লাইভ লিংক যোগ করুন',
                         style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
                     style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.amber)),
                   ),
@@ -4768,7 +4768,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             const SizedBox(height: 24),
             const Text(
-              'Match Stream Source Manager',
+              'ম্যাচের লাইভ স্ট্রিম পরিচালনা',
               style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 12),
@@ -4783,7 +4783,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'প্রতিটি ম্যাচের Primary ও Backup URL আলাদাভাবে যোগ করুন। Match ID না মিললে সোর্স যোগ হবে না।',
+                    'ম্যাচে লাইভ চালাতে এখানে M3U8 / HLS / Direct Stream Link যোগ করুন। নতুন ম্যাচের ID নিজে থেকেই বসবে; বিকল্প লিংকও আলাদাভাবে যোগ করা যাবে।',
                     style: TextStyle(color: Colors.white70, fontSize: 12),
                   ),
                   const SizedBox(height: 12),
@@ -4792,7 +4792,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     child: ElevatedButton.icon(
                       onPressed: _manageMatchStreams,
                       icon: const Icon(Icons.playlist_add, color: Colors.black),
-                      label: const Text('Manage Match Sources',
+                      label: const Text('লাইভ লিংক যোগ / পরিচালনা করুন',
                           style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.amber,
