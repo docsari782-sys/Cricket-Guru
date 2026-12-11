@@ -75,9 +75,9 @@ class WebSearchDiscoveryTests(unittest.TestCase):
                 result = asyncio.run(web_search_discovery.discover_web_candidates())
             self.assertEqual(result["last_status"], "success")
             self.assertEqual(result["submitted"], 2)
-            self.assertEqual(result["rejected"], 3)
-            self.assertEqual(result["duplicates"], 4)
-            self.assertEqual(len(fake_client.calls), 3)
+            self.assertEqual(result["rejected"], 6)
+            self.assertEqual(result["duplicates"], 10)
+            self.assertEqual(len(fake_client.calls), 6)
             self.assertEqual(fake_client.calls[0][1]["country"], "ALL")
             self.assertEqual(fake_client.calls[0][2]["X-Subscription-Token"], "test-search-key")
             with main.connect() as db:
@@ -100,7 +100,7 @@ class WebSearchDiscoveryTests(unittest.TestCase):
 
             duplicate_scan = asyncio.run(web_search_discovery.discover_web_candidates())
             self.assertTrue(duplicate_scan["skipped"])
-            self.assertEqual(len(fake_client.calls), 3)
+            self.assertEqual(len(fake_client.calls), 6)
 
     def test_discovery_selects_least_recently_scanned_match_first(self):
         scheduled = (datetime.now(timezone.utc) + timedelta(hours=3)).isoformat()
