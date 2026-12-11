@@ -584,8 +584,9 @@ def ai_provider_status(authorization: str | None = Header(default=None)):
                 "api_style": "gemini_openai_compatible" if name == "gemini" else (
                     "openai_responses" if name == "openai" else "cohere_v2_chat" if name == "cohere" else "cloudflare_openai_compatible_chat" if name == "cloudflare" else "sambanova_openai_compatible_chat" if name == "sambanova" else "openai_compatible_chat"
                 ),
-                "web_search": name == "gemini",
-                "function_calling_api_compatible": name in {"gemini", "groq", "openrouter", "sambanova", "cohere"},
+                "web_search": name in {"gemini", "groq"},
+                "function_calling_api_compatible": name != "gemini",
+                "agent_tool_calling": name != "gemini",
                 "tier": "trial_limited_non_commercial" if name == "cohere" else ("free_tier_requested" if name in {"gemini", "openrouter", "cloudflare", "sambanova"} else ("provider_account_plan" if name == "groq" else "paid")),
             }
             for name in configured
@@ -596,6 +597,18 @@ def ai_provider_status(authorization: str | None = Header(default=None)):
             and _flag("CRICKET_GURU_AI_PAID_API_FALLBACK_ENABLED")
             and "openai" in configured
         ),
+        "text_chat_providers": configured,
+        "web_search_providers": [name for name in configured if name in {"gemini", "groq"}],
+        "function_calling_providers": [name for name in configured if name != "gemini"],
+        "agent_tool_provider_candidates": [
+            name for index, name in enumerate(
+                [name for name in configured if name != "gemini"]
+            )
+            if name != "openai" or index == 0 or (
+                _flag("CRICKET_GURU_AI_PAID_API_ENABLED")
+                and _flag("CRICKET_GURU_AI_PAID_API_FALLBACK_ENABLED")
+            )
+        ],
         "secrets_exposed": False,
     }
 
@@ -618,11 +631,24 @@ def ai_status(authorization: str | None = Header(default=None)):
         "paid_api_enabled": "openai" in _configured_providers(),
         "api_calls_enabled": provider is not None,
         "model": _model(),
-        "mode": "advisory_with_owner_approved_action_proposals",
-        "tools_enabled": False,
-        "privileged_actions_enabled": False,
+        "mode": "owner_authenticated_operational_agent",
+        "tools_enabled": True,
+        "privileged_actions_enabled": True,
         "action_proposals_enabled": True,
         "owner_confirmation_required": True,
+        "execution_policy": {
+            "direct_owner_actions": [
+                "match_create", "match_status_change", "channel_toggle",
+                "match_schedule_change", "stream_priority_change", "stream_source_disable",
+                "bot_control", "maintenance_control", "discovery_accept_reject",
+            ],
+            "approval_gated_actions": [
+                "stream_source_approve", "stream_source_enable", "source_registration",
+            ],
+            "bounded_tool_rounds": 4,
+            "max_tool_calls_per_turn": 6,
+            "secrets_exposed": False,
+        },
     }
 
 
