@@ -47,7 +47,7 @@ class SideDrawer extends StatelessWidget {
 
   Future<void> _contactByEmail(BuildContext context) async {
     final email = contactEmail.trim();
-    if (email.isEmpty || !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+).hasMatch(email)) {
+    if (email.isEmpty || !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Contact email has not been configured yet.')),
       );
@@ -384,6 +384,11 @@ class SideDrawer extends StatelessWidget {
                     'Browse available channels', () {
                       Navigator.pop(context);
                       onOpenChannels();
+                    }),
+                  _menuTile(context, Icons.grid_view_rounded, '4-Match Multi-View',
+                    'Watch four approved live matches together', () {
+                      Navigator.pop(context);
+                      onOpenMultiScreen();
                     }),
                   const Padding(padding: EdgeInsets.symmetric(vertical: 12),
                     child: Divider(color: Colors.white12, height: 1)),
