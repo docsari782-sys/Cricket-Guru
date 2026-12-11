@@ -46,6 +46,8 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
   final _refererController = TextEditingController();
   final _originController = TextEditingController();
   final _acceptController = TextEditingController();
+  final _credentialController = TextEditingController();
+  String _credentialType = 'none';
   String _selectedStreamType = 'auto';
   final _sourceHeadersController = TextEditingController();
   final _idController = TextEditingController();
@@ -63,7 +65,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     for (final controller in [
       _nameController, _countryController, _categoryController,
       _logoController, _urlController, _backupUrlsController, _userAgentController,
-      _refererController, _originController, _acceptController, _sourceHeadersController, _idController,
+      _refererController, _originController, _acceptController, _credentialController, _sourceHeadersController, _idController,
       _playlistController, _searchController,
     ]) {
       controller.dispose();
@@ -358,6 +360,8 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     _refererController.text = old?['referer'] ?? '';
     _originController.text = old?['origin'] ?? '';
     _acceptController.text = old?['accept'] ?? '';
+    _credentialController.clear();
+    _credentialType = 'none';
     _selectedStreamType = old?['stream_type'] ?? _detectStreamType(old?['url'] ?? '');
     if (!{'auto', 'hls', 'dash', 'mp4'}.contains(_selectedStreamType)) _selectedStreamType = 'auto';
     _sourceHeadersController.text = old?['source_headers'] ?? '{}';
@@ -417,6 +421,38 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                     _field(_refererController, 'Referer (প্রয়োজন হলে)'),
                     _field(_originController, 'Origin (প্রয়োজন হলে)'),
                     _field(_acceptController, 'Accept (প্রয়োজন হলে)'),
+                    DropdownButtonFormField<String>(
+                      value: _credentialType,
+                      dropdownColor: const Color(0xFF1c222d),
+                      decoration: const InputDecoration(
+                        labelText: 'Authentication ধরন',
+                        labelStyle: TextStyle(color: Colors.white60),
+                        enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white24)),
+                      ),
+                      style: const TextStyle(color: Colors.white),
+                      items: const [
+                        DropdownMenuItem(value: 'none', child: Text('কোনো Authentication নয়')),
+                        DropdownMenuItem(value: 'bearer', child: Text('Bearer Token')),
+                        DropdownMenuItem(value: 'basic', child: Text('Basic Authorization')),
+                        DropdownMenuItem(value: 'cookie', child: Text('Cookie')),
+                        DropdownMenuItem(value: 'api_key', child: Text('API Key')),
+                        DropdownMenuItem(value: 'custom', child: Text('সম্পূর্ণ Authorization Header')),
+                      ],
+                      onChanged: (value) { if (value != null) _credentialType = value; },
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _credentialController,
+                      obscureText: true,
+                      style: const TextStyle(color: Colors.white),
+                      decoration: const InputDecoration(
+                        labelText: 'Token / Password / Cookie (ঐচ্ছিক)',
+                        labelStyle: TextStyle(color: Colors.white60),
+                        enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white24)),
+                        helperText: 'খালি রাখলে আগের সংরক্ষিত credential অপরিবর্তিত থাকবে।',
+                        helperStyle: TextStyle(color: Colors.white54, fontSize: 10),
+                      ),
+                    ),
                     _field(_sourceHeadersController, 'Advanced Headers JSON (শুধু Developer-এর জন্য)'),
                     const Align(
                       alignment: Alignment.centerLeft,
@@ -488,10 +524,22 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       return;
     }
     try {
+      final credentialValue = _credentialController.text.trim();
+      final secretHeaders = <String, String>{};
+      if (credentialValue.isNotEmpty) {
+        switch (_credentialType) {
+          case 'bearer': secretHeaders['Authorization'] = 'Bearer $credentialValue'; break;
+          case 'basic': secretHeaders['Authorization'] = 'Basic $credentialValue'; break;
+          case 'cookie': secretHeaders['Cookie'] = credentialValue; break;
+          case 'api_key': secretHeaders['X-API-Key'] = credentialValue; break;
+          case 'custom': secretHeaders['Authorization'] = credentialValue; break;
+        }
+      }
       await ChannelService.adminRequest(
         token: _adminToken,
         action: 'save',
         channel: {
+          'secret_headers': secretHeaders,
           'channel_id': channel['id'], 'name': channel['name'],
           'country': channel['country'], 'category': channel['category'],
           'logo_url': channel['logo'], 'stream_url': channel['url'],
