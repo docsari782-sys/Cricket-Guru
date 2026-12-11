@@ -360,41 +360,41 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: const Color(0xFF1c222d),
-        title: Text(old == null ? 'Add Channel' : 'Edit Channel',
+        title: Text(old == null ? 'নতুন চ্যানেল যোগ করুন' : 'চ্যানেল সম্পাদনা',
             style: const TextStyle(color: Colors.white)),
         content: SizedBox(
           width: double.maxFinite,
           child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              _field(_nameController, 'Channel name *'),
-              _field(_countryController, 'Country'),
-              _field(_categoryController, 'Category'),
-              _field(_urlController, 'M3U8 / Direct Stream Link *'),
-              _field(_logoController, 'Logo link (optional)'),
+              _field(_nameController, 'চ্যানেলের নাম *'),
+              _field(_countryController, 'দেশ'),
+              _field(_categoryController, 'ধরন / ক্যাটাগরি'),
+              _field(_urlController, 'সরাসরি লাইভ লিংক (M3U8 / HLS) *'),
+              _field(_logoController, 'লোগো লিংক (ঐচ্ছিক)'),
               Theme(
                 data: Theme.of(dialogContext).copyWith(dividerColor: Colors.transparent),
                 child: ExpansionTile(
                   tilePadding: EdgeInsets.zero,
-                  title: const Text('More settings (optional)',
+                  title: const Text('অতিরিক্ত সেটিংস (ঐচ্ছিক)',
                       style: TextStyle(color: Colors.white70, fontSize: 13)),
                   children: [
-                    _field(_backupUrlsController, 'Backup links (one per line, max 9)'),
-                    _field(_userAgentController, 'User-Agent (optional)'),
-                    _field(_refererController, 'Referer (optional)'),
-                    _field(_originController, 'Origin (optional)'),
-                    _field(_sourceHeadersController, 'Advanced source headers JSON (optional)'),
+                    _field(_backupUrlsController, 'বিকল্প লাইভ লিংক (প্রতি লাইনে একটি, সর্বোচ্চ ৯টি)'),
+                    _field(_userAgentController, 'User-Agent (প্রয়োজন হলে)'),
+                    _field(_refererController, 'Referer (প্রয়োজন হলে)'),
+                    _field(_originController, 'Origin (প্রয়োজন হলে)'),
+                    _field(_sourceHeadersController, 'Advanced Headers JSON (শুধু Developer-এর জন্য)'),
                     const Align(
                       alignment: Alignment.centerLeft,
                       child: Padding(
                         padding: EdgeInsets.only(bottom: 8),
-                        child: Text('Most streams do not need extra settings.',
+                        child: Text('সাধারণত এখানে কিছু লিখতে হয় না।',
                             style: TextStyle(color: Colors.white54, fontSize: 11)),
                       ),
                     ),
                   ],
                 ),
               ),
-              const Text('Changes are saved to the central server and shared with viewers.',
+              const Text('সংরক্ষণ করলে চ্যানেলটি Viewer অ্যাপে দেখা যাবে।',
                   style: TextStyle(color: Colors.white54, fontSize: 11)),
             ]),
           ),
@@ -407,7 +407,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                   _urlController.text.trim().isEmpty) return;
               Navigator.pop(dialogContext, true);
             },
-            child: const Text('Save Channel'),
+            child: const Text('চ্যানেল সংরক্ষণ'),
           ),
         ],
       ),
@@ -489,7 +489,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: const Color(0xFF1c222d),
-        title: const Text('Import M3U Playlist', style: TextStyle(color: Colors.white)),
+        title: const Text('M3U Playlist Import করুন', style: TextStyle(color: Colors.white)), 
         content: SizedBox(
           width: double.maxFinite,
           child: TextField(
@@ -497,7 +497,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
             maxLines: 10,
             style: const TextStyle(color: Colors.white, fontSize: 12),
             decoration: const InputDecoration(
-              hintText: 'Paste an M3U playlist URL or playlist text here',
+              hintText: 'M3U Playlist URL দিন অথবা Playlist লেখা Paste করুন',
               hintStyle: TextStyle(color: Colors.white38),
               border: OutlineInputBorder(),
             ),
@@ -505,7 +505,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
-          ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Import')),
+          ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Import করুন')),
         ],
       ),
     );
@@ -545,6 +545,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     String logo = '';
     String country = 'Bangladesh';
     final imported = <Map<String, String>>[];
+    final usedIds = _channels.map((item) => item['id'] ?? '').where((id) => id.isNotEmpty).toSet();
     for (final rawLine in lines) {
       final line = rawLine.trim();
       if (line.startsWith('#EXTINF')) {
@@ -555,8 +556,15 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         country = RegExp(r'tvg-country="([^"]*)"').firstMatch(line)?.group(1) ?? 'Bangladesh';
       } else if (line.startsWith('http://') || line.startsWith('https://')) {
         final channelName = name != null && name.isNotEmpty ? name : 'Unnamed Channel';
+        final baseId = _makeChannelId(channelName);
+        var channelId = baseId;
+        var suffix = 2;
+        while (!usedIds.add(channelId)) {
+          channelId = '$baseId-$suffix';
+          suffix++;
+        }
         imported.add({
-          'id': 'channel-' + channelName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-') + '-' + (imported.length + 1).toString(),
+          'id': channelId,
           'name': channelName, 'country': country, 'category': category,
           'logo': logo, 'url': line,
           'stream_type': line.toLowerCase().contains('.mpd') ? 'dash' :
@@ -675,7 +683,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       backgroundColor: const Color(0xFF0a0d14),
       appBar: AppBar(
         backgroundColor: const Color(0xFF1c222d),
-        title: Text(widget.adminMode ? 'Manage Country Channels' : 'Channel Directory',
+        title: Text(widget.adminMode ? 'লাইভ চ্যানেল পরিচালনা' : 'লাইভ চ্যানেল',
             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
         actions: [
           if (widget.adminMode)
@@ -696,7 +704,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               backgroundColor: const Color(0xFFff6b00),
               onPressed: () => _showChannelForm(),
               icon: const Icon(Icons.add),
-              label: const Text('Add Channel'),
+              label: const Text('চ্যানেল যোগ করুন'),
             )
           : null,
       body: _loading ? const Center(child: CircularProgressIndicator()) : Column(
@@ -751,7 +759,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               const SizedBox(height: 4),
               Wrap(spacing: 8, children: [
                 if (widget.adminMode) ...[
-                  OutlinedButton.icon(onPressed: _importM3u, icon: const Icon(Icons.playlist_add), label: const Text('Import M3U')),
+                  OutlinedButton.icon(onPressed: _importM3u, icon: const Icon(Icons.playlist_add), label: const Text('M3U Playlist Import')),
                   OutlinedButton.icon(
                     onPressed: _checkingHealth ? null : _runChannelHealthCheck,
                     icon: _checkingHealth
