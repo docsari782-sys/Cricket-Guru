@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class SideDrawer extends StatelessWidget {
   final ValueChanged<String> onSelectSport;
   final VoidCallback onOpenChannels;
+  final VoidCallback onOpenFloatingPlayer;
   final String telegramUrl;
   final String contactEmail;
   final String updateUrl;
@@ -13,6 +16,7 @@ class SideDrawer extends StatelessWidget {
     super.key,
     required this.onSelectSport,
     required this.onOpenChannels,
+    required this.onOpenFloatingPlayer,
     this.telegramUrl = '',
     this.contactEmail = '',
     this.updateUrl = '',
@@ -52,6 +56,54 @@ class SideDrawer extends StatelessWidget {
     if (!opened && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('No email app is available on this device.')),
+      );
+    }
+  }
+
+  Future<void> _shareApp(BuildContext context) async {
+    final message = updateUrl.trim().isEmpty
+        ? 'Cricket Guru — Live sports information and channels.'
+        : 'Cricket Guru — Live sports information and channels.\\n$updateUrl';
+    try {
+      await Share.share(message, subject: 'Cricket Guru');
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Sharing is not available on this device.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _chooseQuality(BuildContext context) async {
+    const key = 'cricket_guru_preferred_quality_v1';
+    final prefs = await SharedPreferences.getInstance();
+    if (!context.mounted) return;
+    final current = prefs.getString(key) ?? 'Auto';
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        backgroundColor: _panel,
+        title: const Text('Playback Quality', style: TextStyle(color: Colors.white)),
+        children: [
+          for (final option in const ['Auto', '240p', '360p', '480p'])
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogContext, option),
+              child: Row(children: [
+                Expanded(child: Text(option, style: const TextStyle(color: Colors.white))),
+                if (current == option) const Icon(Icons.check, color: _orange),
+              ]),
+            ),
+        ],
+      ),
+    );
+    if (selected == null) return;
+    await prefs.setString(key, selected);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(selected == 'Auto'
+            ? 'Automatic playback quality selected.'
+            : 'Preferred quality set to $selected. It applies to the next playback.')),
       );
     }
   }
@@ -142,26 +194,15 @@ class SideDrawer extends StatelessWidget {
                       );
                     }),
                   _menuTile(context, Icons.share_outlined, 'Share App',
-                    'Share Cricket Guru with others', () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text(
-                          'App sharing will be enabled when the official store link is configured.')),
-                      );
-                    }),
+                    'Share Cricket Guru with others', () => _shareApp(context)),
                   _menuTile(context, Icons.picture_in_picture_alt,
-                    'Floating Player', 'Picture-in-picture playback', () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text(
-                          'Floating playback is not enabled in this build yet.')),
-                      );
+                    'Floating Player', 'Choose a live stream and open PiP controls', () {
+                      Navigator.pop(context);
+                      onOpenFloatingPlayer();
                     }),
                   _menuTile(context, Icons.high_quality_outlined,
-                    'Low Quality', 'Reduce video data usage', () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text(
-                          'Quality control is available from the player quality selector.')),
-                      );
-                    }),
+                    'Low Quality', 'Set preferred video quality and save data',
+                    () => _chooseQuality(context)),
                 ],
               ),
             ),
