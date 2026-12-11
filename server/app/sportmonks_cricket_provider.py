@@ -161,6 +161,8 @@ async def fetch_continents(include: str = "", api_token: str | None = None) -> d
 
 
 def _validate_includes(include: str) -> str:
+    if len(include) > 120:
+        raise HTTPException(status_code=422, detail="Match include list is too long")
     requested = [part.strip().lower() for part in include.split(",") if part.strip()]
     if len(requested) > 6 or any(part not in _MATCH_INCLUDES for part in requested):
         raise HTTPException(status_code=422, detail="Unsupported match include")
@@ -173,7 +175,7 @@ async def get_cricket_continents(include: str = Query(default="", max_length=80)
 
 
 @router.get("/v1/cricket/fixtures/{fixture_date}")
-async def get_cricket_fixtures(fixture_date: str, include: str = Query(default="localteam,visitorteam,league", max_length=120)):
+async def get_cricket_fixtures(fixture_date: str, include: str = "localteam,visitorteam,league"):
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", fixture_date):
         raise HTTPException(status_code=422, detail="fixture_date must be YYYY-MM-DD")
     from datetime import date
@@ -187,19 +189,19 @@ async def get_cricket_fixtures(fixture_date: str, include: str = Query(default="
 
 
 @router.get("/v1/cricket/today")
-async def get_cricket_today(include: str = Query(default="localteam,visitorteam,league,runs", max_length=120)):
+async def get_cricket_today(include: str = "localteam,visitorteam,league,runs"):
     params = {"include": _validate_includes(include)}
     return await _request_collection("livescores", params, 30)
 
 
 @router.get("/v1/cricket/live")
-async def get_cricket_live(include: str = Query(default="localteam,visitorteam,league,runs", max_length=120)):
+async def get_cricket_live(include: str = "localteam,visitorteam,league,runs"):
     params = {"include": _validate_includes(include)}
     return await _request_collection("livescores/now", params, 300)
 
 
 @router.get("/v1/cricket/fixtures/{fixture_id}/details")
-async def get_cricket_fixture_details(fixture_id: str, include: str = Query(default="localteam,visitorteam,league,venue,runs,scoreboards", max_length=120)):
+async def get_cricket_fixture_details(fixture_id: str, include: str = "localteam,visitorteam,league,venue,runs,scoreboards"):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", fixture_id):
         raise HTTPException(status_code=422, detail="Invalid fixture_id")
     payload = await _request_collection(f"fixtures/{fixture_id}",
