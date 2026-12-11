@@ -2575,6 +2575,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     String resultText = '';
     bool busy = false;
     bool showAdvancedTools = false;
+    List<Map<String, dynamic>> managedSources = [];
 
     await showDialog<void>(
       context: context,
@@ -2629,6 +2630,44 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       alignment: Alignment.centerLeft,
                       child: Text(resultText, style: const TextStyle(color: Colors.amber, fontSize: 12)),
                     ),
+                  ...managedSources.map((source) {
+                    final sourceIdValue = (source['source_id'] ?? '').toString();
+                    final enabled = source['enabled'] == true;
+                    final sourceName = (source['label'] ?? 'লাইভ লিংক').toString();
+                    final health = (source['health'] ?? 'যাচাই হয়নি').toString();
+                    return Card(
+                      color: const Color(0xFF10151e),
+                      child: ListTile(
+                        dense: true,
+                        title: Text(sourceName, style: const TextStyle(color: Colors.white, fontSize: 13)),
+                        subtitle: Text('$health • ${enabled ? 'চালু' : 'বন্ধ'}',
+                            style: const TextStyle(color: Colors.white60, fontSize: 11)),
+                        trailing: Switch(
+                          value: enabled,
+                          activeColor: Colors.greenAccent,
+                          onChanged: busy || sourceIdValue.isEmpty ? null : (value) async {
+                            setDialogState(() => busy = true);
+                            try {
+                              await StreamSourceService.controlSource(
+                                matchId: matchId.text.trim(),
+                                sourceId: sourceIdValue,
+                                adminToken: _streamAdminToken,
+                                enabled: value,
+                              );
+                              setDialogState(() {
+                                source['enabled'] = value;
+                                resultText = value ? 'লাইভ লিংক চালু হয়েছে।' : 'লাইভ লিংক বন্ধ হয়েছে।';
+                              });
+                            } catch (error) {
+                              setDialogState(() => resultText = 'পরিবর্তন করা যায়নি: $error');
+                            } finally {
+                              setDialogState(() => busy = false);
+                            }
+                          },
+                        ),
+                      ),
+                    );
+                  }),
                 ],
               ),
             ),
@@ -3007,26 +3046,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     adminToken: _streamAdminToken,
                   );
                   final items = (data['sources'] as List? ?? const []);
-                  setDialogState(() => resultText = items.isEmpty
-                      ? 'No sources registered for this match.'
-                      : items.map((item) {
-                          if (item is! Map) return '';
-                          final qualities = item['quality_urls'] is Map
-                              ? (item['quality_urls'] as Map).keys.join(', ')
-                              : '';
-                          final history = item['health_history'] is List
-                              ? (item['health_history'] as List).take(3).map((event) {
-                                  if (event is! Map) return '';
-                                  return '  ${event['previous_health']} → ${event['current_health']} • ${event['checked_at']}'
-                                      '${(event['reason'] ?? '').toString().isEmpty ? '' : ' • ${event['reason']}'}';
-                                }).join('\n')
-                              : '';
-                          return '${item['label']} • ${(item['source_type'] ?? 'live').toString().toUpperCase()} • ${item['health']} • priority ${item['priority']}'
-                              ' • ${item['approved'] == true ? 'Approved' : 'Pending Approval'}'
-                              ' • ${item['enabled'] == true ? 'Enabled' : 'Disabled'}'
-                              '${qualities.isEmpty ? '' : ' • Quality: $qualities'}'
-                              '${history.isEmpty ? '' : '\nRecent health changes:\n$history'}';
-                        }).join('\n\n'));
+                  setDialogState(() {
+                    managedSources = items.whereType<Map>()
+                        .map((item) => Map<String, dynamic>.from(item)).toList();
+                    resultText = managedSources.isEmpty
+                        ? 'এই ম্যাচে এখনো কোনো লাইভ লিংক যোগ করা হয়নি।'
+                        : '${managedSources.length}টি লিংক পাওয়া গেছে। এখান থেকেই চালু/বন্ধ করুন।';
+                  });
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
                 } finally {
@@ -3117,7 +3143,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ElevatedButton(
               onPressed: busy ? null : () async {
                 final p = int.tryParse(priority.text.trim()) ?? 100;
-                final urls = url.text.split(RegExp(r'\\r?\\n'))
+                final urls = url.text.split(RegExp(r'\r?\n'))
                     .map((value) => value.trim()).where((value) => value.isNotEmpty).toList();
                 if (matchId.text.trim().isEmpty || urls.isEmpty) {
                   setDialogState(() => resultText = 'ম্যাচ নির্বাচন করুন এবং অন্তত একটি লাইভ লিংক দিন।');
