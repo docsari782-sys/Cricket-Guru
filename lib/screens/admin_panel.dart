@@ -3083,6 +3083,59 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             ],
             TextButton(
+              onPressed: busy || managedSources.isEmpty ? null : () async {
+                setDialogState(() { busy = true; resultText = 'সব লাইভ লিংক চালু করা হচ্ছে...'; });
+                var changed = 0;
+                try {
+                  for (final source in managedSources) {
+                    final id = (source['source_id'] ?? '').toString();
+                    if (id.isEmpty || source['enabled'] == true) continue;
+                    await StreamSourceService.controlSource(
+                      matchId: matchId.text.trim(),
+                      sourceId: id,
+                      adminToken: _streamAdminToken,
+                      enabled: true,
+                    );
+                    source['enabled'] = true;
+                    changed++;
+                  }
+                  setDialogState(() => resultText = '$changedটি লিংক চালু করা হয়েছে। সচল লিংক Health Check পাস করলে Viewer-এ যাবে।');
+                } catch (error) {
+                  setDialogState(() => resultText = '$changedটি চালু হয়েছে; বাকি লিংকে সমস্যা: $error');
+                } finally {
+                  setDialogState(() => busy = false);
+                }
+              },
+              child: const Text('সব লাইভ লিংক চালু করুন'),
+            ),
+            TextButton(
+              onPressed: busy || managedSources.isEmpty ? null : () async {
+                setDialogState(() { busy = true; resultText = 'লাইভ সম্প্রচার বন্ধ করা হচ্ছে...'; });
+                var changed = 0;
+                try {
+                  for (final source in managedSources) {
+                    final id = (source['source_id'] ?? '').toString();
+                    if (id.isEmpty || source['enabled'] != true) continue;
+                    await StreamSourceService.controlSource(
+                      matchId: matchId.text.trim(),
+                      sourceId: id,
+                      adminToken: _streamAdminToken,
+                      enabled: false,
+                    );
+                    source['enabled'] = false;
+                    changed++;
+                  }
+                  setDialogState(() => resultText = '$changedটি লিংক বন্ধ। এই ম্যাচের লাইভ আর Viewer-এ পাঠানো হবে না।');
+                } catch (error) {
+                  setDialogState(() => resultText = '$changedটি বন্ধ হয়েছে; বাকি লিংকে সমস্যা: $error');
+                } finally {
+                  setDialogState(() => busy = false);
+                }
+              },
+              child: const Text('এই ম্যাচের লাইভ বন্ধ করুন',
+                  style: TextStyle(color: Colors.redAccent)),
+            ),
+            TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
                   setDialogState(() => resultText = 'Match ID দিতে হবে।');
