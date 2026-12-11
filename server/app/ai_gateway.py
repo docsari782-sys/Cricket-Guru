@@ -2658,7 +2658,16 @@ async def ai_agent_turn(
                     # Tool execution is already complete; alternate providers receive
                     # only the recorded tool history and cannot execute new actions.
                     fallback_providers = [response_provider] + [
-                        item for item in _configured_providers() if item != response_provider
+                        item for item in _configured_providers()
+                        if item != response_provider
+                        and (
+                            item != "openai"
+                            or response_provider == "openai"
+                            or (
+                                _flag("CRICKET_GURU_AI_PAID_API_ENABLED")
+                                and _flag("CRICKET_GURU_AI_PAID_API_FALLBACK_ENABLED")
+                            )
+                        )
                     ]
                     fallback_response = None
                     fallback_provider = None
