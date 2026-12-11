@@ -108,7 +108,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     if (!ChannelService.isConfigured) {
       if (mounted) setState(() {
         _loading = false;
-        _loadError = 'Server API is not configured. Channel directory is unavailable.';
+        _loadError = 'সার্ভার সংযোগ সেটআপ পাওয়া যায়নি। চ্যানেল তালিকা এখন খোলা যাচ্ছে না।';
       });
       return;
     }
@@ -140,7 +140,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
 
   Future<void> _refreshRemote() async {
     if (!ChannelService.isConfigured) {
-      _message('Server API URL is not configured.');
+      _message('সার্ভার সংযোগ পাওয়া যাচ্ছে না।');
       return;
     }
     setState(() { _loading = true; _loadError = null; });
@@ -185,9 +185,9 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
             Map<String, dynamic>.from(row),
           )));
       });
-      if (showMessage) _message('Per-source health details refreshed.');
+      if (showMessage) _message('লাইভ লিংকের অবস্থা আপডেট হয়েছে।');
     } catch (error) {
-      if (showMessage) _message('Could not load source health: $error');
+      if (showMessage) _message('লাইভ লিংকের অবস্থা পাওয়া যায়নি: $error');
     }
   }
 
@@ -283,7 +283,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               Navigator.pop(dialogContext);
               await _loadChannelHealth(showMessage: true);
             },
-            child: const Text('Refresh'),
+            child: const Text('রিফ্রেশ'),
           ),
           TextButton(onPressed: () => Navigator.pop(dialogContext),
               child: const Text('Close')),
@@ -294,7 +294,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
 
   Future<void> _runChannelHealthCheck() async {
     if (!widget.adminMode || _adminToken.isEmpty || !ChannelService.isConfigured) {
-      _message('Connect Channel Admin and configure the server API first.');
+      _message('অ্যাডমিন সেশন বা সার্ভার সংযোগ পাওয়া যাচ্ছে না। আবার অ্যাডমিন অ্যাপে প্রবেশ করুন।');
       return;
     }
     setState(() => _checkingHealth = true);
@@ -308,7 +308,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         _message('Checked ${result['checked'] ?? 0} feeds • Healthy ${result['healthy'] ?? 0} • Degraded ${result['degraded'] ?? 0} • Unhealthy ${result['unhealthy'] ?? 0}');
       }
     } catch (error) {
-      _message('Channel health check failed: $error');
+      _message('লাইভ লিংক পরীক্ষা করা যায়নি: $error');
     } finally {
       if (mounted) setState(() => _checkingHealth = false);
     }
@@ -340,7 +340,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
 
   Future<void> _showChannelForm({int? editIndex}) async {
     if (!widget.adminMode || _adminToken.isEmpty || !ChannelService.isConfigured) {
-      _message('Owner login and server connection are required to manage channels.');
+      _message('অ্যাডমিন সেশন বা সার্ভার সংযোগ পাওয়া যাচ্ছে না। আবার অ্যাডমিন অ্যাপে প্রবেশ করুন।');
       return;
     }
     final old = editIndex == null ? null : _channels[editIndex];
@@ -400,14 +400,14 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('বাতিল')),
           ElevatedButton(
             onPressed: () {
               if (_nameController.text.trim().isEmpty ||
                   _urlController.text.trim().isEmpty) return;
               Navigator.pop(dialogContext, true);
             },
-            child: const Text('চ্যানেল সংরক্ষণ'),
+            child: const Text('সংরক্ষণ করুন'),
           ),
         ],
       ),
@@ -461,9 +461,9 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       final items = (data['channels'] as List? ?? const []);
       if (!mounted) return;
       setState(() => _channels..clear()..addAll(items.whereType<Map>().map(_normalize)));
-      _message('Channel saved to server.');
+      _message('চ্যানেল সংরক্ষণ হয়েছে। Viewer অ্যাপে দেখাবে।');
     } catch (error) {
-      _message('Server save failed: $error');
+      _message('চ্যানেল সংরক্ষণ হয়নি: $error');
     }
   }
 
@@ -489,7 +489,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: const Color(0xFF1c222d),
-        title: const Text('M3U Playlist Import করুন', style: TextStyle(color: Colors.white)), 
+        title: const Text('M3U চ্যানেল তালিকা যোগ করুন', style: TextStyle(color: Colors.white)), 
         content: SizedBox(
           width: double.maxFinite,
           child: TextField(
@@ -497,15 +497,15 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
             maxLines: 10,
             style: const TextStyle(color: Colors.white, fontSize: 12),
             decoration: const InputDecoration(
-              hintText: 'M3U Playlist URL দিন অথবা Playlist লেখা Paste করুন',
+              hintText: 'M3U Playlist লিংক দিন অথবা Playlist লেখা পেস্ট করুন',
               hintStyle: TextStyle(color: Colors.white38),
               border: OutlineInputBorder(),
             ),
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
-          ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Import করুন')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('বাতিল')),
+          ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('চ্যানেলগুলো যোগ করুন')),
         ],
       ),
     );
@@ -515,7 +515,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     if (playlistText.startsWith('https://') || playlistText.startsWith('http://')) {
       final uri = Uri.tryParse(playlistText);
       if (uri == null || !{'http', 'https'}.contains(uri.scheme) || uri.host.isEmpty) {
-        _message('Playlist link is not valid.');
+        _message('M3U Playlist লিংকটি সঠিক নয়।');
         return;
       }
       final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
@@ -536,7 +536,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       }
     }
     if (!playlistText.trimLeft().startsWith('#EXTM3U')) {
-      _message('This does not look like an M3U playlist.');
+      _message('এটি সঠিক M3U Playlist নয়।');
       return;
     }
     final lines = playlistText.split(RegExp(r'\r?\n'));
@@ -574,11 +574,11 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       }
     }
     if (imported.isEmpty) {
-      _message('No valid M3U channels found.');
+      _message('এই M3U তালিকায় কোনো চ্যানেল পাওয়া যায়নি।');
       return;
     }
     if (!widget.adminMode || _adminToken.isEmpty || !ChannelService.isConfigured) {
-      _message('Owner login and server connection are required to import channels.');
+      _message('অ্যাডমিন সেশন বা সার্ভার সংযোগ পাওয়া যাচ্ছে না। আবার অ্যাডমিন অ্যাপে প্রবেশ করুন।');
       return;
     }
     try {
@@ -648,7 +648,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         : rawUrl;
     final uri = Uri.tryParse(playbackUrl);
     if (uri == null || !{'http', 'https'}.contains(uri.scheme) || uri.host.isEmpty) {
-      _message('Invalid channel URL.');
+      _message('সঠিক লাইভ লিংক দিন (http:// অথবা https://)।');
       return;
     }
     Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerScreen(
@@ -683,12 +683,12 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       backgroundColor: const Color(0xFF0a0d14),
       appBar: AppBar(
         backgroundColor: const Color(0xFF1c222d),
-        title: Text(widget.adminMode ? 'লাইভ চ্যানেল পরিচালনা' : 'লাইভ চ্যানেল',
+        title: Text(widget.adminMode ? 'চ্যানেল পরিচালনা' : 'লাইভ চ্যানেল',
             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
         actions: [
           if (widget.adminMode)
             IconButton(
-              tooltip: 'Xtream Provider',
+              tooltip: 'Xtream সংযোগ',
               onPressed: () async {
                 await Navigator.push(context, MaterialPageRoute(
                   builder: (_) => XtreamManagerScreen(adminToken: _adminToken),
@@ -696,7 +696,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               },
               icon: const Icon(Icons.cloud_sync, color: Colors.orangeAccent),
             ),
-          IconButton(tooltip: 'Refresh', onPressed: _loading ? null : _refreshRemote, icon: const Icon(Icons.refresh)),
+          IconButton(tooltip: 'রিফ্রেশ', onPressed: _loading ? null : _refreshRemote, icon: const Icon(Icons.refresh)),
         ],
       ),
       floatingActionButton: widget.adminMode
@@ -704,7 +704,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               backgroundColor: const Color(0xFFff6b00),
               onPressed: () => _showChannelForm(),
               icon: const Icon(Icons.add),
-              label: const Text('চ্যানেল যোগ করুন'),
+              label: const Text('নতুন চ্যানেল যোগ করুন'),
             )
           : null,
       body: _loading ? const Center(child: CircularProgressIndicator()) : Column(
@@ -719,9 +719,9 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               border: Border.all(color: Colors.white12),
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${_channels.length} channels • ${countries.length - 1} countries',
+              Text('${_channels.length}টি চ্যানেল • ${countries.length - 1}টি দেশ',
                   style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-              Text(_remoteAvailable ? 'Live server directory' : 'Server directory unavailable',
+              Text(_remoteAvailable ? 'সার্ভারের চ্যানেল তালিকা' : 'সার্ভার সংযোগ নেই',
                   style: const TextStyle(color: Colors.white54, fontSize: 11)),
               if (_loadError != null)
                 Padding(
@@ -734,7 +734,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                 onChanged: (value) => setState(() => _search = value.trim()),
                 style: const TextStyle(color: Colors.white),
                 decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search), hintText: 'Search channel, country or category',
+                  prefixIcon: Icon(Icons.search), hintText: 'চ্যানেল, দেশ বা ধরন খুঁজুন',
                   isDense: true, border: OutlineInputBorder(),
                 ),
               ),
@@ -745,7 +745,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                   dropdownColor: const Color(0xFF1c222d),
                   items: countries.map((value) => DropdownMenuItem(value: value, child: Text(value, overflow: TextOverflow.ellipsis))).toList(),
                   onChanged: (value) => setState(() => _country = value ?? 'All Countries'),
-                  decoration: const InputDecoration(labelText: 'Country', isDense: true),
+                  decoration: const InputDecoration(labelText: 'দেশ', isDense: true),
                 )),
                 const SizedBox(width: 8),
                 Expanded(child: DropdownButtonFormField<String>(
@@ -753,38 +753,38 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                   dropdownColor: const Color(0xFF1c222d),
                   items: categories.map((value) => DropdownMenuItem(value: value, child: Text(value, overflow: TextOverflow.ellipsis))).toList(),
                   onChanged: (value) => setState(() => _category = value ?? 'All Categories'),
-                  decoration: const InputDecoration(labelText: 'Category', isDense: true),
+                  decoration: const InputDecoration(labelText: 'ধরন', isDense: true),
                 )),
               ]),
               const SizedBox(height: 4),
               Wrap(spacing: 8, children: [
                 if (widget.adminMode) ...[
-                  OutlinedButton.icon(onPressed: _importM3u, icon: const Icon(Icons.playlist_add), label: const Text('M3U Playlist Import')),
+                  OutlinedButton.icon(onPressed: _importM3u, icon: const Icon(Icons.playlist_add), label: const Text('M3U তালিকা যোগ করুন')),
                   OutlinedButton.icon(
                     onPressed: _checkingHealth ? null : _runChannelHealthCheck,
                     icon: _checkingHealth
                         ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                         : const Icon(Icons.monitor_heart),
-                    label: Text(_checkingHealth ? 'Checking...' : 'Check Stream Health'),
+                    label: Text(_checkingHealth ? 'পরীক্ষা হচ্ছে...' : 'লাইভ লিংক পরীক্ষা'),
                   ),
                 ],
                 OutlinedButton.icon(
                   onPressed: () => setState(() => _favoritesOnly = !_favoritesOnly),
                   icon: Icon(_favoritesOnly ? Icons.favorite : Icons.favorite_border),
-                  label: Text(_favoritesOnly ? 'All channels' : 'Favorites'),
+                  label: Text(_favoritesOnly ? 'সব চ্যানেল' : 'প্রিয় চ্যানেল'),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => setState(() {
                     _country = 'All Countries'; _category = 'All Categories'; _search = ''; _searchController.clear();
                   }),
-                  icon: const Icon(Icons.filter_alt_off), label: const Text('Clear filters'),
+                  icon: const Icon(Icons.filter_alt_off), label: const Text('ফিল্টার মুছুন'),
                 ),
               ]),
             ]),
           ),
           Expanded(
             child: visible.isEmpty
-                ? const Center(child: Text('No channels match your filters.', style: TextStyle(color: Colors.white54)))
+                ? const Center(child: Text('এই ফিল্টারে কোনো চ্যানেল পাওয়া যায়নি।', style: TextStyle(color: Colors.white54)))
                 : ListView.builder(
                     itemCount: visible.length,
                     itemBuilder: (context, index) {
@@ -813,19 +813,19 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                             final status = total == 0
                                 ? 'Health: not checked'
                                 : 'Feeds $good healthy • $weak degraded • $bad unhealthy';
-                            return Text('${channel['country']} • ${channel['category']}\\n$status',
+                            return Text('${channel['country']} • ${channel['category']}\\nঅবস্থা: $status',
                               maxLines: 2, overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: bad > 0 ? Colors.orangeAccent : Colors.white54, fontSize: 11));
                           }),
                           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                             if (widget.adminMode)
                               IconButton(
-                                tooltip: 'Source Health Details',
+                                tooltip: 'লাইভ লিংকের অবস্থা',
                                 onPressed: () => _showChannelHealth(channel),
                                 icon: const Icon(Icons.info_outline, color: Colors.lightBlueAccent),
                               ),
                             IconButton(
-                              tooltip: 'Favorite',
+                              tooltip: 'প্রিয় তালিকায় রাখুন',
                               onPressed: () => _toggleFavorite(channel),
                               icon: Icon(isFavorite ? Icons.favorite : Icons.favorite_border,
                                   color: isFavorite ? Colors.redAccent : Colors.white54),
@@ -838,8 +838,8 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                                   if (value == 'delete') _deleteChannel(originalIndex);
                                 },
                                 itemBuilder: (_) => const [
-                                  PopupMenuItem(value: 'edit', child: Text('Edit')),
-                                  PopupMenuItem(value: 'delete', child: Text('Delete')),
+                                  PopupMenuItem(value: 'edit', child: Text('সম্পাদনা')),
+                                  PopupMenuItem(value: 'delete', child: Text('মুছে ফেলুন')),
                                 ],
                               ),
                           ]),
