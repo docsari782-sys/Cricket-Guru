@@ -170,16 +170,45 @@ async def poll_telegram_commands(
             offset = int(row["last_id"]) + 1
         async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=3.0),
                                      follow_redirects=False) as client:
+            updates_params = {
+                "offset": offset, "limit": min(max(limit, 1), 50),
+                "timeout": 0, "allowed_updates": '["message"]',
+            }
             response = await client.get(
                 f"https://api.telegram.org/bot{token}/getUpdates",
-                params={"offset": offset, "limit": min(max(limit, 1), 50),
-                        "timeout": 0, "allowed_updates": '["message"]'},
+                params=updates_params,
             )
+            # This service uses long polling (getUpdates), not webhooks. If an old
+            # webhook is still registered, Telegram rejects polling with HTTP 409.
+            # Remove only the webhook configuration (keep queued updates), then retry once.
+            if response.status_code == 409:
+                cleanup = await client.post(
+                    f"https://api.telegram.org/bot{token}/deleteWebhook",
+                    json={"drop_pending_updates": False},
+                )
+                cleanup_data = cleanup.json() if cleanup.status_code == 200 else {}
+                if isinstance(cleanup_data, dict) and cleanup_data.get("ok") is True:
+                    record_event("WARNING", "telegram_webhook_removed",
+                                 "Removed stale webhook so Telegram polling can run")
+                    response = await client.get(
+                        f"https://api.telegram.org/bot{token}/getUpdates",
+                        params=updates_params,
+                    )
+                else:
+                    record_event("ERROR", "telegram_webhook_conflict",
+                                 "Telegram polling is blocked by a webhook; automatic cleanup failed")
+                    return {"polled": True, "commands_enabled": True, "commands_processed": 0,
+                            "error": "telegram_webhook_conflict"}
             if response.status_code != 200:
+                record_event("ERROR", "telegram_poll_http_error",
+                             f"Telegram getUpdates returned HTTP {response.status_code}")
                 return {"polled": True, "commands_enabled": True, "commands_processed": 0,
                         "error": f"telegram_http_{response.status_code}"}
             data = response.json()
             if not isinstance(data, dict) or data.get("ok") is not True:
+                error_code = data.get("error_code") if isinstance(data, dict) else None
+                record_event("ERROR", "telegram_poll_api_rejected",
+                             f"Telegram getUpdates rejected the request; code={error_code}")
                 return {"polled": True, "commands_enabled": True, "commands_processed": 0,
                         "error": "telegram_api_rejected"}
             updates = data.get("result") if isinstance(data.get("result"), list) else []
