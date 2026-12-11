@@ -344,39 +344,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   }
 
   Future<void> _connectServerHealth() async {
-    if (_streamAdminToken.isNotEmpty) {
-      await _refreshServerHealth();
+    if (_streamAdminToken.isEmpty) {
+      _showSnackBar('Admin session expired. Please sign in again.', Colors.orange);
       return;
     }
-    final token = TextEditingController();
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: const Color(0xFF1c222d),
-        title: const Text('Connect Server Health', style: TextStyle(color: Colors.white)),
-        content: _streamField(token, 'Admin API Token', obscure: true),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              if (token.text.trim().isEmpty) {
-                _showSnackBar('Admin API token is required.', Colors.orange);
-                return;
-              }
-              _streamAdminToken = token.text.trim();
-              Navigator.pop(dialogContext);
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
-            child: const Text('Connect', style: TextStyle(color: Colors.black)),
-          ),
-        ],
-      ),
-    );
-    token.dispose();
-    if (_streamAdminToken.isNotEmpty) await _refreshServerHealth();
+    await _refreshServerHealth();
   }
 
   // ==========================================
@@ -3002,7 +2974,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   }
 
   Future<void> _showDailyReportDashboard() async {
-    final token = TextEditingController(text: _streamAdminToken);
     final utc = DateTime.now().toUtc();
     final prev = DateTime.utc(utc.year, utc.month, utc.day).subtract(const Duration(days: 1));
     String reportDate = '${prev.year.toString().padLeft(4, '0')}-${prev.month.toString().padLeft(2, '0')}-${prev.day.toString().padLeft(2, '0')}';
@@ -3011,26 +2982,22 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     Map<String, dynamic>? status;
 
     Future<void> refresh(StateSetter setStateDialog) async {
-      if (token.text.trim().isEmpty) { setStateDialog(() => message = 'Admin API Token is required.'); return; }
       setStateDialog(() { busy = true; message = 'Loading report status...'; });
       try {
-        final data = await StreamSourceService.fetchDailyTelegramReports(adminToken: token.text.trim(), limit: 30);
-        _streamAdminToken = token.text.trim();
+        final data = await StreamSourceService.fetchDailyTelegramReports(adminToken: _streamAdminToken, limit: 30);
         setStateDialog(() { status = data; message = 'Delivery status refreshed.'; });
       } catch (error) { setStateDialog(() => message = error.toString()); }
       finally { setStateDialog(() => busy = false); }
     }
 
     Future<void> submit(StateSetter setStateDialog, bool resend) async {
-      if (token.text.trim().isEmpty) { setStateDialog(() => message = 'Admin API Token is required.'); return; }
       setStateDialog(() { busy = true; message = 'Submitting report request...'; });
       try {
         final result = await StreamSourceService.requestDailyTelegramReport(
-          adminToken: token.text.trim(), reportDate: reportDate, resend: resend);
-        _streamAdminToken = token.text.trim();
+          adminToken: _streamAdminToken, reportDate: reportDate, resend: resend);
         final delivery = result['delivery'] is Map ? result['delivery'] as Map : const <dynamic, dynamic>{};
         setStateDialog(() => message = 'Report $reportDate: ${result['queued'] == true ? 'queued' : 'already queued/sent'}. Sent now: ${delivery['telegram_daily_reports_sent'] ?? 0}.');
-        final data = await StreamSourceService.fetchDailyTelegramReports(adminToken: token.text.trim(), limit: 30);
+        final data = await StreamSourceService.fetchDailyTelegramReports(adminToken: _streamAdminToken, limit: 30);
         setStateDialog(() => status = data);
       } catch (error) { setStateDialog(() => message = error.toString()); }
       finally { setStateDialog(() => busy = false); }
@@ -3048,7 +3015,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             title: const Text('Daily Recovery Report Dashboard', style: TextStyle(color: Colors.white)),
             content: SizedBox(width: double.maxFinite, child: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                _streamField(token, 'Admin API Token', obscure: true),
                 Row(children: [
                   Expanded(child: Text('Delivery: ${health.toUpperCase()}', style: TextStyle(color: color, fontWeight: FontWeight.bold))),
                   IconButton(onPressed: busy ? null : () => refresh(setStateDialog), icon: const Icon(Icons.refresh, color: Colors.cyanAccent)),
@@ -3113,7 +3079,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         },
       ),
     );
-    token.dispose();
   }
 
   Future<void> _showWorkerAlertDeliveryDashboard() async {
@@ -3123,17 +3088,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     Map<String, dynamic>? status;
 
     Future<void> refresh(StateSetter setDialogState) async {
-      if (token.text.trim().isEmpty) {
+      if (_streamAdminToken.isEmpty) {
         setDialogState(() => message = 'Admin API Token is required.');
         return;
       }
       setDialogState(() { busy = true; message = 'Loading worker alert delivery history...'; });
       try {
         final data = await StreamSourceService.fetchWorkerSlowPhaseAlerts(
-          adminToken: token.text.trim(),
+          adminToken: _streamAdminToken,
           limit: 50,
         );
-        _streamAdminToken = token.text.trim();
         setDialogState(() { status = data; message = 'Delivery history refreshed.'; });
       } catch (error) {
         setDialogState(() => message = error.toString());
@@ -3249,7 +3213,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         },
       ),
     );
-    token.dispose();
   }
 
   Future<void> _showTelegramSettings() async {
@@ -3260,18 +3223,17 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     bool enabled = false;
 
     Future<void> refresh(StateSetter setDialogState) async {
-      if (token.text.trim().isEmpty) {
+      if (_streamAdminToken.isEmpty) {
         setDialogState(() => statusText = 'Admin API Token is required.');
         return;
       }
       setDialogState(() { busy = true; statusText = 'Checking server Telegram configuration...'; });
       try {
         final result = await StreamSourceService.fetchTelegramStatus(
-          adminToken: token.text.trim(),
+          adminToken: _streamAdminToken,
         );
         configured = result['configured'] == true;
         enabled = result['enabled'] == true;
-        _streamAdminToken = token.text.trim();
         setDialogState(() => statusText =
             'Configured: ${configured ? 'Yes' : 'No'}'
             '\nEnabled: ${enabled ? 'Yes' : 'No'}'
@@ -3331,14 +3293,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             ElevatedButton(
               onPressed: busy ? null : () async {
-                if (token.text.trim().isEmpty) {
+                if (_streamAdminToken.isEmpty) {
                   setDialogState(() => statusText = 'Admin API Token is required.');
                   return;
                 }
                 setDialogState(() { busy = true; statusText = 'Sending Telegram test message...'; });
                 try {
                   final result = await StreamSourceService.sendTelegramTest(
-                    adminToken: token.text.trim(),
+                    adminToken: _streamAdminToken,
                   );
                   setDialogState(() => statusText =
                       result['sent'] == true
@@ -3360,7 +3322,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         ),
       ),
     );
-    token.dispose();
   }
 
   Future<void> _showReliabilityAlerts() async {
@@ -3370,7 +3331,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     List<Map<String, dynamic>> alerts = [];
 
     Future<void> loadAlerts(StateSetter setDialogState, {bool runCheck = false}) async {
-      if (token.text.trim().isEmpty) {
+      if (_streamAdminToken.isEmpty) {
         setDialogState(() => message = 'Admin API Token is required.');
         return;
       }
@@ -3379,14 +3340,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       try {
         if (runCheck) {
           final result = await StreamSourceService.checkReliabilityAlertsNow(
-            adminToken: token.text.trim(),
+            adminToken: _streamAdminToken,
           );
           message = 'Checked ${result['checked_sources'] ?? 0} sources • '
               '${result['alerts_created_or_updated'] ?? 0} alert(s) active/updated • '
               '${result['alerts_resolved'] ?? 0} resolved.';
         }
         final result = await StreamSourceService.fetchReliabilityAlerts(
-          adminToken: token.text.trim(),
+          adminToken: _streamAdminToken,
           status: 'open',
           limit: 100,
         );
@@ -3394,7 +3355,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             .whereType<Map>()
             .map((item) => Map<String, dynamic>.from(item))
             .toList();
-        _streamAdminToken = token.text.trim();
         if (message == null || !runCheck) {
           message = alerts.isEmpty ? 'No open reliability alerts.' : '${alerts.length} open alert(s).';
         }
@@ -3469,7 +3429,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                                 try {
                                   await StreamSourceService.acknowledgeReliabilityAlert(
                                     alertId: alert['alert_id'].toString(),
-                                    adminToken: token.text.trim(),
+                                    adminToken: _streamAdminToken,
                                   );
                                   alerts.removeWhere((item) => item['alert_id'] == alert['alert_id']);
                                   setDialogState(() => message = 'Alert acknowledged.');
@@ -3507,7 +3467,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         ),
       ),
     );
-    token.dispose();
   }
 
   Future<void> _showRecoveryPerformance() async {
@@ -3657,16 +3616,15 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               ),
               ElevatedButton(
                 onPressed: busy ? null : () async {
-                  if (token.text.trim().isEmpty) {
+                  if (_streamAdminToken.isEmpty) {
                     setDialogState(() => errorText = 'Admin API token is required.');
                     return;
                   }
                   setDialogState(() { busy = true; errorText = null; });
                   try {
                     final data = await StreamSourceService.fetchRecoveryPerformance(
-                      adminToken: token.text.trim(), hours: hours);
-                    _streamAdminToken = token.text.trim();
-                    setDialogState(() => report = data);
+                      adminToken: _streamAdminToken, hours: hours);
+                                setDialogState(() => report = data);
                   } catch (error) {
                     setDialogState(() => errorText = error.toString());
                   } finally {
@@ -3680,7 +3638,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         },
       ),
     );
-    token.dispose();
   }
 
   Future<void> _showAppStability() async {
