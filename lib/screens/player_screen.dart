@@ -409,13 +409,13 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       }
       _activePlaybackUrls[sourceUrl] = targetUrl;
       _resetPlaybackWatchdog();
-      if (_pendingSeekPosition != null && !_isLiveNow) {
-        unawaited(_restorePlaybackPosition());
-      }
     } catch (_) {
       // Keep the already working adaptive stream if the requested rendition is unavailable.
     } finally {
       _isSwitching = false;
+      if (_pendingSeekPosition != null && !_isLiveNow) {
+        unawaited(_restorePlaybackPosition());
+      }
     }
   }
 
