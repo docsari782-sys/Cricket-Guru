@@ -4256,6 +4256,9 @@ def create_match_record(payload: MatchInput):
         finished_at = utc_now()
     transition_at = utc_now()
     with connect() as db:
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(matches)").fetchall()}
+        if "started_at" not in columns:
+            db.execute("ALTER TABLE matches ADD COLUMN started_at TEXT")
         existing = db.execute("SELECT id FROM matches WHERE id=?", (payload.id,)).fetchone()
         if existing:
             raise HTTPException(status_code=409, detail="Match ID already exists; create cannot overwrite an existing match")
