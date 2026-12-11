@@ -1445,6 +1445,32 @@ class StreamSourceService {
       client.close(force: true);
     }
   }
+  static Future<Map<String, dynamic>> _brandingRequest({
+    required String path,
+    required String adminToken,
+    required Map<String, dynamic> body,
+  }) async {
+    final uri = _endpoint(path);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final request = await client.postUrl(uri).timeout(const Duration(seconds: 10));
+      await _setAdminHeaders(request, adminToken);
+      request.headers.contentType = ContentType.json;
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      request.write(jsonEncode(body));
+      final response = await request.close().timeout(const Duration(seconds: 90));
+      final raw = await response.transform(utf8.decoder).join().timeout(const Duration(seconds: 90));
+      final decoded = raw.isEmpty ? <String, dynamic>{} : jsonDecode(raw);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final message = decoded is Map ? decoded['detail'] : null;
+        throw Exception(message ?? 'AI branding request failed (${response.statusCode}).');
+      }
+      return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   static Future<Map<String, dynamic>> _discoveryFeedRequest({
     required String path,
     required String adminToken,
@@ -1846,7 +1872,7 @@ class StreamSourceService {
     required String matchId,
     required String title,
     required String sport,
-  }) => _discoveryFeedRequest(
+  }) => _brandingRequest(
     path: '/v1/branding/resolve',
     adminToken: adminToken,
     method: 'POST',
