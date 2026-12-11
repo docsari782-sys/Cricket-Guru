@@ -30,6 +30,14 @@ TOOL_DEFINITIONS = [
     {
         "type": "function",
         "function": {
+            "name": "inspect_ai_provider_status",
+            "description": "Inspect every configured AI provider, its chat/search/function-calling capabilities, provider order, failover and paid-fallback gates. Owner-only and secret-free; this reports configuration, not a live credential test.",
+            "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "inspect_match_catalogue",
             "description": "List exact match records from Cricket Guru. Read-only; never includes stream URLs.",
             "parameters": {
@@ -195,10 +203,15 @@ def _safe_json_status(value: str | None) -> dict[str, Any]:
         return {"configured": True, "status": "invalid_record"}
 
 
-def execute_read_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+def execute_read_tool(name: str, arguments: dict[str, Any], authorization: str | None = None) -> dict[str, Any]:
     """Execute one strictly allow-listed, bounded, read-only operational tool."""
     if not isinstance(arguments, dict):
         raise ValueError("Tool arguments must be an object")
+    if name == "inspect_ai_provider_status":
+        if arguments:
+            raise ValueError("inspect_ai_provider_status takes no arguments")
+        from .ai_gateway import ai_provider_status
+        return {"tool": name, **ai_provider_status(authorization)}
     if name == "inspect_fixture_discovery_sources":
         if set(arguments) - {"limit"}:
             raise ValueError("Unsupported fixture discovery argument")
@@ -400,8 +413,8 @@ def execute_read_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
 def execute_agent_tool(name: str, arguments: dict[str, Any], authorization: str | None = None) -> dict[str, Any]:
     """Dispatch a typed tool. Routine owner-requested match/channel actions execute and verify immediately; sensitive actions remain approval-gated."""
-    if name in {"inspect_app_health", "inspect_match_monitoring", "inspect_match_catalogue", "inspect_stream_health", "inspect_channel_catalogue", "inspect_match_stream_sources", "inspect_discovery_candidates", "inspect_fixture_discovery_sources"}:
-        return execute_read_tool(name, arguments)
+    if name in {"inspect_app_health", "inspect_ai_provider_status", "inspect_match_monitoring", "inspect_match_catalogue", "inspect_stream_health", "inspect_channel_catalogue", "inspect_match_stream_sources", "inspect_discovery_candidates", "inspect_fixture_discovery_sources"}:
+        return execute_read_tool(name, arguments, authorization)
     mapping = {
         "propose_match_creation": "create_match",
         "propose_match_status_change": "set_match_status",
