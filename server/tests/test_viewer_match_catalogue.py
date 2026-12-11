@@ -317,6 +317,10 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
             "home_message": "",
             "maintenance_enabled": False,
             "maintenance_message": "",
+            "copyright_text": "",
+            "contact_email": "",
+            "telegram_url": "",
+            "update_url": "",
         })
 
     def test_owner_app_config_update_is_persisted(self):
@@ -331,6 +335,10 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
             "home_message": "Welcome",
             "maintenance_enabled": True,
             "maintenance_message": "Service update in progress",
+            "copyright_text": "",
+            "contact_email": "",
+            "telegram_url": "",
+            "update_url": "",
         })
 
     def test_app_config_requires_maintenance_message_when_enabled(self):
