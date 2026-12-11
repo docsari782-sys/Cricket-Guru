@@ -2575,7 +2575,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     String resultText = '';
     bool busy = false;
     bool showAdvancedTools = false;
-    List<Map<String, dynamic>> managedSources = [];
 
     await showDialog<void>(
       context: context,
@@ -2589,10 +2588,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _streamField(matchId, 'ম্যাচ নির্বাচন: নতুন ম্যাচের ID স্বয়ংক্রিয়ভাবে বসবে'),
+                  _streamField(matchId, 'ম্যাচ ID (সর্বশেষ যোগ করা ম্যাচ অটো-ভরা)'),
                   const Divider(color: Colors.white24),
                   _streamField(label, 'Stream-এর নাম (ঐচ্ছিক)'),
-                  _streamField(url, 'লাইভ Stream Link (M3U8 / HLS / Direct URL)'),
+                  _streamField(url, 'এক বা একাধিক লাইভ লিংক দিন (প্রতি লাইনে একটি M3U8 / HLS / Direct URL)', maxLines: 5),
                   const Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
@@ -2613,6 +2612,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         _streamField(quality720, '720p লিংক'),
                         _streamField(quality1080, '1080p লিংক'),
                         _streamField(priority, 'চালানোর অগ্রাধিকার (ডিফল্ট 100)', keyboard: TextInputType.number),
+                        _streamField(disableSourceId, 'Source ID to disable'),
+                        _streamField(priorityProposalId, 'Priority Proposal ID'),
                       ],
                     ),
                   ),
@@ -2623,7 +2624,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     activeColor: Colors.green,
                     contentPadding: EdgeInsets.zero,
                   ),
-                            alignment: Alignment.centerLeft,
+                  if (resultText.isNotEmpty)
+                    Align(
+                      alignment: Alignment.centerLeft,
                       child: Text(resultText, style: const TextStyle(color: Colors.amber, fontSize: 12)),
                     ),
                 ],
@@ -2991,6 +2994,39 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               child: const Text('View Player Runtime Timeline'),
             ),
             ],
+            TextButton(
+              onPressed: busy ? null : () async {
+                if (matchId.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Match ID দিতে হবে।');
+                  return;
+                }
+                setDialogState(() { busy = true; resultText = 'Loading source list...'; });
+                try {
+                  final data = await StreamSourceService.adminRequest(
+                    matchId: matchId.text.trim(),
+                    adminToken: _streamAdminToken,
+                  );
+                  final items = (data['sources'] as List? ?? const []);
+                  setDialogState(() => resultText = items.isEmpty
+                      ? 'No sources registered for this match.'
+                      : items.map((item) {
+                          if (item is! Map) return '';
+                          final qualities = item['quality_urls'] is Map
+                              ? (item['quality_urls'] as Map).keys.join(', ')
+                              : '';
+                          final history = item['health_history'] is List
+                              ? (item['health_history'] as List).take(3).map((event) {
+                                  if (event is! Map) return '';
+                                  return '  ${event['previous_health']} → ${event['current_health']} • ${event['checked_at']}'
+                                      '${(event['reason'] ?? '').toString().isEmpty ? '' : ' • ${event['reason']}'}';
+                                }).join('\n')
+                              : '';
+                          return '${item['label']} • ${(item['source_type'] ?? 'live').toString().toUpperCase()} • ${item['health']} • priority ${item['priority']}'
+                              ' • ${item['approved'] == true ? 'Approved' : 'Pending Approval'}'
+                              ' • ${item['enabled'] == true ? 'Enabled' : 'Disabled'}'
+                              '${qualities.isEmpty ? '' : ' • Quality: $qualities'}'
+                              '${history.isEmpty ? '' : '\nRecent health changes:\n$history'}';
+                        }).join('\n\n'));
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
                 } finally {
@@ -3121,7 +3157,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     );
                     saved++;
                   }
-                  setDialogState(() => resultText = '$savedটি লিংক সংরক্ষিত হয়েছে। সার্ভার যাচাইয়ের পর সচল লিংক দর্শকদের কাছে যাবে। নিচে “লিংকগুলো দেখুন” চাপলে চালু/বন্ধ করতে পারবেন।');
+                  setDialogState(() => resultText = '$savedটি লিংক সংরক্ষিত হয়েছে। সার্ভার যাচাইয়ের পর সচল লিংক দর্শকদের কাছে যাবে।');
                   _showSnackBar('$savedটি লাইভ লিংক সংরক্ষিত হয়েছে।', Colors.green);
                 } catch (error) {
                   setDialogState(() => resultText = '$savedটি সংরক্ষিত হয়েছে; পরের লিংকে সমস্যা: $error');
