@@ -63,7 +63,7 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
 
   Future<void> _checkReadiness() => _run(() async {
     final matchId = _matchId.text.trim();
-    if (matchId.isEmpty) throw Exception('Exact Match ID দিন।');
+    if (matchId.isEmpty) throw Exception('ম্যাচ নির্বাচন করুন দিন।');
     final result = await StreamSourceService.fetchMatchSourceReadiness(
       adminToken: _token.text.trim(),
       matchId: matchId,
@@ -94,7 +94,7 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
   });
 
   Future<void> _register(Map<String, dynamic> item) => _run(() async {
-    final result = await StreamSourceService.registerAcceptedDiscoverySource(
+    final result = await StreamSourceService.registerঅনুমোদিতDiscoverySource(
       adminToken: _token.text.trim(),
       discoveryId: item['discovery_id'].toString(),
     );
@@ -130,7 +130,7 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
       backgroundColor: const Color(0xFF0a0d14),
       appBar: AppBar(
         backgroundColor: const Color(0xFF1c222d),
-        title: const Text('Discovered Sports Sources',
+        title: const Text('খুঁজে পাওয়া খেলার উৎস',
             style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
         actions: [
           IconButton(onPressed: _busy ? null : _load,
@@ -152,12 +152,12 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
                 value: _status,
                 dropdownColor: const Color(0xFF1c222d),
                 style: const TextStyle(color: Colors.white),
-                decoration: _decoration('Review Status'),
+                decoration: _decoration('যাচাইয়ের অবস্থা'),
                 items: const [
-                  DropdownMenuItem(value: 'pending', child: Text('Pending review')),
-                  DropdownMenuItem(value: 'accepted', child: Text('Accepted')),
-                  DropdownMenuItem(value: 'rejected', child: Text('Rejected')),
-                  DropdownMenuItem(value: 'all', child: Text('All candidates')),
+                  DropdownMenuItem(value: 'pending', child: Text('যাচাই বাকি')),
+                  DropdownMenuItem(value: 'accepted', child: Text('অনুমোদিত')),
+                  DropdownMenuItem(value: 'rejected', child: Text('বাতিল')),
+                  DropdownMenuItem(value: 'all', child: Text('সব উৎস')),
                 ],
                 onChanged: _busy ? null : (value) {
                   if (value != null) setState(() { _status = value; _items = []; });
@@ -167,23 +167,23 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
               SizedBox(height: 44, child: ElevatedButton.icon(
                 onPressed: _busy ? null : _load,
                 icon: const Icon(Icons.search, color: Colors.black),
-                label: const Text('Load Discovery Queue',
+                label: const Text('উৎসের তালিকা দেখুন',
                     style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
               )),
               const SizedBox(height: 14),
               const Divider(color: Colors.white12),
-              const Text('Five-source match readiness',
+              const Text('ম্যাচের জন্য ৫টি উৎস প্রস্তুত কি না',
                   style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
               TextField(controller: _matchId,
                   style: const TextStyle(color: Colors.white),
-                  decoration: _decoration('Exact Match ID')),
+                  decoration: _decoration('ম্যাচ নির্বাচন করুন')),
               const SizedBox(height: 8),
               SizedBox(height: 42, child: OutlinedButton.icon(
                 onPressed: _busy ? null : _checkReadiness,
                 icon: const Icon(Icons.health_and_safety, color: Colors.amber),
-                label: const Text('Check 5-source readiness',
+                label: const Text('৫টি উৎস পরীক্ষা করুন',
                     style: TextStyle(color: Colors.amber)),
               )),
               if (_readiness != null) ...[
@@ -202,7 +202,7 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
                     const SizedBox(height: 4),
                     Text('Ready: ${_readiness!['ready_sources']}/${_readiness!['target_sources']} • Missing: ${_readiness!['missing_sources']}',
                         style: const TextStyle(color: Colors.white, fontSize: 13)),
-                    Text('Pending review candidates: ${_readiness!['pending_review_candidates']} (not counted)',
+                    Text('যাচাই বাকি candidates: ${_readiness!['pending_review_candidates']} (not counted)',
                         style: const TextStyle(color: Colors.white60, fontSize: 11)),
                     Text(_readiness!['ready'] == true
                         ? '৫টি সোর্স প্রস্তুত।'
@@ -220,7 +220,7 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(color: const Color(0xFF1c222d),
                   borderRadius: BorderRadius.circular(10)),
-              child: const Text('এখনো কোনো সোর্স লোড হয়নি। Owner token দিয়ে Queue Load করুন।',
+              child: const Text('এখনো কোনো সোর্স লোড হয়নি। Admin লগইন দিয়ে তালিকা হালনাগাদ করুন।',
                   style: TextStyle(color: Colors.white54, fontSize: 12)),
             ),
           ..._items.map((item) {
