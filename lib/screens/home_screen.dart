@@ -59,6 +59,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String _homeMessage = '';
   bool _maintenanceEnabled = false;
   String _maintenanceMessage = '';
+  String _contactEmail = '';
+  String _telegramUrl = '';
+  String _updateUrl = '';
+  String _copyrightText = 'Cricket Guru. All rights reserved.';
   String _matchFilter = 'All';
   String _category = 'All Sports';
   String _searchText = '';
@@ -442,6 +446,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _homeMessage = data['home_message'] as String;
         _maintenanceEnabled = data['maintenance_enabled'] == true;
         _maintenanceMessage = data['maintenance_message'] as String;
+        _contactEmail = (data['contact_email'] ?? '').toString().trim();
+        _telegramUrl = (data['telegram_url'] ?? '').toString().trim();
+        _updateUrl = (data['update_url'] ?? '').toString().trim();
+        _copyrightText = (data['copyright_text'] ?? 'Cricket Guru. All rights reserved.').toString();
       });
     } catch (_) {
       // Firebase Remote Config is a fallback only; server settings stay primary.
@@ -453,6 +461,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _homeMessage = fallback['home_message'] as String? ?? '';
         _maintenanceEnabled = fallback['maintenance_enabled'] == true;
         _maintenanceMessage = fallback['maintenance_message'] as String? ?? '';
+        _contactEmail = (fallback['contact_email'] as String? ?? '').trim();
+        _telegramUrl = (fallback['telegram_url'] as String? ?? '').trim();
+        _updateUrl = (fallback['update_url'] as String? ?? '').trim();
+        _copyrightText = fallback['copyright_text'] as String? ?? 'Cricket Guru. All rights reserved.';
       });
     }
   }
@@ -1010,6 +1022,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           unawaited(_loadProviderMatches());
         },
         onOpenChannels: _openChannels,
+        telegramUrl: _telegramUrl,
+        contactEmail: _contactEmail,
+        updateUrl: _updateUrl,
+        copyrightText: _copyrightText,
       ),
       body: Column(
         children: [
