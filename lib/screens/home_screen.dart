@@ -275,6 +275,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final live = liveStatuses.contains(rawStatus);
     final finished = finishedStatuses.contains(rawStatus);
     final kickoff = DateTime.tryParse(_providerText(row['kickoff_utc']))?.toLocal();
+    if (finished && kickoff != null && DateTime.now().difference(kickoff) > const Duration(hours: 12)) return null;
     final homeGoals = row['home_goals'];
     final awayGoals = row['away_goals'];
     final hasScore = homeGoals is num && awayGoals is num;
@@ -338,6 +339,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         rawStatus.contains('break') || rawStatus.contains('tea') ||
         rawStatus.contains('lunch') || rawStatus.contains('day '));
     final kickoff = DateTime.tryParse(_providerText(row['starting_at']))?.toLocal();
+    if (finished && kickoff != null && DateTime.now().difference(kickoff) > const Duration(hours: 12)) return null;
     final homeScore = _cricketRunText(row['runs'], row['localteam_id']);
     final awayScore = _cricketRunText(row['runs'], row['visitorteam_id']);
     final score = [homeScore, awayScore].where((value) => value.isNotEmpty).join('  •  ');
