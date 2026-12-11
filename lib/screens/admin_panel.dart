@@ -4901,11 +4901,17 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 builder: (_) => ChannelManagerScreen(
                     adminMode: true, adminToken: _streamAdminToken))),
               subtitle: 'চ্যানেল, দেশ, লোগো ও Playlist'),
-          actionTile('Cricket Guru AI সহকারী', Icons.auto_awesome,
-              () => Navigator.push(context, MaterialPageRoute(
-                builder: (_) => AdminAiAssistantScreen(adminToken: _streamAdminToken))),
-              subtitle: 'AI সহায়তা ও প্রয়োজনীয় অনুমোদন'),
           const SizedBox(height: 10),
+          section('AI Control Center', Icons.auto_awesome, [
+            actionTile('Cricket Guru AI সহকারী', Icons.psychology,
+                () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => AdminAiAssistantScreen(adminToken: _streamAdminToken))),
+                subtitle: 'ম্যাচ, উৎস ও সিস্টেম বিশ্লেষণ; Owner অনুমোদন ছাড়া পরিবর্তন নয়'),
+            actionTile('AI ও Developer নিয়ন্ত্রণ', Icons.tune,
+                () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => AiZeroCostControlScreen(ownerToken: _streamAdminToken))),
+                subtitle: 'উন্নত AI Provider ও খরচ নিয়ন্ত্রণ'),
+          ], subtitle: 'AI বিশ্লেষণ করে; অনুমোদিত কাজই কার্যকর হয়'),
           section('স্বয়ংক্রিয় ব্যবস্থা', Icons.smart_toy, [
             SwitchListTile(contentPadding: EdgeInsets.zero,
               title: const Text('Automation Bot চালু রাখুন',
@@ -4923,7 +4929,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               value: isMaintenanceMode, activeColor: Colors.orangeAccent,
               onChanged: (_botControlBusy || _botStatus == null)
                   ? null : _setMaintenanceMode),
-            actionTile('Telegram Bot সেটআপ ও পরীক্ষা', Icons.send, _showTelegramSettings),
             actionTile('ম্যাচের অবস্থা স্বয়ংক্রিয় নিয়ন্ত্রণ', Icons.sync_alt,
                 _showMatchStatusAutomation),
             actionTile('লাইভ স্কোরের উৎস সেটিংস', Icons.scoreboard,
@@ -4931,8 +4936,15 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             actionTile('হোম পেজের ঘোষণা', Icons.campaign, _showAnnouncementEditor),
             actionTile('মোবাইলে নোটিফিকেশন পাঠান', Icons.notifications_active,
                 _showPushNotificationComposer),
-          ], subtitle: 'Bot, স্কোর, ঘোষণা ও নোটিফিকেশন'),
-          section('খেলার Feed ও নতুন উৎস', Icons.travel_explore, [
+          ], subtitle: 'Worker, ম্যাচের অবস্থা, স্কোর ও নোটিফিকেশন'),
+          section('Telegram Bot', Icons.send, [
+            actionTile('Telegram Bot সংযোগ ও পরীক্ষা', Icons.send, _showTelegramSettings),
+            actionTile('দৈনিক রিপোর্ট ও Telegram Delivery', Icons.summarize,
+                _showDailyReportDashboard),
+            actionTile('Worker Alert Delivery History', Icons.outbox,
+                _showWorkerAlertDeliveryDashboard),
+          ], subtitle: 'Bot Command, সতর্কতা, রিপোর্ট ও Delivery অবস্থা'),
+          section('Live Match Discovery Bot', Icons.travel_explore, [
             actionTile('খেলার Feed যোগ / পরিচালনা', Icons.playlist_add,
                 () => Navigator.push(context, MaterialPageRoute(
                   builder: (_) => DiscoveryFeedManagerScreen(adminToken: _streamAdminToken)))),
@@ -4941,10 +4953,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             actionTile('খুঁজে পাওয়া উৎস যাচাই', Icons.fact_check,
                 () => Navigator.push(context, MaterialPageRoute(
                   builder: (_) => DiscoveryReviewScreen(adminToken: _streamAdminToken)))),
-          ], subtitle: 'Feed যোগ, পরীক্ষা ও অনুমোদন'),
+          ], subtitle: 'অনলাইন ম্যাচ খোঁজা, Feed পরীক্ষা ও Owner review; অনুমোদন ছাড়া Player-এ যাবে না'),
           section('রিপোর্ট ও নিরাপত্তা', Icons.analytics, [
-            actionTile('দৈনিক লাইভ পুনরুদ্ধার রিপোর্ট', Icons.summarize,
-                _showDailyReportDashboard),
             actionTile('অ্যাপের স্থিতিশীলতা', Icons.health_and_safety, _showAppStability),
             actionTile('নিরাপত্তা ও জরুরি লক', Icons.security, _showSecurityDashboard,
                 color: Colors.redAccent),
@@ -4963,11 +4973,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             actionTile('ডেটা ব্যাকআপ ও পুনরুদ্ধার', Icons.backup,
                 _showDatabaseBackupManager),
             actionTile('সার্ভারের কাজের ইতিহাস', Icons.receipt_long, _showServerActivityLog),
-            actionTile('Worker সতর্কবার্তার ইতিহাস', Icons.outbox,
-                _showWorkerAlertDeliveryDashboard),
-            actionTile('AI ও Developer নিয়ন্ত্রণ', Icons.savings,
-                () => Navigator.push(context, MaterialPageRoute(
-                  builder: (_) => AiZeroCostControlScreen(ownerToken: _streamAdminToken)))),
           ], subtitle: 'প্রয়োজন হলে ব্যবহার করুন'),
           section('বিস্তারিত স্বাস্থ্য পরীক্ষা', Icons.monitor_heart, [
             _buildServerRow('সুস্থ লাইভ লিংক',
