@@ -183,7 +183,7 @@ async def get_cricket_fixtures(fixture_date: str, include: str = Query(default="
         raise HTTPException(status_code=422, detail="Invalid fixture_date") from exc
     params = {"filter[starts_between]": f"{fixture_date},{fixture_date}",
               "include": _validate_includes(include), "page": "1"}
-    return await _request_collection("fixtures", params, 300)
+    return await _request_collection("fixtures", params, 1800)
 
 
 @router.get("/v1/cricket/today")
@@ -195,7 +195,7 @@ async def get_cricket_today(include: str = Query(default="localteam,visitorteam,
 @router.get("/v1/cricket/live")
 async def get_cricket_live(include: str = Query(default="localteam,visitorteam,league,runs", max_length=120)):
     params = {"include": _validate_includes(include)}
-    return await _request_collection("livescores/now", params, 15)
+    return await _request_collection("livescores/now", params, 300)
 
 
 @router.get("/v1/cricket/fixtures/{fixture_id}/details")
