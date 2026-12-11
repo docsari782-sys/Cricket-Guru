@@ -111,7 +111,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     if (!ChannelService.isConfigured) {
       if (mounted) setState(() {
         _loading = false;
-        _loadError = 'সার্ভার সংযোগ সেটআপ পাওয়া যায়নি। চ্যানেল তালিকা এখন খোলা যাচ্ছে না।';
+        _loadError = 'Channel service is not configured. The channel directory is unavailable.';
       });
       return;
     }
@@ -143,7 +143,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
 
   Future<void> _refreshRemote() async {
     if (!ChannelService.isConfigured) {
-      _message('সার্ভার সংযোগ পাওয়া যাচ্ছে না।');
+      _message('Server connection is unavailable.');
       return;
     }
     setState(() { _loading = true; _loadError = null; });
@@ -188,9 +188,9 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
             Map<String, dynamic>.from(row),
           )));
       });
-      if (showMessage) _message('লাইভ লিংকের অবস্থা আপডেট হয়েছে।');
+      if (showMessage) _message('Stream health information updated.');
     } catch (error) {
-      if (showMessage) _message('লাইভ লিংকের অবস্থা পাওয়া যায়নি: $error');
+      if (showMessage) _message('Unable to load stream health: $error');
     }
   }
 
@@ -286,7 +286,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               Navigator.pop(dialogContext);
               await _loadChannelHealth(showMessage: true);
             },
-            child: const Text('রিফ্রেশ'),
+            child: const Text('Refresh'),
           ),
           TextButton(onPressed: () => Navigator.pop(dialogContext),
               child: const Text('Close')),
@@ -297,7 +297,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
 
   Future<void> _runChannelHealthCheck() async {
     if (!widget.adminMode || _adminToken.isEmpty || !ChannelService.isConfigured) {
-      _message('অ্যাডমিন সেশন বা সার্ভার সংযোগ পাওয়া যাচ্ছে না। আবার অ্যাডমিন অ্যাপে প্রবেশ করুন।');
+      _message('অ্যাডমিন সেশন বা Server connection is unavailable. আবার অ্যাডমিন অ্যাপে প্রবেশ করুন।');
       return;
     }
     setState(() => _checkingHealth = true);
@@ -311,7 +311,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         _message('Checked ${result['checked'] ?? 0} feeds • Healthy ${result['healthy'] ?? 0} • Degraded ${result['degraded'] ?? 0} • Unhealthy ${result['unhealthy'] ?? 0}');
       }
     } catch (error) {
-      _message('লাইভ লিংক পরীক্ষা করা যায়নি: $error');
+      _message('Unable to check streams: $error');
     } finally {
       if (mounted) setState(() => _checkingHealth = false);
     }
@@ -343,7 +343,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
 
   Future<void> _showChannelForm({int? editIndex}) async {
     if (!widget.adminMode || _adminToken.isEmpty || !ChannelService.isConfigured) {
-      _message('অ্যাডমিন সেশন বা সার্ভার সংযোগ পাওয়া যাচ্ছে না। আবার অ্যাডমিন অ্যাপে প্রবেশ করুন।');
+      _message('অ্যাডমিন সেশন বা Server connection is unavailable. আবার অ্যাডমিন অ্যাপে প্রবেশ করুন।');
       return;
     }
     final old = editIndex == null ? null : _channels[editIndex];
@@ -366,22 +366,22 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: const Color(0xFF1c222d),
-        title: Text(old == null ? 'নতুন চ্যানেল যোগ করুন' : 'চ্যানেল সম্পাদনা',
+        title: Text(old == null ? 'Add a new channel' : 'Edit channel',
             style: const TextStyle(color: Colors.white)),
         content: SizedBox(
           width: double.maxFinite,
           child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              _field(_nameController, 'চ্যানেলের নাম *'),
-              _field(_countryController, 'দেশ'),
-              _field(_categoryController, 'ধরন / ক্যাটাগরি'),
-              _field(_urlController, 'প্রোভাইডারের লাইভ Feed URL *'),
+              _field(_nameController, 'Channel name *'),
+              _field(_countryController, 'Country'),
+              _field(_categoryController, 'Category'),
+              _field(_urlController, 'Provider live feed URL *'),
               const Align(
                 alignment: Alignment.centerLeft,
                 child: Padding(
                   padding: EdgeInsets.only(top: 2, bottom: 8),
                   child: Text(
-                    'লিংকের ধরন অ্যাপ নিজে শনাক্ত করবে। M3U Playlist হলে “M3U যোগ করুন” ব্যবহার করুন।',
+                    'The app detects the stream type automatically. For an M3U playlist, use “Import M3U playlist”.',
                     style: TextStyle(color: Colors.white54, fontSize: 11),
                   ),
                 ),
@@ -391,45 +391,45 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                 child: Padding(
                   padding: EdgeInsets.only(top: 2, bottom: 8),
                   child: Text(
-                    'M3U8, M3U, MPD বা প্রোভাইডারের HTTP/HTTPS Feed URL পেস্ট করুন।',
+                    'Paste an M3U8, M3U, MPD, or provider HTTP/HTTPS feed URL.',
                     style: TextStyle(color: Colors.white54, fontSize: 11),
                   ),
                 ),
               ),
-              _field(_logoController, 'লোগো লিংক (ঐচ্ছিক)'),
+              _field(_logoController, 'Logo URL (optional)'),
               Theme(
                 data: Theme.of(dialogContext).copyWith(dividerColor: Colors.transparent),
                 child: ExpansionTile(
                   tilePadding: EdgeInsets.zero,
-                  title: const Text('অতিরিক্ত সেটিংস (ঐচ্ছিক)',
+                  title: const Text('Advanced settings (optional)',
                       style: TextStyle(color: Colors.white70, fontSize: 13)),
                   children: [
-                    _field(_backupUrlsController, 'বিকল্প ভিডিও লিংক (প্রতি লাইনে একটি, সর্বোচ্চ ৯টি)'),
+                    _field(_backupUrlsController, 'Backup stream URLs (one per line, up to 9)'),
                     const Align(
                       alignment: Alignment.centerLeft,
                       child: Padding(
                         padding: EdgeInsets.only(bottom: 8),
-                        child: Text('প্রথম লিংক না চললে অ্যাপ বিকল্প লিংক চেষ্টা করবে।',
+                        child: Text('The app tries backup links if the primary stream fails.',
                             style: TextStyle(color: Colors.white54, fontSize: 11)),
                       ),
                     ),
                   ],
                 ),
               ),
-              const Text('সংরক্ষণ করলে চ্যানেলটি Viewer অ্যাপে দেখা যাবে।',
+              const Text('Saved channels will appear in the Viewer app.',
                   style: TextStyle(color: Colors.white54, fontSize: 11)),
             ]),
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('বাতিল')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
           ElevatedButton(
             onPressed: () {
               if (_nameController.text.trim().isEmpty ||
                   _urlController.text.trim().isEmpty) return;
               Navigator.pop(dialogContext, true);
             },
-            child: const Text('সংরক্ষণ করুন'),
+            child: const Text('Save'),
           ),
         ],
       ),
@@ -454,7 +454,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     final primaryUri = Uri.tryParse(channel['url'] ?? '');
     if (primaryUri == null || !primaryUri.hasAuthority ||
         !{'http', 'https'}.contains(primaryUri.scheme.toLowerCase())) {
-      _message('প্রোভাইডারের সঠিক HTTP/HTTPS Feed URL দিন।');
+      _message('Enter a valid provider HTTP/HTTPS feed URL.');
       return;
     }
     final invalidBackup = (channel['backup_urls'] ?? '').split('\n').where((value) => value.trim().isNotEmpty).any((value) {
@@ -462,7 +462,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       return uri == null || !uri.hasAuthority || !{'http', 'https'}.contains(uri.scheme.toLowerCase());
     });
     if (invalidBackup) {
-      _message('প্রতিটি Backup Feed URL অবশ্যই HTTP/HTTPS হতে হবে।');
+      _message('Every backup feed URL must use HTTP or HTTPS.');
       return;
     }
     Map<String, dynamic> sourceHeaders;
@@ -498,9 +498,9 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       final items = (data['channels'] as List? ?? const []);
       if (!mounted) return;
       setState(() => _channels..clear()..addAll(items.whereType<Map>().map(_normalize)));
-      _message('চ্যানেল সংরক্ষণ হয়েছে। Viewer অ্যাপে দেখাবে।');
+      _message('Channel saved. It will appear in the Viewer app.');
     } catch (error) {
-      _message('চ্যানেল সংরক্ষণ হয়নি: $error');
+      _message('Unable to save channel: $error');
     }
   }
 
@@ -532,7 +532,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
 
   Future<void> _importM3u() async {
     if (!widget.adminMode || _adminToken.isEmpty || !ChannelService.isConfigured) {
-      _message('M3U যোগ করতে Admin অ্যাকাউন্ট ও সার্ভার সংযোগ প্রয়োজন।');
+      _message('An Admin account and server connection are required to import M3U.');
       return;
     }
     _playlistController.clear();
@@ -540,7 +540,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: const Color(0xFF1c222d),
-        title: const Text('M3U Playlist যোগ করুন', style: TextStyle(color: Colors.white)),
+        title: const Text('Import M3U playlist', style: TextStyle(color: Colors.white)),
         content: SizedBox(
           width: double.maxFinite,
           child: Column(
@@ -548,7 +548,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Playlist URL পেস্ট করুন, অথবা M3U লেখা পেস্ট করুন। Import হলে চ্যানেল তালিকায় চলে আসবে।',
+                'Paste a playlist URL or M3U text. Imported channels will appear in the directory.',
                 style: TextStyle(color: Colors.white70, fontSize: 12),
               ),
               const SizedBox(height: 10),
@@ -559,22 +559,22 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                 autocorrect: false,
                 style: const TextStyle(color: Colors.white, fontSize: 12),
                 decoration: const InputDecoration(
-                  hintText: 'https://example.com/get.php?...\nঅথবা #EXTM3U দিয়ে শুরু হওয়া Playlist',
+                  hintText: 'https://example.com/get.php?...\nor a playlist beginning with #EXTM3U',
                   hintStyle: TextStyle(color: Colors.white38),
                   border: OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 8),
               const Text(
-                'চালাতে: Import করুন → তালিকা থেকে চ্যানেলের নাম চাপুন।',
+                'To watch: import the playlist, then tap a channel in the directory.',
                 style: TextStyle(color: Colors.orangeAccent, fontSize: 11),
               ),
             ],
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('বাতিল')),
-          ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Playlist খুঁজুন')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Load playlist')),
         ],
       ),
     );
@@ -585,7 +585,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     if (playlistText.startsWith('https://') || playlistText.startsWith('http://')) {
       playlistUri = Uri.tryParse(playlistText);
       if (playlistUri == null || !{'http', 'https'}.contains(playlistUri.scheme.toLowerCase()) || playlistUri.host.isEmpty) {
-        _message('M3U Playlist URL সঠিক নয়।');
+        _message('The M3U playlist URL is invalid.');
         return;
       }
       final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
@@ -594,19 +594,19 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         request.headers.set(HttpHeaders.acceptHeader, 'application/vnd.apple.mpegurl, audio/x-mpegurl, */*');
         final response = await request.close().timeout(const Duration(seconds: 25));
         if (response.statusCode < 200 || response.statusCode >= 300) {
-          _message('Playlist পাওয়া যায়নি (HTTP ${response.statusCode})।');
+          _message('Playlist request failed (HTTP ${response.statusCode}).');
           return;
         }
         playlistText = await response.transform(utf8.decoder).join();
       } catch (error) {
-        _message('Playlist লোড হয়নি: $error');
+        _message('Unable to load playlist: $error');
         return;
       } finally {
         client.close(force: true);
       }
     }
     if (!playlistText.trimLeft().startsWith('#EXTM3U')) {
-      _message('এটি M3U Playlist নয়। Provider-এর সঠিক Playlist URL দিন।');
+      _message('This is not an M3U playlist. Enter a valid provider playlist URL.');
       return;
     }
 
@@ -665,28 +665,28 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     }
 
     if (imported.isEmpty) {
-      _message('নতুন কোনো চ্যানেল পাওয়া যায়নি। Playlist ফাঁকা বা সব চ্যানেল আগে থেকেই যোগ করা আছে।');
+      _message('No new channels found. The playlist is empty or all channels already exist.');
       return;
     }
     final preview = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: const Color(0xFF1c222d),
-        title: const Text('Import নিশ্চিত করুন', style: TextStyle(color: Colors.white)),
+        title: const Text('Confirm import', style: TextStyle(color: Colors.white)),
         content: Text(
-          '${imported.length}টি নতুন চ্যানেল পাওয়া গেছে।\n\n${imported.take(6).map((item) => '• ${item['name']}').join('\n')}${imported.length > 6 ? '\n…আরও ${imported.length - 6}টি' : ''}\n\nএগুলো Cricket Guru-তে যোগ করবেন?',
+          '${imported.length}টি নতুন চ্যানেল পাওয়া গেছে।\n\n${imported.take(6).map((item) => '• ${item['name']}').join('\n')}${imported.length > 6 ? '\n…and ${imported.length - 6} more' : ''}\n\nAdd these channels to Cricket Guru?',
           style: const TextStyle(color: Colors.white70),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('বাতিল')),
-          ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('যোগ করুন')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Import channels')),
         ],
       ),
     );
     if (preview != true) return;
 
     try {
-      _message('${imported.length}টি চ্যানেল যোগ হচ্ছে…');
+      _message('Importing ${imported.length} channels…');
       await ChannelService.adminRequest(
         token: _adminToken,
         action: 'import',
@@ -701,9 +701,9 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       final items = (data['channels'] as List? ?? const []);
       if (!mounted) return;
       setState(() => _channels..clear()..addAll(items.whereType<Map>().map(_normalize)));
-      _message('${imported.length}টি চ্যানেল যোগ হয়েছে। এখন চ্যানেলের নামে চাপলেই Live চালু হবে।');
+      _message('${imported.length} channels imported. Tap a channel to start live playback.');
     } catch (error) {
-      _message('চ্যানেল যোগ করা যায়নি: $error');
+      _message('Unable to import channels: $error');
     }
   }
 
@@ -753,7 +753,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         : rawUrl;
     final uri = Uri.tryParse(playbackUrl);
     if (uri == null || !{'http', 'https'}.contains(uri.scheme) || uri.host.isEmpty) {
-      _message('সঠিক লাইভ লিংক দিন (http:// অথবা https://)।');
+      _message('Enter a valid live stream URL (http:// or https://).');
       return;
     }
     Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerScreen(
