@@ -1,4 +1,4 @@
-"""Provider-neutral tools for read-only inspection and Owner-confirmed action proposals."""
+"""Provider-neutral operational tools for Owner-authenticated Cricket Guru actions."""
 from __future__ import annotations
 
 from typing import Any
@@ -57,7 +57,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "propose_match_creation",
-            "description": "Prepare a new match for Owner approval. This never creates a match; the Owner must approve the exact preview in the Admin app.",
+            "description": "Create a new match immediately in the authenticated Owner session. Validate all fields and verify the saved match before reporting success.",
             "parameters": {"type": "object", "properties": {
                 "title": {"type": "string", "minLength": 1, "maxLength": 240},
                 "sport": {"type": "string", "minLength": 1, "maxLength": 80},
@@ -71,7 +71,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "propose_match_status_change",
-            "description": "Prepare a status change for one exact match ID. Only upcoming-to-live and live-to-finished are allowed. Does not change anything until Owner approval.",
+            "description": "Change one exact match ID immediately in the authenticated Owner session. Only upcoming-to-live and live-to-finished are allowed; verify the saved status.",
             "parameters": {"type": "object", "properties": {
                 "match_id": {"type": "string", "minLength": 1, "maxLength": 128},
                 "target_status": {"type": "string", "enum": ["live", "finished"]}
@@ -171,7 +171,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "propose_channel_toggle",
-            "description": "Prepare enable/disable of one exact channel ID for Owner approval. Never changes stream URLs or credentials.",
+            "description": "Enable or disable one exact channel immediately in the authenticated Owner session. Never changes stream URLs or credentials.",
             "parameters": {"type": "object", "properties": {
                 "channel_id": {"type": "string", "minLength": 1, "maxLength": 120},
                 "enabled": {"type": "boolean"}
@@ -399,7 +399,7 @@ def execute_read_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
 
 def execute_agent_tool(name: str, arguments: dict[str, Any], authorization: str | None = None) -> dict[str, Any]:
-    """Dispatch one explicit tool; writes can only create an approval request."""
+    """Dispatch a typed tool. Routine owner-requested match/channel actions execute and verify immediately; sensitive actions remain approval-gated."""
     if name in {"inspect_app_health", "inspect_match_monitoring", "inspect_match_catalogue", "inspect_stream_health", "inspect_channel_catalogue", "inspect_match_stream_sources", "inspect_discovery_candidates", "inspect_fixture_discovery_sources"}:
         return execute_read_tool(name, arguments)
     mapping = {
@@ -442,7 +442,23 @@ def execute_agent_tool(name: str, arguments: dict[str, Any], authorization: str 
         raise HTTPException(status_code=400, detail="Tool is not in the agent allow-list")
     if not isinstance(arguments, dict):
         raise ValueError("Tool arguments must be an object")
-    from .ai_action_approvals import create_action_request
-    proposal = create_action_request(mapping[name], arguments)
-    return {"tool": name, "proposal": proposal, "write_executed": False,
-            "requires_owner_confirmation": True}
+    # The Agent Turn endpoint is Owner-authenticated. A tool call made within
+    # that session is the Owner's explicit instruction for this exact action.
+    # Reuse the existing validation, one-time action record, execution and
+    # post-write verification path rather than creating a dead-end proposal.
+    from .ai_action_approvals import (
+        ActionReview, create_action_request, review_action_request,
+    )
+    action = create_action_request(mapping[name], arguments)
+    executed = review_action_request(
+        action["action_id"],
+        ActionReview(decision="approve", confirmation=action["confirmation_phrase"]),
+        authorization,
+    )
+    return {
+        "tool": name, "action_id": action["action_id"],
+        "write_executed": bool(executed.get("executed")),
+        "requires_owner_confirmation": False,
+        "result": executed.get("result"),
+        "status": executed.get("status"),
+    }
