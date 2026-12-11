@@ -1000,7 +1000,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         ],
       ),
-      drawer: const SideDrawer(),
+      drawer: SideDrawer(
+        onSelectSport: (sport) {
+          setState(() {
+            _category = sport;
+            _matchFilter = 'All';
+            _searchText = '';
+          });
+          unawaited(_loadProviderMatches());
+        },
+        onOpenChannels: _openChannels,
+      ),
       body: Column(
         children: [
           if (_maintenanceEnabled && _maintenanceMessage.isNotEmpty)
