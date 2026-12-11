@@ -2403,52 +2403,49 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     String sourceType = 'live';
     String resultText = '';
     bool busy = false;
+    bool showAdvancedTools = false;
 
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
           backgroundColor: const Color(0xFF1c222d),
-          title: const Text('Match Stream Sources', style: TextStyle(color: Colors.white)),
+          title: const Text('সহজ Live Stream Manager', style: TextStyle(color: Colors.white)),
           content: SizedBox(
             width: double.maxFinite,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _streamField(matchId, 'Exact Match ID'),
+                  _streamField(matchId, 'Match ID (Add Match থেকে পাওয়া ID)'),
                   const Divider(color: Colors.white24),
-                  _streamField(label, 'Source Label'),
-                  _streamField(url, 'Stream URL (HTTP/HTTPS)'),
-                  DropdownButtonFormField<String>(
-                    value: sourceType,
-                    dropdownColor: const Color(0xFF1c222d),
-                    decoration: const InputDecoration(
-                      labelText: 'Source Type',
-                      labelStyle: TextStyle(color: Colors.white70),
-                    ),
-                    style: const TextStyle(color: Colors.white),
-                    items: const [
-                      DropdownMenuItem(value: 'live', child: Text('Actual Live Source')),
-                      DropdownMenuItem(value: 'preview', child: Text('Pre-match Preview Source')),
-                    ],
-                    onChanged: busy ? null : (value) {
-                      if (value != null) setDialogState(() => sourceType = value);
-                    },
-                  ),
-                  const SizedBox(height: 8),
+                  _streamField(label, 'Stream-এর নাম'),
+                  _streamField(url, 'M3U8 / Stream Link'),
                   const Align(
                     alignment: Alignment.centerLeft,
-                    child: Text('Optional manual quality URLs', style: TextStyle(color: Colors.amber, fontSize: 12, fontWeight: FontWeight.bold)),
+                    child: Text(
+                      'Quality ও Backup থাকলে Player নিজে সামলাবে। আলাদা লিংক দেওয়া বাধ্যতামূলক নয়।',
+                      style: TextStyle(color: Colors.white54, fontSize: 11),
+                    ),
                   ),
-                  _streamField(quality240, '240p URL (optional)'),
-                  _streamField(quality360, '360p URL (optional)'),
-                  _streamField(quality480, '480p URL (optional)'),
-                  _streamField(quality720, '720p HD URL (optional)'),
-                  _streamField(quality1080, '1080p Full HD URL (optional)'),
-                  _streamField(priority, 'Priority (1 = highest)', keyboard: TextInputType.number),
-                  _streamField(disableSourceId, 'Source ID to disable'),
-                  _streamField(priorityProposalId, 'Priority Proposal ID (generated below)'),
+                  Theme(
+                    data: Theme.of(dialogContext).copyWith(dividerColor: Colors.transparent),
+                    child: ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      title: const Text('Advanced settings (optional)',
+                          style: TextStyle(color: Colors.white70, fontSize: 13)),
+                      children: [
+                        _streamField(quality240, '240p link'),
+                        _streamField(quality360, '360p link'),
+                        _streamField(quality480, '480p link'),
+                        _streamField(quality720, '720p link'),
+                        _streamField(quality1080, '1080p link'),
+                        _streamField(priority, 'Playback order (default 100)', keyboard: TextInputType.number),
+                        _streamField(disableSourceId, 'Source ID to disable'),
+                        _streamField(priorityProposalId, 'Priority Proposal ID'),
+                      ],
+                    ),
+                  ),
                   CheckboxListTile(
                     value: approved,
                     onChanged: (value) => setDialogState(() => approved = value ?? false),
@@ -2466,6 +2463,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
           ),
           actions: [
+            TextButton(
+              onPressed: busy ? null : () => setDialogState(
+                  () => showAdvancedTools = !showAdvancedTools),
+              child: Text(showAdvancedTools ? 'Hide advanced tools' : 'Advanced tools'),
+            ),
+            if (showAdvancedTools) ...[
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
@@ -2867,6 +2870,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               },
               child: const Text('Load Sources'),
             ),
+            ],
+            if (showAdvancedTools) ...[
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty ||
@@ -2946,6 +2951,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               },
               child: const Text('Disable Source'),
             ),
+            ],
             ElevatedButton(
               onPressed: busy ? null : () async {
                 final p = int.tryParse(priority.text.trim()) ?? 100;
