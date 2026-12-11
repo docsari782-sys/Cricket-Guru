@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/match_model.dart';
@@ -70,6 +71,21 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
 
   String _channelId(Map<String, String> channel) =>
       channel['id'] ?? channel['url'] ?? channel['name'] ?? '';
+
+  String _makeChannelId(String name) {
+    final slug = name.toLowerCase().trim()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    final base = slug.isEmpty ? 'channel' : slug;
+    final existing = _channels.map((item) => item['id']).toSet();
+    var candidate = 'channel-' + base;
+    var suffix = 2;
+    while (existing.contains(candidate)) {
+      candidate = 'channel-' + base + '-' + suffix.toString();
+      suffix++;
+    }
+    return candidate;
+  }
 
   Map<String, String> _normalize(Map item) => {
     'id': (item['channel_id'] ?? item['id'] ?? 'local-${(item['name'] ?? 'channel').toString().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}').toString(),
@@ -328,7 +344,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       return;
     }
     final old = editIndex == null ? null : _channels[editIndex];
-    _idController.text = old?['id'] ?? 'local-${(old?['name'] ?? 'channel').toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}';
+    _idController.text = old?['id'] ?? '';
     _nameController.text = old?['name'] ?? '';
     _countryController.text = old?['country'] ?? 'Bangladesh';
     _categoryController.text = old?['category'] ?? 'Sports';
@@ -350,20 +366,34 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
           width: double.maxFinite,
           child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              _field(_idController, 'Unique Channel ID *'),
               _field(_nameController, 'Channel name *'),
-              _field(_countryController, 'Country *'),
-              _field(_categoryController, 'Category (Sports, News, Movies...)'),
-              _field(_logoController, 'Logo image URL (optional)'),
-              _field(_urlController, 'Primary Stream URL (M3U8 / MPD / URL) *'),
-              _field(_backupUrlsController, 'Backup URLs (one URL per line, max 9)'),
-              const SizedBox(height: 4),
-              const Align(alignment: Alignment.centerLeft, child: Text('Optional Provider HTTP Headers', style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold))),
-              _field(_userAgentController, 'User-Agent (optional)'),
-              _field(_refererController, 'Referer (optional)'),
-              _field(_originController, 'Origin (optional)'),
-              _field(_sourceHeadersController, 'Per-source headers JSON (optional)'),
-              const Padding(padding: EdgeInsets.only(bottom: 10), child: Text('Use exact stream URL as each JSON key; value is a header object. Example: {"https://backup.example/live.m3u8":{"User-Agent":"ProviderPlayer/1.0","Referer":"https://provider.example/"}}', style: TextStyle(color: Colors.white54, fontSize: 11))),
+              _field(_countryController, 'Country'),
+              _field(_categoryController, 'Category'),
+              _field(_urlController, 'M3U8 / Direct Stream Link *'),
+              _field(_logoController, 'Logo link (optional)'),
+              Theme(
+                data: Theme.of(dialogContext).copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('More settings (optional)',
+                      style: TextStyle(color: Colors.white70, fontSize: 13)),
+                  children: [
+                    _field(_backupUrlsController, 'Backup links (one per line, max 9)'),
+                    _field(_userAgentController, 'User-Agent (optional)'),
+                    _field(_refererController, 'Referer (optional)'),
+                    _field(_originController, 'Origin (optional)'),
+                    _field(_sourceHeadersController, 'Advanced source headers JSON (optional)'),
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                        padding: EdgeInsets.only(bottom: 8),
+                        child: Text('Most streams do not need extra settings.',
+                            style: TextStyle(color: Colors.white54, fontSize: 11)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               const Text('Changes are saved to the central server and shared with viewers.',
                   style: TextStyle(color: Colors.white54, fontSize: 11)),
             ]),
@@ -373,9 +403,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
           TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
           ElevatedButton(
             onPressed: () {
-              if (_idController.text.trim().isEmpty ||
-                  _nameController.text.trim().isEmpty ||
-                  _countryController.text.trim().isEmpty ||
+              if (_nameController.text.trim().isEmpty ||
                   _urlController.text.trim().isEmpty) return;
               Navigator.pop(dialogContext, true);
             },
@@ -387,9 +415,9 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
 
     if (result != true) return;
     final channel = <String, String>{
-      'id': _idController.text.trim(),
+      'id': old?['id'] ?? _makeChannelId(_nameController.text),
       'name': _nameController.text.trim(),
-      'country': _countryController.text.trim(),
+      'country': _countryController.text.trim().isEmpty ? 'Bangladesh' : _countryController.text.trim(),
       'category': _categoryController.text.trim().isEmpty ? 'Other' : _categoryController.text.trim(),
       'logo': _logoController.text.trim(),
       'url': _urlController.text.trim(),
@@ -397,7 +425,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       'user_agent': _userAgentController.text.trim(),
       'referer': _refererController.text.trim(),
       'origin': _originController.text.trim(),
-      'source_headers': _sourceHeadersController.text.trim(),
+      'source_headers': _sourceHeadersController.text.trim().isEmpty ? '{}' : _sourceHeadersController.text.trim(),
       'stream_type': _urlController.text.trim().toLowerCase().contains('.mpd') ? 'dash' :
           _urlController.text.trim().toLowerCase().contains('.m3u8') ? 'hls' : 'auto',
     };
@@ -469,7 +497,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
             maxLines: 10,
             style: const TextStyle(color: Colors.white, fontSize: 12),
             decoration: const InputDecoration(
-              hintText: 'Paste your authorized M3U playlist here',
+              hintText: 'Paste an M3U playlist URL or playlist text here',
               hintStyle: TextStyle(color: Colors.white38),
               border: OutlineInputBorder(),
             ),
@@ -483,7 +511,35 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     );
     if (result != true) return;
 
-    final lines = _playlistController.text.split(RegExp(r'\r?\n'));
+    var playlistText = _playlistController.text.trim();
+    if (playlistText.startsWith('https://') || playlistText.startsWith('http://')) {
+      final uri = Uri.tryParse(playlistText);
+      if (uri == null || !{'http', 'https'}.contains(uri.scheme) || uri.host.isEmpty) {
+        _message('Playlist link is not valid.');
+        return;
+      }
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+      try {
+        final request = await client.getUrl(uri).timeout(const Duration(seconds: 10));
+        request.headers.set(HttpHeaders.acceptHeader, 'application/vnd.apple.mpegurl, audio/x-mpegurl, */*');
+        final response = await request.close().timeout(const Duration(seconds: 20));
+        playlistText = await response.transform(utf8.decoder).join();
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          _message('Playlist download failed (' + response.statusCode.toString() + ').');
+          return;
+        }
+      } catch (error) {
+        _message('Could not download playlist: ' + error.toString());
+        return;
+      } finally {
+        client.close(force: true);
+      }
+    }
+    if (!playlistText.trimLeft().startsWith('#EXTM3U')) {
+      _message('This does not look like an M3U playlist.');
+      return;
+    }
+    final lines = playlistText.split(RegExp(r'\r?\n'));
     String? name;
     String category = 'Other';
     String logo = '';
@@ -500,7 +556,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       } else if (line.startsWith('http://') || line.startsWith('https://')) {
         final channelName = name != null && name.isNotEmpty ? name : 'Unnamed Channel';
         imported.add({
-          'id': 'ch-${channelName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}-${imported.length}',
+          'id': 'channel-' + channelName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-') + '-' + (imported.length + 1).toString(),
           'name': channelName, 'country': country, 'category': category,
           'logo': logo, 'url': line,
           'stream_type': line.toLowerCase().contains('.mpd') ? 'dash' :
