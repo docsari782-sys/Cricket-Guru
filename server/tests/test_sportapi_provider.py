@@ -10,6 +10,7 @@ from app import sportapi_provider
 class SportApiProviderTests(unittest.TestCase):
     def setUp(self):
         sportapi_provider._CACHE.update({"date": None, "expires_at": 0.0, "payload": None})
+        sportapi_provider._LOGO_CACHE.clear()
 
     def test_requires_server_side_key(self):
         async def run():
@@ -76,6 +77,29 @@ class SportApiProviderTests(unittest.TestCase):
         first, second = asyncio.run(run())
         self.assertIs(first, second)
         self.assertEqual(client.get.await_count, 1)
+
+    def test_team_logo_proxy_caches_image_and_keeps_key_server_side(self):
+        response = Mock(status_code=200, content=b"fake-png")
+        response.headers = {"content-type": "image/png"}
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.get = AsyncMock(return_value=response)
+
+        async def run():
+            with patch.dict("os.environ", {"CRICKET_GURU_SPORTAPI_KEY": "private-key"}), \
+                 patch("app.sportapi_provider.httpx.AsyncClient", return_value=client):
+                first = await sportapi_provider.fetch_football_team_logo(311)
+                second = await sportapi_provider.fetch_football_team_logo(311)
+                return first, second
+        first, second = asyncio.run(run())
+        self.assertEqual(first.body, b"fake-png")
+        self.assertEqual(first.media_type, "image/png")
+        self.assertEqual(first.headers["cache-control"], "public, max-age=86400")
+        self.assertEqual(second.body, b"fake-png")
+        self.assertEqual(client.get.await_count, 1)
+        self.assertEqual(client.get.call_args.args[0], "https://sportapi.ai/api/teams/311/logo")
+        self.assertEqual(client.get.call_args.kwargs["headers"]["X-Api-Key"], "private-key")
 
     def test_quota_limit_is_reported(self):
         response = Mock(status_code=429)
