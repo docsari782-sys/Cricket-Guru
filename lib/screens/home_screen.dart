@@ -457,11 +457,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String _twoDigits(int value) => value.toString().padLeft(2, '0');
 
   String _formatMatchDate(DateTime value) =>
-      '\${_twoDigits(value.day)}/\${_twoDigits(value.month)}/\${value.year}';
+      '${_twoDigits(value.day)}/${_twoDigits(value.month)}/${value.year}';
 
   String _formatMatchTime(DateTime value) {
     final hour = value.hour % 12 == 0 ? 12 : value.hour % 12;
-    return '\${_twoDigits(hour)}:\${_twoDigits(value.minute)} \${value.hour >= 12 ? 'PM' : 'AM'}';
+    return '${_twoDigits(hour)}:${_twoDigits(value.minute)} ${value.hour >= 12 ? 'PM' : 'AM'}';
   }
 
   String _formatDuration(Duration value) {
@@ -469,7 +469,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final hours = seconds ~/ 3600;
     final minutes = (seconds % 3600) ~/ 60;
     final remaining = seconds % 60;
-    return '\${_twoDigits(hours)}:\${_twoDigits(minutes)}:\${_twoDigits(remaining)}';
+    return '${_twoDigits(hours)}:${_twoDigits(minutes)}:${_twoDigits(remaining)}';
   }
 
   Widget _teamIdentity(String name, String logoUrl, {required bool alignEnd}) {
@@ -519,7 +519,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ? 'Kick-off time to be announced'
         : remaining.inSeconds <= 0
             ? 'Starting soon'
-            : 'Starts in \${_formatDuration(remaining)}';
+            : 'Starts in ${_formatDuration(remaining)}';
 
     return GestureDetector(
       onTap: () {
