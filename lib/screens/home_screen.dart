@@ -299,6 +299,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     };
     return MatchModel(
       id: 'sportapi-$id', title: title, team1: home, team2: away,
+      team1LogoUrl: row['home_team_id'] is int ? StreamSourceService.footballTeamLogoUrl(row['home_team_id'] as int) : '',
+      team2LogoUrl: row['away_team_id'] is int ? StreamSourceService.footballTeamLogoUrl(row['away_team_id'] as int) : '',
       isLive: live, isFinished: finished,
       time: live ? 'LIVE NOW' : finished ? 'FINISHED' : 'SCHEDULED',
       streamUrl: '', sport: 'Football', tournamentName: league,
