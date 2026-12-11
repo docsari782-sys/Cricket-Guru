@@ -18,7 +18,7 @@ class RemoteAppConfigService {
     'contact_email': '',
     'telegram_url': '',
     'update_url': '',
-    'copyright_text': 'Cricket Guru. All rights reserved.',
+    'copyright_text': '',
   };
 
   static Future<void> initialize() async {
