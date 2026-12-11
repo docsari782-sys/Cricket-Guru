@@ -114,28 +114,21 @@ workflows:
 
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           content = manifest.read_text()
-          if 'android:supportsPictureInPicture="true"' not in content:
-              updated, count = re.subn(
-                  r'(<activity\b[^>]*)(>)',
-                  r'\1 android:supportsPictureInPicture="true"\2',
-                  content,
-                  count=1,
-                  flags=re.DOTALL,
-              )
-              if count != 1:
-                  raise SystemExit("Could not enable Android Picture-in-Picture on the Flutter activity")
-              manifest.write_text(updated)
-          if 'android:resizeableActivity="true"' not in content:
-              updated, count = re.subn(
-                  r'(<activity\\b[^>]*)(>)',
-                  r'\\1 android:resizeableActivity="true"\\2',
-                  content,
-                  count=1,
-                  flags=re.DOTALL,
-              )
-              if count != 1:
-                  raise SystemExit("Could not enable a resizable Android PiP activity")
-              content = updated
+          for attribute, message in (
+              ('android:supportsPictureInPicture="true"', "Could not enable Android Picture-in-Picture on the Flutter activity"),
+              ('android:resizeableActivity="true"', "Could not enable a resizable Android PiP activity"),
+          ):
+              if attribute not in content:
+                  updated, count = re.subn(
+                      r'(<activity\b[^>]*)(>)',
+                      r'\1 ' + attribute + r'\2',
+                      content,
+                      count=1,
+                      flags=re.DOTALL,
+                  )
+                  if count != 1:
+                      raise SystemExit(message)
+                  content = updated
           manifest.write_text(content)
           print("Android Picture-in-Picture and resizable activity configured.")
           PY
@@ -150,7 +143,7 @@ workflows:
               raise SystemExit("Expected exactly one generated Kotlin MainActivity.kt, found " + str(len(candidates)))
           activity = candidates[0]
           original = activity.read_text()
-          match = re.search(r"^package\\s+([A-Za-z0-9_.]+)", original, flags=re.MULTILINE)
+          match = re.search(r"^package\s+([A-Za-z0-9_.]+)", original, flags=re.MULTILINE)
           if not match:
               raise SystemExit("Could not determine generated Android MainActivity package")
           package = match.group(1)
