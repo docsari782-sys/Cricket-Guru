@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException
 router = APIRouter()
 BASE_URL = "https://sportapi.ai/api"
 _CACHE: dict[str, Any] = {"expires_at": 0.0, "payload": None}
-_CACHE_TTL_SECONDS = 60
+_CACHE_TTL_SECONDS = 300
 
 
 def _safe_text(value: Any, limit: int = 120) -> str | None:
