@@ -376,24 +376,16 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               _field(_countryController, 'দেশ'),
               _field(_categoryController, 'ধরন / ক্যাটাগরি'),
               _field(_urlController, 'প্রোভাইডারের লাইভ Feed URL *'),
-              DropdownButtonFormField<String>(
-                value: _selectedStreamType,
-                dropdownColor: const Color(0xFF1c222d),
-                decoration: const InputDecoration(
-                  labelText: 'স্ট্রিম ফরম্যাট',
-                  labelStyle: TextStyle(color: Colors.white60),
-                  enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white24)),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: EdgeInsets.only(top: 2, bottom: 8),
+                  child: Text(
+                    'লিংকের ধরন অ্যাপ নিজে শনাক্ত করবে। M3U Playlist হলে “M3U যোগ করুন” ব্যবহার করুন।',
+                    style: TextStyle(color: Colors.white54, fontSize: 11),
+                  ),
                 ),
-                style: const TextStyle(color: Colors.white),
-                items: const [
-                  DropdownMenuItem(value: 'auto', child: Text('Auto Detect (প্রস্তাবিত)')),
-                  DropdownMenuItem(value: 'hls', child: Text('HLS / M3U8')),
-                  DropdownMenuItem(value: 'dash', child: Text('MPEG-DASH / MPD')),
-                  DropdownMenuItem(value: 'mp4', child: Text('MP4 / সরাসরি ভিডিও')),
-                ],
-                onChanged: (value) { if (value != null) _selectedStreamType = value; },
               ),
-              const SizedBox(height: 10),
               const Align(
                 alignment: Alignment.centerLeft,
                 child: Padding(
