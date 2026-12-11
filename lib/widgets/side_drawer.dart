@@ -134,8 +134,7 @@ class SideDrawer extends StatelessWidget {
                         builder: (dialogContext) => AlertDialog(
                           backgroundColor: _panel,
                           title: const Text('Copyright'),
-                          content: Text(copyrightText.trim().isEmpty
-                            ? 'Cricket Guru. All rights reserved.' : copyrightText),
+                          content: SelectableText(copyrightText),
                           actions: [TextButton(
                             onPressed: () => Navigator.pop(dialogContext),
                             child: const Text('Close'))],
