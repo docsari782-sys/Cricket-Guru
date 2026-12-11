@@ -264,11 +264,16 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
               team2_source,tournament_name,tournament_logo_url,tournament_source,status,source_title,source_sport,updated_at
             ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(match_id) DO UPDATE SET
-              team1_name=excluded.team1_name,team1_logo_url=excluded.team1_logo_url,
-              team1_source=excluded.team1_source,team2_name=excluded.team2_name,
-              team2_logo_url=excluded.team2_logo_url,team2_source=excluded.team2_source,
-              tournament_name=excluded.tournament_name,tournament_logo_url=excluded.tournament_logo_url,
-              tournament_source=excluded.tournament_source,status='approved',
+              team1_name=excluded.team1_name,
+              team1_logo_url=CASE WHEN match_branding.team1_source='Manual upload' THEN match_branding.team1_logo_url ELSE excluded.team1_logo_url END,
+              team1_source=CASE WHEN match_branding.team1_source='Manual upload' THEN match_branding.team1_source ELSE excluded.team1_source END,
+              team2_name=excluded.team2_name,
+              team2_logo_url=CASE WHEN match_branding.team2_source='Manual upload' THEN match_branding.team2_logo_url ELSE excluded.team2_logo_url END,
+              team2_source=CASE WHEN match_branding.team2_source='Manual upload' THEN match_branding.team2_source ELSE excluded.team2_source END,
+              tournament_name=excluded.tournament_name,
+              tournament_logo_url=CASE WHEN match_branding.tournament_source='Manual upload' THEN match_branding.tournament_logo_url ELSE excluded.tournament_logo_url END,
+              tournament_source=CASE WHEN match_branding.tournament_source='Manual upload' THEN match_branding.tournament_source ELSE excluded.tournament_source END,
+              status='approved',
               source_title=excluded.source_title,source_sport=excluded.source_sport,updated_at=excluded.updated_at
         """, tuple(record[key] for key in (
             "match_id","team1_name","team1_logo_url","team1_source","team2_name","team2_logo_url",
