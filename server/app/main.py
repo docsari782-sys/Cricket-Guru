@@ -2763,6 +2763,19 @@ async def worker_loop() -> None:
                 # Retention cleanup must continue even if automation is stopped
                 # or maintenance mode is enabled.
                 await run_worker_phase_resilient('retention_cleanup', automation_cycle())
+                # Poll Telegram before slower sports-provider phases so Owner commands
+                # receive prompt replies even when automation providers are slow.
+                telegram_poll = await run_worker_phase_resilient(
+                    'telegram_poll', poll_telegram_commands(handle_telegram_admin_command), {}
+                )
+                WORKER_STATE["telegram_commands_processed"] = telegram_poll.get("commands_processed", 0)
+                logger.info(
+                    "Telegram poll: polled=%s enabled=%s processed=%s error=%s",
+                    telegram_poll.get("polled"),
+                    telegram_poll.get("commands_enabled"),
+                    telegram_poll.get("commands_processed", 0),
+                    telegram_poll.get("error", "none"),
+                )
                 # Resume persistent Telegram outbox delivery after restarts, even
                 # when sports automation is stopped or maintenance mode is active.
                 await run_worker_phase_resilient(
@@ -2906,9 +2919,6 @@ async def worker_loop() -> None:
                 if daily_report_queue.get("queued") or daily_report_delivery.get("telegram_daily_reports_sent"):
                     record_event("INFO", "telegram_daily_recovery_report",
                                  f"queued={daily_report_queue.get('queued')};sent={daily_report_delivery.get('telegram_daily_reports_sent', 0)}")
-                # Keep Telegram polling active so an Admin can reverse Stop/Maintenance.
-                telegram_poll = await run_worker_phase_resilient('telegram_poll', poll_telegram_commands(handle_telegram_admin_command), {})
-                WORKER_STATE["telegram_commands_processed"] = telegram_poll.get("commands_processed", 0)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
