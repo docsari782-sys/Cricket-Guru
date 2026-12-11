@@ -2417,11 +2417,33 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           .where((name) => name.isNotEmpty).join(' • ');
                       final competition = (tournament['name'] ?? '').toString();
                       final text = [names, competition].where((v) => v.isNotEmpty).join('  |  ');
-                      return Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(text,
-                          style: const TextStyle(color: Colors.greenAccent, fontSize: 10),
-                          maxLines: 2, overflow: TextOverflow.ellipsis),
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (teams.whereType<Map>().any((item) =>
+                              (item['image_url'] ?? '').toString().isNotEmpty))
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: teams.whereType<Map>().take(2).map((item) {
+                                final imageUrl = (item['image_url'] ?? '').toString();
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                                  child: imageUrl.isEmpty
+                                      ? const Icon(Icons.shield, color: Colors.white38, size: 34)
+                                      : Image.network(imageUrl, width: 42, height: 42,
+                                          fit: BoxFit.contain,
+                                          errorBuilder: (_, __, ___) => const Icon(
+                                            Icons.shield, color: Colors.white38, size: 34)),
+                                );
+                              }).toList(),
+                            ),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(text,
+                              style: const TextStyle(color: Colors.greenAccent, fontSize: 10),
+                              maxLines: 2, overflow: TextOverflow.ellipsis),
+                          ),
+                        ],
                       );
                     }),
                   ],
