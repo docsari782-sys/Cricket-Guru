@@ -950,6 +950,9 @@ class AppConfigInput(SafeInputModel):
     home_message: str = Field(default="", max_length=160)
     maintenance_enabled: bool = False
     maintenance_message: str = Field(default="", max_length=160)
+    contact_email: str = Field(default="", max_length=254)
+    telegram_url: str = Field(default="", max_length=2048)
+    update_url: str = Field(default="", max_length=2048)
 
 
 class CopyrightInput(SafeInputModel):
@@ -3881,10 +3884,10 @@ def update_announcement(payload: AnnouncementInput):
 @app.get("/v1/app-config")
 def public_app_config():
     """Public, read-only dynamic app configuration; never returns secrets."""
-    keys = ("app_name", "home_message", "maintenance_enabled", "maintenance_message", "copyright_text")
+    keys = ("app_name", "home_message", "maintenance_enabled", "maintenance_message", "copyright_text", "contact_email", "telegram_url", "update_url")
     with connect() as db:
         rows = db.execute(
-            "SELECT key,value FROM settings WHERE key IN (?,?,?,?,?)", keys
+            "SELECT key,value FROM settings WHERE key IN (?,?,?,?,?,?,?,?)", keys
         ).fetchall()
     settings = {row["key"]: row["value"] for row in rows}
     stored_app_name = settings.get("app_name", "Cricket Guru")
@@ -3897,6 +3900,9 @@ def public_app_config():
         "maintenance_enabled": settings.get("maintenance_enabled", "0") == "1",
         "maintenance_message": settings.get("maintenance_message", ""),
         "copyright_text": settings.get("copyright_text", ""),
+        "contact_email": settings.get("contact_email", ""),
+        "telegram_url": settings.get("telegram_url", ""),
+        "update_url": settings.get("update_url", ""),
     }
 
 
@@ -3929,11 +3935,21 @@ def update_app_config(payload: AppConfigInput):
         raise HTTPException(status_code=422, detail="App name cannot be blank")
     if payload.maintenance_enabled and not maintenance_message:
         raise HTTPException(status_code=422, detail="Maintenance message is required when maintenance notice is enabled")
+    for field_name, value in (("telegram_url", payload.telegram_url), ("update_url", payload.update_url)):
+        if value.strip():
+            parsed = urlparse(value.strip())
+            if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+                raise HTTPException(status_code=422, detail=f"{field_name} must be a valid HTTP or HTTPS URL")
+    if payload.contact_email.strip() and not re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", payload.contact_email.strip()):
+        raise HTTPException(status_code=422, detail="Contact email is invalid")
     values = [
         ("app_name", app_name),
         ("home_message", home_message),
         ("maintenance_enabled", "1" if payload.maintenance_enabled else "0"),
         ("maintenance_message", maintenance_message),
+        ("contact_email", payload.contact_email.strip()),
+        ("telegram_url", payload.telegram_url.strip()),
+        ("update_url", payload.update_url.strip()),
     ]
     with connect() as db:
         db.executemany(
