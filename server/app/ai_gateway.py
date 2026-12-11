@@ -1542,15 +1542,16 @@ async def _web_search_with_fallback(
             "a short Sources section with actual source names and full URLs returned by browser search. "
             "User request: " + message.strip()
         )
+        # Use Groq's Responses API for built-in Browser Search. It owns the
+        # browser-search/tool orchestration loop and returns the final response,
+        # avoiding chat-completions tool_use_failed errors when the model does
+        # not emit a client-visible tool call envelope.
         payload = {
             "model": "openai/gpt-oss-20b",
-            "messages": [
-                {"role": "system", "content": prompt},
-                {"role": "user", "content": message.strip()},
-            ],
-            "max_completion_tokens": 1800,
-            "reasoning_effort": "low",
-            "stream": False,
+            "input": prompt,
+            "max_output_tokens": 1800,
+            "reasoning": {"effort": "low"},
+            "store": False,
             "tool_choice": "required",
             "tools": [{"type": "browser_search"}],
         }
@@ -1559,7 +1560,7 @@ async def _web_search_with_fallback(
                 timeout=httpx.Timeout(50.0, connect=8.0), follow_redirects=False,
             ) as client:
                 response = await client.post(
-                    base + "/chat/completions",
+                    base + "/responses",
                     headers={
                         "Authorization": f"Bearer {api_key}",
                         "Content-Type": "application/json",
