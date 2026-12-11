@@ -4864,14 +4864,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   style: TextStyle(color: Colors.white60, fontSize: 12)),
               const SizedBox(height: 12),
               Row(children: [
-                Expanded(child: _buildStatCard('সার্ভার',
+                _buildStatCard('সার্ভার',
                     (_serverHealth?['status'] ?? 'যাচাই হয়নি').toString().toUpperCase(),
                     Icons.cloud_done,
                     _serverHealth?['status'] == 'ok'
-                        ? Colors.greenAccent : Colors.orangeAccent)),
+                        ? Colors.greenAccent : Colors.orangeAccent),
                 const SizedBox(width: 10),
-                Expanded(child: _buildStatCard('চালু থাকার সময়', _serverUptime,
-                    Icons.timer, Colors.lightBlueAccent)),
+                _buildStatCard('চালু থাকার সময়', _serverUptime,
+                    Icons.timer, Colors.lightBlueAccent),
               ]),
               const SizedBox(height: 8),
               _buildServerRow('সার্ভারের সাড়া',
