@@ -77,6 +77,18 @@ class AIAgentReadToolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ai_agent_tools.execute_read_tool("inspect_fixture_discovery_sources", {"limit": 500})
 
+    def test_ai_provider_status_is_available_as_secret_free_owner_tool(self):
+        status = {"ok": True, "providers": [{"name": "groq", "configured": True}],
+                  "secrets_exposed": False}
+        with patch("app.ai_gateway.ai_provider_status", return_value=status) as inspect:
+            result = ai_agent_tools.execute_agent_tool(
+                "inspect_ai_provider_status", {}, "Bearer owner-session"
+            )
+        inspect.assert_called_once_with("Bearer owner-session")
+        self.assertTrue(result["ok"])
+        self.assertFalse(result["secrets_exposed"])
+        self.assertEqual(result["tool"], "inspect_ai_provider_status")
+
     def test_unknown_tool_is_never_executed(self):
         with self.assertRaises(HTTPException):
             ai_agent_tools.execute_read_tool("run_shell_command", {"command": "id"})
