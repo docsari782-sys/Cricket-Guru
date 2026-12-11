@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/stream_source_service.dart';
@@ -2643,7 +2644,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   ],
                   const Divider(color: Colors.white24),
                   _streamField(label, 'Stream-এর নাম (ঐচ্ছিক)'),
-                  _streamField(url, 'এক বা একাধিক লাইভ লিংক দিন (প্রতি লাইনে একটি M3U8 / HLS / Direct URL)', maxLines: 5),
+                  _streamField(url, 'প্রোভাইডারের Feed URL দিন (প্রতি লাইনে একটি)', maxLines: 5),
                   const Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
@@ -3245,50 +3246,101 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ElevatedButton(
               onPressed: busy ? null : () async {
                 final p = int.tryParse(priority.text.trim()) ?? 100;
-                final urls = url.text.split(RegExp(r'\r?\n'))
+                final rawEntries = url.text.split(RegExp(r'\r?\n'))
                     .map((value) => value.trim()).where((value) => value.isNotEmpty).toList();
-                if (matchId.text.trim().isEmpty || urls.isEmpty) {
-                  setDialogState(() => resultText = 'ম্যাচ নির্বাচন করুন এবং অন্তত একটি লাইভ লিংক দিন।');
+                if (matchId.text.trim().isEmpty || rawEntries.isEmpty) {
+                  setDialogState(() => resultText = 'ম্যাচ নির্বাচন করুন এবং অন্তত একটি Feed URL দিন।');
                   return;
                 }
-                for (final raw in urls) {
-                  final uri = Uri.tryParse(raw);
-                  if (uri == null || !{'http', 'https'}.contains(uri.scheme) || uri.host.isEmpty) {
-                    setDialogState(() => resultText = 'একটি লিংক সঠিক নয়: $raw');
-                    return;
+                setDialogState(() { busy = true; resultText = 'Feed URL যাচাই ও প্রস্তুত করা হচ্ছে...'; });
+                var feeds = <Map<String, String>>[];
+                try {
+                  for (final raw in rawEntries) {
+                    final uri = Uri.tryParse(raw);
+                    if (uri == null || !{'http', 'https'}.contains(uri.scheme.toLowerCase()) || uri.host.isEmpty) {
+                      setDialogState(() => resultText = 'একটি Feed URL সঠিক নয়: $raw');
+                      return;
+                    }
+                    final looksLikePlaylist = uri.path.toLowerCase().endsWith('.m3u');
+                    if (!looksLikePlaylist) {
+                      feeds.add({'url': uri.toString(), 'label': ''});
+                      continue;
+                    }
+                    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+                    try {
+                      final request = await client.getUrl(uri).timeout(const Duration(seconds: 10));
+                      request.headers.set(HttpHeaders.acceptHeader, 'application/vnd.apple.mpegurl, audio/x-mpegurl, */*');
+                      final response = await request.close().timeout(const Duration(seconds: 15));
+                      if (response.statusCode < 200 || response.statusCode >= 300) {
+                        throw Exception('Playlist লোড হয়নি (HTTP ${response.statusCode})');
+                      }
+                      final playlist = await response.transform(utf8.decoder).join();
+                      if (!playlist.trimLeft().startsWith('#EXTM3U')) {
+                        throw const FormatException('এই URL-এ M3U Playlist পাওয়া যায়নি।');
+                      }
+                      String pendingLabel = '';
+                      for (final line in playlist.split(RegExp(r'\r?\n'))) {
+                        final value = line.trim();
+                        if (value.isEmpty) continue;
+                        if (value.startsWith('#EXTINF')) {
+                          final comma = value.lastIndexOf(',');
+                          pendingLabel = comma >= 0 && comma < value.length - 1
+                              ? value.substring(comma + 1).trim() : '';
+                          continue;
+                        }
+                        if (value.startsWith('#')) continue;
+                        final feedUri = uri.resolve(value);
+                        if (!{'http', 'https'}.contains(feedUri.scheme.toLowerCase()) || feedUri.host.isEmpty) continue;
+                        feeds.add({'url': feedUri.toString(), 'label': pendingLabel});
+                        pendingLabel = '';
+                      }
+                      if (feeds.isEmpty) throw const FormatException('Playlist-এ কোনো ব্যবহারযোগ্য HTTP/HTTPS Feed পাওয়া যায়নি।');
+                    } finally {
+                      client.close(force: true);
+                    }
                   }
+                  final seenUrls = <String>{};
+                  feeds = feeds.where((feed) => seenUrls.add(feed['url']!)).toList();
+                  if (feeds.isEmpty) throw const FormatException('কোনো ব্যবহারযোগ্য Feed URL পাওয়া যায়নি।');
+                } catch (error) {
+                  setDialogState(() => resultText = 'Feed URL যোগ করা যায়নি: $error');
+                  return;
                 }
-                setDialogState(() { busy = true; resultText = 'মোট ${urls.length}টি লাইভ লিংক সংরক্ষণ হচ্ছে...'; });
+                setDialogState(() => resultText = 'মোট ${feeds.length}টি Feed সংরক্ষণ হচ্ছে...');
                 var saved = 0;
                 try {
-                  for (var i = 0; i < urls.length; i++) {
+                  for (var i = 0; i < feeds.length; i++) {
                     final generatedSourceId = 'source-${DateTime.now().millisecondsSinceEpoch}-${i + 1}';
-                    final sourceLabel = label.text.trim().isEmpty
-                        ? (i == 0 ? 'প্রধান Live' : 'Backup ${i}')
-                        : (urls.length == 1 ? label.text.trim() : '${label.text.trim()} ${i == 0 ? 'প্রধান' : 'Backup ${i}'}');
+                    final playlistLabel = feeds[i]['label']?.trim() ?? '';
+                    final baseLabel = label.text.trim();
+                    final sourceLabel = playlistLabel.isNotEmpty
+                        ? playlistLabel
+                        : baseLabel.isEmpty
+                            ? (i == 0 ? 'প্রধান Live' : 'Backup ${i}')
+                            : (feeds.length == 1 ? baseLabel : '$baseLabel ${i == 0 ? 'প্রধান' : 'Backup ${i}'}');
                     await StreamSourceService.adminRequest(
                       matchId: matchId.text.trim(),
                       adminToken: _streamAdminToken,
                       sourceId: generatedSourceId,
                       label: sourceLabel,
-                      url: urls[i],
+                      url: feeds[i]['url']!,
                       priority: p + i,
                       approved: approved,
                       sourceType: sourceType,
                       qualityUrls: {
-                        if (urls.length == 1 && quality240.text.trim().isNotEmpty) '240p': quality240.text.trim(),
-                        if (urls.length == 1 && quality360.text.trim().isNotEmpty) '360p': quality360.text.trim(),
-                        if (urls.length == 1 && quality480.text.trim().isNotEmpty) '480p': quality480.text.trim(),
-                        if (urls.length == 1 && quality720.text.trim().isNotEmpty) '720p': quality720.text.trim(),
-                        if (urls.length == 1 && quality1080.text.trim().isNotEmpty) '1080p': quality1080.text.trim(),
+                        if (feeds.length == 1 && quality240.text.trim().isNotEmpty) '240p': quality240.text.trim(),
+                        if (feeds.length == 1 && quality360.text.trim().isNotEmpty) '360p': quality360.text.trim(),
+                        if (feeds.length == 1 && quality480.text.trim().isNotEmpty) '480p': quality480.text.trim(),
+                        if (feeds.length == 1 && quality720.text.trim().isNotEmpty) '720p': quality720.text.trim(),
+                        if (feeds.length == 1 && quality1080.text.trim().isNotEmpty) '1080p': quality1080.text.trim(),
                       },
                     );
                     saved++;
                   }
-                  setDialogState(() => resultText = '$savedটি লিংক সংরক্ষিত হয়েছে। সার্ভার যাচাইয়ের পর সচল লিংক দর্শকদের কাছে যাবে।');
-                  _showSnackBar('$savedটি লাইভ লিংক সংরক্ষিত হয়েছে।', Colors.green);
+                  setDialogState(() => resultText = '$savedটি Feed সংরক্ষিত হয়েছে। সার্ভার যাচাইয়ের পর সচল লিংক দর্শকদের কাছে যাবে।');
+                  _showSnackBar('$savedটি লাইভ Feed সংরক্ষিত হয়েছে।', Colors.green);
                 } catch (error) {
-                  setDialogState(() => resultText = '$savedটি সংরক্ষিত হয়েছে; পরের লিংকে সমস্যা: $error');
+                  setDialogState(() => resultText = '$savedটি সংরক্ষিত হয়েছে; পরের Feed-এ সমস্যা: $error');
                 } finally {
                   setDialogState(() => busy = false);
                 }
