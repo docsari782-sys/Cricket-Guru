@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from difflib import SequenceMatcher
 from datetime import datetime, timezone
 from urllib.parse import quote
 
@@ -146,7 +147,11 @@ async def _wikidata_image(search_name: str, property_id: str) -> tuple[str, str]
         candidates = search.json().get("search", [])
         for candidate in candidates[:5]:
             entity_id = candidate.get("id")
-            if not isinstance(entity_id, str):
+            label = str(candidate.get("label") or "").strip()
+            if not isinstance(entity_id, str) or not label:
+                continue
+            similarity = SequenceMatcher(None, search_name.casefold(), label.casefold()).ratio()
+            if similarity < 0.76 and search_name.casefold() not in label.casefold():
                 continue
             entity = await client.get("https://www.wikidata.org/w/api.php", params={
                 "action": "wbgetentities", "ids": entity_id, "props": "claims",
@@ -194,8 +199,6 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
                 image_url, source = await _wikidata_image(team["country"], "P41")
             if not image_url:
                 image_url, source = await _wikidata_image(name, "P154")
-            if not image_url:
-                image_url, source = await _wikidata_image(name, "P18")
         results.append({"name": name, "type": team["type"], "country": team["country"],
                         "image_url": image_url, "source": source})
     tournament_name = parsed["tournament"]["name"]
