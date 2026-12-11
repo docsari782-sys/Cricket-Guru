@@ -193,11 +193,11 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Remove provider account?'),
-        content: const Text('The encrypted provider credentials will be deleted from the Cricket Guru server.'),
+        title: const Text('এই Provider অ্যাকাউন্ট মুছে ফেলবেন?'),
+        content: const Text('Provider-এর সংরক্ষিত তথ্য Cricket Guru সার্ভার থেকে মুছে যাবে।'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Remove')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('বাতিল')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('মুছে ফেলুন')),
         ],
       ),
     );
@@ -221,7 +221,7 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
         _status = 'Provider account removed.';
       });
     } catch (error) {
-      if (mounted) setState(() => _status = 'Remove failed: $error');
+      if (mounted) setState(() => _status = 'মুছে ফেলুন failed: $error');
     }
   }
 
@@ -256,11 +256,11 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
       backgroundColor: const Color(0xFF0a0d14),
       appBar: AppBar(
         backgroundColor: const Color(0xFF1c222d),
-        title: const Text('Xtream Provider', style: TextStyle(color: Colors.white)),
+        title: const Text('Xtream সংযোগ', style: TextStyle(color: Colors.white)),
         actions: [
           if (_configured)
             IconButton(
-              tooltip: 'Remove provider',
+              tooltip: 'মুছে ফেলুন provider',
               onPressed: _saving ? null : _removeAccount,
               icon: const Icon(Icons.delete_outline),
             ),
@@ -271,10 +271,10 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                const Text('Provider Connection',
+                const Text('Provider সংযোগ',
                     style: TextStyle(color: Colors.orangeAccent, fontSize: 18, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 6),
-                const Text('Enter the provider base URL, username and password. Credentials are encrypted and stored on the server, not in the app.',
+                const Text('Provider-এর URL, ইউজারনেম ও পাসওয়ার্ড দিন। তথ্য এনক্রিপ্ট করে সার্ভারে রাখা হবে, অ্যাপে নয়।',
                     style: TextStyle(color: Colors.white60, fontSize: 12)),
                 const SizedBox(height: 14),
                 _field(_serverController, 'Portal / Server URL (include port if required)'),
@@ -297,7 +297,7 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
                 if (_configured && !secure)
                   const Padding(
                     padding: EdgeInsets.only(top: 8),
-                    child: Text('Security warning: this provider uses HTTP. Credentials travel to the provider without transport encryption. HTTPS is strongly recommended.',
+                    child: Text('সতর্কতা: এই Provider HTTP ব্যবহার করছে। এতে তথ্য এনক্রিপ্ট না হয়ে যেতে পারে। HTTPS ব্যবহার করুন।',
                         style: TextStyle(color: Colors.orangeAccent, fontSize: 12)),
                   ),
                 if (_status.isNotEmpty)
@@ -312,7 +312,7 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
                   ),
                 if (_categories.isNotEmpty) ...[
                   const Divider(color: Colors.white24, height: 28),
-                  const Text('Live TV Categories',
+                  const Text('লাইভ টিভির বিভাগ',
                       style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   for (final category in _categories)
@@ -328,7 +328,7 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
                 ],
                 if (_streams.isNotEmpty) ...[
                   const Divider(color: Colors.white24, height: 28),
-                  const Text('Provider Channels',
+                  const Text('Provider-এর চ্যানেল',
                       style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   Align(
@@ -359,7 +359,7 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
                     }),
                 ],
                 const SizedBox(height: 12),
-                const Text('Selected Xtream channels are imported into the shared server directory. Playback uses a server-side proxy; provider credentials are never placed in Viewer URLs.',
+                const Text('নির্বাচিত Xtream চ্যানেল সার্ভারের চ্যানেল তালিকায় যোগ হবে। Viewer-এ চালানোর সময় Provider-এর গোপন তথ্য প্রকাশ করা হবে না।',
                     style: TextStyle(color: Colors.white38, fontSize: 11)),
               ],
             ),
