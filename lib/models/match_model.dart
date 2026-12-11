@@ -24,6 +24,9 @@ class MatchModel {
   final DateTime? scheduledAt;
   final DateTime? startedAt;
   final DateTime? finishedAt;
+  final String scoreText;
+  final String providerSource;
+  final Map<String, dynamic> externalData;
 
   MatchModel({
     String? id,
@@ -46,6 +49,9 @@ class MatchModel {
     this.scheduledAt,
     this.startedAt,
     this.finishedAt,
+    this.scoreText = '',
+    this.providerSource = '',
+    Map<String, dynamic> externalData = const {},
   })  : id = id ??
             '${title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}-${team1.toLowerCase()}-${team2.toLowerCase()}',
         backupStreamUrls = List.unmodifiable(backupStreamUrls),
@@ -60,6 +66,7 @@ class MatchModel {
                 entry.value.length <= 512 && !entry.value.contains('\r') && !entry.value.contains('\n') && entry.value.trim().isNotEmpty)
               entry.key: entry.value.trim(),
         }),
+        externalData = Map.unmodifiable(externalData),
         sourceHeaders = Map.unmodifiable({
           for (final source in sourceHeaders.entries)
             source.key: Map.unmodifiable({
