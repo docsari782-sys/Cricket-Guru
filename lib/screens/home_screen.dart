@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/match_model.dart';
 import '../widgets/side_drawer.dart';
 import 'match_details_screen.dart';
+import 'player_screen.dart';
 import 'multi_screen.dart';
 import 'channel_manager_screen.dart';
 import 'notification_center_screen.dart';
@@ -598,6 +599,54 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _openFloatingPlayer() async {
+    final unique = <String, MatchModel>{};
+    for (final match in [...matches, ..._providerMatches]) {
+      if (match.isLive && match.externalData.isEmpty &&
+          match.orderedStreamUrls.isNotEmpty) {
+        unique.putIfAbsent(match.id, () => match);
+      }
+    }
+    final available = unique.values.toList();
+    if (available.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(
+            'এখন চালু থাকা কোনো যাচাইকৃত ভিডিও স্ট্রিম পাওয়া যায়নি।')),
+        );
+      }
+      return;
+    }
+    final selected = await showModalBottomSheet<MatchModel>(
+      context: context,
+      backgroundColor: panel,
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('Floating Player — Live Matches',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            ),
+            for (final match in available)
+              ListTile(
+                leading: const Icon(Icons.play_circle_fill, color: orange),
+                title: Text(match.title, style: const TextStyle(color: Colors.white)),
+                subtitle: const Text('Verified live stream',
+                  style: TextStyle(color: Colors.white60)),
+                onTap: () => Navigator.pop(sheetContext, match),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || selected == null) return;
+    Navigator.push(context, MaterialPageRoute(
+      builder: (_) => PlayerScreen(match: selected),
+    ));
+  }
+
   Widget _filterChip(String label, IconData? icon) {
     final selected = _matchFilter == label;
     return Padding(
@@ -1024,6 +1073,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           unawaited(_loadProviderMatches());
         },
         onOpenChannels: _openChannels,
+        onOpenFloatingPlayer: _openFloatingPlayer,
         telegramUrl: _telegramUrl,
         contactEmail: _contactEmail,
         updateUrl: _updateUrl,
