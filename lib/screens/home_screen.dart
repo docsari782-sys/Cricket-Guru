@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import '../services/stream_source_service.dart';
 import '../services/remote_app_config_service.dart';
@@ -11,6 +12,17 @@ import 'match_details_screen.dart';
 import 'multi_screen.dart';
 import 'channel_manager_screen.dart';
 import 'notification_center_screen.dart';
+
+ImageProvider _matchLogoProvider(String value) {
+  if (value.startsWith('data:image/') && value.contains(',')) {
+    try {
+      return MemoryImage(base64Decode(value.substring(value.indexOf(',') + 1)));
+    } catch (_) {
+      return const AssetImage('assets/images/logo_placeholder.png');
+    }
+  }
+  return NetworkImage(value);
+}
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -499,8 +511,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             if (match.tournamentLogoUrl.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 4, bottom: 5),
-                child: Image.network(
-                  match.tournamentLogoUrl,
+                child: Image(
+                  image: _matchLogoProvider(match.tournamentLogoUrl),
                   height: 34,
                   width: 110,
                   fit: BoxFit.contain,
@@ -521,7 +533,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 Expanded(child: Column(
                   children: [
                     if (match.team1LogoUrl.isNotEmpty)
-                      Image.network(match.team1LogoUrl, height: 38, width: 54,
+                      Image(image: _matchLogoProvider(match.team1LogoUrl), height: 38, width: 54,
                         fit: BoxFit.contain,
                         errorBuilder: (_, __, ___) => const Icon(Icons.shield, color: Colors.white38, size: 32))
                     else
@@ -546,7 +558,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 Expanded(child: Column(
                   children: [
                     if (match.team2LogoUrl.isNotEmpty)
-                      Image.network(match.team2LogoUrl, height: 38, width: 54,
+                      Image(image: _matchLogoProvider(match.team2LogoUrl), height: 38, width: 54,
                         fit: BoxFit.contain,
                         errorBuilder: (_, __, ___) => const Icon(Icons.shield, color: Colors.white38, size: 32))
                     else
