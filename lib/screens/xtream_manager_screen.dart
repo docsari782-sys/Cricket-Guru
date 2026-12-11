@@ -53,8 +53,8 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
         _configured = result['configured'] == true;
         _serverController.text = (result['server_url'] ?? '').toString();
         _status = _configured
-            ? 'Provider account is saved. Re-enter username and password only when changing credentials.'
-            : 'No Xtream provider is configured yet.';
+            ? 'Provider তথ্য সংরক্ষিত আছে। পরিবর্তন না করলে আবার Username ও Password দিতে হবে না।'
+            : 'এখনো কোনো Xtream Provider যোগ করা হয়নি।';
       });
     } catch (error) {
       if (mounted) setState(() => _status = 'Could not load account: $error');
@@ -87,7 +87,7 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
       _usernameController.clear();
       setState(() {
         _configured = result['configured'] == true;
-        _status = 'Account saved securely on the server. Now test the connection.';
+        _status = 'Provider তথ্য সংরক্ষিত হয়েছে। এখন সংযোগ পরীক্ষা করুন।';
       });
       await _loadAccount();
     } catch (error) {
@@ -161,7 +161,7 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
   Future<void> _importSelected() async {
     final categoryId = _selectedCategory;
     if (categoryId == null || _selectedStreamIds.isEmpty) {
-      setState(() => _status = 'Select at least one provider channel first.');
+      setState(() => _status = 'আগে অন্তত একটি চ্যানেল নির্বাচন করুন।');
       return;
     }
     setState(() { _saving = true; _status = 'Importing selected channels…'; });
@@ -274,25 +274,25 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
                 const Text('Provider সংযোগ',
                     style: TextStyle(color: Colors.orangeAccent, fontSize: 18, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 6),
-                const Text('Provider-এর URL, ইউজারনেম ও পাসওয়ার্ড দিন। তথ্য এনক্রিপ্ট করে সার্ভারে রাখা হবে, অ্যাপে নয়।',
+                const Text('Provider-এর Server URL, Username ও Password দিন। এরপর সংযোগ পরীক্ষা করে চ্যানেল আনুন।',
                     style: TextStyle(color: Colors.white60, fontSize: 12)),
                 const SizedBox(height: 14),
-                _field(_serverController, 'Portal / Server URL (include port if required)'),
-                _field(_usernameController, _configured ? 'Username (required only when saving changes)' : 'Username'),
-                _field(_passwordController, _configured ? 'Password (required only when saving changes)' : 'Password', password: true),
+                _field(_serverController, 'Provider Server URL'),
+                _field(_usernameController, _configured ? 'ইউজারনেম (পরিবর্তন করলে দিন)' : 'Provider Username'),
+                _field(_passwordController, _configured ? 'পাসওয়ার্ড (পরিবর্তন করলে দিন)' : 'Provider Password', password: true),
                 SizedBox(
                   height: 46,
                   child: ElevatedButton.icon(
                     onPressed: _saving ? null : _saveAccount,
                     icon: const Icon(Icons.lock),
-                    label: Text(_saving ? 'Saving…' : 'Save Encrypted Account'),
+                    label: Text(_saving ? 'Saving…' : 'Provider তথ্য সংরক্ষণ করুন'),
                   ),
                 ),
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
                   onPressed: !_configured || _testing ? null : _testConnection,
                   icon: const Icon(Icons.wifi_tethering),
-                  label: Text(_testing ? 'Testing…' : 'Test Connection & Load Categories'),
+                  label: Text(_testing ? 'Testing…' : 'সংযোগ পরীক্ষা ও চ্যানেল আনুন'),
                 ),
                 if (_configured && !secure)
                   const Padding(
