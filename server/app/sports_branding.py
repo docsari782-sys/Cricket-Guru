@@ -260,7 +260,7 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
               team1_source=excluded.team1_source,team2_name=excluded.team2_name,
               team2_logo_url=excluded.team2_logo_url,team2_source=excluded.team2_source,
               tournament_name=excluded.tournament_name,tournament_logo_url=excluded.tournament_logo_url,
-              tournament_source=excluded.tournament_source,status='pending',
+              tournament_source=excluded.tournament_source,status='approved',
               source_title=excluded.source_title,source_sport=excluded.source_sport,updated_at=excluded.updated_at
         """, tuple(record[key] for key in (
             "match_id","team1_name","team1_logo_url","team1_source","team2_name","team2_logo_url",
