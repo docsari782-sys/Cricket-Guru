@@ -837,7 +837,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'সংরক্ষণ করুনd token: ${tokenConfigured ? 'configured (hidden)' : 'not configured'}',
+                      'সংরক্ষিত Token: ${tokenConfigured ? 'configured (hidden)' : 'not configured'}',
                       style: const TextStyle(color: Colors.white60, fontSize: 12),
                     ),
                   ),
@@ -1300,8 +1300,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   final detail = delivery == 'sent_to_fcm'
                       ? 'সংরক্ষণ করুনd to inbox; Firebase accepted the push. ID: ${result['message_id'] ?? '—'}'
                       : delivery == 'inbox_only'
-                          ? 'সংরক্ষণ করুনd to the in-app inbox. Firebase push is not configured.'
-                          : 'সংরক্ষণ করুনd to inbox, but Firebase push failed: ${result['delivery_error'] ?? 'unknown error'}';
+                          ? 'অ্যাপের ইনবক্সে সংরক্ষিত হয়েছে। Firebase নোটিফিকেশন সেটআপ করা নেই।'
+                          : 'ইনবক্সে সংরক্ষিত হয়েছে, তবে Firebase নোটিফিকেশন পাঠানো যায়নি: ${result['delivery_error'] ?? 'unknown error'}';
                   setDialogState(() => resultText =
                       result['ok'] == true ? detail : 'Notification was not saved.');
                 } catch (error) {
