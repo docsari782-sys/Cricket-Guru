@@ -3940,7 +3940,7 @@ def update_app_config(payload: AppConfigInput):
             parsed = urlparse(value.strip())
             if parsed.scheme not in {"http", "https"} or not parsed.netloc:
                 raise HTTPException(status_code=422, detail=f"{field_name} must be a valid HTTP or HTTPS URL")
-    if payload.contact_email.strip() and not re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", payload.contact_email.strip()):
+    if payload.contact_email.strip() and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", payload.contact_email.strip()):
         raise HTTPException(status_code=422, detail="Contact email is invalid")
     values = [
         ("app_name", app_name),
