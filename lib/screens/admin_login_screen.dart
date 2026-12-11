@@ -13,7 +13,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   final TextEditingController _usernameController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   bool _busy = false;
-  bool _obscureপাসওয়ার্ড = true;
+  bool _obscurePassword = true;
   String? _error;
 
   @override
@@ -107,10 +107,10 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                     controller: _passwordController,
                     label: 'পাসওয়ার্ড',
                     icon: Icons.lock_outline,
-                    obscureText: _obscureপাসওয়ার্ড,
+                    obscureText: _obscurePassword,
                     suffix: IconButton(
-                      onPressed: () => setState(() => _obscureপাসওয়ার্ড = !_obscureপাসওয়ার্ড),
-                      icon: Icon(_obscureপাসওয়ার্ড ? Icons.visibility : Icons.visibility_off,
+                      onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                      icon: Icon(_obscurePassword ? Icons.visibility : Icons.visibility_off,
                           color: Colors.white54),
                     ),
                   ),
