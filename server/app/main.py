@@ -664,6 +664,7 @@ def initialize_database() -> None:
           sport TEXT NOT NULL DEFAULT '',
           status TEXT NOT NULL CHECK(status IN ('upcoming','live','finished')),
           scheduled_at TEXT,
+          started_at TEXT,
           finished_at TEXT,
           stream_url TEXT NOT NULL DEFAULT '',
           status_verified INTEGER NOT NULL DEFAULT 0,
@@ -689,6 +690,8 @@ def initialize_database() -> None:
         INSERT OR IGNORE INTO settings(key,value) VALUES ('maintenance_mode','0');
         """)
         columns = {row["name"] for row in db.execute("PRAGMA table_info(matches)").fetchall()}
+        if "started_at" not in columns:
+            db.execute("ALTER TABLE matches ADD COLUMN started_at TEXT")
         if "team1_name" not in columns:
             db.execute("ALTER TABLE matches ADD COLUMN team1_name TEXT NOT NULL DEFAULT ''")
         if "team2_name" not in columns:
@@ -899,6 +902,7 @@ class MatchInput(SafeInputModel):
     sport: str = Field(default="", max_length=80)
     status: Literal["upcoming", "live", "finished"]
     scheduled_at: str | None = Field(default=None, max_length=64)
+    started_at: str | None = Field(default=None, max_length=64)
     finished_at: str | None = Field(default=None, max_length=64)
     stream_url: str = Field(default="", max_length=2048)
 
@@ -2152,8 +2156,10 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                 model=MatchInput(**json.loads(pending["payload"]))
                 finished_at=utc_now() if model.status=="finished" else None
                 with connect() as db:
-                    db.execute("INSERT INTO matches(id,title,sport,status,scheduled_at,finished_at,stream_url,updated_at) VALUES(?,?,?,?,?,?,?,?)",
-                               (model.id,model.title,model.sport,model.status,model.scheduled_at,finished_at,"",utc_now()))
+                    transition_at=utc_now()
+                    started_at=model.started_at or (transition_at if model.status=="live" else None)
+                    db.execute("INSERT INTO matches(id,title,sport,status,scheduled_at,started_at,finished_at,stream_url,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                               (model.id,model.title,model.sport,model.status,model.scheduled_at,started_at,finished_at,"",transition_at))
                 result=f"Match {model.id} added as {model.status}."
             except Exception:
                 record_admin_audit(telegram_user_id,action,"rejected","match validation or insert failed")
@@ -2178,8 +2184,9 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                     match_title = row["title"]
                     if field=="status":
                         finished_at=transition_at if value=="finished" else None
-                        db.execute("UPDATE matches SET status=?,finished_at=?,status_verified=0,verification_source='',verified_at=NULL,updated_at=? WHERE id=?",
-                                   (value,finished_at,transition_at,change["id"]))
+                        started_at=transition_at if value=="live" and previous_status!="live" else None
+                        db.execute("UPDATE matches SET status=?,started_at=CASE WHEN ?='live' THEN COALESCE(started_at,?) ELSE NULL END,finished_at=?,status_verified=0,verification_source='',verified_at=NULL,updated_at=? WHERE id=?",
+                                   (value,value,started_at,finished_at,transition_at,change["id"]))
                     else:
                         db.execute(f"UPDATE matches SET {field}=?,updated_at=? WHERE id=?",(value,transition_at,change["id"]))
                 if field == "status" and previous_status != value:
@@ -4110,7 +4117,7 @@ def viewer_matches(limit: int = 100, status: str | None = None, offset: int = 0)
     with connect() as db:
         if status is None:
             rows = db.execute(
-                """SELECT m.id,m.title,m.team1_name,m.team2_name,m.sport,m.status,m.scheduled_at,m.finished_at,m.updated_at,
+                """SELECT m.id,m.title,m.team1_name,m.team2_name,m.sport,m.status,m.scheduled_at,m.started_at,m.finished_at,m.updated_at,
                           COALESCE(b.team1_logo_url,'') AS team1_logo_url,
                           COALESCE(b.team2_logo_url,'') AS team2_logo_url,
                           COALESCE(b.tournament_logo_url,'') AS tournament_logo_url
@@ -4158,7 +4165,7 @@ def viewer_match_detail(match_id: str):
         raise HTTPException(status_code=422, detail="Invalid match ID")
     with connect() as db:
         row = db.execute(
-            """SELECT m.id,m.title,m.sport,m.status,m.scheduled_at,m.finished_at,m.updated_at,
+            """SELECT m.id,m.title,m.sport,m.status,m.scheduled_at,m.started_at,m.finished_at,m.updated_at,
                       d.venue,d.summary,d.teams_json,d.statistics_json,d.updated_at AS details_updated_at
                FROM matches m LEFT JOIN match_details d ON d.match_id=m.id WHERE m.id=?""",
             (normalized_id,),
@@ -4211,7 +4218,7 @@ def viewer_match_updates(since: str, limit: int = 200, offset: int = 0):
     offset = min(max(offset, 0), 5000)
     with connect() as db:
         rows = db.execute(
-            """SELECT id,title,sport,status,scheduled_at,finished_at,updated_at
+            """SELECT id,title,sport,status,scheduled_at,started_at,finished_at,updated_at
                FROM matches WHERE updated_at > ?
                ORDER BY updated_at ASC,id ASC LIMIT ? OFFSET ?""",
             (since_value, limit + 1, offset),
@@ -4237,11 +4244,12 @@ def create_match_record(payload: MatchInput):
         if existing:
             raise HTTPException(status_code=409, detail="Match ID already exists; create cannot overwrite an existing match")
         try:
+            started_at = payload.started_at or (transition_at if payload.status == "live" else None)
             db.execute(
-                """INSERT INTO matches(id,title,sport,status,scheduled_at,finished_at,stream_url,updated_at)
-                   VALUES(?,?,?,?,?,?,?,?)""",
+                """INSERT INTO matches(id,title,sport,status,scheduled_at,started_at,finished_at,stream_url,updated_at)
+                   VALUES(?,?,?,?,?,?,?,?,?)""",
                 (payload.id, payload.title, payload.sport, payload.status,
-                 payload.scheduled_at, finished_at, payload.stream_url, transition_at),
+                 payload.scheduled_at, started_at, finished_at, payload.stream_url, transition_at),
             )
         except sqlite3.IntegrityError as exc:
             raise HTTPException(status_code=409, detail="Match ID already exists") from exc
@@ -4259,19 +4267,27 @@ def upsert_match(payload: MatchInput):
     previous_status = None
     previous_schedule = None
     with connect() as db:
-        previous = db.execute("SELECT status,scheduled_at FROM matches WHERE id=?", (payload.id,)).fetchone()
+        previous = db.execute("SELECT status,scheduled_at,started_at FROM matches WHERE id=?", (payload.id,)).fetchone()
         previous_status = previous["status"] if previous else None
         previous_schedule = previous["scheduled_at"] if previous else None
+        if payload.status == "live":
+            started_at = payload.started_at or (
+                previous["started_at"] if previous and previous_status == "live" else transition_at
+            )
+        else:
+            started_at = None
         db.execute("""
-          INSERT INTO matches(id,title,team1_name,team2_name,sport,status,scheduled_at,finished_at,stream_url,updated_at)
-          VALUES(?,?,?,?,?,?,?,?,?,?)
+          INSERT INTO matches(id,title,team1_name,team2_name,sport,status,scheduled_at,started_at,finished_at,stream_url,updated_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?)
           ON CONFLICT(id) DO UPDATE SET
             title=excluded.title, team1_name=excluded.team1_name, team2_name=excluded.team2_name,
             sport=excluded.sport, status=excluded.status,
-            scheduled_at=excluded.scheduled_at, finished_at=excluded.finished_at,
+            scheduled_at=excluded.scheduled_at,
+            started_at=CASE WHEN excluded.status='live' THEN COALESCE(excluded.started_at,matches.started_at) ELSE NULL END,
+            finished_at=excluded.finished_at,
             stream_url=excluded.stream_url, updated_at=excluded.updated_at
         """, (payload.id, payload.title, payload.team1_name, payload.team2_name,
-              payload.sport, payload.status, payload.scheduled_at, finished_at,
+              payload.sport, payload.status, payload.scheduled_at, started_at, finished_at,
               payload.stream_url, transition_at))
     if previous_status and previous_status != payload.status:
         try:
