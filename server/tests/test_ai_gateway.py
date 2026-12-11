@@ -40,6 +40,20 @@ class AIGatewayTests(unittest.TestCase):
         self.assertFalse(result["execution_policy"]["secrets_exposed"])
         self.assertNotIn("provider-secret", str(result))
 
+    def test_capability_registry_distinguishes_direct_owner_actions_from_gated_actions(self):
+        from types import SimpleNamespace
+        request = SimpleNamespace(app=SimpleNamespace(routes=[]))
+        with patch("app.ai_gateway.require_owner_access"):
+            result = ai_gateway.ai_capability_registry(request, "Bearer owner-ai-secret")
+        tools = {item["name"]: item for item in result["agent_tools"]}
+        self.assertTrue(result["typed_tool_execution_enabled"])
+        self.assertFalse(result["raw_api_route_execution_enabled"])
+        self.assertEqual(tools["propose_match_creation"]["execution_mode"], "direct_owner_session")
+        self.assertFalse(tools["propose_match_creation"]["owner_approval_required"])
+        self.assertEqual(tools["propose_stream_source_action"]["execution_mode"], "action_dependent")
+        self.assertTrue(tools["propose_stream_source_action"]["owner_approval_required"])
+        self.assertIn("inspect_external_api_status", result["typed_tool_domains"]["external_integrations"])
+
     def test_provider_status_separates_chat_search_and_function_calling_capabilities(self):
         with patch.dict(os.environ, {
             "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
