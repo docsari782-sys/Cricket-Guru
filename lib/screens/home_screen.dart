@@ -299,8 +299,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final scheduledAt = DateTime.tryParse((record['scheduled_at'] ?? '').toString())?.toLocal();
     final finishedAt = DateTime.tryParse((record['finished_at'] ?? '').toString())?.toLocal();
     final teams = title.split(RegExp(r'\s+(?:vs?\.?|v)\s+', caseSensitive: false));
-    final team1 = teams.isNotEmpty ? teams.first.trim() : title;
-    final team2 = teams.length > 1 ? teams.sublist(1).join(' vs ').trim() : 'TBA';
+    final team1 = (record['team1_name'] ?? '').toString().trim().isNotEmpty
+        ? (record['team1_name'] ?? '').toString().trim()
+        : (teams.isNotEmpty ? teams.first.trim() : title);
+    final team2 = (record['team2_name'] ?? '').toString().trim().isNotEmpty
+        ? (record['team2_name'] ?? '').toString().trim()
+        : (teams.length > 1 ? teams.sublist(1).join(' vs ').trim() : 'TBA');
     final time = status == 'live'
         ? 'LIVE NOW'
         : status == 'finished'
