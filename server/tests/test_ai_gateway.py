@@ -655,7 +655,7 @@ class AIGatewayTests(unittest.TestCase):
                 "CRICKET_GURU_AI_OPENROUTER_ENABLED": "true",
                 "OPENROUTER_API_KEY": "openrouter-secret",
                 "CRICKET_GURU_AI_PROVIDER_ORDER": "openrouter",
-            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client), \\
+            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client), \
                  patch("app.ai_agent_tools.execute_agent_tool", return_value={
                      "tool": "inspect_app_health", "read_only": True, "overall": "healthy",
                  }) as execute:
