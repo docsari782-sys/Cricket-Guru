@@ -145,15 +145,8 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
             decoration: BoxDecoration(color: const Color(0xFF1c222d),
                 borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white12)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              const Text('Owner Authentication',
-                  style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 8),
-              TextField(controller: _token, obscureText: true,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: _decoration('Owner Bearer Token')),
-              const SizedBox(height: 6),
-              const Text('Token এই স্ক্রিনের মেমোরিতে থাকবে; সংরক্ষণ করা হবে না।',
-                  style: TextStyle(color: Colors.white54, fontSize: 11)),
+              const Text('আপনার Admin লগইন দিয়েই এই তালিকা পরিচালিত হবে.',
+                  style: TextStyle(color: Colors.white70, fontSize: 12)),
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
                 value: _status,
