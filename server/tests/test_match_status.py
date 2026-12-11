@@ -99,6 +99,14 @@ class AutomaticMatchStatusTests(unittest.TestCase):
         with main.connect() as db:
             self.assertEqual(db.execute("SELECT status FROM matches WHERE id='live-1'").fetchone()[0],"live")
 
+    def test_match_input_rejects_timezone_naive_schedule(self):
+        base = {"id":"tz-1","title":"A vs B","sport":"Cricket","status":"upcoming",
+                "scheduled_at":"2026-12-05T12:00:00"}
+        with self.assertRaisesRegex(ValueError, "scheduled_at_timezone_required"):
+            main.MatchInput(**base)
+        valid = main.MatchInput(**{**base,"scheduled_at":"2026-12-05T18:00:00+06:00"})
+        self.assertEqual(valid.scheduled_at,"2026-12-05T18:00:00+06:00")
+
     def test_admin_status_control_is_off_by_default(self):
         result = main.get_match_status_automation()
         self.assertFalse(result["enabled"])
