@@ -15,6 +15,10 @@ class RemoteAppConfigService {
     'home_message': '',
     'maintenance_enabled': false,
     'maintenance_message': '',
+    'contact_email': '',
+    'telegram_url': '',
+    'update_url': '',
+    'copyright_text': 'Cricket Guru. All rights reserved.',
   };
 
   static Future<void> initialize() async {
@@ -52,6 +56,10 @@ class RemoteAppConfigService {
       'home_message': homeMessage,
       'maintenance_enabled': remoteConfig.getBool('maintenance_enabled'),
       'maintenance_message': maintenanceMessage,
+      'contact_email': remoteConfig.getString('contact_email').trim(),
+      'telegram_url': remoteConfig.getString('telegram_url').trim(),
+      'update_url': remoteConfig.getString('update_url').trim(),
+      'copyright_text': remoteConfig.getString('copyright_text').trim(),
     };
   }
 }
