@@ -50,7 +50,7 @@ class SideDrawer extends StatelessWidget {
   Future<void> _contactByEmail(BuildContext context) async {
     final email = contactEmail.trim();
     final validEmail =
-        RegExp(r'^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$').hasMatch(email);
+        RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email);
     if (!validEmail) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Contact email has not been configured yet.')),
@@ -73,7 +73,7 @@ class SideDrawer extends StatelessWidget {
   Future<void> _shareApp(BuildContext context) async {
     final message = updateUrl.trim().isEmpty
         ? 'Cricket Guru — Live sports information and channels.'
-        : 'Cricket Guru — Live sports information and channels.\\n$updateUrl';
+        : 'Cricket Guru — Live sports information and channels.\n$updateUrl';
     try {
       await Share.share(message, subject: 'Cricket Guru');
     } catch (_) {
