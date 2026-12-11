@@ -460,6 +460,9 @@ class StreamSourceService {
     }
   }
 
+  static String footballTeamLogoUrl(int teamId) =>
+      _baseUrl.isEmpty ? '' : _endpoint('/v1/football/teams/$teamId/logo').toString();
+
   static Future<Map<String, dynamic>> fetchCricketFixtures(DateTime localDate) =>
       _fetchProviderJson('/v1/cricket/fixtures/${localDate.year.toString().padLeft(4, '0')}-${localDate.month.toString().padLeft(2, '0')}-${localDate.day.toString().padLeft(2, '0')}');
 
