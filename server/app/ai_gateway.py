@@ -3261,32 +3261,79 @@ def ai_capability_registry(
     domains = sorted({item["domain"] for item in routes})
     from .ai_agent_tools import TOOL_DEFINITIONS
     agent_tools = []
+    direct_owner_tools = {
+        "propose_match_creation", "propose_match_status_change",
+        "propose_channel_toggle", "propose_match_schedule_change",
+        "propose_automation_control",
+    }
+    action_specific_approval_tools = {
+        "propose_stream_source_action", "propose_discovery_action",
+    }
     for definition in TOOL_DEFINITIONS:
         function = definition.get("function", {})
         name = function.get("name")
         if not isinstance(name, str):
             continue
         is_read = name.startswith("inspect_")
+        if is_read:
+            risk_class = "read_only"
+            execution_mode = "read_only"
+            approval_required = False
+        elif name in direct_owner_tools:
+            risk_class = "owner_authenticated_write"
+            execution_mode = "direct_owner_session"
+            approval_required = False
+        elif name in action_specific_approval_tools:
+            risk_class = "action_specific_owner_approval"
+            execution_mode = "action_dependent"
+            approval_required = True
+        else:
+            risk_class = "owner_approval_gated_write"
+            execution_mode = "owner_approval_required"
+            approval_required = True
         agent_tools.append({
             "name": name,
-            "risk_class": "read_only" if is_read else "owner_confirmed_write",
-            "owner_approval_required": not is_read,
+            "risk_class": risk_class,
+            "execution_mode": execution_mode,
+            "owner_session_required": True,
+            "owner_approval_required": approval_required,
             "available": True,
         })
+    typed_tool_domains = {
+        "matches": [
+            "inspect_match_monitoring", "inspect_match_catalogue",
+            "inspect_fixture_discovery_sources", "propose_match_creation",
+            "propose_match_status_change", "propose_match_schedule_change",
+        ],
+        "channels": ["inspect_channel_catalogue", "propose_channel_toggle"],
+        "streams": [
+            "inspect_stream_health", "inspect_match_stream_sources",
+            "propose_stream_source_action",
+        ],
+        "discovery": ["inspect_discovery_candidates", "propose_discovery_action"],
+        "automation": ["propose_automation_control"],
+        "ai_providers": ["inspect_ai_provider_status"],
+        "external_integrations": ["inspect_external_api_status"],
+        "system_health": ["inspect_app_health"],
+    }
     return {
         "ok": True,
-        "registry_version": 2,
+        "registry_version": 3,
         "inventory_mode": "live_fastapi_route_and_typed_agent_tool_inspection",
         "read_only": True,
         "agent_execution_enabled": bool(agent_tools),
+        "typed_tool_execution_enabled": bool(agent_tools),
+        "raw_api_route_execution_enabled": False,
         "agent_tool_count": len(agent_tools),
         "agent_tools": agent_tools,
+        "typed_tool_domains": typed_tool_domains,
         "domains": domains,
         "route_count": len(routes),
         "routes": routes,
         "limitations": [
-            "A detected API route does not prove that the operation is healthy or safe.",
-            "A route is not an AI tool until typed input validation, scope checks, approval policy, audit logging and post-action verification are implemented.",
+            "Raw FastAPI routes are inventoried but are not directly callable by the model; only separately validated typed tools are exposed.",
+            "Typed tools enforce Owner authentication, bounded arguments, action-specific approval, audit logging and post-action verification.",
+            "Stream source approval/enabling and source registration remain separately Owner-approved publishing actions.",
             "Production writes and destructive operations remain Owner-controlled.",
         ],
     }
