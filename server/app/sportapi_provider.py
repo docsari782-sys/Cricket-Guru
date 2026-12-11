@@ -13,11 +13,14 @@ from typing import Any
 
 import httpx
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import Response
 
 router = APIRouter()
 BASE_URL = "https://sportapi.ai/api"
 _CACHE: dict[str, Any] = {"expires_at": 0.0, "payload": None}
 _CACHE_TTL_SECONDS = 300
+_LOGO_CACHE: dict[int, tuple[float, bytes, str]] = {}
+_LOGO_CACHE_TTL_SECONDS = 86400
 
 
 def _safe_text(value: Any, limit: int = 120) -> str | None:
@@ -111,6 +114,53 @@ async def fetch_football_fixtures(*, fixture_date: str | None = None,
     _CACHE.update({"date": cache_key, "payload": payload,
                    "expires_at": time.monotonic() + _CACHE_TTL_SECONDS})
     return payload
+
+
+async def fetch_football_team_logo(team_id: int, api_key: str | None = None) -> Response:
+    if team_id < 1 or team_id > 2_147_483_647:
+        raise HTTPException(status_code=422, detail="Invalid football team ID")
+    cached = _LOGO_CACHE.get(team_id)
+    now = time.monotonic()
+    if cached is not None and now < cached[0]:
+        return Response(content=cached[1], media_type=cached[2],
+                        headers={"Cache-Control": "public, max-age=86400"})
+    key = (api_key or os.getenv("CRICKET_GURU_SPORTAPI_KEY", "")).strip()
+    if not key:
+        raise HTTPException(status_code=503, detail="Football data provider is not configured")
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=4.0),
+                                     follow_redirects=False, trust_env=False) as client:
+            response = await client.get(
+                f"{BASE_URL}/teams/{team_id}/logo",
+                headers={"X-Api-Key": key, "Accept": "image/png,image/svg+xml,image/jpeg"},
+            )
+    except httpx.TimeoutException as exc:
+        raise HTTPException(status_code=503, detail="Football logo provider timed out") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="Football logo provider is unreachable") from exc
+    if response.status_code in {401, 403}:
+        raise HTTPException(status_code=503, detail="Football provider credentials were rejected")
+    if response.status_code == 429:
+        raise HTTPException(status_code=503, detail="Football provider quota limit reached")
+    if response.status_code != 200:
+        raise HTTPException(status_code=502, detail="Football team logo is unavailable")
+    media_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
+    if media_type not in {"image/png", "image/jpeg", "image/svg+xml", "image/webp"}:
+        raise HTTPException(status_code=502, detail="Football provider returned an invalid logo")
+    if not response.content or len(response.content) > 2 * 1024 * 1024:
+        raise HTTPException(status_code=502, detail="Football team logo size is invalid")
+    _LOGO_CACHE[team_id] = (time.monotonic() + _LOGO_CACHE_TTL_SECONDS,
+                            response.content, media_type)
+    if len(_LOGO_CACHE) > 500:
+        for old_id in list(_LOGO_CACHE)[:200]:
+            _LOGO_CACHE.pop(old_id, None)
+    return Response(content=response.content, media_type=media_type,
+                    headers={"Cache-Control": "public, max-age=86400"})
+
+
+@router.get("/v1/football/teams/{team_id}/logo")
+async def get_football_team_logo(team_id: int):
+    return await fetch_football_team_logo(team_id)
 
 
 @router.get("/v1/football/fixtures/{fixture_date}")
