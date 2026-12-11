@@ -20,12 +20,17 @@ class CopyrightSettingsTests(unittest.TestCase):
             "CRICKET_GURU_ADMIN_SESSION_SECRET": "copyright-test-session-secret-long-enough-123456",
         }, clear=False)
         self.env.start()
+        self.db_path_patch = patch.object(
+            main, "DB_PATH", Path(self.temp.name) / "copyright.sqlite3"
+        )
+        self.db_path_patch.start()
         self.token = security.issue_admin_session("admin")
         self.client = TestClient(main.app)
         self.client.__enter__()
 
     def tearDown(self):
         self.client.__exit__(None, None, None)
+        self.db_path_patch.stop()
         self.env.stop()
         self.temp.cleanup()
 
