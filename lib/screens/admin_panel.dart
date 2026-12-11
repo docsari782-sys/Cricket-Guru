@@ -4953,7 +4953,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             actionTile('খুঁজে পাওয়া উৎস যাচাই', Icons.fact_check,
                 () => Navigator.push(context, MaterialPageRoute(
                   builder: (_) => DiscoveryReviewScreen(adminToken: _streamAdminToken)))),
-          ], subtitle: 'অনলাইন ম্যাচ খোঁজা, Feed পরীক্ষা ও Owner review; অনুমোদন ছাড়া Player-এ যাবে না'),
+          ], subtitle: 'Backend Discovery Worker • Brave Search API প্রয়োজন • স্বতন্ত্র Bot Service এখনো নয় • Owner review ছাড়া Player-এ যাবে না'),
           section('রিপোর্ট ও নিরাপত্তা', Icons.analytics, [
             actionTile('অ্যাপের স্থিতিশীলতা', Icons.health_and_safety, _showAppStability),
             actionTile('নিরাপত্তা ও জরুরি লক', Icons.security, _showSecurityDashboard,
