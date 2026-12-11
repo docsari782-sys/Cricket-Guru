@@ -219,9 +219,7 @@ workflows:
 
               override fun onPause() {{
                   super.onPause()
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                      !isInPictureInPictureMode
-                  ) {{
+                  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !isInPictureInPictureMode) {{
                       pipChannel?.invokeMethod("pausePlaybackOutsidePip", null)
                   }}
               }}
@@ -303,7 +301,7 @@ workflows:
               @Override
               protected void onPause() {{
                   super.onPause();
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isInPictureInPictureMode()) {{
+                  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !isInPictureInPictureMode()) {{
                       if (pipChannel != null) {{
                           pipChannel.invokeMethod("pausePlaybackOutsidePip", null);
                       }}
