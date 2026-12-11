@@ -13,7 +13,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   final TextEditingController _usernameController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   bool _busy = false;
-  bool _obscurePassword = true;
+  bool _obscureপাসওয়ার্ড = true;
   String? _error;
 
   @override
@@ -28,7 +28,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     final password = _passwordController.text;
 
     if (username.isEmpty || password.isEmpty || _busy) {
-      setState(() => _error = 'Username এবং Password দিন।');
+      setState(() => _error = 'ইউজারনেম এবং পাসওয়ার্ড দিন।');
       return;
     }
 
@@ -66,7 +66,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       backgroundColor: const Color(0xFF0a0d14),
       appBar: AppBar(
         backgroundColor: const Color(0xFF1c222d),
-        title: const Text('Cricket Guru • Admin Login',
+        title: const Text('Cricket Guru • অ্যাডমিন লগইন',
             style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
       ),
       body: Center(
@@ -87,30 +87,30 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                   const Icon(Icons.admin_panel_settings,
                       color: Colors.amber, size: 54),
                   const SizedBox(height: 14),
-                  const Text('Owner Authentication',
+                  const Text('অ্যাডমিন পরিচয় যাচাই',
                       style: TextStyle(color: Colors.white, fontSize: 20,
                           fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   const Text(
-                    'Username ও Password দিয়ে Admin Panel-এ প্রবেশ করুন।',
+                    'আপনার অ্যাডমিন ইউজারনেম ও পাসওয়ার্ড দিয়ে প্রবেশ করুন।',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white60, fontSize: 12),
                   ),
                   const SizedBox(height: 20),
                   _buildField(
                     controller: _usernameController,
-                    label: 'Username',
+                    label: 'ইউজারনেম',
                     icon: Icons.person_outline,
                   ),
                   const SizedBox(height: 12),
                   _buildField(
                     controller: _passwordController,
-                    label: 'Password',
+                    label: 'পাসওয়ার্ড',
                     icon: Icons.lock_outline,
-                    obscureText: _obscurePassword,
+                    obscureText: _obscureপাসওয়ার্ড,
                     suffix: IconButton(
-                      onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
-                      icon: Icon(_obscurePassword ? Icons.visibility : Icons.visibility_off,
+                      onPressed: () => setState(() => _obscureপাসওয়ার্ড = !_obscureপাসওয়ার্ড),
+                      icon: Icon(_obscureপাসওয়ার্ড ? Icons.visibility : Icons.visibility_off,
                           color: Colors.white54),
                     ),
                   ),
@@ -129,7 +129,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                               child: CircularProgressIndicator(strokeWidth: 2,
                                   color: Colors.black))
                           : const Icon(Icons.login, color: Colors.black),
-                      label: Text(_busy ? 'Verifying...' : 'Login to Admin Panel',
+                      label: Text(_busy ? 'যাচাই হচ্ছে...' : 'অ্যাডমিন প্যানেলে প্রবেশ',
                           style: const TextStyle(color: Colors.black,
                               fontWeight: FontWeight.bold)),
                       style: ElevatedButton.styleFrom(
@@ -139,7 +139,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  const Text('Password ও Token এই ডিভাইসে স্থায়ীভাবে সংরক্ষণ করা হয় না।',
+                  const Text('পাসওয়ার্ড ও Token এই ডিভাইসে স্থায়ীভাবে সংরক্ষণ করা হয় না।',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: Colors.white38, fontSize: 10)),
                 ],
