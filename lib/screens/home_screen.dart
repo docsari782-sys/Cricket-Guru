@@ -1066,7 +1066,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             tooltip: 'Multi screen',
             icon: const Icon(Icons.grid_view, color: orange),
             onPressed: () => Navigator.push(context,
-              MaterialPageRoute(builder: (_) => const MultiScreen())),
+              MaterialPageRoute(builder: (_) => MultiScreen(liveMatches: matches.where((match) => match.isLive && !match.isFinished && match.externalData.isEmpty).toList(growable: false)))),
           ),
         ],
       ),
@@ -1081,6 +1081,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         },
         onOpenChannels: _openChannels,
         onOpenFloatingPlayer: _openFloatingPlayer,
+        onOpenMultiScreen: () => Navigator.push(context, MaterialPageRoute(
+          builder: (_) => MultiScreen(liveMatches: matches.where((match) =>
+            match.isLive && !match.isFinished && match.externalData.isEmpty).toList(growable: false)),
+        )),
         telegramUrl: _telegramUrl,
         contactEmail: _contactEmail,
         updateUrl: _updateUrl,
