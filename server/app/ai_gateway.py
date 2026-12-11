@@ -2652,23 +2652,57 @@ async def ai_agent_turn(
                         "max_output_tokens": 500,
                         "store": False,
                     }
-                    fallback_url, fallback_headers, fallback_body = _provider_request(
-                        fallback_payload, request_id, provider_override=response_provider
-                    )
-                    async with httpx.AsyncClient(
-                        timeout=httpx.Timeout(25.0, connect=6.0), follow_redirects=False
-                    ) as fallback_client:
-                        fallback_response = await fallback_client.post(
-                            fallback_url, headers=fallback_headers, json=fallback_body
-                        )
-                    if fallback_response.status_code != 200:
-                        _log_provider_rejection(
-                            fallback_response, request_id, provider=response_provider
+                    # A provider may reject the tool-free final turn too (quota,
+                    # malformed output mode, or transient outage). Retry this safe
+                    # no-tools response across every explicitly enabled provider.
+                    # Tool execution is already complete; alternate providers receive
+                    # only the recorded tool history and cannot execute new actions.
+                    fallback_providers = [response_provider] + [
+                        item for item in _configured_providers() if item != response_provider
+                    ]
+                    fallback_response = None
+                    fallback_provider = None
+                    fallback_failures = []
+                    for candidate_provider in fallback_providers:
+                        try:
+                            fallback_url, fallback_headers, fallback_body = _provider_request(
+                                fallback_payload, request_id, provider_override=candidate_provider
+                            )
+                            fallback_body["model"] = _model(candidate_provider)
+                            async with httpx.AsyncClient(
+                                timeout=httpx.Timeout(25.0, connect=6.0), follow_redirects=False
+                            ) as fallback_client:
+                                candidate_response = await fallback_client.post(
+                                    fallback_url, headers=fallback_headers, json=fallback_body
+                                )
+                            if candidate_response.status_code == 200:
+                                fallback_response = candidate_response
+                                fallback_provider = candidate_provider
+                                break
+                            _log_provider_rejection(
+                                candidate_response, request_id, provider=candidate_provider
+                            )
+                            fallback_failures.append(
+                                f"{candidate_provider}:{candidate_response.status_code}"
+                            )
+                        except Exception as fallback_exc:
+                            logging.getLogger("cricket_guru.ai").warning(
+                                "AI safe-final fallback failed provider=%s request_id=%s error_type=%s",
+                                candidate_provider, request_id, type(fallback_exc).__name__,
+                            )
+                            fallback_failures.append(
+                                f"{candidate_provider}:{type(fallback_exc).__name__}"
+                            )
+                    if fallback_response is None:
+                        logging.getLogger("cricket_guru.ai").error(
+                            "AI safe-final fallback exhausted request_id=%s providers=%s",
+                            request_id, ",".join(fallback_failures),
                         )
                         raise HTTPException(
-                            status_code=503 if fallback_response.status_code == 429 or fallback_response.status_code >= 500 else 502,
-                            detail="AI provider could not complete the safe final response",
+                            status_code=503,
+                            detail="All enabled AI providers failed to complete the safe final response",
                         )
+                    response_provider = fallback_provider or response_provider
                     provider_body = fallback_response.json()
                     break
                 _log_provider_rejection(response, request_id, provider=response_provider)
