@@ -114,9 +114,16 @@ async def _run_turn(conversation_id: str, message: str, authorization: str | Non
             (conversation_id,),
         ).fetchall()
         history = [{"role": row["role"], "content": row["content"]} for row in reversed(rows)]
-        db.execute("INSERT INTO ai_conversation_messages(message_id,conversation_id,role,content,created_at) VALUES(?,?,?,?,?)",
-                   (uuid.uuid4().hex, conversation_id, "user", message, time.time()))
-    history.append({"role": "user", "content": message})
+        # If the previous request failed after storing the user message, retry that
+        # pending turn instead of inserting the same user message a second time.
+        pending_retry = bool(
+            history and history[-1]["role"] == "user"
+            and history[-1]["content"] == message
+        )
+        if not pending_retry:
+            db.execute("INSERT INTO ai_conversation_messages(message_id,conversation_id,role,content,created_at) VALUES(?,?,?,?,?)",
+                       (uuid.uuid4().hex, conversation_id, "user", message, time.time()))
+            history.append({"role": "user", "content": message})
     request = ai_gateway.AIAgentTurnRequest(messages=history)
     try:
         result = await ai_gateway.ai_agent_turn(request, authorization)
