@@ -132,7 +132,7 @@ class _MultiScreenState extends State<MultiScreen> {
         width: double.infinity, margin: const EdgeInsets.all(12), padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(12)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('চারটি লাইভ ম্যাচ নির্বাচন করুন (\${_selected.length}/4)',
+          Text('চারটি লাইভ ম্যাচ নির্বাচন করুন (${_selected.length}/4)',
             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
           const SizedBox(height: 5),
           const Text('শুধু Admin-অনুমোদিত ও সচল ভিডিও সোর্স ব্যবহার হবে।',
@@ -148,7 +148,7 @@ class _MultiScreenState extends State<MultiScreen> {
             leading: Icon(chosen ? Icons.check_circle : Icons.play_circle_outline,
               color: chosen ? Colors.greenAccent : _orange),
             title: Text(m.title, style: const TextStyle(color: Colors.white)),
-            subtitle: Text(m.sport.isEmpty ? 'LIVE' : '\${m.sport} • LIVE',
+            subtitle: Text(m.sport.isEmpty ? 'LIVE' : '${m.sport} • LIVE',
               style: const TextStyle(color: Colors.white54)),
             trailing: busy ? const SizedBox(width:20,height:20,child:CircularProgressIndicator(strokeWidth:2))
               : Text(chosen ? 'Selected' : 'Add', style: const TextStyle(color:_orange)),
@@ -182,7 +182,7 @@ class _MultiScreenState extends State<MultiScreen> {
               Expanded(child:Text(match.title,maxLines:1,overflow:TextOverflow.ellipsis,
                 style:const TextStyle(color:Colors.white,fontSize:10,fontWeight:FontWeight.w600))),
             ])),
-          Expanded(child:BetterPlayer(key:ValueKey('multi-\${match.id}'),controller:_controllers[i])),
+          Expanded(child:BetterPlayer(key:ValueKey('multi-${match.id}'),controller:_controllers[i])),
         ]));
       },
     )),
