@@ -2354,6 +2354,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   }
 
   Future<void> _manageMatchStreams() async {
+    if (_streamAdminToken.isEmpty) {
+      _showSnackBar('Admin session is not connected. Please sign in again.', Colors.orange);
+      return;
+    }
     final matchId = TextEditingController();
     final sourceId = TextEditingController();
     final label = TextEditingController();
@@ -2364,7 +2368,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final quality720 = TextEditingController();
     final quality1080 = TextEditingController();
     final priority = TextEditingController(text: '100');
-    final token = TextEditingController(text: _streamAdminToken);
     final disableSourceId = TextEditingController();
     final priorityProposalId = TextEditingController();
     bool approved = false;
@@ -2446,7 +2449,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 try {
                   final report = await StreamSourceService.createPriorityProposal(
                     matchId: matchId.text.trim(),
-                    adminToken: token.text.trim(),
+                    adminToken: _streamAdminToken,
                   );
                   final proposalId = (report['proposal_id'] ?? '').toString();
                   priorityProposalId.text = proposalId;
@@ -2480,7 +2483,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 try {
                   final report = await StreamSourceService.fetchPriorityProposals(
                     matchId: matchId.text.trim(),
-                    adminToken: token.text.trim(),
+                    adminToken: _streamAdminToken,
                   );
                   final proposals = report['proposals'] as List? ?? const [];
                   final pending = proposals.where((item) =>
@@ -2521,7 +2524,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   final report = await StreamSourceService.decidePriorityProposal(
                     matchId: matchId.text.trim(),
                     proposalId: priorityProposalId.text.trim(),
-                    adminToken: token.text.trim(),
+                    adminToken: _streamAdminToken,
                     approve: true,
                     note: 'Approved in Main Admin Panel',
                   );
@@ -2553,7 +2556,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   await StreamSourceService.decidePriorityProposal(
                     matchId: matchId.text.trim(),
                     proposalId: priorityProposalId.text.trim(),
-                    adminToken: token.text.trim(),
+                    adminToken: _streamAdminToken,
                     approve: false,
                     note: 'Rejected in Main Admin Panel',
                   );
@@ -2576,7 +2579,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 try {
                   final report = await StreamSourceService.fetchMatchStreamRecommendations(
                     matchId: matchId.text.trim(),
-                    adminToken: token.text.trim(),
+                    adminToken: _streamAdminToken,
                   );
                   final items = report['recommendations'] as List? ?? const [];
                   final lines = items.take(20).map((item) {
@@ -2622,7 +2625,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   for (final scenario in scenarios) {
                     final report = await StreamSourceService.simulateMatchStreamFailure(
                       matchId: matchId.text.trim(),
-                      adminToken: token.text.trim(),
+                      adminToken: _streamAdminToken,
                       scenario: scenario,
                     );
                     reports.add(report);
@@ -2657,7 +2660,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 try {
                   final report = await StreamSourceService.fetchMatchRecoveryQualityReport(
                     matchId: matchId.text.trim(),
-                    adminToken: token.text.trim(),
+                    adminToken: _streamAdminToken,
                     hours: 12,
                   );
                   final summary = report['summary'] as Map;
@@ -2725,7 +2728,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 try {
                   final report = await StreamSourceService.fetchMatchQualityComparison(
                     matchId: matchId.text.trim(),
-                    adminToken: token.text.trim(),
+                    adminToken: _streamAdminToken,
                     hours: 12,
                   );
                   final items = report['sources'] as List? ?? const [];
@@ -2763,7 +2766,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 try {
                   final report = await StreamSourceService.fetchRuntimeTimeline(
                     matchId: matchId.text.trim(),
-                    adminToken: token.text.trim(),
+                    adminToken: _streamAdminToken,
                     limit: 100,
                   );
                   final events = report['events'] as List? ?? const [];
@@ -2799,7 +2802,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 try {
                   final data = await StreamSourceService.adminRequest(
                     matchId: matchId.text.trim(),
-                    adminToken: token.text.trim(),
+                    adminToken: _streamAdminToken,
                   );
                   final items = (data['sources'] as List? ?? const []);
                   setDialogState(() => resultText = items.isEmpty
@@ -2842,7 +2845,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   await StreamSourceService.controlSource(
                     matchId: matchId.text.trim(),
                     sourceId: disableSourceId.text.trim(),
-                    adminToken: token.text.trim(),
+                    adminToken: _streamAdminToken,
                     enabled: true,
                   );
                   setDialogState(() => resultText = 'Source enabled. It must pass a server health probe before viewers receive it.');
@@ -2865,7 +2868,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 try {
                   final report = await StreamSourceService.checkMatchStreamsNow(
                     matchId: matchId.text.trim(),
-                    adminToken: token.text.trim(),
+                    adminToken: _streamAdminToken,
                   );
                   final checked = report['checked'] ?? 0;
                   final healthy = report['healthy'] ?? 0;
@@ -2894,7 +2897,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   await StreamSourceService.controlSource(
                     matchId: matchId.text.trim(),
                     sourceId: disableSourceId.text.trim(),
-                    adminToken: token.text.trim(),
+                    adminToken: _streamAdminToken,
                     enabled: false,
                   );
                   setDialogState(() => resultText = 'Source disabled; it will no longer be sent to viewers.');
@@ -2920,7 +2923,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 try {
                   await StreamSourceService.adminRequest(
                     matchId: matchId.text.trim(),
-                    adminToken: token.text.trim(),
+                    adminToken: _streamAdminToken,
                     sourceId: sourceId.text.trim(),
                     label: label.text.trim(),
                     url: url.text.trim(),
@@ -2960,7 +2963,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     quality720.dispose();
     quality1080.dispose();
     priority.dispose();
-    token.dispose();
     disableSourceId.dispose();
   }
 
