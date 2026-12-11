@@ -57,6 +57,30 @@ class AIConversationTests(unittest.TestCase):
         self.assertEqual(messages["messages"][0]["content"], "এখন কয়টি লাইভ ম্যাচ?")
         self.assertEqual(messages["messages"][1]["content"], expected["reply"])
 
+    def test_retry_after_provider_failure_does_not_duplicate_pending_user_message(self):
+        created = ai_conversations.create_conversation("Bearer conversation-owner-secret")
+        conversation_id = created["conversation_id"]
+        expected = {"ok": True, "reply": "এবার উত্তর তৈরি হয়েছে", "intent": "none"}
+        with patch.object(ai_gateway, "ai_agent_turn", new=AsyncMock(side_effect=[
+            RuntimeError("provider temporarily unavailable"), expected
+        ])) as model:
+            with self.assertRaises(RuntimeError):
+                asyncio.run(ai_conversations.conversation_turn(
+                    conversation_id,
+                    ai_conversations.ConversationTurn(message="Provider status দেখাও"),
+                    "Bearer conversation-owner-secret",
+                ))
+            result = asyncio.run(ai_conversations.conversation_turn(
+                conversation_id,
+                ai_conversations.ConversationTurn(message="Provider status দেখাও"),
+                "Bearer conversation-owner-secret",
+            ))
+        self.assertEqual(result["reply"], expected["reply"])
+        self.assertEqual(model.await_count, 2)
+        messages = ai_conversations.get_messages(conversation_id, "Bearer conversation-owner-secret")["messages"]
+        self.assertEqual([item["role"] for item in messages], ["user", "assistant"])
+        self.assertEqual(messages[0]["content"], "Provider status দেখাও")
+
     def test_owner_can_delete_conversation_and_its_messages(self):
         created = ai_conversations.create_conversation("Bearer conversation-owner-secret")
         conversation_id = created["conversation_id"]
