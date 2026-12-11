@@ -2132,6 +2132,8 @@ async def ai_agent_turn(
         "IMPORTANT TOOL POLICY: When the Owner asks about AI providers, model availability, API routing, "
         "function calling, Browser Search, quota, or provider failover, you MUST call inspect_ai_provider_status "
         "before answering; distinguish configured keys from live-tested credentials and never expose secrets. "
+        "When the Owner asks for all API/integration status, or asks about Telegram, Firebase, Live Cricket, "
+        "API-Football or Brave Search connectivity, you MUST call inspect_external_api_status before answering. "
         "When the Owner asks whether the app, Admin, Viewer, API, database, "
         "server, worker, automation or overall system is healthy, you MUST call inspect_app_health "
         "before answering. When they ask for match counts, statuses or stale scores, call "
