@@ -689,6 +689,10 @@ def initialize_database() -> None:
         INSERT OR IGNORE INTO settings(key,value) VALUES ('maintenance_mode','0');
         """)
         columns = {row["name"] for row in db.execute("PRAGMA table_info(matches)").fetchall()}
+        if "team1_name" not in columns:
+            db.execute("ALTER TABLE matches ADD COLUMN team1_name TEXT NOT NULL DEFAULT ''")
+        if "team2_name" not in columns:
+            db.execute("ALTER TABLE matches ADD COLUMN team2_name TEXT NOT NULL DEFAULT ''")
         if "verification_checked_at" not in columns:
             db.execute("ALTER TABLE matches ADD COLUMN verification_checked_at TEXT")
         if "verification_error" not in columns:
@@ -890,6 +894,8 @@ class SafeInputModel(BaseModel):
 class MatchInput(SafeInputModel):
     id: str = Field(min_length=1, max_length=180)
     title: str = Field(min_length=1, max_length=240)
+    team1_name: str = Field(default="", max_length=120)
+    team2_name: str = Field(default="", max_length=120)
     sport: str = Field(default="", max_length=80)
     status: Literal["upcoming", "live", "finished"]
     scheduled_at: str | None = Field(default=None, max_length=64)
@@ -4104,7 +4110,7 @@ def viewer_matches(limit: int = 100, status: str | None = None, offset: int = 0)
     with connect() as db:
         if status is None:
             rows = db.execute(
-                """SELECT m.id,m.title,m.sport,m.status,m.scheduled_at,m.finished_at,m.updated_at,
+                """SELECT m.id,m.title,m.team1_name,m.team2_name,m.sport,m.status,m.scheduled_at,m.finished_at,m.updated_at,
                           COALESCE(b.team1_logo_url,'') AS team1_logo_url,
                           COALESCE(b.team2_logo_url,'') AS team2_logo_url,
                           COALESCE(b.tournament_logo_url,'') AS tournament_logo_url
@@ -4117,7 +4123,7 @@ def viewer_matches(limit: int = 100, status: str | None = None, offset: int = 0)
             ).fetchall()
         else:
             rows = db.execute(
-                """SELECT m.id,m.title,m.sport,m.status,m.scheduled_at,m.finished_at,m.updated_at,
+                """SELECT m.id,m.title,m.team1_name,m.team2_name,m.sport,m.status,m.scheduled_at,m.finished_at,m.updated_at,
                           COALESCE(b.team1_logo_url,'') AS team1_logo_url,
                           COALESCE(b.team2_logo_url,'') AS team2_logo_url,
                           COALESCE(b.tournament_logo_url,'') AS tournament_logo_url
@@ -4257,14 +4263,16 @@ def upsert_match(payload: MatchInput):
         previous_status = previous["status"] if previous else None
         previous_schedule = previous["scheduled_at"] if previous else None
         db.execute("""
-          INSERT INTO matches(id,title,sport,status,scheduled_at,finished_at,stream_url,updated_at)
-          VALUES(?,?,?,?,?,?,?,?)
+          INSERT INTO matches(id,title,team1_name,team2_name,sport,status,scheduled_at,finished_at,stream_url,updated_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?)
           ON CONFLICT(id) DO UPDATE SET
-            title=excluded.title, sport=excluded.sport, status=excluded.status,
+            title=excluded.title, team1_name=excluded.team1_name, team2_name=excluded.team2_name,
+            sport=excluded.sport, status=excluded.status,
             scheduled_at=excluded.scheduled_at, finished_at=excluded.finished_at,
             stream_url=excluded.stream_url, updated_at=excluded.updated_at
-        """, (payload.id, payload.title, payload.sport, payload.status,
-              payload.scheduled_at, finished_at, payload.stream_url, transition_at))
+        """, (payload.id, payload.title, payload.team1_name, payload.team2_name,
+              payload.sport, payload.status, payload.scheduled_at, finished_at,
+              payload.stream_url, transition_at))
     if previous_status and previous_status != payload.status:
         try:
             from .notifications import publish_match_status_change
