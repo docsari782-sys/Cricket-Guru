@@ -93,6 +93,8 @@ class AIAgentReadToolTests(unittest.TestCase):
         import os
         with patch.dict(os.environ, {
             "CRICKET_GURU_API_FOOTBALL_KEY": "football-secret",
+            "CRICKET_GURU_CRICKET_DATABASE_API_KEY": "cricket-database-secret",
+            "CRICKET_GURU_SPORTSTATS_API_KEY": "sportstats-secret",
             "CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_JSON": '{"private_key":"firebase-secret"}',
             "CRICKET_GURU_FIREBASE_PROJECT_ID": "cricket-guru",
         }), patch("app.ai_gateway.ai_provider_status", return_value={
@@ -117,8 +119,13 @@ class AIAgentReadToolTests(unittest.TestCase):
         self.assertEqual(result["live_cricket_score_provider"]["endpoint_host"], "scores.example.com")
         self.assertTrue(result["telegram"]["commands_enabled"])
         self.assertTrue(result["firebase"]["service_account_configured"])
+        self.assertTrue(result["additional_sports_api_credentials"]["cricket_database"]["key_present"])
+        self.assertFalse(result["additional_sports_api_credentials"]["cricket_database"]["active_ai_adapter"])
+        self.assertTrue(result["additional_sports_api_credentials"]["sportstats"]["key_present"])
+        self.assertFalse(result["additional_sports_api_credentials"]["sportstats"]["active_ai_adapter"])
         self.assertFalse(result["secrets_exposed"])
-        for secret in ("football-secret", "firebase-secret", "live-score-secret"):
+        for secret in ("football-secret", "cricket-database-secret", "sportstats-secret",
+                       "firebase-secret", "live-score-secret"):
             self.assertNotIn(secret, str(result))
 
     def test_unknown_tool_is_never_executed(self):
