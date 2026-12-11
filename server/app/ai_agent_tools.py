@@ -122,7 +122,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "propose_stream_source_action",
-            "description": "Prepare one exact stream-source approval, enable/disable, or priority change. Requires Owner approval.",
+            "description": "Manage one exact stream source. Priority changes and disabling execute immediately in the authenticated Owner session; approval/enabling remain Owner-confirmed.",
             "parameters": {"type": "object", "properties": {
                 "action": {"type": "string", "enum": ["stream_source_approve", "stream_source_enable", "stream_source_disable", "stream_priority_set"]},
                 "match_id": {"type": "string", "minLength": 1, "maxLength": 160},
@@ -136,7 +136,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "propose_match_schedule_change",
-            "description": "Prepare a timezone-aware ISO-8601 schedule change for one exact match. Requires Owner approval.",
+            "description": "Apply a timezone-aware ISO-8601 schedule change immediately in the authenticated Owner session.",
             "parameters": {"type": "object", "properties": {
                 "match_id": {"type": "string", "minLength": 1, "maxLength": 160},
                 "scheduled_at": {"type": "string", "minLength": 20, "maxLength": 64},
@@ -148,7 +148,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "propose_automation_control",
-            "description": "Prepare automation bot start/stop or maintenance mode changes. Always requires Owner approval.",
+            "description": "Apply explicitly requested bot start/stop or maintenance mode changes immediately in the authenticated Owner session.",
             "parameters": {"type": "object", "properties": {
                 "action": {"type": "string", "enum": ["bot_start", "bot_stop", "maintenance_on", "maintenance_off"]},
                 "reason": {"type": "string", "minLength": 5, "maxLength": 500}
@@ -159,7 +159,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "propose_discovery_action",
-            "description": "Prepare accept/reject/register for one exact discovered source candidate. Registration requires prior acceptance and Owner approval.",
+            "description": "Accept/reject one exact discovery candidate immediately. Registering/publishing a source still requires separate Owner approval.",
             "parameters": {"type": "object", "properties": {
                 "action": {"type": "string", "enum": ["discovery_accept", "discovery_reject", "discovery_register"]},
                 "discovery_id": {"type": "string", "minLength": 32, "maxLength": 32},
@@ -436,6 +436,26 @@ def execute_agent_tool(name: str, arguments: dict[str, Any], authorization: str 
             body = ActionProposal(action=arguments["action"], discovery_id=arguments["discovery_id"],
                                   reason=arguments["reason"])
         proposal = approvals.propose_action(body, authorization)
+        # Execute reversible, explicitly requested Owner operations directly
+        # in this authenticated session. Keep source publication/activation and
+        # registration behind a separate review because they can expose media.
+        autonomous_actions = {
+            "stream_priority_set", "stream_source_disable", "match_schedule_set",
+            "bot_start", "bot_stop", "maintenance_on", "maintenance_off",
+            "discovery_accept", "discovery_reject",
+        }
+        if body.action in autonomous_actions:
+            executed = approvals.approve_action(
+                proposal["action_id"],
+                approvals.ActionApproval(confirmation=proposal["confirmation"]),
+                authorization,
+            )
+            return {
+                "tool": name, "action_id": proposal["action_id"],
+                "write_executed": bool(executed.get("status") == "executed"),
+                "requires_owner_confirmation": False,
+                "result": executed,
+            }
         return {"tool": name, "proposal": proposal, "write_executed": False,
                 "requires_owner_confirmation": True}
     if name not in mapping:
