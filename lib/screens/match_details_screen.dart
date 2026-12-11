@@ -65,6 +65,15 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> with WidgetsBin
       _error = null;
     });
     try {
+      if (widget.match.externalData.isNotEmpty) {
+        if (!mounted) return;
+        setState(() {
+          _details = Map<String, dynamic>.from(widget.match.externalData);
+          _previewAvailable = false;
+          _loading = false;
+        });
+        return;
+      }
       final result = await StreamSourceService.fetchMatchDetails(widget.match.id);
       final previewSources = (result['status'] ?? '').toString() == 'upcoming'
           ? await StreamSourceService.fetchPreviewSourceRecords(widget.match.id)
@@ -105,8 +114,8 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> with WidgetsBin
     return MatchModel(
       id: widget.match.id,
       title: title,
-      team1: teams.first.trim(),
-      team2: teams.length > 1 ? teams.sublist(1).join(' vs ').trim() : 'TBA',
+      team1: widget.match.team1,
+      team2: widget.match.team2,
       isLive: status == 'live',
       isFinished: status == 'finished',
       time: status == 'live' ? 'LIVE NOW' : status == 'finished' ? 'FINISHED' : 'SCHEDULE TBA',
@@ -116,6 +125,12 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> with WidgetsBin
       httpHeaders: widget.match.httpHeaders,
       sourceHeaders: widget.match.sourceHeaders,
       sport: (_details['sport'] ?? widget.match.sport).toString(),
+      team1LogoUrl: widget.match.team1LogoUrl,
+      team2LogoUrl: widget.match.team2LogoUrl,
+      tournamentName: widget.match.tournamentName,
+      scoreText: widget.match.scoreText,
+      providerSource: widget.match.providerSource,
+      externalData: widget.match.externalData,
       scheduledAt: scheduled,
       finishedAt: finished,
     );
@@ -261,7 +276,7 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> with WidgetsBin
                   TextButton(onPressed: _refreshDetails, child: const Text('Retry')),
                 ]),
               ),
-            if (live || preview)
+            if ((live || preview) && widget.match.externalData.isEmpty)
               SizedBox(
                 height: 52,
                 child: ElevatedButton.icon(
@@ -283,7 +298,9 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> with WidgetsBin
                 child: Text(
                   finished
                       ? 'This match is marked as finished. Live playback is unavailable.'
-                      : 'Preview is not available yet. Approved, healthy preview sources may appear during the final 10 minutes before kickoff.',
+                      : widget.match.externalData.isNotEmpty
+                          ? 'Official score data is shown here. A verified live video source is not available for this match.'
+                          : 'Preview is not available yet. Approved, healthy preview sources may appear during the final 10 minutes before kickoff.',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white70),
                 ),
