@@ -2385,7 +2385,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   _streamField(matchId, 'Exact Match ID'),
-                  _streamField(token, 'Admin API Token', obscure: true),
+                  const Align(alignment: Alignment.centerLeft, child: Text('Using your existing Admin session', style: TextStyle(color: Colors.white54, fontSize: 11))),
                   const Divider(color: Colors.white24),
                   _streamField(sourceId, 'Source ID (e.g. tsports-backup)'),
                   _streamField(label, 'Source Label'),
@@ -2438,8 +2438,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           actions: [
             TextButton(
               onPressed: busy ? null : () async {
-                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID and admin token are required.');
+                if (matchId.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Admin session and Match ID are required.');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Building a priority proposal from qualified sources...'; });
@@ -2462,7 +2462,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       'Pending Admin Approval • Proposal: $proposalId\n'
                       'Expires: ${report['expires_at']}\n'
                       'No priorities have changed. Review the order, then explicitly approve.\n\n$lines');
-                  _streamAdminToken = token.text.trim();
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
                 } finally {
@@ -2473,8 +2472,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             TextButton(
               onPressed: busy ? null : () async {
-                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID and admin token are required.');
+                if (matchId.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Admin session and Match ID are required.');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Loading latest priority proposal...'; });
@@ -2512,9 +2511,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             TextButton(
               onPressed: busy ? null : () async {
-                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty ||
+                if (matchId.text.trim().isEmpty ||
                     priorityProposalId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID, admin token and Proposal ID are required.');
+                  setDialogState(() => resultText = 'Admin session, Match ID and Proposal ID are required.');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Rechecking proposal snapshot and applying approved priorities...'; });
@@ -2532,8 +2531,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   } else {
                     setDialogState(() => resultText =
                         'Approved. Priorities updated for ${report['updated_sources']} sources. Load Sources to confirm the new order.');
-                    _streamAdminToken = token.text.trim();
-                    _showSnackBar('Priority proposal approved and applied.', Colors.green);
+                      _showSnackBar('Priority proposal approved and applied.', Colors.green);
                   }
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
@@ -2545,9 +2543,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             TextButton(
               onPressed: busy ? null : () async {
-                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty ||
+                if (matchId.text.trim().isEmpty ||
                     priorityProposalId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID, admin token and Proposal ID are required.');
+                  setDialogState(() => resultText = 'Admin session, Match ID and Proposal ID are required.');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Rejecting proposal...'; });
@@ -2570,8 +2568,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             TextButton(
               onPressed: busy ? null : () async {
-                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID and admin token are required.');
+                if (matchId.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Admin session and Match ID are required.');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Analyzing failover candidates for this exact match...'; });
@@ -2595,7 +2593,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   setDialogState(() => resultText = items.isEmpty
                       ? 'No enabled sources registered for this match.'
                       : 'Match: ${report['match_id']} • Eligible: ${report['viewer_eligible_count']}/${report['candidate_count']}\nAdvisory order only; stored priority is unchanged.\n\n$lines');
-                  _streamAdminToken = token.text.trim();
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
                 } finally {
@@ -2606,8 +2603,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             TextButton(
               onPressed: busy ? null : () async {
-                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID and admin token are required.');
+                if (matchId.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Admin session and Match ID are required.');
                   return;
                 }
                 setDialogState(() {
@@ -2642,7 +2639,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       'DRY RUN ONLY • No stream was opened or modified.\n'
                       'Match: ${matchId.text.trim()}\n\n$lines\n\n'
                       'All simulations are exact-match scoped; source health, priority, approval and playback feedback were not changed.');
-                  _streamAdminToken = token.text.trim();
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
                 } finally {
@@ -2653,8 +2649,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             TextButton(
               onPressed: busy ? null : () async {
-                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID and admin token are required.');
+                if (matchId.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Admin session and Match ID are required.');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Building exact-match recovery report...'; });
@@ -2711,7 +2707,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       '\n\nPER-SOURCE DETAILS\n$lines'
                       '\n\nHOURLY ACTIVITY\n$hourlyLines'
                       '\n\nExact-match only. Quality scores are advisory; no source priority or health state was changed.');
-                  _streamAdminToken = token.text.trim();
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
                 } finally {
@@ -2722,8 +2717,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             TextButton(
               onPressed: busy ? null : () async {
-                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID and admin token are required.');
+                if (matchId.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Admin session and Match ID are required.');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Comparing source quality for this exact match...'; });
@@ -2750,7 +2745,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       ? 'No sources registered for this exact match.'
                       : 'Match: ${report['match_id']} • Window: ${report['window_hours']}h • Ranked: ${report['ranked_source_count']}/${report['source_count']}'
                         '\nExact-match comparison only. Quality score is advisory; stored priorities were not changed. Low-confidence sources are not ranked.\n\n$lines');
-                  _streamAdminToken = token.text.trim();
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
                 } finally {
@@ -2761,8 +2755,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             TextButton(
               onPressed: busy ? null : () async {
-                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID and admin token are required.');
+                if (matchId.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Admin session and Match ID are required.');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Loading Player runtime timeline...'; });
@@ -2782,7 +2776,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         ' • Source ${item['source_id']}$duration'
                         '${detail.isEmpty ? '' : ' • $detail'}';
                   }).where((line) => line.isNotEmpty).join('\\n');
-                  _streamAdminToken = token.text.trim();
                   setDialogState(() => resultText = events.isEmpty
                       ? 'No Player runtime events recorded for this match yet.'
                       : 'PLAYER RUNTIME TIMELINE • Exact match: ${report['match_id']}\\n'
@@ -2798,8 +2791,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             TextButton(
               onPressed: busy ? null : () async {
-                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Match ID and admin token are required.');
+                if (matchId.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Admin session and Match ID are required.');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Loading source list...'; });
@@ -2829,7 +2822,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                               '${qualities.isEmpty ? '' : ' • Quality: $qualities'}'
                               '${history.isEmpty ? '' : '\nRecent health changes:\n$history'}';
                         }).join('\n\n'));
-                  _streamAdminToken = token.text.trim();
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
                 } finally {
@@ -2840,9 +2832,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             TextButton(
               onPressed: busy ? null : () async {
-                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty ||
+                if (matchId.text.trim().isEmpty ||
                     disableSourceId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Enter Match ID, admin token and Source ID to enable.');
+                  setDialogState(() => resultText = 'Enter Match ID, Admin session and Source ID to enable.');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Enabling source...'; });
@@ -2853,7 +2845,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     adminToken: token.text.trim(),
                     enabled: true,
                   );
-                  _streamAdminToken = token.text.trim();
                   setDialogState(() => resultText = 'Source enabled. It must pass a server health probe before viewers receive it.');
                   _showSnackBar('Stream source enabled.', Colors.green);
                 } catch (error) {
@@ -2866,7 +2857,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             TextButton(
               onPressed: busy ? null : () async {
-                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty) {
+                if (matchId.text.trim().isEmpty) {
                   setDialogState(() => resultText = 'Enter Match ID and admin token to run a health recheck.');
                   return;
                 }
@@ -2882,7 +2873,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   final unhealthy = report['unhealthy'] ?? 0;
                   setDialogState(() => resultText =
                       'Recheck complete: $checked checked • $healthy healthy • $degraded degraded • $unhealthy unhealthy.\nLoad Sources to view updated health history.');
-                  _streamAdminToken = token.text.trim();
                   _showSnackBar('Match stream health recheck completed.', Colors.green);
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
@@ -2894,9 +2884,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             TextButton(
               onPressed: busy ? null : () async {
-                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty ||
+                if (matchId.text.trim().isEmpty ||
                     disableSourceId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Enter Match ID, admin token and Source ID to disable.');
+                  setDialogState(() => resultText = 'Enter Admin session, Match ID and Source ID to disable.');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Disabling source...'; });
@@ -2920,7 +2910,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ElevatedButton(
               onPressed: busy ? null : () async {
                 final p = int.tryParse(priority.text.trim());
-                if (matchId.text.trim().isEmpty || token.text.trim().isEmpty ||
+                if (matchId.text.trim().isEmpty ||
                     sourceId.text.trim().isEmpty || label.text.trim().isEmpty ||
                     url.text.trim().isEmpty || p == null) {
                   setDialogState(() => resultText = 'Fill all source fields and enter a valid priority.');
@@ -2945,7 +2935,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       if (quality1080.text.trim().isNotEmpty) '1080p': quality1080.text.trim(),
                     },
                   );
-                  _streamAdminToken = token.text.trim();
                   setDialogState(() => resultText = '${sourceType.toUpperCase()} source saved. It remains subject to server health checks and explicit approval.');
                   _showSnackBar('Stream source saved for exact match.', Colors.green);
                 } catch (error) {
@@ -3639,8 +3628,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   try {
                     final data = await StreamSourceService.fetchRecoveryPerformance(
                       adminToken: token.text.trim(), hours: hours);
-                    _streamAdminToken = token.text.trim();
-                    setDialogState(() => report = data);
+                      setDialogState(() => report = data);
                   } catch (error) {
                     setDialogState(() => errorText = error.toString());
                   } finally {
@@ -4348,8 +4336,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                             adminToken: token.text.trim(),
                             hours: hours,
                           );
-                          _streamAdminToken = token.text.trim();
-                          setDialogState(() => report = data);
+                                  setDialogState(() => report = data);
                         } catch (error) {
                           setDialogState(() => errorText = error.toString());
                         } finally {
