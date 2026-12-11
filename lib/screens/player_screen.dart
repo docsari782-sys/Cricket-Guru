@@ -425,6 +425,20 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     }
   }
 
+  Future<void> _handlePipNativeCall(MethodCall call) async {
+    if (!mounted) return;
+    if (call.method == 'onPipModeChanged') {
+      final inPip = call.arguments == true;
+      setState(() => _isInPictureInPictureMode = inPip);
+      _controller.setControlsEnabled(!inPip);
+    } else if (call.method == 'pausePlaybackOutsidePip') {
+      // Do not leave an invisible background stream running if PiP was unavailable.
+      if (_controller.isPlaying() == true) {
+        await _controller.pause();
+      }
+    }
+  }
+
   Future<void> _setAutomaticPictureInPicture(bool enabled) async {
     try {
       await _pipChannel.invokeMethod<void>(
@@ -982,6 +996,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (type == BetterPlayerEventType.play) {
       unawaited(_setAutomaticPictureInPicture(true));
     } else if (type == BetterPlayerEventType.pause) {
+      unawaited(_setAutomaticPictureInPicture(false));
     }
     if (!_isAppInForeground) return;
     if (type == BetterPlayerEventType.bufferingStart) {
@@ -1018,7 +1033,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _bufferingTimer?.cancel();
       _resetPlaybackWatchdog();
     } else if (type == BetterPlayerEventType.pause) {
-      unawaited(_setAutomaticPictureInPicture(false));
       // A deliberate user pause must never be mistaken for a network stall.
       if (!_isSwitching) {
         _userPausedPlayback = true;
