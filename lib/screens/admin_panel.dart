@@ -2587,6 +2587,34 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     bool showAdvancedTools = false;
     List<Map<String, dynamic>> managedSources = [];
 
+    List<Map<String, String>> parseMatchPlaylist(String playlist, Uri? baseUri) {
+      if (!playlist.trimLeft().startsWith('#EXTM3U')) {
+        throw const FormatException('এটি সঠিক M3U Playlist নয়।');
+      }
+      final parsed = <Map<String, String>>[];
+      String pendingLabel = '';
+      for (final line in playlist.split(RegExp(r'\r?\n'))) {
+        final value = line.trim();
+        if (value.isEmpty) continue;
+        if (value.startsWith('#EXTINF')) {
+          final comma = value.lastIndexOf(',');
+          pendingLabel = comma >= 0 && comma < value.length - 1
+              ? value.substring(comma + 1).trim() : '';
+          continue;
+        }
+        if (value.startsWith('#')) continue;
+        final feedUri = baseUri == null ? Uri.tryParse(value) : baseUri.resolve(value);
+        if (feedUri == null || !{'http', 'https'}.contains(feedUri.scheme.toLowerCase()) ||
+            feedUri.host.isEmpty) continue;
+        parsed.add({'url': feedUri.toString(), 'label': pendingLabel});
+        pendingLabel = '';
+      }
+      if (parsed.isEmpty) {
+        throw const FormatException('Playlist-এ কোনো ব্যবহারযোগ্য HTTP/HTTPS Feed পাওয়া যায়নি।');
+      }
+      return parsed;
+    }
+
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -3255,7 +3283,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 setDialogState(() { busy = true; resultText = 'Feed URL যাচাই ও প্রস্তুত করা হচ্ছে...'; });
                 var feeds = <Map<String, String>>[];
                 try {
-                  for (final raw in rawEntries) {
+                  if (url.text.trimLeft().startsWith('#EXTM3U')) {
+                    feeds.addAll(parseMatchPlaylist(url.text.trim(), null));
+                  } else for (final raw in rawEntries) {
                     final uri = Uri.tryParse(raw);
                     if (uri == null || !{'http', 'https'}.contains(uri.scheme.toLowerCase()) || uri.host.isEmpty) {
                       setDialogState(() => resultText = 'একটি Feed URL সঠিক নয়: $raw');
@@ -3278,23 +3308,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       if (!playlist.trimLeft().startsWith('#EXTM3U')) {
                         throw const FormatException('এই URL-এ M3U Playlist পাওয়া যায়নি।');
                       }
-                      String pendingLabel = '';
-                      for (final line in playlist.split(RegExp(r'\r?\n'))) {
-                        final value = line.trim();
-                        if (value.isEmpty) continue;
-                        if (value.startsWith('#EXTINF')) {
-                          final comma = value.lastIndexOf(',');
-                          pendingLabel = comma >= 0 && comma < value.length - 1
-                              ? value.substring(comma + 1).trim() : '';
-                          continue;
-                        }
-                        if (value.startsWith('#')) continue;
-                        final feedUri = uri.resolve(value);
-                        if (!{'http', 'https'}.contains(feedUri.scheme.toLowerCase()) || feedUri.host.isEmpty) continue;
-                        feeds.add({'url': feedUri.toString(), 'label': pendingLabel});
-                        pendingLabel = '';
-                      }
-                      if (feeds.isEmpty) throw const FormatException('Playlist-এ কোনো ব্যবহারযোগ্য HTTP/HTTPS Feed পাওয়া যায়নি।');
+                      feeds.addAll(parseMatchPlaylist(playlist, uri));
                     } finally {
                       client.close(force: true);
                     }
