@@ -3,8 +3,8 @@ import 'dart:io';
 
 class ChannelService {
   static const String _baseUrl = String.fromEnvironment(
-    'CRICFY_API_BASE_URL',
-    defaultValue: '',
+    'CRICKET_GURU_API_BASE_URL',
+    defaultValue: String.fromEnvironment('CRICFY_API_BASE_URL', defaultValue: ''),
   );
 
   static bool get isConfigured => _baseUrl.isNotEmpty;
