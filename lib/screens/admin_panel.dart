@@ -1310,7 +1310,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   setDialogState(() => busy = false);
                 }
               },
-              child: Text(busy ? 'পাঠানing...' : 'পাঠান'),
+              child: Text(busy ? 'পাঠানো হচ্ছে...' : 'পাঠান'),
             ),
           ],
         );
@@ -3712,7 +3712,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   setDialogState(() => statusText = 'Admin API Token is required.');
                   return;
                 }
-                setDialogState(() { busy = true; statusText = 'পাঠানing Telegram test message...'; });
+                setDialogState(() { busy = true; statusText = 'Telegram পরীক্ষামূলক বার্তা পাঠানো হচ্ছে...'; });
                 try {
                   final result = await StreamSourceService.sendTelegramTest(
                     adminToken: token.text.trim(),
