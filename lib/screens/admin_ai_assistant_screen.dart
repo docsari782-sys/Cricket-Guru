@@ -578,7 +578,7 @@ String _streamAnalysis = '';
 
   Future<void> _cancel(String id) => _run(() async {
     await _request('/v1/ai/actions/$id/cancel', method: 'POST',
-        body: {'reason': 'বাতিলled by Owner from Admin Panel'});
+        body: {'reason': 'অ্যাডমিন প্যানেল থেকে মালিক বাতিল করেছেন'});
     await _loadRequests();
   });
 
