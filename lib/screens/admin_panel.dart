@@ -22,6 +22,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   // ==========================================
   bool isBotOnline = false;
   bool isMaintenanceMode = false;
+  String _lastCreatedMatchId = '';
 
   Timer? _healthTimer;
   String _streamAdminToken = '';
@@ -344,39 +345,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   }
 
   Future<void> _connectServerHealth() async {
-    if (_streamAdminToken.isNotEmpty) {
-      await _refreshServerHealth();
+    if (_streamAdminToken.isEmpty) {
+      _showSnackBar('Admin session expired. Please sign in again.', Colors.orange);
       return;
     }
-    final token = TextEditingController();
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: const Color(0xFF1c222d),
-        title: const Text('Connect Server Health', style: TextStyle(color: Colors.white)),
-        content: _streamField(token, 'Admin API Token', obscure: true),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              if (token.text.trim().isEmpty) {
-                _showSnackBar('Admin API token is required.', Colors.orange);
-                return;
-              }
-              _streamAdminToken = token.text.trim();
-              Navigator.pop(dialogContext);
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
-            child: const Text('Connect', style: TextStyle(color: Colors.black)),
-          ),
-        ],
-      ),
-    );
-    token.dispose();
-    if (_streamAdminToken.isNotEmpty) await _refreshServerHealth();
+    await _refreshServerHealth();
   }
 
   // ==========================================
@@ -2233,13 +2206,20 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       _showSnackBar('Owner login is required.', Colors.orange);
       return;
     }
-    final id = TextEditingController();
     final title = TextEditingController();
-    final sport = TextEditingController(text: 'Cricket');
-    final schedule = TextEditingController();
+    String sport = 'Cricket';
     String status = 'upcoming';
+    DateTime scheduledLocal = DateTime.now().add(const Duration(hours: 1));
     bool busy = false;
     String? errorText;
+
+    String formatSchedule() {
+      final date = '${scheduledLocal.day.toString().padLeft(2, '0')}/'
+          '${scheduledLocal.month.toString().padLeft(2, '0')}/${scheduledLocal.year}';
+      final time = '${scheduledLocal.hour.toString().padLeft(2, '0')}:'
+          '${scheduledLocal.minute.toString().padLeft(2, '0')}';
+      return '$date • $time (device local time)';
+    }
 
     await showDialog<void>(
       context: context,
@@ -2253,21 +2233,30 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _streamField(id, 'Unique Match ID'),
+                  _streamField(title, 'Match title (e.g. Bangladesh vs India)'),
                   const SizedBox(height: 8),
-                  _streamField(title, 'Match Title'),
-                  const SizedBox(height: 8),
-                  _streamField(sport, 'Sport'),
+                  DropdownButtonFormField<String>(
+                    value: sport,
+                    dropdownColor: const Color(0xFF1c222d),
+                    decoration: const InputDecoration(
+                      labelText: 'Sport',
+                      labelStyle: TextStyle(color: Colors.white70),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'Cricket', child: Text('Cricket')),
+                      DropdownMenuItem(value: 'Football', child: Text('Football')),
+                    ],
+                    onChanged: busy ? null : (value) {
+                      if (value != null) setDialogState(() => sport = value);
+                    },
+                  ),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
                     value: status,
                     dropdownColor: const Color(0xFF1c222d),
                     decoration: const InputDecoration(
-                      labelText: 'Match Status',
+                      labelText: 'Match status',
                       labelStyle: TextStyle(color: Colors.white70),
-                      enabledBorder: OutlineInputBorder(
-                        borderSide: BorderSide(color: Colors.white24),
-                      ),
                     ),
                     items: const [
                       DropdownMenuItem(value: 'upcoming', child: Text('Upcoming')),
@@ -2278,8 +2267,43 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       if (value != null) setDialogState(() => status = value);
                     },
                   ),
-                  const SizedBox(height: 8),
-                  _streamField(schedule, 'Kickoff time (ISO-8601; required for Upcoming)'),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Match date and time',
+                        style: TextStyle(color: Colors.white70, fontSize: 13)),
+                  ),
+                  const SizedBox(height: 6),
+                  OutlinedButton.icon(
+                    onPressed: busy ? null : () async {
+                      final pickedDate = await showDatePicker(
+                        context: dialogContext,
+                        initialDate: scheduledLocal,
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2100),
+                      );
+                      if (pickedDate == null || !dialogContext.mounted) return;
+                      final pickedTime = await showTimePicker(
+                        context: dialogContext,
+                        initialTime: TimeOfDay.fromDateTime(scheduledLocal),
+                      );
+                      if (pickedTime == null) return;
+                      setDialogState(() {
+                        scheduledLocal = DateTime(
+                          pickedDate.year, pickedDate.month, pickedDate.day,
+                          pickedTime.hour, pickedTime.minute,
+                        );
+                      });
+                    },
+                    icon: const Icon(Icons.calendar_month, color: Colors.amber),
+                    label: Text(formatSchedule(),
+                        style: const TextStyle(color: Colors.white)),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Match ID এবং সঠিক সময় স্বয়ংক্রিয়ভাবে তৈরি হবে। সময় আপনার ফোনের স্থানীয় সময় অনুযায়ী নেওয়া হবে।',
+                    style: TextStyle(color: Colors.white54, fontSize: 11),
+                  ),
                   if (errorText != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
@@ -2297,40 +2321,26 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             ElevatedButton(
               onPressed: busy ? null : () async {
-                final matchId = id.text.trim();
                 final matchTitle = title.text.trim();
-                final kickoffText = schedule.text.trim();
-                if (matchId.isEmpty || matchTitle.isEmpty) {
-                  setDialogState(() => errorText = 'Match ID এবং Title দিতে হবে।');
+                if (matchTitle.isEmpty) {
+                  setDialogState(() => errorText = 'Match title দিতে হবে।');
                   return;
                 }
-                String? kickoffUtc;
-                if (kickoffText.isNotEmpty) {
-                  final parsed = DateTime.tryParse(kickoffText);
-                  if (parsed == null) {
-                    setDialogState(() => errorText = 'Kickoff time ISO-8601 ফরম্যাটে দিন।');
-                    return;
-                  }
-                  kickoffUtc = parsed.toUtc().toIso8601String();
-                } else if (status == 'upcoming') {
-                  setDialogState(() => errorText = 'Upcoming ম্যাচের Kickoff time আবশ্যক।');
-                  return;
-                }
-                setDialogState(() {
-                  busy = true;
-                  errorText = null;
-                });
+                final matchId = 'match-' + DateTime.now().millisecondsSinceEpoch.toString();
+                final kickoffUtc = scheduledLocal.toUtc().toIso8601String();
+                setDialogState(() { busy = true; errorText = null; });
                 try {
                   await StreamSourceService.upsertMatch(
                     adminToken: _streamAdminToken,
                     id: matchId,
                     title: matchTitle,
-                    sport: sport.text.trim(),
+                    sport: sport,
                     status: status,
                     scheduledAt: kickoffUtc,
                   );
+                  _lastCreatedMatchId = matchId;
                   if (dialogContext.mounted) Navigator.pop(dialogContext);
-                  if (mounted) _showSnackBar('Match saved to server.', Colors.green);
+                  if (mounted) _showSnackBar('Match saved. Stream যোগ করতে Match ID স্বয়ংক্রিয়ভাবে বসানো হবে: ' + matchId, Colors.green);
                   await _refreshServerHealth();
                 } catch (error) {
                   setDialogState(() {
@@ -2347,18 +2357,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         ),
       ),
     );
-    id.dispose();
     title.dispose();
-    sport.dispose();
-    schedule.dispose();
   }
 
   Future<void> _manageMatchStreams() async {
-    if (_streamAdminToken.isEmpty) {
-      _showSnackBar('Admin session is not connected. Please sign in again.', Colors.orange);
-      return;
-    }
-    final matchId = TextEditingController();
+    final matchId = TextEditingController(text: _lastCreatedMatchId);
     final sourceId = TextEditingController();
     final label = TextEditingController();
     final url = TextEditingController();
@@ -2374,54 +2377,49 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     String sourceType = 'live';
     String resultText = '';
     bool busy = false;
+    bool showAdvancedTools = false;
 
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
           backgroundColor: const Color(0xFF1c222d),
-          title: const Text('Match Stream Sources', style: TextStyle(color: Colors.white)),
+          title: const Text('সহজ Live Stream Manager', style: TextStyle(color: Colors.white)),
           content: SizedBox(
             width: double.maxFinite,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _streamField(matchId, 'Exact Match ID'),
-                  const Align(alignment: Alignment.centerLeft, child: Text('Using your existing Admin session', style: TextStyle(color: Colors.white54, fontSize: 11))),
+                  _streamField(matchId, 'Match ID (Add Match থেকে পাওয়া ID)'),
                   const Divider(color: Colors.white24),
-                  _streamField(sourceId, 'Source ID (e.g. tsports-backup)'),
-                  _streamField(label, 'Source Label'),
-                  _streamField(url, 'Stream URL (HTTP/HTTPS)'),
-                  DropdownButtonFormField<String>(
-                    value: sourceType,
-                    dropdownColor: const Color(0xFF1c222d),
-                    decoration: const InputDecoration(
-                      labelText: 'Source Type',
-                      labelStyle: TextStyle(color: Colors.white70),
-                    ),
-                    style: const TextStyle(color: Colors.white),
-                    items: const [
-                      DropdownMenuItem(value: 'live', child: Text('Actual Live Source')),
-                      DropdownMenuItem(value: 'preview', child: Text('Pre-match Preview Source')),
-                    ],
-                    onChanged: busy ? null : (value) {
-                      if (value != null) setDialogState(() => sourceType = value);
-                    },
-                  ),
-                  const SizedBox(height: 8),
+                  _streamField(label, 'Stream-এর নাম'),
+                  _streamField(url, 'M3U8 / Stream Link'),
                   const Align(
                     alignment: Alignment.centerLeft,
-                    child: Text('Optional manual quality URLs', style: TextStyle(color: Colors.amber, fontSize: 12, fontWeight: FontWeight.bold)),
+                    child: Text(
+                      'Quality ও Backup থাকলে Player নিজে সামলাবে। আলাদা লিংক দেওয়া বাধ্যতামূলক নয়।',
+                      style: TextStyle(color: Colors.white54, fontSize: 11),
+                    ),
                   ),
-                  _streamField(quality240, '240p URL (optional)'),
-                  _streamField(quality360, '360p URL (optional)'),
-                  _streamField(quality480, '480p URL (optional)'),
-                  _streamField(quality720, '720p HD URL (optional)'),
-                  _streamField(quality1080, '1080p Full HD URL (optional)'),
-                  _streamField(priority, 'Priority (1 = highest)', keyboard: TextInputType.number),
-                  _streamField(disableSourceId, 'Source ID to disable'),
-                  _streamField(priorityProposalId, 'Priority Proposal ID (generated below)'),
+                  Theme(
+                    data: Theme.of(dialogContext).copyWith(dividerColor: Colors.transparent),
+                    child: ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      title: const Text('Advanced settings (optional)',
+                          style: TextStyle(color: Colors.white70, fontSize: 13)),
+                      children: [
+                        _streamField(quality240, '240p link'),
+                        _streamField(quality360, '360p link'),
+                        _streamField(quality480, '480p link'),
+                        _streamField(quality720, '720p link'),
+                        _streamField(quality1080, '1080p link'),
+                        _streamField(priority, 'Playback order (default 100)', keyboard: TextInputType.number),
+                        _streamField(disableSourceId, 'Source ID to disable'),
+                        _streamField(priorityProposalId, 'Priority Proposal ID'),
+                      ],
+                    ),
+                  ),
                   CheckboxListTile(
                     value: approved,
                     onChanged: (value) => setDialogState(() => approved = value ?? false),
@@ -2440,9 +2438,15 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           ),
           actions: [
             TextButton(
+              onPressed: busy ? null : () => setDialogState(
+                  () => showAdvancedTools = !showAdvancedTools),
+              child: Text(showAdvancedTools ? 'Hide advanced tools' : 'Advanced tools'),
+            ),
+            if (showAdvancedTools) ...[
+            TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Admin session and Match ID are required.');
+                  setDialogState(() => resultText = 'Match ID দিতে হবে।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Building a priority proposal from qualified sources...'; });
@@ -2476,7 +2480,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Admin session and Match ID are required.');
+                  setDialogState(() => resultText = 'Match ID দিতে হবে।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Loading latest priority proposal...'; });
@@ -2516,7 +2520,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty ||
                     priorityProposalId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Admin session, Match ID and Proposal ID are required.');
+                  setDialogState(() => resultText = 'Match ID এবং Proposal ID দিতে হবে।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Rechecking proposal snapshot and applying approved priorities...'; });
@@ -2534,7 +2538,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   } else {
                     setDialogState(() => resultText =
                         'Approved. Priorities updated for ${report['updated_sources']} sources. Load Sources to confirm the new order.');
-                      _showSnackBar('Priority proposal approved and applied.', Colors.green);
+                    _showSnackBar('Priority proposal approved and applied.', Colors.green);
                   }
                 } catch (error) {
                   setDialogState(() => resultText = error.toString());
@@ -2548,7 +2552,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty ||
                     priorityProposalId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Admin session, Match ID and Proposal ID are required.');
+                  setDialogState(() => resultText = 'Match ID এবং Proposal ID দিতে হবে।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Rejecting proposal...'; });
@@ -2572,7 +2576,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Admin session and Match ID are required.');
+                  setDialogState(() => resultText = 'Match ID দিতে হবে।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Analyzing failover candidates for this exact match...'; });
@@ -2607,7 +2611,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Admin session and Match ID are required.');
+                  setDialogState(() => resultText = 'Match ID দিতে হবে।');
                   return;
                 }
                 setDialogState(() {
@@ -2653,7 +2657,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Admin session and Match ID are required.');
+                  setDialogState(() => resultText = 'Match ID দিতে হবে।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Building exact-match recovery report...'; });
@@ -2721,7 +2725,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Admin session and Match ID are required.');
+                  setDialogState(() => resultText = 'Match ID দিতে হবে।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Comparing source quality for this exact match...'; });
@@ -2759,7 +2763,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Admin session and Match ID are required.');
+                  setDialogState(() => resultText = 'Match ID দিতে হবে।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Loading Player runtime timeline...'; });
@@ -2792,10 +2796,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               },
               child: const Text('View Player Runtime Timeline'),
             ),
+            ],
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Admin session and Match ID are required.');
+                  setDialogState(() => resultText = 'Match ID দিতে হবে।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Loading source list...'; });
@@ -2833,11 +2838,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               },
               child: const Text('Load Sources'),
             ),
+            if (showAdvancedTools) ...[
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty ||
                     disableSourceId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Enter Match ID, Admin session and Source ID to enable.');
+                  setDialogState(() => resultText = 'Match ID ও Source ID দিন।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Enabling source...'; });
@@ -2861,7 +2867,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             TextButton(
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Enter Match ID and admin token to run a health recheck.');
+                  setDialogState(() => resultText = 'Match ID দিন।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Checking up to 20 enabled sources for this match...'; });
@@ -2889,7 +2895,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               onPressed: busy ? null : () async {
                 if (matchId.text.trim().isEmpty ||
                     disableSourceId.text.trim().isEmpty) {
-                  setDialogState(() => resultText = 'Enter Admin session, Match ID and Source ID to disable.');
+                  setDialogState(() => resultText = 'Match ID এবং Source ID দিতে হবে।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Disabling source...'; });
@@ -2910,13 +2916,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               },
               child: const Text('Disable Source'),
             ),
+            ],
             ElevatedButton(
               onPressed: busy ? null : () async {
-                final p = int.tryParse(priority.text.trim());
-                if (matchId.text.trim().isEmpty ||
-                    sourceId.text.trim().isEmpty || label.text.trim().isEmpty ||
-                    url.text.trim().isEmpty || p == null) {
-                  setDialogState(() => resultText = 'Fill all source fields and enter a valid priority.');
+                final p = int.tryParse(priority.text.trim()) ?? 100;
+                final generatedSourceId = sourceId.text.trim().isEmpty
+                    ? 'source-' + DateTime.now().millisecondsSinceEpoch.toString()
+                    : sourceId.text.trim();
+                if (matchId.text.trim().isEmpty || label.text.trim().isEmpty ||
+                    url.text.trim().isEmpty) {
+                  setDialogState(() => resultText = 'Source label ও Stream URL দিন।');
                   return;
                 }
                 setDialogState(() { busy = true; resultText = 'Saving source...'; });
@@ -2924,7 +2933,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   await StreamSourceService.adminRequest(
                     matchId: matchId.text.trim(),
                     adminToken: _streamAdminToken,
-                    sourceId: sourceId.text.trim(),
+                    sourceId: generatedSourceId,
                     label: label.text.trim(),
                     url: url.text.trim(),
                     priority: p,
