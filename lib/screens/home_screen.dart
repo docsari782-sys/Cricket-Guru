@@ -301,6 +301,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       title: title,
       team1: team1.isEmpty ? title : team1,
       team2: team2.isEmpty ? 'TBA' : team2,
+      team1LogoUrl: (record['team1_logo_url'] ?? '').toString(),
+      team2LogoUrl: (record['team2_logo_url'] ?? '').toString(),
+      tournamentLogoUrl: (record['tournament_logo_url'] ?? '').toString(),
       isLive: status == 'live',
       isFinished: status == 'finished',
       time: time,
@@ -493,13 +496,32 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               ],
             ),
+            if (match.tournamentLogoUrl.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 5),
+                child: Image.network(
+                  match.tournamentLogoUrl,
+                  height: 34,
+                  width: 110,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                ),
+              ),
             const SizedBox(height: 10),
             Row(
               children: [
-                Expanded(child: Text(match.team1,
+                Expanded(child: Column(
+                  children: [
+                    if (match.team1LogoUrl.isNotEmpty)
+                      Image.network(match.team1LogoUrl, height: 38, width: 54,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                    Text(match.team1,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white,
-                    fontWeight: FontWeight.bold, fontSize: 14))),
+                    style: const TextStyle(color: Colors.white,
+                      fontWeight: FontWeight.bold, fontSize: 14)),
+                  ],
+                )),
                 Expanded(
                   child: Column(
                     children: [
@@ -511,10 +533,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ],
                   ),
                 ),
-                Expanded(child: Text(match.team2,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white,
-                    fontWeight: FontWeight.bold, fontSize: 14))),
+                Expanded(child: Column(
+                  children: [
+                    if (match.team2LogoUrl.isNotEmpty)
+                      Image.network(match.team2LogoUrl, height: 38, width: 54,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                    Text(match.team2, textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white,
+                        fontWeight: FontWeight.bold, fontSize: 14)),
+                  ],
+                )),
               ],
             ),
           ],
