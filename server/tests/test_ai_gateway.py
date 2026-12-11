@@ -42,6 +42,7 @@ class AIGatewayTests(unittest.TestCase):
 
     def test_provider_status_separates_chat_search_and_function_calling_capabilities(self):
         with patch.dict(os.environ, {
+            "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
             "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
             "GEMINI_API_KEY": "gemini-secret",
             "CRICKET_GURU_AI_GROQ_API_ENABLED": "true",
@@ -902,7 +903,7 @@ class AIGatewayTests(unittest.TestCase):
         self.assertEqual(result["match_draft"]["scheduled_at"], "2026-12-10T13:00:00Z")
         payload = client.post.call_args.kwargs["json"]
         self.assertEqual(payload["response_format"], {"type": "json_object"})
-        self.assertTrue(payload["tools"])
+        self.assertNotIn("tools", payload)
         self.assertEqual(payload["messages"][1]["role"], "user")
         self.assertEqual(payload["messages"][2]["role"], "assistant")
         self.assertEqual(payload["messages"][3]["role"], "user")
