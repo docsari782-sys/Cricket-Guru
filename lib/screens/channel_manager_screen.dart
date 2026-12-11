@@ -515,104 +515,162 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
   }
 
   Future<void> _importM3u() async {
+    if (!widget.adminMode || _adminToken.isEmpty || !ChannelService.isConfigured) {
+      _message('M3U যোগ করতে Admin অ্যাকাউন্ট ও সার্ভার সংযোগ প্রয়োজন।');
+      return;
+    }
     _playlistController.clear();
     final result = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: const Color(0xFF1c222d),
-        title: const Text('M3U চ্যানেল তালিকা যোগ করুন', style: TextStyle(color: Colors.white)), 
+        title: const Text('M3U Playlist যোগ করুন', style: TextStyle(color: Colors.white)),
         content: SizedBox(
           width: double.maxFinite,
-          child: TextField(
-            controller: _playlistController,
-            maxLines: 10,
-            style: const TextStyle(color: Colors.white, fontSize: 12),
-            decoration: const InputDecoration(
-              hintText: 'M3U Playlist লিংক দিন অথবা Playlist লেখা পেস্ট করুন',
-              hintStyle: TextStyle(color: Colors.white38),
-              border: OutlineInputBorder(),
-            ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Playlist URL পেস্ট করুন, অথবা M3U লেখা পেস্ট করুন। Import হলে চ্যানেল তালিকায় চলে আসবে।',
+                style: TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _playlistController,
+                maxLines: 5,
+                minLines: 3,
+                autocorrect: false,
+                style: const TextStyle(color: Colors.white, fontSize: 12),
+                decoration: const InputDecoration(
+                  hintText: 'https://example.com/get.php?...\nঅথবা #EXTM3U দিয়ে শুরু হওয়া Playlist',
+                  hintStyle: TextStyle(color: Colors.white38),
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'চালাতে: Import করুন → তালিকা থেকে চ্যানেলের নাম চাপুন।',
+                style: TextStyle(color: Colors.orangeAccent, fontSize: 11),
+              ),
+            ],
           ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('বাতিল')),
-          ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('চ্যানেলগুলো যোগ করুন')),
+          ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Playlist খুঁজুন')),
         ],
       ),
     );
     if (result != true) return;
 
     var playlistText = _playlistController.text.trim();
+    Uri? playlistUri;
     if (playlistText.startsWith('https://') || playlistText.startsWith('http://')) {
-      final uri = Uri.tryParse(playlistText);
-      if (uri == null || !{'http', 'https'}.contains(uri.scheme) || uri.host.isEmpty) {
-        _message('M3U Playlist লিংকটি সঠিক নয়।');
+      playlistUri = Uri.tryParse(playlistText);
+      if (playlistUri == null || !{'http', 'https'}.contains(playlistUri.scheme.toLowerCase()) || playlistUri.host.isEmpty) {
+        _message('M3U Playlist URL সঠিক নয়।');
         return;
       }
-      final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
       try {
-        final request = await client.getUrl(uri).timeout(const Duration(seconds: 10));
+        final request = await client.getUrl(playlistUri).timeout(const Duration(seconds: 12));
         request.headers.set(HttpHeaders.acceptHeader, 'application/vnd.apple.mpegurl, audio/x-mpegurl, */*');
-        final response = await request.close().timeout(const Duration(seconds: 20));
-        playlistText = await response.transform(utf8.decoder).join();
+        final response = await request.close().timeout(const Duration(seconds: 25));
         if (response.statusCode < 200 || response.statusCode >= 300) {
-          _message('Playlist download failed (' + response.statusCode.toString() + ').');
+          _message('Playlist পাওয়া যায়নি (HTTP ${response.statusCode})।');
           return;
         }
+        playlistText = await response.transform(utf8.decoder).join();
       } catch (error) {
-        _message('Could not download playlist: ' + error.toString());
+        _message('Playlist লোড হয়নি: $error');
         return;
       } finally {
         client.close(force: true);
       }
     }
     if (!playlistText.trimLeft().startsWith('#EXTM3U')) {
-      _message('এটি সঠিক M3U Playlist নয়।');
+      _message('এটি M3U Playlist নয়। Provider-এর সঠিক Playlist URL দিন।');
       return;
     }
-    final lines = playlistText.split(RegExp(r'\r?\n'));
+
+    final imported = <Map<String, String>>[];
+    final usedIds = _channels.map((item) => item['id'] ?? '').where((id) => id.isNotEmpty).toSet();
+    final existingUrls = _channels.map((item) => item['url'] ?? '').where((url) => url.isNotEmpty).toSet();
     String? name;
     String category = 'Other';
     String logo = '';
     String country = 'Bangladesh';
-    final imported = <Map<String, String>>[];
-    final usedIds = _channels.map((item) => item['id'] ?? '').where((id) => id.isNotEmpty).toSet();
-    for (final rawLine in lines) {
+    String attribute(String key, String line) =>
+        RegExp('$key="([^"]*)"', caseSensitive: false).firstMatch(line)?.group(1) ?? '';
+
+    for (final rawLine in playlistText.split(RegExp(r'\r?\n'))) {
       final line = rawLine.trim();
+      if (line.isEmpty) continue;
       if (line.startsWith('#EXTINF')) {
         final comma = line.lastIndexOf(',');
-        name = comma >= 0 ? line.substring(comma + 1).trim() : 'Unnamed Channel';
-        category = RegExp(r'group-title="([^"]*)"').firstMatch(line)?.group(1) ?? 'Other';
-        logo = RegExp(r'tvg-logo="([^"]*)"').firstMatch(line)?.group(1) ?? '';
-        country = RegExp(r'tvg-country="([^"]*)"').firstMatch(line)?.group(1) ?? 'Bangladesh';
-      } else if (line.startsWith('http://') || line.startsWith('https://')) {
-        final channelName = name != null && name.isNotEmpty ? name : 'Unnamed Channel';
-        final baseId = _makeChannelId(channelName);
-        var channelId = baseId;
-        var suffix = 2;
-        while (!usedIds.add(channelId)) {
-          channelId = '$baseId-$suffix';
-          suffix++;
-        }
-        imported.add({
-          'id': channelId,
-          'name': channelName, 'country': country, 'category': category,
-          'logo': logo, 'url': line,
-          'stream_type': line.toLowerCase().contains('.mpd') ? 'dash' :
-              line.toLowerCase().contains('.m3u8') ? 'hls' : 'auto',
-        });
-        name = null; category = 'Other'; logo = ''; country = 'Bangladesh';
+        name = attribute('tvg-name', line);
+        if (name.isEmpty) name = comma >= 0 ? line.substring(comma + 1).trim() : '';
+        if (name.isEmpty) name = 'Unnamed Channel';
+        category = attribute('group-title', line).isNotEmpty ? attribute('group-title', line) : 'Other';
+        logo = attribute('tvg-logo', line);
+        country = attribute('tvg-country', line).isNotEmpty ? attribute('tvg-country', line) : 'Bangladesh';
+        continue;
       }
+      if (line.startsWith('#')) continue;
+      final feedUri = playlistUri == null ? Uri.tryParse(line) : playlistUri.resolve(line);
+      if (feedUri == null || !{'http', 'https'}.contains(feedUri.scheme.toLowerCase()) || feedUri.host.isEmpty) {
+        continue;
+      }
+      final feedUrl = feedUri.toString();
+      if (!existingUrls.add(feedUrl)) {
+        name = null; category = 'Other'; logo = ''; country = 'Bangladesh';
+        continue;
+      }
+      final channelName = name?.trim().isNotEmpty == true ? name!.trim() : 'Unnamed Channel';
+      final baseId = _makeChannelId(channelName);
+      var channelId = baseId;
+      var suffix = 2;
+      while (!usedIds.add(channelId)) {
+        channelId = '$baseId-$suffix';
+        suffix++;
+      }
+      final path = feedUri.path.toLowerCase();
+      imported.add({
+        'id': channelId,
+        'name': channelName,
+        'country': country,
+        'category': category,
+        'logo': logo,
+        'url': feedUrl,
+        'stream_type': path.endsWith('.mpd') ? 'dash' : path.endsWith('.m3u8') ? 'hls' : 'auto',
+      });
+      name = null; category = 'Other'; logo = ''; country = 'Bangladesh';
     }
+
     if (imported.isEmpty) {
-      _message('এই M3U তালিকায় কোনো চ্যানেল পাওয়া যায়নি।');
+      _message('নতুন কোনো চ্যানেল পাওয়া যায়নি। Playlist ফাঁকা বা সব চ্যানেল আগে থেকেই যোগ করা আছে।');
       return;
     }
-    if (!widget.adminMode || _adminToken.isEmpty || !ChannelService.isConfigured) {
-      _message('অ্যাডমিন সেশন বা সার্ভার সংযোগ পাওয়া যাচ্ছে না। আবার অ্যাডমিন অ্যাপে প্রবেশ করুন।');
-      return;
-    }
+    final preview = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF1c222d),
+        title: const Text('Import নিশ্চিত করুন', style: TextStyle(color: Colors.white)),
+        content: Text(
+          '${imported.length}টি নতুন চ্যানেল পাওয়া গেছে।\n\n${imported.take(6).map((item) => '• ${item['name']}').join('\n')}${imported.length > 6 ? '\n…আরও ${imported.length - 6}টি' : ''}\n\nএগুলো Cricket Guru-তে যোগ করবেন?',
+          style: const TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('বাতিল')),
+          ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('যোগ করুন')),
+        ],
+      ),
+    );
+    if (preview != true) return;
+
     try {
+      _message('${imported.length}টি চ্যানেল যোগ হচ্ছে…');
       await ChannelService.adminRequest(
         token: _adminToken,
         action: 'import',
@@ -627,9 +685,9 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       final items = (data['channels'] as List? ?? const []);
       if (!mounted) return;
       setState(() => _channels..clear()..addAll(items.whereType<Map>().map(_normalize)));
-      _message('${imported.length} channels imported to server.');
+      _message('${imported.length}টি চ্যানেল যোগ হয়েছে। এখন চ্যানেলের নামে চাপলেই Live চালু হবে।');
     } catch (error) {
-      _message('Server import failed: $error');
+      _message('চ্যানেল যোগ করা যায়নি: $error');
     }
   }
 
