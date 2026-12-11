@@ -369,7 +369,17 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               _field(_nameController, 'চ্যানেলের নাম *'),
               _field(_countryController, 'দেশ'),
               _field(_categoryController, 'ধরন / ক্যাটাগরি'),
-              _field(_urlController, 'সরাসরি লাইভ লিংক (M3U8 / HLS) *'),
+              _field(_urlController, 'প্রোভাইডারের লাইভ Feed URL *'),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: EdgeInsets.only(top: 2, bottom: 8),
+                  child: Text(
+                    'M3U8, M3U, MPD বা প্রোভাইডারের HTTP/HTTPS Feed URL পেস্ট করুন।',
+                    style: TextStyle(color: Colors.white54, fontSize: 11),
+                  ),
+                ),
+              ),
               _field(_logoController, 'লোগো লিংক (ঐচ্ছিক)'),
               Theme(
                 data: Theme.of(dialogContext).copyWith(dividerColor: Colors.transparent),
@@ -378,7 +388,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                   title: const Text('অতিরিক্ত সেটিংস (ঐচ্ছিক)',
                       style: TextStyle(color: Colors.white70, fontSize: 13)),
                   children: [
-                    _field(_backupUrlsController, 'বিকল্প লাইভ লিংক (প্রতি লাইনে একটি, সর্বোচ্চ ৯টি)'),
+                    _field(_backupUrlsController, 'বিকল্প Feed URL (প্রতি লাইনে একটি, সর্বোচ্চ ৯টি)'),
                     _field(_userAgentController, 'User-Agent (প্রয়োজন হলে)'),
                     _field(_refererController, 'Referer (প্রয়োজন হলে)'),
                     _field(_originController, 'Origin (প্রয়োজন হলে)'),
@@ -426,9 +436,22 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       'referer': _refererController.text.trim(),
       'origin': _originController.text.trim(),
       'source_headers': _sourceHeadersController.text.trim().isEmpty ? '{}' : _sourceHeadersController.text.trim(),
-      'stream_type': _urlController.text.trim().toLowerCase().contains('.mpd') ? 'dash' :
-          _urlController.text.trim().toLowerCase().contains('.m3u8') ? 'hls' : 'auto',
+      'stream_type': _detectStreamType(_urlController.text.trim()),
     };
+    final primaryUri = Uri.tryParse(channel['url'] ?? '');
+    if (primaryUri == null || !primaryUri.hasAuthority ||
+        !{'http', 'https'}.contains(primaryUri.scheme.toLowerCase())) {
+      _message('প্রোভাইডারের সঠিক HTTP/HTTPS Feed URL দিন।');
+      return;
+    }
+    final invalidBackup = (channel['backup_urls'] ?? '').split('\n').where((value) => value.trim().isNotEmpty).any((value) {
+      final uri = Uri.tryParse(value.trim());
+      return uri == null || !uri.hasAuthority || !{'http', 'https'}.contains(uri.scheme.toLowerCase());
+    });
+    if (invalidBackup) {
+      _message('প্রতিটি Backup Feed URL অবশ্যই HTTP/HTTPS হতে হবে।');
+      return;
+    }
     Map<String, dynamic> sourceHeaders;
     try {
       final decodedHeaders = jsonDecode(channel['source_headers'] ?? '{}');
@@ -465,6 +488,14 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     } catch (error) {
       _message('চ্যানেল সংরক্ষণ হয়নি: $error');
     }
+  }
+
+  String _detectStreamType(String rawUrl) {
+    final path = Uri.tryParse(rawUrl)?.path.toLowerCase() ?? rawUrl.toLowerCase();
+    if (path.endsWith('.mpd')) return 'dash';
+    if (path.endsWith('.m3u8')) return 'hls';
+    if (path.endsWith('.m3u')) return 'm3u';
+    return 'auto';
   }
 
   Widget _field(TextEditingController controller, String label) {
