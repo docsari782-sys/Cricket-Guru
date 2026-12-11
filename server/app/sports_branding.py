@@ -1,6 +1,8 @@
 """AI-assisted, source-grounded sports team and tournament branding."""
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import re
 from difflib import SequenceMatcher
@@ -24,6 +26,12 @@ class BrandingResolveInput(BaseModel):
 
 class BrandingApprovalInput(BaseModel):
     approved: bool
+
+
+class ManualBrandingInput(BaseModel):
+    asset: str = Field(pattern=r"^(team1|team2|tournament)$")
+    image_url: str = Field(default="", max_length=2048)
+    image_data: str = Field(default="", max_length=700000)
 
 
 def _db():
@@ -269,6 +277,70 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
     return {"ok": True, "status": "approved", "recognition": "AI", "teams": results,
             "tournament": {"name": tournament_name, "image_url": tournament_url, "source": tournament_source},
             "message": "AI branding matched and is available automatically."}
+
+
+@router.put("/v1/branding/{match_id}/manual")
+def set_manual_match_branding(match_id: str, body: ManualBrandingInput,
+                              authorization: str | None = Header(default=None)):
+    require_owner_access(authorization)
+    image_value = body.image_url.strip()
+    if body.image_data:
+        match = re.fullmatch(r"data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)", body.image_data)
+        if not match:
+            raise HTTPException(status_code=400, detail="Use a JPG, PNG, or WebP image.")
+        try:
+            raw = base64.b64decode(match.group(2), validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise HTTPException(status_code=400, detail="Invalid image data.") from exc
+        if not raw or len(raw) > 512 * 1024:
+            raise HTTPException(status_code=413, detail="Image must be 512 KB or smaller.")
+        image_value = body.image_data
+    elif image_value:
+        from urllib.parse import urlparse
+        parsed = urlparse(image_value)
+        if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
+            raise HTTPException(status_code=400, detail="Image URL must be a valid HTTPS link.")
+    else:
+        raise HTTPException(status_code=400, detail="Select an image or enter an image URL.")
+    columns = {
+        "team1": ("team1_logo_url", "team1_source"),
+        "team2": ("team2_logo_url", "team2_source"),
+        "tournament": ("tournament_logo_url", "tournament_source"),
+    }
+    url_column, source_column = columns[body.asset]
+    with _db() as db:
+        db.execute("""
+            INSERT INTO match_branding(match_id, status, updated_at)
+            VALUES(?, 'approved', ?)
+            ON CONFLICT(match_id) DO NOTHING
+        """, (match_id, datetime.now(timezone.utc).isoformat()))
+        db.execute(
+            f"UPDATE match_branding SET {url_column}=?, {source_column}='Manual upload', "
+            "status='approved', updated_at=? WHERE match_id=?",
+            (image_value, datetime.now(timezone.utc).isoformat(), match_id),
+        )
+    return {"ok": True, "match_id": match_id, "asset": body.asset, "manual": True}
+
+
+@router.delete("/v1/branding/{match_id}/manual/{asset}")
+def clear_manual_match_branding(match_id: str, asset: str,
+                                authorization: str | None = Header(default=None)):
+    require_owner_access(authorization)
+    columns = {
+        "team1": ("team1_logo_url", "team1_source"),
+        "team2": ("team2_logo_url", "team2_source"),
+        "tournament": ("tournament_logo_url", "tournament_source"),
+    }
+    if asset not in columns:
+        raise HTTPException(status_code=400, detail="Unknown branding item.")
+    url_column, source_column = columns[asset]
+    with _db() as db:
+        db.execute(
+            f"UPDATE match_branding SET {url_column}='', {source_column}='', updated_at=? "
+            "WHERE match_id=?",
+            (datetime.now(timezone.utc).isoformat(), match_id),
+        )
+    return {"ok": True, "match_id": match_id, "asset": asset, "cleared": True}
 
 
 @router.post("/v1/branding/{match_id}/approval")
