@@ -2199,7 +2199,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                     if field=="status":
                         finished_at=transition_at if value=="finished" else None
                         started_at=transition_at if value=="live" and previous_status!="live" else None
-                        db.execute("UPDATE matches SET status=?,started_at=CASE WHEN ?='live' THEN COALESCE(started_at,?) ELSE NULL END,finished_at=?,status_verified=0,verification_source='',verified_at=NULL,updated_at=? WHERE id=?",
+                        db.execute("UPDATE matches SET status=?,started_at=CASE WHEN ? IN ('live','finished') THEN COALESCE(started_at,?) ELSE NULL END,finished_at=?,status_verified=0,verification_source='',verified_at=NULL,updated_at=? WHERE id=?",
                                    (value,value,started_at,finished_at,transition_at,change["id"]))
                     else:
                         db.execute(f"UPDATE matches SET {field}=?,updated_at=? WHERE id=?",(value,transition_at,change["id"]))
@@ -4288,6 +4288,8 @@ def upsert_match(payload: MatchInput):
             started_at = payload.started_at or (
                 previous["started_at"] if previous and previous_status == "live" else transition_at
             )
+        elif payload.status == "finished":
+            started_at = payload.started_at or (previous["started_at"] if previous else None)
         else:
             started_at = None
         db.execute("""
@@ -4297,7 +4299,10 @@ def upsert_match(payload: MatchInput):
             title=excluded.title, team1_name=excluded.team1_name, team2_name=excluded.team2_name,
             sport=excluded.sport, status=excluded.status,
             scheduled_at=excluded.scheduled_at,
-            started_at=CASE WHEN excluded.status='live' THEN COALESCE(excluded.started_at,matches.started_at) ELSE NULL END,
+            started_at=CASE
+              WHEN excluded.status='live' THEN COALESCE(excluded.started_at,matches.started_at)
+              WHEN excluded.status='finished' THEN COALESCE(excluded.started_at,matches.started_at)
+              ELSE NULL END,
             finished_at=excluded.finished_at,
             stream_url=excluded.stream_url, updated_at=excluded.updated_at
         """, (payload.id, payload.title, payload.team1_name, payload.team2_name,
