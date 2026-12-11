@@ -2368,6 +2368,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   _streamField(
                     title,
                     'ম্যাচের শিরোনাম (যেমন: ICC T20 World Cup)',
+                    onChanged: (_) => scheduleBrandingLookup(setDialogState, dialogContext),
                   ),
                   const SizedBox(height: 8),
                   _streamField(
@@ -2397,7 +2398,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                                 ? 'AI দল ও টুর্নামেন্টের পতাকা/লোগো খুঁজছে...'
                                 : brandingPreview != null
                                     ? 'লোগো স্বয়ংক্রিয়ভাবে যুক্ত হয়েছে'
-                                    : 'নাম লিখলেই AI নিজে লোগো খুঁজবে',
+                                    : 'দুই দলের নাম লিখলেই লোগো/পতাকা খুঁজবে',
                             style: const TextStyle(color: Colors.white54, fontSize: 11),
                           ),
                         ),
