@@ -675,7 +675,7 @@ class AIGatewayTests(unittest.TestCase):
         self.assertIn("tool call normalized", result["reply"])
         self.assertEqual(client.post.await_count, 2)
         followup = client.post.await_args_list[1].kwargs["json"]
-        self.assertEqual(followup["messages"][-2]["tool_call_id"], "openrouter-health-call")
+        self.assertEqual(followup["messages"][-1]["tool_call_id"], "openrouter-health-call")
 
     def test_agent_turn_executes_multiple_bounded_read_tools_in_one_turn(self):
         first = Mock(status_code=200, headers={})
