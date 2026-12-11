@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import '../services/stream_source_service.dart';
 import 'channel_manager_screen.dart';
 import 'admin_ai_assistant_screen.dart';
@@ -2218,6 +2220,82 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     int brandingRequestVersion = 0;
     final matchId = 'match-' + DateTime.now().millisecondsSinceEpoch.toString();
     String? errorText;
+    final team1LogoUrl = TextEditingController();
+    final team2LogoUrl = TextEditingController();
+    final tournamentLogoUrl = TextEditingController();
+
+    Future<void> saveManualLogo(String asset, String imageUrl, String imageData,
+        StateSetter updateDialog, BuildContext dialogContext) async {
+      try {
+        await StreamSourceService.saveManualMatchBranding(
+          adminToken: _streamAdminToken,
+          matchId: matchId,
+          asset: asset,
+          imageUrl: imageUrl,
+          imageData: imageData,
+        );
+        if (!dialogContext.mounted) return;
+        updateDialog(() => errorText = null);
+        _showSnackBar('ম্যানুয়াল লোগো সংরক্ষণ হয়েছে।', Colors.green);
+      } catch (error) {
+        if (!dialogContext.mounted) return;
+        updateDialog(() => errorText = 'লোগো সংরক্ষণ হয়নি: $error');
+      }
+    }
+
+    Widget manualLogoRow(String asset, String label, TextEditingController urlController,
+        StateSetter updateDialog, BuildContext dialogContext) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 9),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('$label — ম্যানুয়াল ছবি', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          const SizedBox(height: 4),
+          TextField(
+            controller: urlController,
+            style: const TextStyle(color: Colors.white, fontSize: 12),
+            decoration: const InputDecoration(
+              hintText: 'ছবির HTTPS লিংক (ঐচ্ছিক)',
+              hintStyle: TextStyle(color: Colors.white38, fontSize: 11),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(
+              onPressed: busy ? null : () async {
+                final picked = await ImagePicker().pickImage(
+                  source: ImageSource.gallery, imageQuality: 72, maxWidth: 640, maxHeight: 640,
+                );
+                if (picked == null || !dialogContext.mounted) return;
+                final bytes = await picked.readAsBytes();
+                if (bytes.length > 512 * 1024) {
+                  updateDialog(() => errorText = 'ছবিটি 512 KB-এর বেশি। ছোট ছবি নির্বাচন করুন।');
+                  return;
+                }
+                final ext = picked.name.toLowerCase();
+                final mime = ext.endsWith('.png') ? 'png' : ext.endsWith('.webp') ? 'webp' : 'jpeg';
+                await saveManualLogo(asset, '','data:image/$mime;base64,${base64Encode(bytes)}',
+                    updateDialog, dialogContext);
+              },
+              icon: const Icon(Icons.photo_library, size: 16),
+              label: const Text('গ্যালারি থেকে', style: TextStyle(fontSize: 11)),
+            )),
+            const SizedBox(width: 6),
+            Expanded(child: OutlinedButton(
+              onPressed: busy ? null : () {
+                final url = urlController.text.trim();
+                if (url.isEmpty) {
+                  updateDialog(() => errorText = 'আগে ছবির HTTPS লিংক দিন।');
+                  return;
+                }
+                saveManualLogo(asset, url, '', updateDialog, dialogContext);
+              },
+              child: const Text('URL সংরক্ষণ', style: TextStyle(fontSize: 11)),
+            )),
+          ]),
+        ]),
+      );
+    }
 
     String formatSchedule() {
       final date = '${scheduledLocal.day.toString().padLeft(2, '0')}/'
@@ -2329,6 +2407,25 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       );
                     }),
                   ],
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF10151e),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.white12),
+                    ),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Text('ম্যানুয়ালি লোগো/পতাকা যোগ করুন',
+                        style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 12)),
+                      const Text('স্বয়ংক্রিয় ছবির বদলে নিজের ছবি বা HTTPS লিংক দিতে পারবেন।',
+                        style: TextStyle(color: Colors.white54, fontSize: 10)),
+                      manualLogoRow('team1', 'প্রথম দল', team1LogoUrl, setDialogState, dialogContext),
+                      manualLogoRow('team2', 'দ্বিতীয় দল', team2LogoUrl, setDialogState, dialogContext),
+                      manualLogoRow('tournament', 'টুর্নামেন্ট', tournamentLogoUrl, setDialogState, dialogContext),
+                    ]),
+                  ),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
                     value: sport,
@@ -2455,6 +2552,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       ),
     );
     title.dispose();
+    team1LogoUrl.dispose();
+    team2LogoUrl.dispose();
+    tournamentLogoUrl.dispose();
   }
 
   Future<void> _manageMatchStreams() async {
