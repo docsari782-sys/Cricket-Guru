@@ -305,6 +305,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       throw const FormatException('Server returned an invalid match record.');
     }
     final scheduledAt = DateTime.tryParse((record['scheduled_at'] ?? '').toString())?.toLocal();
+    final startedAt = DateTime.tryParse((record['started_at'] ?? '').toString())?.toLocal();
     final finishedAt = DateTime.tryParse((record['finished_at'] ?? '').toString())?.toLocal();
     final teams = title.split(RegExp(r'\s+(?:vs?\.?|v)\s+', caseSensitive: false));
     final team1 = (record['team1_name'] ?? '').toString().trim().isNotEmpty
@@ -334,6 +335,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       streamUrl: '',
       sport: sport,
       scheduledAt: scheduledAt,
+      startedAt: startedAt,
       finishedAt: finishedAt,
     );
   }
@@ -510,7 +512,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final scheduled = match.scheduledAt;
     final now = DateTime.now();
     final remaining = scheduled == null ? null : scheduled.difference(now);
-    final elapsed = scheduled == null ? null : now.difference(scheduled);
+    final actualStarted = match.startedAt;
+    final elapsed = actualStarted == null ? null : now.difference(actualStarted);
     final liveElapsed = elapsed == null || elapsed.isNegative
         ? Duration.zero
         : elapsed;
@@ -640,11 +643,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           ),
                           const SizedBox(height: 5),
                           Text(
-                            _formatDuration(liveElapsed),
+                            actualStarted == null
+                                ? 'TIME UNVERIFIED'
+                                : _formatDuration(liveElapsed),
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 21,
+                            style: TextStyle(
+                              color: actualStarted == null ? Colors.white70 : Colors.white,
+                              fontSize: actualStarted == null ? 10 : 21,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
@@ -697,7 +702,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
                 child: Text(
                   live
-                      ? 'MATCH IN PROGRESS'
+                      ? (actualStarted == null ? 'LIVE • START TIME NOT VERIFIED' : 'MATCH IN PROGRESS')
                       : match.isFinished
                           ? 'MATCH COMPLETED'
                           : countdown,
