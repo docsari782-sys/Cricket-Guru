@@ -274,6 +274,42 @@ class AIGatewayTests(unittest.TestCase):
         self.assertIn("https://www.cricket.co.za/up-next/", str(sources))
 
 
+    def test_groq_browser_search_retries_supported_fallback_model(self):
+        import asyncio
+        rejected = Mock(status_code=400, headers={})
+        rejected.json.return_value = {
+            "error": {"code": "tool_use_failed", "message": "Tool choice is required, but model did not call a tool"}
+        }
+        success = Mock(status_code=200, headers={})
+        success.json.return_value = {
+            "output": [{"type": "message", "content": [
+                {"type": "output_text", "text": "Official fixture page: https://www.icc-cricket.com/fixtures-results"}
+            ]}]
+        }
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(side_effect=[rejected, success])
+
+        async def run():
+            with patch.dict(os.environ, {
+                "CRICKET_GURU_AI_FREE_API_ENABLED": "false",
+                "CRICKET_GURU_AI_GROQ_API_ENABLED": "true",
+                "GROQ_API_KEY": "groq-test-secret",
+                "CRICKET_GURU_AI_PROVIDER_ORDER": "groq",
+            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+                return await ai_gateway._web_search_with_fallback(
+                    "Find Bangladesh vs South Africa fixtures", "groq-search-retry-test",
+                )
+
+        answer, sources, provider = asyncio.run(run())
+        self.assertIn("Official fixture page", answer)
+        self.assertEqual(provider, "groq")
+        self.assertEqual(client.post.await_count, 2)
+        self.assertEqual(client.post.await_args_list[0].kwargs["json"]["model"], "openai/gpt-oss-120b")
+        self.assertEqual(client.post.await_args_list[1].kwargs["json"]["model"], "openai/gpt-oss-20b")
+        self.assertIn("https://www.icc-cricket.com/fixtures-results", str(sources))
+
     def test_stream_analysis_is_exact_match_sanitized_and_read_only(self):
         recommendations = {
             "match_id": "match-123",
