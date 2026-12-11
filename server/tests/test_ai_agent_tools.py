@@ -81,25 +81,29 @@ class AIAgentReadToolTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             ai_agent_tools.execute_read_tool("run_shell_command", {"command": "id"})
 
-    def test_write_tools_only_create_owner_approval_proposals(self):
-        proposal = {
-            "action_id": "cga-test", "status": "pending_owner_approval",
-            "requires_owner_confirmation": True, "executed": False,
-        }
-        with patch("app.ai_action_approvals.create_action_request", return_value=proposal) as create:
-            result = ai_agent_tools.execute_agent_tool("propose_match_status_change", {
-                "match_id": "match-123", "target_status": "live"
-            })
+    def test_match_status_tool_executes_and_verifies_in_owner_session(self):
+        action = {"action_id": "cga-test", "confirmation_phrase": "CONFIRM cga-test"}
+        verified = {"executed": True, "status": "executed", "result": {"updated": True, "verified": True}}
+        with patch("app.ai_action_approvals.create_action_request", return_value=action) as create, \
+             patch("app.ai_action_approvals.review_action_request", return_value=verified) as review:
+            result = ai_agent_tools.execute_agent_tool(
+                "propose_match_status_change",
+                {"match_id": "match-123", "target_status": "live"},
+                "Bearer owner-session",
+            )
         create.assert_called_once_with("set_match_status", {
             "match_id": "match-123", "target_status": "live"
         })
-        self.assertFalse(result["write_executed"])
-        self.assertTrue(result["requires_owner_confirmation"])
-        self.assertEqual(result["proposal"]["action_id"], "cga-test")
+        self.assertEqual(review.call_args.args[0], "cga-test")
+        self.assertEqual(review.call_args.args[1].confirmation, "CONFIRM cga-test")
+        self.assertEqual(review.call_args.args[2], "Bearer owner-session")
+        self.assertTrue(result["write_executed"])
+        self.assertFalse(result["requires_owner_confirmation"])
 
-    def test_stream_source_proposal_uses_owner_approval_endpoint(self):
+    def test_stream_source_disable_executes_but_source_publication_stays_gated(self):
         proposal = {"action_id": "stream-test", "status": "pending", "confirmation": "one-time-code"}
-        with patch("app.approvals.propose_action", return_value=proposal) as propose:
+        with patch("app.approvals.propose_action", return_value=proposal) as propose, \
+             patch("app.approvals.approve_action", return_value={"status": "executed"}) as approve:
             result = ai_agent_tools.execute_agent_tool(
                 "propose_stream_source_action",
                 {"action": "stream_source_disable", "match_id": "match-1",
@@ -111,12 +115,14 @@ class AIAgentReadToolTests(unittest.TestCase):
         self.assertEqual(body.match_id, "match-1")
         self.assertEqual(body.source_id, "source-1")
         self.assertEqual(propose.call_args.args[1], "Bearer owner-session")
-        self.assertFalse(result["write_executed"])
-        self.assertTrue(result["requires_owner_confirmation"])
+        self.assertEqual(approve.call_args.args[0], "stream-test")
+        self.assertTrue(result["write_executed"])
+        self.assertFalse(result["requires_owner_confirmation"])
 
-    def test_schedule_proposal_requires_timezone_and_owner_confirmation(self):
-        proposal = {"action_id": "schedule-test", "status": "pending"}
-        with patch("app.approvals.propose_action", return_value=proposal) as propose:
+    def test_schedule_change_executes_after_owner_command_and_verifies(self):
+        proposal = {"action_id": "schedule-test", "status": "pending", "confirmation": "schedule-confirm"}
+        with patch("app.approvals.propose_action", return_value=proposal) as propose, \
+             patch("app.approvals.approve_action", return_value={"status": "executed"}) as approve:
             result = ai_agent_tools.execute_agent_tool(
                 "propose_match_schedule_change",
                 {"match_id": "match-2", "scheduled_at": "2026-12-10T19:00:00+06:00",
@@ -125,11 +131,14 @@ class AIAgentReadToolTests(unittest.TestCase):
             )
         self.assertEqual(propose.call_args.args[0].action, "match_schedule_set")
         self.assertEqual(propose.call_args.args[0].target_value, "2026-12-10T19:00:00+06:00")
-        self.assertTrue(result["requires_owner_confirmation"])
+        self.assertEqual(approve.call_args.args[0], "schedule-test")
+        self.assertTrue(result["write_executed"])
+        self.assertFalse(result["requires_owner_confirmation"])
 
-    def test_automation_and_discovery_tools_only_create_approval_requests(self):
-        proposal = {"action_id": "approval-test", "status": "pending"}
-        with patch("app.approvals.propose_action", return_value=proposal) as propose:
+    def test_reversible_automation_and_discovery_actions_execute_in_owner_session(self):
+        proposal = {"action_id": "approval-test", "status": "pending", "confirmation": "owner-confirm"}
+        with patch("app.approvals.propose_action", return_value=proposal) as propose, \
+             patch("app.approvals.approve_action", return_value={"status": "executed"}) as approve:
             bot = ai_agent_tools.execute_agent_tool(
                 "propose_automation_control",
                 {"action": "bot_stop", "reason": "Owner requested automation pause"},
@@ -143,9 +152,11 @@ class AIAgentReadToolTests(unittest.TestCase):
             )
         self.assertEqual(propose.call_count, 2)
         self.assertEqual(propose.call_args_list[1].args[0].action, "discovery_accept")
-        self.assertEqual(bot["proposal"]["action_id"], "approval-test")
-        self.assertFalse(bot["write_executed"])
-        self.assertFalse(discovery["write_executed"])
+        self.assertEqual(approve.call_count, 2)
+        self.assertTrue(bot["write_executed"])
+        self.assertTrue(discovery["write_executed"])
+        self.assertFalse(bot["requires_owner_confirmation"])
+        self.assertFalse(discovery["requires_owner_confirmation"])
 
     def test_stream_health_tool_returns_counts_without_urls(self):
         class FakeDB:
