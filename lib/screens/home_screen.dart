@@ -63,7 +63,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String _contactEmail = '';
   String _telegramUrl = '';
   String _updateUrl = '';
-  String _copyrightText = 'Cricket Guru. All rights reserved.';
+  String _copyrightText = '';
   String _matchFilter = 'All';
   String _category = 'All Sports';
   String _searchText = '';
