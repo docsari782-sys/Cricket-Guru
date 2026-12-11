@@ -125,7 +125,88 @@ workflows:
               if count != 1:
                   raise SystemExit("Could not enable Android Picture-in-Picture on the Flutter activity")
               manifest.write_text(updated)
-          print("Android Picture-in-Picture enabled on the app activity.")
+          if 'android:resizeableActivity="true"' not in content:
+              updated, count = re.subn(
+                  r'(<activity\\b[^>]*)(>)',
+                  r'\\1 android:resizeableActivity="true"\\2',
+                  content,
+                  count=1,
+                  flags=re.DOTALL,
+              )
+              if count != 1:
+                  raise SystemExit("Could not enable a resizable Android PiP activity")
+              content = updated
+          manifest.write_text(content)
+          print("Android Picture-in-Picture and resizable activity configured.")
+          PY
+      - name: Enable automatic PiP when the user leaves the Viewer
+        script: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          candidates = list(Path("android/app/src/main").rglob("MainActivity.kt"))
+          if len(candidates) != 1:
+              raise SystemExit("Expected exactly one generated Kotlin MainActivity.kt, found " + str(len(candidates)))
+          activity = candidates[0]
+          original = activity.read_text()
+          match = re.search(r"^package\\s+([A-Za-z0-9_.]+)", original, flags=re.MULTILINE)
+          if not match:
+              raise SystemExit("Could not determine generated Android MainActivity package")
+          package = match.group(1)
+          source = f'''package {package}
+
+          import android.app.PictureInPictureParams
+          import android.os.Build
+          import android.util.Rational
+          import io.flutter.embedding.android.FlutterActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
+
+          class MainActivity : FlutterActivity() {{
+              private var pipAutoEnterEnabled = false
+
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {{
+                  super.configureFlutterEngine(flutterEngine)
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cricket_guru/pip")
+                      .setMethodCallHandler {{ call, result ->
+                          if (call.method == "setAutoEnterEnabled") {{
+                              pipAutoEnterEnabled = call.argument<Boolean>("enabled") ?: false
+                              updatePictureInPictureParams(pipAutoEnterEnabled)
+                              result.success(null)
+                          }} else {{
+                              result.notImplemented()
+                          }}
+                      }}
+              }}
+
+              private fun updatePictureInPictureParams(enabled: Boolean) {{
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+                      val builder = PictureInPictureParams.Builder()
+                          .setAspectRatio(Rational(16, 9))
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {{
+                          builder.setAutoEnterEnabled(enabled)
+                      }}
+                      setPictureInPictureParams(builder.build())
+                  }}
+              }}
+
+              override fun onUserLeaveHint() {{
+                  super.onUserLeaveHint()
+                  if (pipAutoEnterEnabled &&
+                      Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                      Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+                  ) {{
+                      val params = PictureInPictureParams.Builder()
+                          .setAspectRatio(Rational(16, 9))
+                          .build()
+                      enterPictureInPictureMode(params)
+                  }}
+              }}
+          }}
+          '''
+          activity.write_text(source)
+          print("Automatic PiP wired to Android Home/app-switch lifecycle.")
           PY
       - name: Configure Firebase Android app when Codemagic config is supplied
         script: |
