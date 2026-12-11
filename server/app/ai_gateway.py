@@ -1955,7 +1955,7 @@ async def ai_agent_turn(
     body: AIAgentTurnRequest,
     authorization: str | None = Header(default=None),
 ):
-    """Conversational, read-only match helper. It can draft but never create a match."""
+    """Owner-authenticated operational AI agent with bounded tools and verified actions."""
     require_owner_access(authorization)
     latest_user_message = next((item.content for item in reversed(body.messages) if item.role == "user"), "")
     if _is_cricket_fixture_discovery_request(latest_user_message):
