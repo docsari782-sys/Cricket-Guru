@@ -64,7 +64,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   }
 
   int get _healthySourceCount => _sourceCount('healthy');
-  int get _channelসুস্থCount => _channelCountByHealth('healthy_count');
+  int get _channelHealthyCount => _channelCountByHealth('healthy_count');
   int get _channelDegradedCount => _channelCountByHealth('degraded_count');
   int get _channelUnhealthyCount => _channelCountByHealth('unhealthy_count');
   int get _unhealthySourceCount =>
@@ -310,7 +310,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         const SizedBox(height: 8),
         _buildServerRow('পর্যবেক্ষণে থাকা চ্যানেল',
             _channelHealth == null ? '—' : '$channelTotal', Colors.white70),
-        _buildServerRow('সুস্থ sources', _channelHealth == null ? '—' : '$_channelসুস্থCount', Colors.greenAccent),
+        _buildServerRow('সুস্থ sources', _channelHealth == null ? '—' : '$_channelHealthyCount', Colors.greenAccent),
         _buildServerRow('সমস্যাযুক্ত লিংক', _channelHealth == null ? '—' : '$_channelDegradedCount', Colors.orangeAccent),
         _buildServerRow('বন্ধ/অকার্যকর লিংক', _channelHealth == null ? '—' : '$_channelUnhealthyCount', Colors.redAccent),
         const SizedBox(height: 6),
@@ -748,7 +748,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     );
   }
 
-  Future<void> _showলাইভScoreProviderEditor() async {
+  Future<void> _showLiveScoreProviderEditor() async {
     if (_streamAdminToken.isEmpty) {
       _showSnackBar('Connect to the server before configuring the score provider.', Colors.orange);
       return;
@@ -4927,7 +4927,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             actionTile('ম্যাচের অবস্থা স্বয়ংক্রিয় নিয়ন্ত্রণ', Icons.sync_alt,
                 _showMatchStatusAutomation),
             actionTile('লাইভ স্কোরের উৎস সেটিংস', Icons.scoreboard,
-                _showলাইভScoreProviderEditor),
+                _showLiveScoreProviderEditor),
             actionTile('হোম পেজের ঘোষণা', Icons.campaign, _showAnnouncementEditor),
             actionTile('মোবাইলে নোটিফিকেশন পাঠান', Icons.notifications_active,
                 _showPushNotificationComposer),
