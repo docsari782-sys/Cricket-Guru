@@ -18,7 +18,7 @@ ImageProvider _matchLogoProvider(String value) {
     try {
       return MemoryImage(base64Decode(value.substring(value.indexOf(',') + 1)));
     } catch (_) {
-      return const AssetImage('assets/images/logo_placeholder.png');
+      return NetworkImage(value);
     }
   }
   return NetworkImage(value);
