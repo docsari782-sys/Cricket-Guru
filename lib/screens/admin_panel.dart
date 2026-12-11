@@ -685,7 +685,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     title: const Text('ম্যাচের অবস্থা স্বয়ংক্রিয়ভাবে বদলান',
                         style: TextStyle(color: Colors.white)),
                     subtitle: const Text(
-                      'Only exact-match trusted provider signals can change Upcoming → Live or Live → Finished.',
+                      'Only exact-match trusted provider signals can change আসন্ন → লাইভ or লাইভ → শেষ.',
                       style: TextStyle(color: Colors.white54, fontSize: 11)),
                     value: enabled,
                     activeColor: Colors.lightBlueAccent,
@@ -695,7 +695,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   const Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'Finished status requires a provider-supplied timezone-aware finished_at. This switch does not approve or publish stream sources.',
+                      'শেষ status requires a provider-supplied timezone-aware finished_at. This switch does not approve or publish stream sources.',
                       style: TextStyle(color: Colors.white54, fontSize: 11),
                     ),
                   ),
@@ -712,7 +712,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               ),
               TextButton(
                 onPressed: busy ? null : () => Navigator.pop(dialogContext),
-                child: const Text('Cancel'),
+                child: const Text('বাতিল'),
               ),
               ElevatedButton(
                 onPressed: busy ? null : () async {
@@ -748,7 +748,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     );
   }
 
-  Future<void> _showLiveScoreProviderEditor() async {
+  Future<void> _showলাইভScoreProviderEditor() async {
     if (_streamAdminToken.isEmpty) {
       _showSnackBar('Connect to the server before configuring the score provider.', Colors.orange);
       return;
@@ -773,7 +773,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         builder: (dialogContext, setDialogState) {
           Future<void> load() async {
             try {
-              final config = await StreamSourceService.fetchLiveScoreProviderConfig(
+              final config = await StreamSourceService.fetchলাইভScoreProviderConfig(
                 adminToken: _streamAdminToken,
               );
               endpoint.text = (config['endpoint_url'] ?? '').toString();
@@ -981,7 +981,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           testSucceeded = null;
                         });
                         try {
-                          final result = await StreamSourceService.testLiveScoreProviderConnection(
+                          final result = await StreamSourceService.testলাইভScoreProviderConnection(
                             adminToken: _streamAdminToken,
                             endpointUrl: endpoint.text,
                             accessToken: token.text,
@@ -1044,13 +1044,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             actions: [
               TextButton(
                 onPressed: busy ? null : () => Navigator.pop(dialogContext),
-                child: const Text('Cancel'),
+                child: const Text('বাতিল'),
               ),
               ElevatedButton(
                 onPressed: busy ? null : () async {
                   setDialogState(() { busy = true; errorText = null; });
                   try {
-                    final result = await StreamSourceService.updateLiveScoreProviderConfig(
+                    final result = await StreamSourceService.updateলাইভScoreProviderConfig(
                       adminToken: _streamAdminToken,
                       endpointUrl: endpoint.text,
                       enabled: enabled,
@@ -1705,7 +1705,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 ),
                 actions: [
                   TextButton(onPressed: () => Navigator.pop(confirmContext, false),
-                    child: const Text('Cancel')),
+                    child: const Text('বাতিল')),
                   ElevatedButton(onPressed: () => Navigator.pop(confirmContext, true),
                     child: const Text('Restore')),
                 ],
@@ -1996,7 +1996,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                             subtitle: Text(
                               result == null ? '$size encrypted bytes'
                                 : passed
-                                  ? 'VERIFIED • SQLite integrity OK • Live DB unchanged'
+                                  ? 'VERIFIED • SQLite integrity OK • লাইভ DB unchanged'
                                   : failed ? 'Verification failed: ${result['detail']}' : '$size encrypted bytes',
                               style: TextStyle(
                                 color: passed ? Colors.greenAccent
@@ -2191,7 +2191,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
+            child: const Text('বাতিল'),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(dialogContext, true),
@@ -2217,7 +2217,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     bool brandingBusy = false;
     Map<String, dynamic>? brandingPreview;
     String? brandingPreviewTitle;
-    String? brandingPreviewSport;
+    String? brandingPreviewখেলার ধরন;
     int brandingRequestVersion = 0;
     final matchId = 'match-' + DateTime.now().millisecondsSinceEpoch.toString();
     String? errorText;
@@ -2309,7 +2309,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     void scheduleBrandingLookup(StateSetter updateDialog, BuildContext dialogContext) {
       final requestVersion = ++brandingRequestVersion;
       final enteredTitle = title.text.trim();
-      final selectedSport = sport;
+      final selectedখেলার ধরন = sport;
       if (enteredTitle.isEmpty) {
         updateDialog(() {
           brandingBusy = false;
@@ -2328,13 +2328,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             adminToken: _streamAdminToken,
             matchId: matchId,
             title: enteredTitle,
-            sport: selectedSport,
+            sport: selectedখেলার ধরন,
           );
           if (!dialogContext.mounted || requestVersion != brandingRequestVersion) return;
           updateDialog(() {
             brandingPreview = result;
             brandingPreviewTitle = enteredTitle;
-            brandingPreviewSport = selectedSport;
+            brandingPreviewখেলার ধরন = selectedখেলার ধরন;
             brandingBusy = false;
           });
         } catch (_) {
@@ -2361,7 +2361,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 children: [
                   _streamField(
                     title,
-                    'Match title (e.g. Bangladesh vs India)',
+                    'ম্যাচের নাম (যেমন: বাংলাদেশ বনাম ভারত)',
                     onChanged: (_) => scheduleBrandingLookup(setDialogState, dialogContext),
                   ),
                   Align(
@@ -2432,7 +2432,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     value: sport,
                     dropdownColor: const Color(0xFF1c222d),
                     decoration: const InputDecoration(
-                      labelText: 'Sport',
+                      labelText: 'খেলার ধরন',
                       labelStyle: TextStyle(color: Colors.white70),
                     ),
                     items: const [
@@ -2451,13 +2451,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     value: status,
                     dropdownColor: const Color(0xFF1c222d),
                     decoration: const InputDecoration(
-                      labelText: 'Match status',
+                      labelText: 'ম্যাচের অবস্থা',
                       labelStyle: TextStyle(color: Colors.white70),
                     ),
                     items: const [
-                      DropdownMenuItem(value: 'upcoming', child: Text('Upcoming')),
-                      DropdownMenuItem(value: 'live', child: Text('Live')),
-                      DropdownMenuItem(value: 'finished', child: Text('Finished')),
+                      DropdownMenuItem(value: 'upcoming', child: Text('আসন্ন')),
+                      DropdownMenuItem(value: 'live', child: Text('লাইভ')),
+                      DropdownMenuItem(value: 'finished', child: Text('শেষ')),
                     ],
                     onChanged: busy ? null : (value) {
                       if (value != null) setDialogState(() => status = value);
@@ -2466,7 +2466,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   const SizedBox(height: 12),
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: Text('Match date and time',
+                    child: Text('ম্যাচের তারিখ ও সময়',
                         style: TextStyle(color: Colors.white70, fontSize: 13)),
                   ),
                   const SizedBox(height: 6),
@@ -2513,13 +2513,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           actions: [
             TextButton(
               onPressed: busy ? null : () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
+              child: const Text('বাতিল'),
             ),
             ElevatedButton(
               onPressed: busy ? null : () async {
                 final matchTitle = title.text.trim();
                 if (matchTitle.isEmpty) {
-                  setDialogState(() => errorText = 'Match title দিতে হবে।');
+                  setDialogState(() => errorText = 'ম্যাচের নাম লিখুন।');
                   return;
                 }
                 final kickoffUtc = scheduledLocal.toUtc().toIso8601String();
@@ -2535,12 +2535,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   );
                   _lastCreatedMatchId = matchId;
                   if (dialogContext.mounted) Navigator.pop(dialogContext);
-                  if (mounted) _showSnackBar('Match saved. Stream যোগ করতে ম্যাচ আইডি স্বয়ংক্রিয়ভাবে বসানো হবে: ' + matchId, Colors.green);
+                  if (mounted) _showSnackBar('ম্যাচ সংরক্ষিত হয়েছে। লাইভ লিংক যোগের সময় ম্যাচটি স্বয়ংক্রিয়ভাবে নির্বাচন হবে: ' + matchId, Colors.green);
                   await _refreshServerHealth();
                 } catch (error) {
                   setDialogState(() {
                     busy = false;
-                    errorText = 'Match save failed: $error';
+                    errorText = 'ম্যাচ সংরক্ষণ করা যায়নি: $error';
                   });
                 }
               },
@@ -2570,7 +2570,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     String? selectedMatchId = availableMatches.any(
       (item) => (item['id'] ?? '').toString() == _lastCreatedMatchId,
     ) ? _lastCreatedMatchId : null;
-    final label = TextEditingController(text: 'Live Stream');
+    final label = TextEditingController(text: 'লাইভ Stream');
     final url = TextEditingController();
     final quality240 = TextEditingController();
     final quality360 = TextEditingController();
@@ -2620,7 +2620,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
           backgroundColor: const Color(0xFF1c222d),
-          title: const Text('সহজ Live Stream Manager', style: TextStyle(color: Colors.white)),
+          title: const Text('সহজ লাইভ Stream Manager', style: TextStyle(color: Colors.white)),
           content: SizedBox(
             width: double.maxFinite,
             child: SingleChildScrollView(
@@ -3330,7 +3330,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     final sourceLabel = playlistLabel.isNotEmpty
                         ? playlistLabel
                         : baseLabel.isEmpty
-                            ? (i == 0 ? 'প্রধান Live' : 'Backup ${i}')
+                            ? (i == 0 ? 'প্রধান লাইভ' : 'Backup ${i}')
                             : (feeds.length == 1 ? baseLabel : '$baseLabel ${i == 0 ? 'প্রধান' : 'Backup ${i}'}');
                     await StreamSourceService.adminRequest(
                       matchId: matchId.text.trim(),
@@ -4313,7 +4313,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 ),
                 actions: [
                   TextButton(onPressed: () => Navigator.pop(confirmContext, false),
-                      child: const Text('Cancel')),
+                      child: const Text('বাতিল')),
                   ElevatedButton(
                     onPressed: () => Navigator.pop(confirmContext, true),
                     style: ElevatedButton.styleFrom(
@@ -4927,7 +4927,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             actionTile('ম্যাচের অবস্থা স্বয়ংক্রিয় নিয়ন্ত্রণ', Icons.sync_alt,
                 _showMatchStatusAutomation),
             actionTile('লাইভ স্কোরের উৎস সেটিংস', Icons.scoreboard,
-                _showLiveScoreProviderEditor),
+                _showলাইভScoreProviderEditor),
             actionTile('হোম পেজের ঘোষণা', Icons.campaign, _showAnnouncementEditor),
             actionTile('মোবাইলে নোটিফিকেশন পাঠান', Icons.notifications_active,
                 _showPushNotificationComposer),
