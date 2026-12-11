@@ -297,7 +297,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
 
   Future<void> _runChannelHealthCheck() async {
     if (!widget.adminMode || _adminToken.isEmpty || !ChannelService.isConfigured) {
-      _message('অ্যাডমিন সেশন বা Server connection is unavailable. আবার অ্যাডমিন অ্যাপে প্রবেশ করুন।');
+      _message('Admin session or server connection is unavailable. Please sign in again.');
       return;
     }
     setState(() => _checkingHealth = true);
@@ -343,7 +343,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
 
   Future<void> _showChannelForm({int? editIndex}) async {
     if (!widget.adminMode || _adminToken.isEmpty || !ChannelService.isConfigured) {
-      _message('অ্যাডমিন সেশন বা Server connection is unavailable. আবার অ্যাডমিন অ্যাপে প্রবেশ করুন।');
+      _message('Admin session or server connection is unavailable. Please sign in again.');
       return;
     }
     final old = editIndex == null ? null : _channels[editIndex];
@@ -674,7 +674,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         backgroundColor: const Color(0xFF1c222d),
         title: const Text('Confirm import', style: TextStyle(color: Colors.white)),
         content: Text(
-          '${imported.length}টি নতুন চ্যানেল পাওয়া গেছে।\n\n${imported.take(6).map((item) => '• ${item['name']}').join('\n')}${imported.length > 6 ? '\n…and ${imported.length - 6} more' : ''}\n\nAdd these channels to Cricket Guru?',
+          '${imported.length} new channels found.\n\n${imported.take(6).map((item) => '• ${item['name']}').join('\n')}${imported.length > 6 ? '\n…and ${imported.length - 6} more' : ''}\n\nAdd these channels to Cricket Guru?',
           style: const TextStyle(color: Colors.white70),
         ),
         actions: [
