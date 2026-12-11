@@ -90,6 +90,7 @@ class AIAgentReadToolTests(unittest.TestCase):
         self.assertEqual(result["tool"], "inspect_ai_provider_status")
 
     def test_external_api_status_reports_configuration_without_secrets(self):
+        import os
         with patch.dict(os.environ, {
             "CRICKET_GURU_API_FOOTBALL_KEY": "football-secret",
             "CRICKET_GURU_FIREBASE_SERVICE_ACCOUNT_JSON": '{"private_key":"firebase-secret"}',
