@@ -1,0 +1,255 @@
+"""AI-assisted, source-grounded sports team and tournament branding."""
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timezone
+from urllib.parse import quote
+
+import httpx
+from fastapi import APIRouter, Header, HTTPException
+from pydantic import BaseModel, Field
+
+from .database import connect_sqlite
+from .security import require_owner_access
+
+router = APIRouter()
+
+
+class BrandingResolveInput(BaseModel):
+    match_id: str = Field(min_length=1, max_length=180)
+    title: str = Field(min_length=1, max_length=240)
+    sport: str = Field(min_length=1, max_length=80)
+
+
+class BrandingApprovalInput(BaseModel):
+    approved: bool
+
+
+def _db():
+    from pathlib import Path
+    import os
+    path = Path(os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3"))
+    db = connect_sqlite(path, timeout=10)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS match_branding (
+          match_id TEXT PRIMARY KEY,
+          team1_name TEXT NOT NULL DEFAULT '',
+          team1_logo_url TEXT NOT NULL DEFAULT '',
+          team1_source TEXT NOT NULL DEFAULT '',
+          team2_name TEXT NOT NULL DEFAULT '',
+          team2_logo_url TEXT NOT NULL DEFAULT '',
+          team2_source TEXT NOT NULL DEFAULT '',
+          tournament_name TEXT NOT NULL DEFAULT '',
+          tournament_logo_url TEXT NOT NULL DEFAULT '',
+          tournament_source TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+          updated_at TEXT NOT NULL
+        )
+    """)
+    return db
+
+
+def ensure_branding_schema(db_path=None):
+    from pathlib import Path
+    import os
+    path = Path(db_path or os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3"))
+    with connect_sqlite(path, timeout=10) as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS match_branding (
+              match_id TEXT PRIMARY KEY,
+              team1_name TEXT NOT NULL DEFAULT '',
+              team1_logo_url TEXT NOT NULL DEFAULT '',
+              team1_source TEXT NOT NULL DEFAULT '',
+              team2_name TEXT NOT NULL DEFAULT '',
+              team2_logo_url TEXT NOT NULL DEFAULT '',
+              team2_source TEXT NOT NULL DEFAULT '',
+              tournament_name TEXT NOT NULL DEFAULT '',
+              tournament_logo_url TEXT NOT NULL DEFAULT '',
+              tournament_source TEXT NOT NULL DEFAULT '',
+              status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+              updated_at TEXT NOT NULL
+            )
+        """)
+
+
+def _ai_entities(title: str, sport: str) -> dict:
+    from .ai_gateway import _enabled, _model, _provider_request, _extract_text
+    import httpx
+    import uuid
+    if not _enabled():
+        raise HTTPException(status_code=503, detail="Cricket Guru AI provider is not configured on the server")
+    request_id = str(uuid.uuid4())
+    prompt = (
+        "Extract the two competing sports teams and the tournament/competition from this match. "
+        "Return ONLY valid JSON with keys teams (exactly two objects with name, type, country), "
+        "and tournament (object with name). Team type must be national, club, franchise, or unknown. "
+        "Use null/empty strings when a name is not identifiable. Never invent teams or competitions. "
+        "Match title: " + title + "\nSport: " + sport
+    )
+    payload = {
+        "model": _model(),
+        "instructions": "You are a sports entity name classifier. Do not guess. Output strict JSON only.",
+        "input": prompt,
+        "max_output_tokens": 350,
+        "store": False,
+    }
+    try:
+        url, headers, provider_payload = _provider_request(payload, request_id)
+        with httpx.Client(timeout=httpx.Timeout(20.0, connect=5.0), follow_redirects=False) as client:
+            response = client.post(url, headers=headers, json=provider_payload)
+        if response.status_code != 200:
+            raise HTTPException(status_code=503, detail="AI recognition provider is temporarily unavailable")
+        answer = _extract_text(response.json())
+        if not answer:
+            raise ValueError("empty AI response")
+        match = re.search(r"\{.*\}", answer, re.S)
+        if not match:
+            raise ValueError("AI response was not JSON")
+        result = json.loads(match.group(0))
+        teams = result.get("teams", [])
+        if not isinstance(teams, list):
+            teams = []
+        cleaned = []
+        for item in teams[:2]:
+            if not isinstance(item, dict):
+                continue
+            cleaned.append({
+                "name": str(item.get("name") or "")[:100].strip(),
+                "type": str(item.get("type") or "unknown").lower(),
+                "country": str(item.get("country") or "")[:100].strip(),
+            })
+        while len(cleaned) < 2:
+            cleaned.append({"name": "", "type": "unknown", "country": ""})
+        tournament = result.get("tournament") if isinstance(result.get("tournament"), dict) else {}
+        return {
+            "teams": cleaned,
+            "tournament": {"name": str(tournament.get("name") or "")[:120].strip()},
+            "model": _model(),
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="AI could not reliably identify the teams and tournament") from exc
+
+
+async def _wikidata_image(search_name: str, property_id: str) -> tuple[str, str]:
+    if not search_name:
+        return "", ""
+    headers = {"User-Agent": "CricketGuru/1.0 (sports branding metadata; contact: support@cricketguru.app)"}
+    async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=4.0), follow_redirects=False, headers=headers) as client:
+        search = await client.get("https://www.wikidata.org/w/api.php", params={
+            "action": "wbsearchentities", "search": search_name, "language": "en",
+            "format": "json", "limit": "5",
+        })
+        search.raise_for_status()
+        candidates = search.json().get("search", [])
+        for candidate in candidates[:5]:
+            entity_id = candidate.get("id")
+            if not isinstance(entity_id, str):
+                continue
+            entity = await client.get("https://www.wikidata.org/w/api.php", params={
+                "action": "wbgetentities", "ids": entity_id, "props": "claims",
+                "format": "json",
+            })
+            entity.raise_for_status()
+            claims = entity.json().get("entities", {}).get(entity_id, {}).get("claims", {})
+            values = claims.get(property_id, [])
+            filename = ""
+            for claim in values:
+                try:
+                    filename = claim["mainsnak"]["datavalue"]["value"]
+                    if isinstance(filename, str) and filename:
+                        break
+                except (KeyError, TypeError):
+                    continue
+            if not filename:
+                continue
+            commons = await client.get("https://commons.wikimedia.org/w/api.php", params={
+                "action": "query", "titles": "File:" + filename,
+                "prop": "imageinfo", "iiprop": "url", "iiurlwidth": "320",
+                "format": "json",
+            })
+            commons.raise_for_status()
+            pages = commons.json().get("query", {}).get("pages", {})
+            for page in pages.values():
+                info = (page.get("imageinfo") or [{}])[0]
+                image_url = info.get("thumburl") or info.get("url") or ""
+                if image_url.startswith("https://upload.wikimedia.org/"):
+                    return image_url, "Wikimedia Commons / Wikidata"
+    return "", ""
+
+
+@router.post("/v1/branding/resolve")
+async def resolve_match_branding(body: BrandingResolveInput, authorization: str | None = Header(default=None)):
+    require_owner_access(authorization)
+    parsed = _ai_entities(body.title, body.sport)
+    teams = parsed["teams"]
+    results = []
+    for team in teams:
+        name = team["name"]
+        image_url, source = "", ""
+        if name:
+            if team["type"] == "national" and team["country"]:
+                image_url, source = await _wikidata_image(team["country"], "P41")
+            if not image_url:
+                image_url, source = await _wikidata_image(name, "P154")
+            if not image_url:
+                image_url, source = await _wikidata_image(name, "P18")
+        results.append({"name": name, "type": team["type"], "country": team["country"],
+                        "image_url": image_url, "source": source})
+    tournament_name = parsed["tournament"]["name"]
+    tournament_url, tournament_source = await _wikidata_image(tournament_name, "P154") if tournament_name else ("", "")
+    record = {
+        "match_id": body.match_id,
+        "team1_name": results[0]["name"], "team1_logo_url": results[0]["image_url"],
+        "team1_source": results[0]["source"],
+        "team2_name": results[1]["name"], "team2_logo_url": results[1]["image_url"],
+        "team2_source": results[1]["source"],
+        "tournament_name": tournament_name, "tournament_logo_url": tournament_url,
+        "tournament_source": tournament_source, "status": "pending",
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    with _db() as db:
+        db.execute("""
+            INSERT INTO match_branding(
+              match_id,team1_name,team1_logo_url,team1_source,team2_name,team2_logo_url,
+              team2_source,tournament_name,tournament_logo_url,tournament_source,status,updated_at
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(match_id) DO UPDATE SET
+              team1_name=excluded.team1_name,team1_logo_url=excluded.team1_logo_url,
+              team1_source=excluded.team1_source,team2_name=excluded.team2_name,
+              team2_logo_url=excluded.team2_logo_url,team2_source=excluded.team2_source,
+              tournament_name=excluded.tournament_name,tournament_logo_url=excluded.tournament_logo_url,
+              tournament_source=excluded.tournament_source,status='pending',updated_at=excluded.updated_at
+        """, tuple(record[key] for key in (
+            "match_id","team1_name","team1_logo_url","team1_source","team2_name","team2_logo_url",
+            "team2_source","tournament_name","tournament_logo_url","tournament_source","status","updated_at"
+        )))
+    return {"ok": True, "status": "pending", "recognition": "AI", "teams": results,
+            "tournament": {"name": tournament_name, "image_url": tournament_url, "source": tournament_source},
+            "message": "AI candidates found. Review and approve before public display."}
+
+
+@router.post("/v1/branding/{match_id}/approval")
+def approve_match_branding(match_id: str, body: BrandingApprovalInput, authorization: str | None = Header(default=None)):
+    require_owner_access(authorization)
+    with _db() as db:
+        row = db.execute("SELECT match_id FROM match_branding WHERE match_id=?", (match_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="No branding suggestion found for this match")
+        status = "approved" if body.approved else "rejected"
+        db.execute("UPDATE match_branding SET status=?,updated_at=? WHERE match_id=?",
+                   (status, datetime.now(timezone.utc).isoformat(), match_id))
+    return {"ok": True, "match_id": match_id, "status": status}
+
+
+@router.get("/v1/branding/{match_id}")
+def get_match_branding(match_id: str):
+    with _db() as db:
+        row = db.execute("""
+            SELECT team1_name,team1_logo_url,team2_name,team2_logo_url,
+                   tournament_name,tournament_logo_url,status
+            FROM match_branding WHERE match_id=? AND status='approved'
+        """, (match_id,)).fetchone()
+    return {"branding": dict(row) if row else None}
