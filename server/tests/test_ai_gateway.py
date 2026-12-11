@@ -28,15 +28,39 @@ class AIGatewayTests(unittest.TestCase):
         self.env.stop()
         self.temp.cleanup()
 
-    def test_status_never_exposes_provider_key_and_is_read_only(self):
+    def test_status_reports_operational_agent_without_exposing_provider_key(self):
         result = ai_gateway.ai_status("Bearer owner-ai-secret")
         self.assertTrue(result["configured"])
-        self.assertEqual(result["mode"], "advisory_with_owner_approved_action_proposals")
-        self.assertFalse(result["tools_enabled"])
-        self.assertFalse(result["privileged_actions_enabled"])
+        self.assertEqual(result["mode"], "owner_authenticated_operational_agent")
+        self.assertTrue(result["tools_enabled"])
+        self.assertTrue(result["privileged_actions_enabled"])
         self.assertTrue(result["action_proposals_enabled"])
         self.assertTrue(result["owner_confirmation_required"])
+        self.assertTrue(result["execution_policy"]["approval_gated_actions"])
+        self.assertFalse(result["execution_policy"]["secrets_exposed"])
         self.assertNotIn("provider-secret", str(result))
+
+    def test_provider_status_separates_chat_search_and_function_calling_capabilities(self):
+        with patch.dict(os.environ, {
+            "CRICKET_GURU_AI_FREE_API_ENABLED": "true",
+            "GEMINI_API_KEY": "gemini-secret",
+            "CRICKET_GURU_AI_GROQ_API_ENABLED": "true",
+            "GROQ_API_KEY": "groq-secret",
+            "CRICKET_GURU_AI_DEEPSEEK_ENABLED": "true",
+            "DEEPSEEK_API_KEY": "deepseek-secret",
+            "CRICKET_GURU_AI_PROVIDER_ORDER": "gemini,groq,deepseek",
+        }):
+            result = ai_gateway.ai_provider_status("Bearer owner-ai-secret")
+        by_name = {item["name"]: item for item in result["providers"]}
+        self.assertEqual(result["web_search_providers"], ["gemini", "groq"])
+        self.assertEqual(result["function_calling_providers"], ["groq", "deepseek"])
+        self.assertFalse(by_name["gemini"]["function_calling_api_compatible"])
+        self.assertTrue(by_name["groq"]["function_calling_api_compatible"])
+        self.assertTrue(by_name["deepseek"]["agent_tool_calling"])
+        self.assertFalse(result["secrets_exposed"])
+        self.assertNotIn("gemini-secret", str(result))
+        self.assertNotIn("groq-secret", str(result))
+        self.assertNotIn("deepseek-secret", str(result))
 
     def test_gemini_free_provider_requires_explicit_opt_in_and_server_key(self):
         with patch.dict(os.environ, {
