@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 
 class AdminAiAssistantScreen extends StatefulWidget {
   final String adminToken;
@@ -67,8 +68,7 @@ String _streamAnalysis = '';
 
   Future<String> _ensureConversation() async {
     if (_conversationId != null) return _conversationId!;
-    final result = await _request('/v1/ai/platform/conversations',
-        method: 'POST', body: {'title': 'New chat'});
+    final result = await _request('/v1/ai/conversations', method: 'POST');
     _conversationId = (result['conversation_id'] ?? '').toString();
     if (_conversationId!.isEmpty) throw Exception('Could not create AI conversation.');
     return _conversationId!;
@@ -98,14 +98,14 @@ String _streamAnalysis = '';
   Future<void> _restoreLatestConversation() async {
     if (!mounted || _token.text.trim().isEmpty) return;
     try {
-      final list = await _request('/v1/ai/platform/conversations');
+      final list = await _request('/v1/ai/conversations');
       final items = list['conversations'];
       if (items is! List || items.isEmpty) return;
       final latest = items.first;
       if (latest is! Map) return;
       final id = (latest['conversation_id'] ?? '').toString();
       if (id.isEmpty) return;
-      final detail = await _request('/v1/ai/platform/conversations/$id');
+      final detail = await _request('/v1/ai/conversations/$id/messages');
       final rawMessages = detail['messages'];
       final restored = rawMessages is List
           ? rawMessages.whereType<Map>().map((item) => <String, String>{
@@ -248,11 +248,11 @@ String _streamAnalysis = '';
     }
     final boundedHistory = history.take(16).toList();
     if (mounted) setState(() => _agentMessages = boundedHistory);
-    await _persistConversationMessage('user', message);
-    final result = await _requestAgentTurn(boundedHistory);
+    final conversationId = await _ensureConversation();
+    final result = await _request('/v1/ai/conversations/$conversationId/turn',
+        method: 'POST', body: {'message': message});
     if (!mounted) return;
     final reply = (result['reply'] ?? '').toString();
-    await _persistConversationMessage('assistant', reply);
     final rawDraft = result['match_draft'];
     final rawOperation = result['match_operation'];
     final mode = (result['analysis_mode'] ?? '').toString();
@@ -951,8 +951,26 @@ String _streamAnalysis = '';
                       color: isUser ? const Color(0xFF26384d) : const Color(0xFF1c222d),
                       borderRadius: BorderRadius.circular(9),
                     ),
-                    child: Text(message['content'] ?? '',
-                        style: const TextStyle(color: Colors.white, height: 1.35, fontSize: 12)),
+                    child: isUser
+                        ? Text(message['content'] ?? '',
+                            style: const TextStyle(color: Colors.white, height: 1.35, fontSize: 12))
+                        : MarkdownBody(
+                            data: message['content'] ?? '',
+                            selectable: true,
+                            styleSheet: MarkdownStyleSheet(
+                              p: const TextStyle(color: Colors.white, height: 1.4, fontSize: 12),
+                              h1: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
+                              h2: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
+                              h3: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
+                              strong: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                              em: const TextStyle(color: Colors.white70, fontStyle: FontStyle.italic),
+                              code: const TextStyle(color: Colors.orangeAccent, fontSize: 11),
+                              tableHead: const TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold, fontSize: 11),
+                              tableBody: const TextStyle(color: Colors.white, fontSize: 11),
+                              blockquote: const TextStyle(color: Colors.white70, fontSize: 12),
+                              horizontalRuleDecoration: const BoxDecoration(border: Border(top: BorderSide(color: Colors.white24))),
+                            ),
+                          ),
                   ),
                 );
               }),
