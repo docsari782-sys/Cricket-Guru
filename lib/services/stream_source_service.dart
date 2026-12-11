@@ -292,7 +292,11 @@ class StreamSourceService {
           decoded['app_name'] is! String ||
           decoded['home_message'] is! String ||
           decoded['maintenance_enabled'] is! bool ||
-          decoded['maintenance_message'] is! String) {
+          decoded['maintenance_message'] is! String ||
+          decoded['contact_email'] is! String ||
+          decoded['telegram_url'] is! String ||
+          decoded['update_url'] is! String ||
+          decoded['copyright_text'] is! String) {
         throw const FormatException('Invalid app configuration response.');
       }
       return decoded;
@@ -307,6 +311,9 @@ class StreamSourceService {
     required String homeMessage,
     required bool maintenanceEnabled,
     required String maintenanceMessage,
+    String contactEmail = '',
+    String telegramUrl = '',
+    String updateUrl = '',
   }) async {
     if (appName.trim().isEmpty || appName.trim().length > 40) {
       throw ArgumentError.value(appName, 'appName', 'App name must be 1–40 characters.');
@@ -326,6 +333,9 @@ class StreamSourceService {
         'home_message': homeMessage.trim(),
         'maintenance_enabled': maintenanceEnabled,
         'maintenance_message': maintenanceMessage.trim(),
+        'contact_email': contactEmail.trim(),
+        'telegram_url': telegramUrl.trim(),
+        'update_url': updateUrl.trim(),
       },
     );
   }
