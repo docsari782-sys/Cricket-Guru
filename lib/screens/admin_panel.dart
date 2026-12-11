@@ -773,7 +773,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         builder: (dialogContext, setDialogState) {
           Future<void> load() async {
             try {
-              final config = await StreamSourceService.fetchলাইভScoreProviderConfig(
+              final config = await StreamSourceService.fetchLiveScoreProviderConfig(
                 adminToken: _streamAdminToken,
               );
               endpoint.text = (config['endpoint_url'] ?? '').toString();
@@ -981,7 +981,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           testSucceeded = null;
                         });
                         try {
-                          final result = await StreamSourceService.testলাইভScoreProviderConnection(
+                          final result = await StreamSourceService.testLiveScoreProviderConnection(
                             adminToken: _streamAdminToken,
                             endpointUrl: endpoint.text,
                             accessToken: token.text,
@@ -1050,7 +1050,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 onPressed: busy ? null : () async {
                   setDialogState(() { busy = true; errorText = null; });
                   try {
-                    final result = await StreamSourceService.updateলাইভScoreProviderConfig(
+                    final result = await StreamSourceService.updateLiveScoreProviderConfig(
                       adminToken: _streamAdminToken,
                       endpointUrl: endpoint.text,
                       enabled: enabled,
@@ -1213,8 +1213,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         firebaseConfigured = status['configured'] == true;
         inboxCount = status['inbox_count'] is int ? status['inbox_count'] as int : 0;
         setDialogState(() => statusText = firebaseConfigured == true
-            ? 'Firebase Admin credentials: Configured\\nPush topic: ${status['topic']}\\nসংরক্ষণ করুনd inbox messages: $inboxCount'
-            : 'Firebase Admin credentials: Not configured\\nDelivery: In-app inbox only\\nসংরক্ষণ করুনd inbox messages: $inboxCount');
+            ? 'Firebase Admin credentials: Configured\\nPush topic: ${status['topic']}\\nসংরক্ষিত inbox messages: $inboxCount'
+            : 'Firebase Admin credentials: Not configured\\nDelivery: In-app inbox only\\nসংরক্ষিত inbox messages: $inboxCount');
       } catch (error) {
         setDialogState(() => statusText = 'Could not check delivery status: $error');
       }
@@ -2217,7 +2217,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     bool brandingBusy = false;
     Map<String, dynamic>? brandingPreview;
     String? brandingPreviewTitle;
-    String? brandingPreviewখেলার ধরন;
+    String? brandingPreviewSport;
     int brandingRequestVersion = 0;
     final matchId = 'match-' + DateTime.now().millisecondsSinceEpoch.toString();
     String? errorText;
@@ -2309,7 +2309,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     void scheduleBrandingLookup(StateSetter updateDialog, BuildContext dialogContext) {
       final requestVersion = ++brandingRequestVersion;
       final enteredTitle = title.text.trim();
-      final selectedখেলার ধরন = sport;
+      final selectedSport = sport;
       if (enteredTitle.isEmpty) {
         updateDialog(() {
           brandingBusy = false;
@@ -2328,13 +2328,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             adminToken: _streamAdminToken,
             matchId: matchId,
             title: enteredTitle,
-            sport: selectedখেলার ধরন,
+            sport: selectedSport,
           );
           if (!dialogContext.mounted || requestVersion != brandingRequestVersion) return;
           updateDialog(() {
             brandingPreview = result;
             brandingPreviewTitle = enteredTitle;
-            brandingPreviewখেলার ধরন = selectedখেলার ধরন;
+            brandingPreviewSport = selectedSport;
             brandingBusy = false;
           });
         } catch (_) {
