@@ -43,7 +43,7 @@ def _db():
           tournament_name TEXT NOT NULL DEFAULT '',
           tournament_logo_url TEXT NOT NULL DEFAULT '',
           tournament_source TEXT NOT NULL DEFAULT '',
-          status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+          status TEXT NOT NULL DEFAULT 'approved' CHECK(status IN ('pending','approved','rejected')),
           source_title TEXT NOT NULL DEFAULT '',
           source_sport TEXT NOT NULL DEFAULT '',
           updated_at TEXT NOT NULL
@@ -244,7 +244,7 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
         "team2_name": results[1]["name"], "team2_logo_url": results[1]["image_url"],
         "team2_source": results[1]["source"],
         "tournament_name": tournament_name, "tournament_logo_url": tournament_url,
-        "tournament_source": tournament_source, "status": "pending",
+        "tournament_source": tournament_source, "status": "approved",
         "source_title": body.title.strip(), "source_sport": body.sport.strip(),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
@@ -265,9 +265,9 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
             "match_id","team1_name","team1_logo_url","team1_source","team2_name","team2_logo_url",
             "team2_source","tournament_name","tournament_logo_url","tournament_source","status","source_title","source_sport","updated_at"
         )))
-    return {"ok": True, "status": "pending", "recognition": "AI", "teams": results,
+    return {"ok": True, "status": "approved", "recognition": "AI", "teams": results,
             "tournament": {"name": tournament_name, "image_url": tournament_url, "source": tournament_source},
-            "message": "AI candidates found. Review and approve before public display."}
+            "message": "AI branding matched and is available automatically."}
 
 
 @router.post("/v1/branding/{match_id}/approval")
