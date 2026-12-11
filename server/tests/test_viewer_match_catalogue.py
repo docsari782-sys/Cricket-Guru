@@ -50,6 +50,22 @@ class ViewerMatchCatalogueTests(unittest.TestCase):
         self.env.stop()
         self.temp.cleanup()
 
+    def test_admin_upsert_persists_separate_team_names_for_viewer(self):
+        main.upsert_match(main.MatchInput(
+            id="upcoming-1",
+            title="ICC T20 World Cup",
+            team1_name="Bangladesh",
+            team2_name="South Africa",
+            sport="Cricket",
+            status="upcoming",
+            scheduled_at="2026-12-06T10:00:00+00:00",
+        ))
+        result = main.viewer_matches()
+        match = next(item for item in result["matches"] if item["id"] == "upcoming-1")
+        self.assertEqual(match["title"], "ICC T20 World Cup")
+        self.assertEqual(match["team1_name"], "Bangladesh")
+        self.assertEqual(match["team2_name"], "South Africa")
+
     def test_admin_upsert_publishes_only_real_status_transitions(self):
         with patch("app.notifications.publish_match_status_change", return_value={"published": True}) as publish:
             main.upsert_match(main.MatchInput(
