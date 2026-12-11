@@ -77,6 +77,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _providerRefreshTimer = Timer.periodic(const Duration(minutes: 5), (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
         unawaited(_loadProviderMatches());
+        unawaited(_loadAppConfig());
       }
     });
     _matchUpdateTimer = Timer.periodic(const Duration(seconds: 30), (_) {
