@@ -252,6 +252,16 @@ def execute_read_tool(name: str, arguments: dict[str, Any], authorization: str |
                 ),
                 "connection_test": "not_performed",
             },
+            "additional_sports_api_credentials": {
+                "cricket_database": {
+                    "key_present": bool(os.getenv("CRICKET_GURU_CRICKET_DATABASE_API_KEY", "").strip()),
+                    "active_ai_adapter": False,
+                },
+                "sportstats": {
+                    "key_present": bool(os.getenv("CRICKET_GURU_SPORTSTATS_API_KEY", "").strip()),
+                    "active_ai_adapter": False,
+                },
+            },
         }
         db_path = Path(os.getenv("CRICKET_GURU_DB_PATH", str(app_main.DB_PATH)))
         try:
