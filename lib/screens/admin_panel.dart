@@ -2559,7 +2559,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   Future<void> _manageMatchStreams() async {
     final matchId = TextEditingController(text: _lastCreatedMatchId);
-    final sourceId = TextEditingController();
     final label = TextEditingController(text: 'Live Stream');
     final url = TextEditingController();
     final quality240 = TextEditingController();
@@ -2613,8 +2612,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         _streamField(quality720, '720p লিংক'),
                         _streamField(quality1080, '1080p লিংক'),
                         _streamField(priority, 'চালানোর অগ্রাধিকার (ডিফল্ট 100)', keyboard: TextInputType.number),
-                        _streamField(disableSourceId, 'Source ID to disable'),
-                        _streamField(priorityProposalId, 'Priority Proposal ID'),
                       ],
                     ),
                   ),
@@ -3199,7 +3196,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       ),
     );
     matchId.dispose();
-    sourceId.dispose();
     label.dispose();
     url.dispose();
     quality240.dispose();
