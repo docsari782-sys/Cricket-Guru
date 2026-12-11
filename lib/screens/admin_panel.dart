@@ -496,6 +496,114 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     );
   }
 
+  Future<void> _showCopyrightEditor() async {
+    if (_streamAdminToken.isEmpty) {
+      _showSnackBar('Copyright সম্পাদনার জন্য Admin সেশন প্রয়োজন।', Colors.orange);
+      return;
+    }
+    final controller = TextEditingController();
+    bool busy = true;
+    String? errorText;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          Future<void> load() async {
+            try {
+              final value = await StreamSourceService.fetchCopyrightText();
+              if (!dialogContext.mounted) return;
+              controller.text = value;
+              setDialogState(() { busy = false; errorText = null; });
+            } catch (error) {
+              if (!dialogContext.mounted) return;
+              setDialogState(() { busy = false; errorText = error.toString(); });
+            }
+          }
+          if (busy && controller.text.isEmpty && errorText == null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (dialogContext.mounted) load();
+            });
+          }
+          Future<void> save({required bool clear}) async {
+            setDialogState(() { busy = true; errorText = null; });
+            try {
+              await StreamSourceService.updateCopyrightText(
+                adminToken: _streamAdminToken,
+                text: clear ? '' : controller.text,
+              );
+              if (!dialogContext.mounted) return;
+              Navigator.pop(dialogContext);
+              if (mounted) {
+                _showSnackBar(
+                  clear ? 'Copyright লেখা মুছে ফেলা হয়েছে।' : 'Copyright লেখা সংরক্ষণ হয়েছে।',
+                  Colors.green,
+                );
+              }
+            } catch (error) {
+              if (!dialogContext.mounted) return;
+              setDialogState(() { busy = false; errorText = error.toString(); });
+            }
+          }
+          return AlertDialog(
+            backgroundColor: const Color(0xFF1c222d),
+            title: const Text('Copyright Settings',
+                style: TextStyle(color: Colors.amber)),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'নিজের ইচ্ছামতো বাংলা বা ইংরেজি লেখা লিখুন। ফাঁকা করে সংরক্ষণ করলে Viewer থেকে লেখাটি মুছে যাবে।',
+                      style: TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: controller,
+                      minLines: 5,
+                      maxLines: 10,
+                      maxLength: 20000,
+                      enabled: !busy,
+                      keyboardType: TextInputType.multiline,
+                      style: const TextStyle(color: Colors.white),
+                      decoration: const InputDecoration(
+                        labelText: 'Copyright লেখা',
+                        hintText: 'এখানে আপনার লেখা লিখুন...',
+                        labelStyle: TextStyle(color: Colors.white70),
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    if (errorText != null)
+                      Text(errorText!, style: const TextStyle(color: Colors.redAccent)),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: busy ? null : () => Navigator.pop(dialogContext),
+                child: const Text('বন্ধ করুন'),
+              ),
+              TextButton(
+                onPressed: busy ? null : () => save(clear: true),
+                child: const Text('মুছে ফেলুন', style: TextStyle(color: Colors.redAccent)),
+              ),
+              ElevatedButton(
+                onPressed: busy ? null : () => save(clear: false),
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
+                child: Text(busy ? 'লোড হচ্ছে...' : 'সংরক্ষণ করুন',
+                    style: const TextStyle(color: Colors.black)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    controller.dispose();
+  }
+
   Future<void> _showAnnouncementEditor() async {
     if (_streamAdminToken.isEmpty) {
       _showSnackBar('ঘোষণা সম্পাদনার জন্য Admin সেশন প্রয়োজন।', Colors.orange);
@@ -5012,6 +5120,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 _showRecoveryPerformance),
           ], subtitle: 'দর্শক, লাইভ লিংক, সমস্যা ও নিরাপত্তা'),
           section('সার্ভার ও উন্নত সেটিংস', Icons.settings, [
+            actionTile('Copyright লেখা সম্পাদনা', Icons.copyright, _showCopyrightEditor,
+                subtitle: 'বাংলা/ইংরেজি লেখা লিখুন, পরিবর্তন বা মুছে ফেলুন'),
             actionTile('অ্যাপের সাধারণ সেটিংস', Icons.tune, _showAppConfigEditor),
             actionTile('সার্ভারের গতি পরীক্ষা', Icons.speed, _showApiPerformance),
             actionTile('রিলিজের প্রস্তুতি পরীক্ষা', Icons.fact_check, _showProductionReadiness),
