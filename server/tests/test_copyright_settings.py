@@ -53,6 +53,34 @@ class CopyrightSettingsTests(unittest.TestCase):
         self.assertEqual(cleared.status_code, 200)
         self.assertEqual(self.client.get("/v1/copyright").json()["text"], "")
 
+
+    def test_admin_can_update_drawer_email_telegram_and_update_links(self):
+        payload = {
+            "app_name": "Cricket Guru",
+            "home_message": "",
+            "maintenance_enabled": False,
+            "maintenance_message": "",
+            "contact_email": "support@example.com",
+            "telegram_url": "https://t.me/cricketguru",
+            "update_url": "https://example.com/cricket-guru.apk",
+        }
+        saved = self.client.put(
+            "/v1/app-config", json=payload,
+            headers={"Authorization": f"Bearer {self.token}"},
+        )
+        self.assertEqual(saved.status_code, 200)
+        public = self.client.get("/v1/app-config").json()
+        self.assertEqual(public["contact_email"], payload["contact_email"])
+        self.assertEqual(public["telegram_url"], payload["telegram_url"])
+        self.assertEqual(public["update_url"], payload["update_url"])
+
+        payload["telegram_url"] = "javascript:alert(1)"
+        rejected = self.client.put(
+            "/v1/app-config", json=payload,
+            headers={"Authorization": f"Bearer {self.token}"},
+        )
+        self.assertEqual(rejected.status_code, 422)
+
     def test_copyright_write_requires_admin_and_enforces_limit(self):
         denied = self.client.put("/v1/copyright", json={"text": "not allowed"})
         self.assertEqual(denied.status_code, 401)
