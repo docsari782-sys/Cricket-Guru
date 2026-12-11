@@ -108,7 +108,6 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> with WidgetsBin
   MatchModel _currentMatch() {
     final status = (_details['status'] ?? 'upcoming').toString().toLowerCase();
     final title = (_details['title'] ?? widget.match.title).toString();
-    final teams = title.split(RegExp(r'\s+(?:vs?\.?|v)\s+', caseSensitive: false));
     final scheduled = DateTime.tryParse((_details['scheduled_at'] ?? '').toString())?.toLocal();
     final finished = DateTime.tryParse((_details['finished_at'] ?? '').toString())?.toLocal();
     return MatchModel(
