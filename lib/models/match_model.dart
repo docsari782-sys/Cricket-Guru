@@ -6,6 +6,7 @@ class MatchModel {
   final String team1LogoUrl;
   final String team2LogoUrl;
   final String tournamentLogoUrl;
+  final String tournamentName;
   final bool isLive;
   final bool isFinished;
   final String time;
@@ -32,6 +33,7 @@ class MatchModel {
     this.team1LogoUrl = '',
     this.team2LogoUrl = '',
     this.tournamentLogoUrl = '',
+    this.tournamentName = '',
     required this.isLive,
     this.isFinished = false,
     required this.time,
