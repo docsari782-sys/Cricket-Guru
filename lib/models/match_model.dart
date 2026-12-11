@@ -21,6 +21,7 @@ class MatchModel {
   final Map<String, Map<String, String>> sourceHeaders;
   final String sport;
   final DateTime? scheduledAt;
+  final DateTime? startedAt;
   final DateTime? finishedAt;
 
   MatchModel({
@@ -41,6 +42,7 @@ class MatchModel {
     Map<String, Map<String, String>> sourceHeaders = const {},
     this.sport = '',
     this.scheduledAt,
+    this.startedAt,
     this.finishedAt,
   })  : id = id ??
             '${title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}-${team1.toLowerCase()}-${team2.toLowerCase()}',
