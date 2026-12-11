@@ -49,6 +49,7 @@ class SideDrawer extends StatelessWidget {
 
   Future<void> _contactByEmail(BuildContext context) async {
     final email = contactEmail.trim();
+    // Validate the configured support address before opening the mail app.
     final validEmail =
         RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email);
     if (!validEmail) {
