@@ -718,15 +718,8 @@ String _streamAnalysis = '';
           _panel(
             'Admin সংযোগ',
             Column(children: [
-              TextField(
-                controller: _token,
-                obscureText: true,
-                style: const TextStyle(color: Colors.white),
-                decoration: _decoration('Admin Token'),
-              ),
-              const SizedBox(height: 8),
-              const Text('টোকেন শুধু এই স্ক্রিনের মেমোরিতে থাকে; অ্যাপে বা সার্ভারে সংরক্ষণ করা হয় না।',
-                  style: TextStyle(color: Colors.white54, fontSize: 11)),
+              const Text('আপনার Admin লগইন স্বয়ংক্রিয়ভাবে ব্যবহার হচ্ছে। আলাদা Token লিখতে হবে না।',
+                  style: TextStyle(color: Colors.white70, fontSize: 12)),
               const SizedBox(height: 8),
               _button('অনুমোদনের কাজ দেখুন', Icons.sync, _loadRequests),
             ]),
