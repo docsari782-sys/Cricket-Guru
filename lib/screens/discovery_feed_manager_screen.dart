@@ -218,21 +218,21 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
               const SizedBox(height: 8),
               TextField(controller: _url, keyboardType: TextInputType.url,
                   style: const TextStyle(color: Colors.white),
-                  decoration: _decoration('Public M3U / M3U8 তালিকা / JSON API (উন্নত) URL')),
+                  decoration: _decoration('M3U / M3U8 Playlist বা JSON API URL')),
               const SizedBox(height: 8),
               TextField(controller: _provider,
                   style: const TextStyle(color: Colors.white),
-                  decoration: _decoration('Provider / Source Name')),
+                  decoration: _decoration('Feed-এর নাম')),
               const SizedBox(height: 8),
               TextField(controller: _country,
                   style: const TextStyle(color: Colors.white),
-                  decoration: _decoration('Country (optional, e.g. BD / GB / SG)')),
+                  decoration: _decoration('দেশ (ঐচ্ছিক, যেমন BD)')),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 value: _type,
                 dropdownColor: const Color(0xFF1c222d),
                 style: const TextStyle(color: Colors.white),
-                decoration: _decoration('Feed Format'),
+                decoration: _decoration('Feed-এর ধরন'),
                 items: const [
                   DropdownMenuItem(value: 'auto', child: Text('স্বয়ংক্রিয়ভাবে চিনুন')),
                   DropdownMenuItem(value: 'm3u', child: Text('M3U / M3U8 তালিকা')),
@@ -245,7 +245,7 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
                 value: _scanInterval,
                 dropdownColor: const Color(0xFF1c222d),
                 style: const TextStyle(color: Colors.white),
-                decoration: _decoration('Automatic Scan Interval'),
+                decoration: _decoration('কতক্ষণ পরপর পরীক্ষা হবে'),
                 items: const [
                   DropdownMenuItem(value: 1, child: Text('প্রতি ১ মিনিটে')),
                   DropdownMenuItem(value: 5, child: Text('প্রতি ৫ মিনিটে')),
@@ -262,7 +262,7 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
                 value: _retryAttempts,
                 dropdownColor: const Color(0xFF1c222d),
                 style: const TextStyle(color: Colors.white),
-                decoration: _decoration('Network Retry Attempts'),
+                decoration: _decoration('ব্যর্থ হলে কতবার আবার চেষ্টা করবে'),
                 items: const [
                   DropdownMenuItem(value: 0, child: Text('আবার চেষ্টা নয়')),
                   DropdownMenuItem(value: 1, child: Text('১ বার চেষ্টা')),
@@ -284,7 +284,7 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
                 value: _failureThreshold,
                 dropdownColor: const Color(0xFF1c222d),
                 style: const TextStyle(color: Colors.white),
-                decoration: _decoration('Consecutive Failure Threshold'),
+                decoration: _decoration('কতবার ব্যর্থ হলে বন্ধ হবে'),
                 items: const [
                   DropdownMenuItem(value: 1, child: Text('১ বার ব্যর্থ হলে')),
                   DropdownMenuItem(value: 2, child: Text('২ বার ব্যর্থ হলে')),
@@ -295,7 +295,7 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
                 onChanged: _busy ? null : (value) { if (value != null) setState(() => _failureThreshold = value); },
               ),
               const SizedBox(height: 10),
-              _button('Add Feed', Icons.add_link, _add),
+              _button('Feed যোগ করুন', Icons.add_link, _add),
               const SizedBox(height: 6),
               const Text('সর্বোচ্চ ১০টি Feed। URL-এ API key, password বা secret query token দেওয়া যাবে না।',
                   style: TextStyle(color: Colors.white54, fontSize: 11)),
@@ -307,7 +307,7 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
             decoration: BoxDecoration(color: const Color(0xFF1c222d),
                 borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white12)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('Configured Feeds (${_feeds.length}/10)',
+              Text('যোগ করা Feed (${_feeds.length}/10)',
                   style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
               if (_feeds.isEmpty)
                 const Padding(
@@ -341,13 +341,13 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
                       style: const TextStyle(color: Colors.white70, fontSize: 10),
                     ),
                     if ((feed['last_checked_at'] ?? '').toString().isNotEmpty)
-                      Text('Last checked: ${_formatStamp(feed['last_checked_at'])}',
+                      Text('সর্বশেষ পরীক্ষা: ${_formatStamp(feed['last_checked_at'])}',
                           style: const TextStyle(color: Colors.white54, fontSize: 10)),
                     if ((feed['last_error_code'] ?? '').toString().isNotEmpty)
-                      Text('Last error: ${feed['last_error_code']}',
+                      Text('সর্বশেষ সমস্যা: ${feed['last_error_code']}',
                           style: const TextStyle(color: Colors.orangeAccent, fontSize: 10)),
                     if ((feed['auto_paused_at'] ?? '').toString().isNotEmpty)
-                      const Text('AUTO-PAUSED: বারবার ব্যর্থ হওয়ায় Feed বন্ধ। Switch দিয়ে Owner পুনরায় চালু করতে পারবেন।',
+                      const Text('স্বয়ংক্রিয়ভাবে বন্ধ: বারবার ব্যর্থ হওয়ায় Feed বন্ধ। Switch দিয়ে Owner পুনরায় চালু করতে পারবেন।',
                           style: TextStyle(color: Colors.redAccent, fontSize: 10)),
                     Wrap(alignment: WrapAlignment.end, spacing: 4, children: [
                       TextButton.icon(
