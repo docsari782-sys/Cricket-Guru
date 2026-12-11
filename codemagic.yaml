@@ -106,6 +106,27 @@ workflows:
               content = content[:match.end()] + "\n" + "\n".join(missing) + content[match.end():]
               manifest.write_text(content)
           PY
+      - name: Enable Android Picture-in-Picture for Floating Player
+        script: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          content = manifest.read_text()
+          if 'android:supportsPictureInPicture="true"' not in content:
+              updated, count = re.subn(
+                  r'(<activity\\b[^>]*)(>)',
+                  r'\\1 android:supportsPictureInPicture="true"\\2',
+                  content,
+                  count=1,
+                  flags=re.DOTALL,
+              )
+              if count != 1:
+                  raise SystemExit("Could not enable Android Picture-in-Picture on the Flutter activity")
+              manifest.write_text(updated)
+          print("Android Picture-in-Picture enabled on the app activity.")
+          PY
       - name: Configure Firebase Android app when Codemagic config is supplied
         script: |
           set -e
