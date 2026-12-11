@@ -2556,7 +2556,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               child: const Text('বাতিল'),
             ),
             ElevatedButton(
-              onPressed: busy ? null : () async {
+              onPressed: busy || brandingBusy ? null : () async {
                 final matchTitle = title.text.trim();
                 if (matchTitle.isEmpty || team1Name.text.trim().isEmpty ||
                     team2Name.text.trim().isEmpty) {
