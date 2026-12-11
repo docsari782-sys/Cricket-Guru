@@ -59,28 +59,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String _matchFilter = 'All';
   String _category = 'All Sports';
   String _searchText = '';
-  bool _favoritesOnly = false;
-  static const String _favoritesStorageKey = 'cricket_guru_tv_favorite_match_ids_v1';
-
   final List<MatchModel> matches = [];
-
-  final Set<String> _favoriteMatches = {};
-
-  Future<void> _loadFavorites() async {
-    final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getStringList(_favoritesStorageKey) ?? <String>[];
-    if (!mounted) return;
-    setState(() {
-      _favoriteMatches
-        ..clear()
-        ..addAll(saved);
-    });
-  }
-
-  Future<void> _saveFavorites() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_favoritesStorageKey, _favoriteMatches.toList());
-  }
 
   bool _isToday(MatchModel match) => match.occursOn(DateTime.now());
 
@@ -98,7 +77,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         setState(() => _clockTick++);
       }
     });
-    _loadFavorites();
     unawaited(StreamSourceService.trackViewerEvent(eventName: 'app_open'));
     _matchScrollController.addListener(_onMatchScroll);
     _loadMatches();
@@ -360,9 +338,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           match.title.toLowerCase().contains(_searchText.toLowerCase()) ||
           match.team1.toLowerCase().contains(_searchText.toLowerCase()) ||
           match.team2.toLowerCase().contains(_searchText.toLowerCase());
-      final favoriteMatches = !_favoritesOnly ||
-          _favoriteMatches.contains(match.id);
-      return categoryMatches && filterMatches && searchMatches && favoriteMatches;
+      return categoryMatches && filterMatches && searchMatches;
     }).toList();
   }
 
@@ -509,7 +485,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _matchCard(MatchModel match) {
     final live = match.isLive && !match.isFinished;
-    final favorite = _favoriteMatches.contains(match.id);
     final scheduled = match.scheduledAt;
     final now = DateTime.now();
     final remaining = scheduled == null ? null : scheduled.difference(now);
@@ -592,26 +567,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         fontWeight: FontWeight.w800,
                         fontSize: 15,
                       ),
-                    ),
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-                    padding: EdgeInsets.zero,
-                    onPressed: () async {
-                      setState(() {
-                        if (favorite) {
-                          _favoriteMatches.remove(match.id);
-                        } else {
-                          _favoriteMatches.add(match.id);
-                        }
-                      });
-                      await _saveFavorites();
-                    },
-                    icon: Icon(
-                      favorite ? Icons.favorite : Icons.favorite_border,
-                      color: favorite ? Colors.redAccent : Colors.white54,
-                      size: 20,
                     ),
                   ),
                 ],
@@ -816,12 +771,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
           ),
           IconButton(
-            tooltip: 'Favorites',
-            icon: Icon(_favoritesOnly ? Icons.favorite : Icons.favorite_border,
-              color: _favoritesOnly ? Colors.redAccent : Colors.white),
-            onPressed: () => setState(() => _favoritesOnly = !_favoritesOnly),
-          ),
-          IconButton(
             tooltip: 'Refresh',
             icon: const Icon(Icons.refresh, color: Colors.white),
             onPressed: () {
@@ -829,7 +778,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 _matchFilter = 'All';
                 _category = 'All Sports';
                 _searchText = '';
-                _favoritesOnly = false;
               });
               _loadMatches();
             },
