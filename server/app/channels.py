@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import httpx
+from cryptography.fernet import Fernet, InvalidToken
 
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -72,6 +73,7 @@ class ChannelInput(BaseModel):
     source_headers: dict[str, dict[str, str]] = Field(default_factory=dict, max_length=10)
     stream_type: str = Field(default="auto", pattern=r"^(auto|hls|dash|mp4)$")
     enabled: bool = True
+    secret_headers: dict[str, str] = Field(default_factory=dict, max_length=8)
 
 
 class ChannelPatch(BaseModel):
@@ -85,6 +87,7 @@ class ChannelPatch(BaseModel):
     source_headers: dict[str, dict[str, str]] | None = Field(default=None, max_length=10)
     stream_type: str | None = Field(default=None, pattern=r"^(auto|hls|dash|mp4)$")
     enabled: bool | None = None
+    secret_headers: dict[str, str] | None = None
 
 
 class ChannelImport(BaseModel):
@@ -92,6 +95,49 @@ class ChannelImport(BaseModel):
 
 
 ALLOWED_CHANNEL_HEADERS = {"user-agent", "referer", "origin", "accept"}
+ALLOWED_SECRET_HEADERS = {"authorization", "cookie", "x-api-key", "x-auth-token", "x-access-token", "x-client-id"}
+
+
+def _stream_secret_cipher():
+    key = os.getenv("CRICKET_GURU_STREAM_SECRET_KEY", "").strip()
+    return Fernet(key.encode("ascii")) if key else None
+
+
+def validate_secret_headers(headers: dict[str, str]) -> dict[str, str]:
+    clean = {}
+    canonical = {name: "-".join(part.capitalize() for part in name.split("-")) for name in ALLOWED_SECRET_HEADERS}
+    for name, value in headers.items():
+        key = str(name).strip().lower()
+        if key not in ALLOWED_SECRET_HEADERS:
+            raise HTTPException(422, f"Unsupported credential header: {name}")
+        if not isinstance(value, str) or len(value) > 4096 or "\r" in value or "\n" in value:
+            raise HTTPException(422, f"Invalid credential value for {name}")
+        if value.strip():
+            clean[canonical[key]] = value.strip()
+    return clean
+
+
+def encrypt_secret_headers(headers: dict[str, str]) -> str:
+    clean = validate_secret_headers(headers)
+    if not clean:
+        return ""
+    cipher = _stream_secret_cipher()
+    if cipher is None:
+        raise HTTPException(503, "Secure stream credentials are not configured on the server")
+    return cipher.encrypt(json.dumps(clean, separators=(",", ":")).encode()).decode("ascii")
+
+
+def decrypt_secret_headers(encrypted: str | None) -> dict[str, str]:
+    if not encrypted:
+        return {}
+    cipher = _stream_secret_cipher()
+    if cipher is None:
+        return {}
+    try:
+        decoded = json.loads(cipher.decrypt(encrypted.encode("ascii")).decode("utf-8"))
+        return validate_secret_headers(decoded if isinstance(decoded, dict) else {})
+    except (InvalidToken, ValueError, TypeError, UnicodeError):
+        return {}
 
 
 def validate_channel_headers(headers: dict[str, str]) -> dict[str, str]:
@@ -131,6 +177,7 @@ def ensure_schema(path: str | Path | None = None):
             backup_urls TEXT NOT NULL DEFAULT '[]',
             http_headers TEXT NOT NULL DEFAULT '{}',
             source_headers TEXT NOT NULL DEFAULT '{}',
+            secret_headers_encrypted TEXT NOT NULL DEFAULT '',
             stream_type TEXT NOT NULL DEFAULT 'auto',
             enabled INTEGER NOT NULL DEFAULT 1,
             created_at TEXT NOT NULL,
@@ -144,6 +191,8 @@ def ensure_schema(path: str | Path | None = None):
             db.execute("ALTER TABLE channels ADD COLUMN http_headers TEXT NOT NULL DEFAULT '{}'")
         if "source_headers" not in columns:
             db.execute("ALTER TABLE channels ADD COLUMN source_headers TEXT NOT NULL DEFAULT '{}'")
+        if "secret_headers_encrypted" not in columns:
+            db.execute("ALTER TABLE channels ADD COLUMN secret_headers_encrypted TEXT NOT NULL DEFAULT ''")
         db.execute("CREATE INDEX IF NOT EXISTS idx_channels_directory ON channels(enabled,country,category,name)")
         db.execute("""
           CREATE TABLE IF NOT EXISTS channel_stream_health (
@@ -187,6 +236,7 @@ def channel_dict(row):
         item["source_headers"] = json.loads(item.get("source_headers") or "{}")
     except (TypeError, ValueError):
         item["source_headers"] = {}
+    item["_secret_headers"] = decrypt_secret_headers(item.pop("secret_headers_encrypted", ""))
     return item
 
 def _ordered_channel_sources(item: dict, health: dict[str, str]) -> list[dict]:
@@ -201,7 +251,7 @@ def _ordered_channel_sources(item: dict, health: dict[str, str]) -> list[dict]:
         "url": url,
         "source_type": "primary" if url == primary else "backup",
         "health": health.get(url, "pending"),
-        "headers": {**item["http_headers"], **item["source_headers"].get(url, {})},
+        "headers": {**item["http_headers"], **item["source_headers"].get(url, {}), **item.get("_secret_headers", {})},
     } for url in available]
 
 
@@ -213,6 +263,7 @@ def viewer_channel_dict(row, health):
     if sources:
         item["stream_url"] = sources[0]["url"]
         item["backup_urls"] = [source["url"] for source in sources[1:]]
+    item.pop("_secret_headers", None)
     item["source_health"] = sources
     item["health_status"] = sources[0]["health"] if sources else "pending"
     return item
@@ -288,7 +339,10 @@ def list_channels_admin(authorization: str | None = Header(default=None)):
     ensure_schema()
     with db_connect() as db:
         rows = db.execute("SELECT * FROM channels ORDER BY country,category,name LIMIT 1000").fetchall()
-    return {"channels": [channel_dict(row) for row in rows]}
+    items = [channel_dict(row) for row in rows]
+    for item in items:
+        item.pop("_secret_headers", None)
+    return {"channels": items}
 
 
 @router.post("/v1/channels")
@@ -298,6 +352,7 @@ def upsert_channel(payload: ChannelInput, authorization: str | None = Header(def
     validate_public_url(payload.stream_url)
     headers = validate_channel_headers(payload.http_headers)
     source_headers = validate_source_headers(payload.source_headers, [payload.stream_url, *payload.backup_urls])
+    encrypted_secrets = encrypt_secret_headers(payload.secret_headers)
     for backup_url in payload.backup_urls:
         validate_public_url(backup_url)
     if payload.logo_url:
@@ -305,15 +360,16 @@ def upsert_channel(payload: ChannelInput, authorization: str | None = Header(def
     stamp = now()
     with db_connect() as db:
         db.execute("""
-          INSERT INTO channels(channel_id,name,country,category,logo_url,stream_url,backup_urls,http_headers,source_headers,stream_type,enabled,created_at,updated_at)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+          INSERT INTO channels(channel_id,name,country,category,logo_url,stream_url,backup_urls,http_headers,source_headers,secret_headers_encrypted,stream_type,enabled,created_at,updated_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
           ON CONFLICT(channel_id) DO UPDATE SET
             name=excluded.name,country=excluded.country,category=excluded.category,
             logo_url=excluded.logo_url,stream_url=excluded.stream_url,
             backup_urls=excluded.backup_urls,http_headers=excluded.http_headers,source_headers=excluded.source_headers,
+            secret_headers_encrypted=CASE WHEN excluded.secret_headers_encrypted!='' THEN excluded.secret_headers_encrypted ELSE channels.secret_headers_encrypted END,
             stream_type=excluded.stream_type,enabled=excluded.enabled,updated_at=excluded.updated_at
         """, (payload.channel_id,payload.name,payload.country,payload.category,payload.logo_url,
-              payload.stream_url,json.dumps(payload.backup_urls),json.dumps(headers),json.dumps(source_headers),payload.stream_type,int(payload.enabled),stamp,stamp))
+              payload.stream_url,json.dumps(payload.backup_urls),json.dumps(headers),json.dumps(source_headers),encrypted_secrets,payload.stream_type,int(payload.enabled),stamp,stamp))
     return {"ok": True, "channel_id": payload.channel_id}
 
 
@@ -334,6 +390,10 @@ def patch_channel(channel_id: str, payload: ChannelPatch, authorization: str | N
         for backup_url in values["backup_urls"]:
             validate_public_url(backup_url)
         values["backup_urls"] = json.dumps(values["backup_urls"])
+    if "secret_headers" in values:
+        if values["secret_headers"] is None:
+            raise HTTPException(422, "secret_headers must be an object")
+        values["secret_headers_encrypted"] = encrypt_secret_headers(values.pop("secret_headers"))
     if "source_headers" in values:
         if values["source_headers"] is None:
             raise HTTPException(422, "source_headers must be an object")
@@ -392,8 +452,9 @@ def import_channels(payload: ChannelImport, authorization: str | None = Header(d
             validate_public_url(backup_url)
         if item.logo_url:
             validate_public_url(item.logo_url)
+        encrypted_secrets = encrypt_secret_headers(item.secret_headers)
         accepted.append((item.channel_id,item.name,item.country,item.category,item.logo_url,
-                         item.stream_url,json.dumps(item.backup_urls),json.dumps(headers),json.dumps(source_headers),item.stream_type,int(item.enabled),stamp,stamp))
+                         item.stream_url,json.dumps(item.backup_urls),json.dumps(headers),json.dumps(source_headers),encrypted_secrets,item.stream_type,int(item.enabled),stamp,stamp))
     with db_connect() as db:
         db.executemany("""
           INSERT INTO channels(channel_id,name,country,category,logo_url,stream_url,backup_urls,http_headers,source_headers,stream_type,enabled,created_at,updated_at)
@@ -401,7 +462,9 @@ def import_channels(payload: ChannelImport, authorization: str | None = Header(d
           ON CONFLICT(channel_id) DO UPDATE SET
             name=excluded.name,country=excluded.country,category=excluded.category,
             logo_url=excluded.logo_url,stream_url=excluded.stream_url,
-            backup_urls=excluded.backup_urls,http_headers=excluded.http_headers,source_headers=excluded.source_headers,stream_type=excluded.stream_type,
+            backup_urls=excluded.backup_urls,http_headers=excluded.http_headers,source_headers=excluded.source_headers,
+            secret_headers_encrypted=CASE WHEN excluded.secret_headers_encrypted!='' THEN excluded.secret_headers_encrypted ELSE channels.secret_headers_encrypted END,
+            stream_type=excluded.stream_type,
             enabled=excluded.enabled,updated_at=excluded.updated_at
         """, accepted)
     return {"ok": True, "imported": len(accepted)}
@@ -420,7 +483,7 @@ async def check_channel_sources() -> dict[str, int]:
     ensure_schema()
     with db_connect() as db:
         rows = db.execute(
-            "SELECT channel_id,stream_url,backup_urls,http_headers,source_headers FROM channels WHERE enabled=1 "
+            "SELECT channel_id,stream_url,backup_urls,http_headers,source_headers,secret_headers_encrypted FROM channels WHERE enabled=1 "
             "ORDER BY updated_at DESC LIMIT 1000"
         ).fetchall()
     semaphore = asyncio.Semaphore(8)
@@ -448,11 +511,12 @@ async def check_channel_sources() -> dict[str, int]:
             source_headers = json.loads(row["source_headers"] or "{}")
         except (TypeError, ValueError):
             source_headers = {}
+        secret_headers = decrypt_secret_headers(row["secret_headers_encrypted"])
         urls = [row["stream_url"], *[item for item in backups if isinstance(item, str)]]
         for url in dict.fromkeys(urls):
             if url and not url.startswith("/v1/xtream/live/"):
                 per_url = validate_channel_headers(source_headers.get(url, {})) if isinstance(source_headers.get(url, {}), dict) else {}
-                candidates.append((row["channel_id"], url, checked.get((row["channel_id"], url)), {**headers, **per_url}))
+                candidates.append((row["channel_id"], url, checked.get((row["channel_id"], url)), {**headers, **per_url, **secret_headers}))
     candidates.sort(key=lambda item: item[2] or "")
     candidates = candidates[:CHANNEL_PROBE_BATCH_SIZE]
 
