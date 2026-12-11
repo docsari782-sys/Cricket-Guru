@@ -19,7 +19,7 @@ from .streams import validate_public_url
 BRAVE_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
 MAX_MATCHES_PER_SCAN = 12
 MAX_RESULTS_PER_MATCH = 20
-QUERIES_PER_MATCH = 3
+QUERIES_PER_MATCH = 6
 SCAN_INTERVAL_SECONDS = 900
 MATCH_RESCAN_INTERVAL_SECONDS = 3600
 MAX_DAILY_QUERIES = 240
@@ -200,10 +200,15 @@ def _match_queries(match: dict) -> list[str]:
     sport = str(match.get("sport") or "").strip()
     if not title:
         return []
+    # Search distinct discovery intents so one match is not dependent on
+    # a single phrase or source-page format. Search results remain candidates.
     return [
-        f'"{title}" {sport} live stream watch online',
-        f'"{title}" {sport} broadcast stream links',
-        f'"{title}" {sport} m3u8 OR m3u OR mpd live',
+        f'"{title}" {sport} live stream',
+        f'"{title}" {sport} watch live online',
+        f'"{title}" {sport} live broadcast channel',
+        f'"{title}" {sport} streaming coverage',
+        f'"{title}" {sport} m3u8 OR m3u OR mpd',
+        f'"{title}" {sport} live TV channel stream',
     ][:QUERIES_PER_MATCH]
 
 
@@ -303,8 +308,6 @@ async def discover_web_candidates() -> dict:
                     error_code = "daily_query_budget_reached"
                     break
                 totals["matches_checked"] += 1
-                usage["queries"] += 1
-                main.set_setting("web_search_daily_usage", json.dumps(usage, separators=(",", ":")))
                 query_errors = 0
                 for query in _match_queries(match):
                     if usage["queries"] >= MAX_DAILY_QUERIES:
