@@ -22,7 +22,7 @@ class SideDrawer extends StatelessWidget {
     this.telegramUrl = '',
     this.contactEmail = '',
     this.updateUrl = '',
-    this.copyrightText = 'All rights reserved.',
+    this.copyrightText = '',
   });
 
   static const Color _background = Color(0xFF10141D);
