@@ -56,6 +56,7 @@ from .channels import router as channels_router, check_channel_sources, ensure_s
 from .xtream import router as xtream_router
 from .discovery import router as discovery_router
 from .provider_feeds import router as provider_feeds_router
+from .sportapi_provider import router as sportapi_provider_router
 from .notifications import router as notifications_router
 from .telegram import (
     router as telegram_router,
@@ -3001,6 +3002,7 @@ app.include_router(channels_router)
 app.include_router(xtream_router)
 app.include_router(discovery_router)
 app.include_router(provider_feeds_router)
+app.include_router(sportapi_provider_router)
 app.include_router(fixture_provider_router)
 app.include_router(partner_web_sources_router)
 app.include_router(telegram_router)
