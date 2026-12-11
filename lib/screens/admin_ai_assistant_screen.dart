@@ -49,8 +49,6 @@ String _streamAnalysis = '';
   Map<String, dynamic>? _providerHealth;
 
   String? _conversationId;
-  String? _lastPersistedMessageKey;
-  bool _historyAvailable = true;
 
   @override
   void initState() {
@@ -64,35 +62,12 @@ String _streamAnalysis = '';
     }
   }
 
-  String _messageKey(String role, String content) => '$role|$content';
-
   Future<String> _ensureConversation() async {
     if (_conversationId != null) return _conversationId!;
     final result = await _request('/v1/ai/conversations', method: 'POST');
     _conversationId = (result['conversation_id'] ?? '').toString();
     if (_conversationId!.isEmpty) throw Exception('Could not create AI conversation.');
     return _conversationId!;
-  }
-
-  Future<void> _persistConversationMessage(String role, String content) async {
-    final trimmed = content.trim();
-    if (trimmed.isEmpty) return;
-    if (!_historyAvailable) return;
-    final key = _messageKey(role, trimmed);
-    if (_lastPersistedMessageKey == key) return;
-    try {
-      final id = await _ensureConversation();
-      await _request('/v1/ai/platform/conversations/$id/messages',
-          method: 'POST', body: {'role': role, 'content': trimmed});
-      _lastPersistedMessageKey = key;
-    } catch (_) {
-      // Keep the live AI chat usable while an isolated test backend is not deployed.
-      // History automatically resumes when the persistence API is available.
-      _historyAvailable = false;
-      if (mounted) {
-        setState(() => _error = 'Chat history service is not available on this server yet. You can continue chatting; history will resume when the updated backend is connected.');
-      }
-    }
   }
 
   Future<void> _restoreLatestConversation() async {
@@ -117,15 +92,11 @@ String _streamAnalysis = '';
       setState(() {
         _conversationId = id;
         _agentMessages = restored.take(100).toList();
-        _lastPersistedMessageKey = restored.isEmpty
-            ? null
-            : _messageKey(restored.last['role']!, restored.last['content']!);
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
       setState(() {
-        _historyAvailable = false;
-        _error = 'Chat history is not enabled on the connected server yet. Live AI chat remains available.';
+        _error = 'Chat history could not be restored: $error';
       });
     }
   }
@@ -204,37 +175,6 @@ String _streamAnalysis = '';
     if (!mounted) return;
     setState(() => _answer = (result['answer'] ?? '').toString());
   });
-
-  bool _isTransientAiError(Object error) {
-    final message = error.toString().toLowerCase();
-    return message.contains('temporarily unavailable') ||
-        message.contains('temporarily rate limited') ||
-        message.contains('rate limit') ||
-        message.contains('too many requests') ||
-        message.contains('timeoutexception') ||
-        message.contains('timed out') ||
-        message.contains('connection failed') ||
-        message.contains('socketexception') ||
-        message.contains('connection reset') ||
-        message.contains('network is unreachable');
-  }
-
-  Future<Map<String, dynamic>> _requestAgentTurn(
-      List<Map<String, String>> history) async {
-    Object? lastError;
-    for (var attempt = 0; attempt < 2; attempt++) {
-      try {
-        return await _request('/v1/ai/agent/turn', method: 'POST', body: {
-          'messages': history,
-        });
-      } catch (error) {
-        lastError = error;
-        if (!_isTransientAiError(error) || attempt == 1) rethrow;
-        await Future.delayed(Duration(milliseconds: 800 * (1 << attempt)));
-      }
-    }
-    throw lastError ?? Exception('AI request failed. Please try again.');
-  }
 
   Future<void> _agentTurn() => _run(() async {
     final message = _agentInput.text.trim();
@@ -459,7 +399,6 @@ String _streamAnalysis = '';
   void _clearAgentConversation() {
     setState(() {
       _conversationId = null;
-      _lastPersistedMessageKey = null;
       _agentMessages = [];
       _agentDraft = null;
       _agentReady = false;
