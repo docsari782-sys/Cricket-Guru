@@ -507,6 +507,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                 ),
               ),
+            if (match.team1LogoUrl.isNotEmpty ||
+                match.team2LogoUrl.isNotEmpty ||
+                match.tournamentLogoUrl.isNotEmpty)
+              const Align(
+                alignment: Alignment.centerRight,
+                child: Text('Image source: Wikimedia Commons',
+                  style: TextStyle(color: Colors.white30, fontSize: 8)),
+              ),
             const SizedBox(height: 10),
             Row(
               children: [
