@@ -2213,6 +2213,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     bool busy = false;
     bool brandingBusy = false;
     Map<String, dynamic>? brandingPreview;
+    String? brandingPreviewTitle;
+    String? brandingPreviewSport;
     final matchId = 'match-' + DateTime.now().millisecondsSinceEpoch.toString();
     String? errorText;
 
@@ -2257,6 +2259,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           if (!dialogContext.mounted) return;
                           setDialogState(() {
                             brandingPreview = result;
+                            brandingPreviewTitle = title.text.trim();
+                            brandingPreviewSport = sport;
                             brandingBusy = false;
                           });
                         } catch (error) {
@@ -2426,7 +2430,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     status: status,
                     scheduledAt: kickoffUtc,
                   );
-                  if (brandingPreview != null) {
+                  if (brandingPreview != null &&
+                      brandingPreviewTitle == matchTitle &&
+                      brandingPreviewSport == sport) {
                     try {
                       await StreamSourceService.approveMatchBranding(
                         adminToken: _streamAdminToken,
