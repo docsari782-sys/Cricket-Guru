@@ -216,8 +216,10 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
         cached = db.execute("""
             SELECT * FROM match_branding
             WHERE match_id=? AND source_title=? AND source_sport=?
+              AND team1_name=? AND team2_name=?
               AND status IN ('pending','approved')
-        """, (body.match_id, body.title.strip(), body.sport.strip())).fetchone()
+        """, (body.match_id, body.title.strip(), body.sport.strip(),
+              body.team1_name.strip(), body.team2_name.strip())).fetchone()
     if cached is not None:
         return {
             "ok": True, "status": cached["status"], "recognition": "AI",
@@ -233,7 +235,12 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
                            "source": cached["tournament_source"]},
             "message": "Previously verified AI suggestions were reused.",
         }
-    parsed = _ai_entities(body.title, body.sport)
+    try:
+        parsed = _ai_entities(body.title, body.sport)
+    except HTTPException:
+        # Team logos are resolved from the explicit team names even when AI
+        # tournament-name extraction is temporarily unavailable.
+        parsed = {"tournament": {"name": ""}}
     teams = [
         {"name": body.team1_name.strip(), "type": "unknown", "country": ""},
         {"name": body.team2_name.strip(), "type": "unknown", "country": ""},
