@@ -94,7 +94,7 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
   });
 
   Future<void> _register(Map<String, dynamic> item) => _run(() async {
-    final result = await StreamSourceService.registerApprovedDiscoverySource(
+    final result = await StreamSourceService.registerAcceptedDiscoverySource(
       adminToken: _token.text.trim(),
       discoveryId: item['discovery_id'].toString(),
     );
