@@ -2233,13 +2233,20 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       _showSnackBar('Owner login is required.', Colors.orange);
       return;
     }
-    final id = TextEditingController();
     final title = TextEditingController();
-    final sport = TextEditingController(text: 'Cricket');
-    final schedule = TextEditingController();
+    String sport = 'Cricket';
     String status = 'upcoming';
+    DateTime scheduledLocal = DateTime.now().add(const Duration(hours: 1));
     bool busy = false;
     String? errorText;
+
+    String formatSchedule() {
+      final date = '${scheduledLocal.day.toString().padLeft(2, '0')}/'
+          '${scheduledLocal.month.toString().padLeft(2, '0')}/${scheduledLocal.year}';
+      final time = '${scheduledLocal.hour.toString().padLeft(2, '0')}:'
+          '${scheduledLocal.minute.toString().padLeft(2, '0')}';
+      return '$date • $time (device local time)';
+    }
 
     await showDialog<void>(
       context: context,
@@ -2253,21 +2260,30 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _streamField(id, 'Unique Match ID'),
+                  _streamField(title, 'Match title (e.g. Bangladesh vs India)'),
                   const SizedBox(height: 8),
-                  _streamField(title, 'Match Title'),
-                  const SizedBox(height: 8),
-                  _streamField(sport, 'Sport'),
+                  DropdownButtonFormField<String>(
+                    value: sport,
+                    dropdownColor: const Color(0xFF1c222d),
+                    decoration: const InputDecoration(
+                      labelText: 'Sport',
+                      labelStyle: TextStyle(color: Colors.white70),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'Cricket', child: Text('Cricket')),
+                      DropdownMenuItem(value: 'Football', child: Text('Football')),
+                    ],
+                    onChanged: busy ? null : (value) {
+                      if (value != null) setDialogState(() => sport = value);
+                    },
+                  ),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
                     value: status,
                     dropdownColor: const Color(0xFF1c222d),
                     decoration: const InputDecoration(
-                      labelText: 'Match Status',
+                      labelText: 'Match status',
                       labelStyle: TextStyle(color: Colors.white70),
-                      enabledBorder: OutlineInputBorder(
-                        borderSide: BorderSide(color: Colors.white24),
-                      ),
                     ),
                     items: const [
                       DropdownMenuItem(value: 'upcoming', child: Text('Upcoming')),
@@ -2278,8 +2294,43 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       if (value != null) setDialogState(() => status = value);
                     },
                   ),
-                  const SizedBox(height: 8),
-                  _streamField(schedule, 'Kickoff time (ISO-8601; required for Upcoming)'),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Match date and time',
+                        style: TextStyle(color: Colors.white70, fontSize: 13)),
+                  ),
+                  const SizedBox(height: 6),
+                  OutlinedButton.icon(
+                    onPressed: busy ? null : () async {
+                      final pickedDate = await showDatePicker(
+                        context: dialogContext,
+                        initialDate: scheduledLocal,
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2100),
+                      );
+                      if (pickedDate == null || !dialogContext.mounted) return;
+                      final pickedTime = await showTimePicker(
+                        context: dialogContext,
+                        initialTime: TimeOfDay.fromDateTime(scheduledLocal),
+                      );
+                      if (pickedTime == null) return;
+                      setDialogState(() {
+                        scheduledLocal = DateTime(
+                          pickedDate.year, pickedDate.month, pickedDate.day,
+                          pickedTime.hour, pickedTime.minute,
+                        );
+                      });
+                    },
+                    icon: const Icon(Icons.calendar_month, color: Colors.amber),
+                    label: Text(formatSchedule(),
+                        style: const TextStyle(color: Colors.white)),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Match ID এবং সঠিক সময় স্বয়ংক্রিয়ভাবে তৈরি হবে। সময় আপনার ফোনের স্থানীয় সময় অনুযায়ী নেওয়া হবে।',
+                    style: TextStyle(color: Colors.white54, fontSize: 11),
+                  ),
                   if (errorText != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
@@ -2297,40 +2348,25 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             ),
             ElevatedButton(
               onPressed: busy ? null : () async {
-                final matchId = id.text.trim();
                 final matchTitle = title.text.trim();
-                final kickoffText = schedule.text.trim();
-                if (matchId.isEmpty || matchTitle.isEmpty) {
-                  setDialogState(() => errorText = 'Match ID এবং Title দিতে হবে।');
+                if (matchTitle.isEmpty) {
+                  setDialogState(() => errorText = 'Match title দিতে হবে।');
                   return;
                 }
-                String? kickoffUtc;
-                if (kickoffText.isNotEmpty) {
-                  final parsed = DateTime.tryParse(kickoffText);
-                  if (parsed == null) {
-                    setDialogState(() => errorText = 'Kickoff time ISO-8601 ফরম্যাটে দিন।');
-                    return;
-                  }
-                  kickoffUtc = parsed.toUtc().toIso8601String();
-                } else if (status == 'upcoming') {
-                  setDialogState(() => errorText = 'Upcoming ম্যাচের Kickoff time আবশ্যক।');
-                  return;
-                }
-                setDialogState(() {
-                  busy = true;
-                  errorText = null;
-                });
+                final matchId = 'match-' + DateTime.now().millisecondsSinceEpoch.toString();
+                final kickoffUtc = scheduledLocal.toUtc().toIso8601String();
+                setDialogState(() { busy = true; errorText = null; });
                 try {
                   await StreamSourceService.upsertMatch(
                     adminToken: _streamAdminToken,
                     id: matchId,
                     title: matchTitle,
-                    sport: sport.text.trim(),
+                    sport: sport,
                     status: status,
                     scheduledAt: kickoffUtc,
                   );
                   if (dialogContext.mounted) Navigator.pop(dialogContext);
-                  if (mounted) _showSnackBar('Match saved to server.', Colors.green);
+                  if (mounted) _showSnackBar('Match saved successfully.', Colors.green);
                   await _refreshServerHealth();
                 } catch (error) {
                   setDialogState(() {
@@ -2347,10 +2383,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         ),
       ),
     );
-    id.dispose();
     title.dispose();
-    sport.dispose();
-    schedule.dispose();
   }
 
   Future<void> _manageMatchStreams() async {
