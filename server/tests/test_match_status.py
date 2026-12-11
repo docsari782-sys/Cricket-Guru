@@ -83,7 +83,7 @@ class AutomaticMatchStatusTests(unittest.TestCase):
     def test_compare_and_set_prevents_overwriting_owner_change(self):
         with main.connect() as db:
             db.execute("UPDATE matches SET status='finished' WHERE id='up-1'")
-        data={"status":"live","source":"Trusted","finished_at":None}
+        data={"status":"live","source":"Trusted","started_at":"2026-12-05T12:05:00+00:00","finished_at":None}
         self.assertFalse(apply_status_transition("up-1","upcoming",data,self.db_path))
 
     def test_worker_status_poll_is_opt_in(self):
