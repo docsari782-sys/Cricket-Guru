@@ -629,6 +629,54 @@ class AIGatewayTests(unittest.TestCase):
         self.assertEqual(client.post.await_args_list[0].kwargs["json"]["tool_choice"], "required")
         self.assertEqual(client.post.await_args_list[1].kwargs["json"]["tool_choice"], "required")
 
+    def test_agent_turn_normalizes_provider_tool_call_id_alias(self):
+        first = Mock(status_code=200, headers={})
+        first.json.return_value = {"choices": [{"message": {
+            "role": "assistant", "content": None, "tool_calls": [
+                {"call_id": "openrouter-health-call", "type": "function", "function": {
+                    "name": "inspect_app_health", "arguments": "{}"}},
+            ],
+        }}]}
+        final = Mock(status_code=200, headers={})
+        final.json.return_value = {"choices": [{"message": {"role": "assistant", "content":
+            '{"reply":"Provider tool call normalized and health inspected.","intent":"none",'
+            '"ready_for_owner_review":false,"match_draft":null,'
+            '"operation_ready":false,"match_operation":null}'
+        }}]}
+        client = Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        client.post = AsyncMock(side_effect=[first, final])
+
+        async def run():
+            with patch.dict(os.environ, {
+                "CRICKET_GURU_AI_PAID_API_ENABLED": "false",
+                "CRICKET_GURU_AI_FREE_API_ENABLED": "false",
+                "CRICKET_GURU_AI_OPENROUTER_ENABLED": "true",
+                "OPENROUTER_API_KEY": "openrouter-secret",
+                "CRICKET_GURU_AI_PROVIDER_ORDER": "openrouter",
+            }), patch("app.ai_gateway.httpx.AsyncClient", return_value=client), \\
+                 patch("app.ai_agent_tools.execute_agent_tool", return_value={
+                     "tool": "inspect_app_health", "read_only": True, "overall": "healthy",
+                 }) as execute:
+                result = await ai_gateway.ai_agent_turn(
+                    ai_gateway.AIAgentTurnRequest(messages=[
+                        ai_gateway.AIConversationMessage(role="user", content="Check system health")
+                    ]),
+                    "Bearer owner-ai-secret",
+                )
+                execute.assert_called_once()
+                return result
+
+        import asyncio
+        result = asyncio.run(run())
+        self.assertEqual(result["tool_calls_executed"], 1)
+        self.assertEqual(result["tool_execution"]["tool"], "inspect_app_health")
+        self.assertIn("tool call normalized", result["reply"])
+        self.assertEqual(client.post.await_count, 2)
+        followup = client.post.await_args_list[1].kwargs["json"]
+        self.assertEqual(followup["messages"][-2]["tool_call_id"], "openrouter-health-call")
+
     def test_agent_turn_executes_multiple_bounded_read_tools_in_one_turn(self):
         first = Mock(status_code=200, headers={})
         first.json.return_value = {"choices": [{"message": {
