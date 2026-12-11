@@ -1690,7 +1690,8 @@ def _agent_tool_required_for_request(message: str) -> bool:
         "check", "inspect", "diagnose", "monitor", "health", "system status",
         "server status", "provider status", "database status", "api status",
         "integration status", "all apis", "telegram", "firebase", "live cricket",
-        "api-football", "brave search", "list matches", "show matches",
+        "api-football", "brave search", "cricket database", "sportstats",
+        "sports data api", "list matches", "show matches",
         "list channels", "show channels", "stream health",
         "update match", "set match", "make live", "finish match",
         "enable channel", "disable channel", "start bot", "stop bot",
@@ -2138,7 +2139,8 @@ async def ai_agent_turn(
         "function calling, Browser Search, quota, or provider failover, you MUST call inspect_ai_provider_status "
         "before answering; distinguish configured keys from live-tested credentials and never expose secrets. "
         "When the Owner asks for all API/integration status, or asks about Telegram, Firebase, Live Cricket, "
-        "API-Football or Brave Search connectivity, you MUST call inspect_external_api_status before answering. "
+        "API-Football, Brave Search, Cricket Database or SportStats connectivity, you MUST call "
+        "inspect_external_api_status before answering. "
         "When the Owner asks whether the app, Admin, Viewer, API, database, "
         "server, worker, automation or overall system is healthy, you MUST call inspect_app_health "
         "before answering. When they ask for match counts, statuses or stale scores, call "
