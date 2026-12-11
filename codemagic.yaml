@@ -755,7 +755,7 @@ workflows:
       - name: Build dedicated Admin APK
         script: |
           set -e
-          mkdir -p build/admin-obfuscation-symbols build/admin-diagnostic
+          mkdir -p build/admin-obfuscation-symbols
           : "${CRICKET_GURU_API_BASE_URL:?Set CRICKET_GURU_API_BASE_URL in the Codemagic environment before building the Admin APK.}"
           flutter build apk --release -t lib/main_admin.dart --obfuscate --split-debug-info=build/admin-obfuscation-symbols --dart-define=CRICKET_GURU_API_BASE_URL="$CRICKET_GURU_API_BASE_URL"
           test -f build/app/outputs/flutter-apk/app-release.apk
