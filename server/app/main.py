@@ -37,6 +37,7 @@ from .fixture_provider import sync_fixtures, router as fixture_provider_router
 from .partner_web_sources import router as partner_web_sources_router
 from .provider_config import encrypt_provider_token, load_provider_config
 from .ai_gateway import router as ai_router
+from .sports_branding import router as sports_branding_router, ensure_branding_schema
 from .ai_conversations import router as ai_conversations_router
 from .ai_developer_access import router as ai_developer_access_router
 from .ai_platform import router as ai_platform_router
@@ -815,6 +816,8 @@ def initialize_database() -> None:
             ON pre_match_readiness_alerts(scheduled_at,next_attempt_at)
             WHERE alert_queued=1 AND sent_at IS NULL
         """)
+
+    ensure_branding_schema(DB_PATH)
 
     # Retention cleanup queries channel_source_events, so initialize the channel
     # tables against the same database before the worker supervisor starts.
@@ -2975,6 +2978,7 @@ app.include_router(fixture_provider_router)
 app.include_router(partner_web_sources_router)
 app.include_router(telegram_router)
 app.include_router(ai_router)
+app.include_router(sports_branding_router)
 app.include_router(ai_conversations_router)
 app.include_router(ai_developer_access_router)
 app.include_router(ai_platform_router)
@@ -4100,19 +4104,28 @@ def viewer_matches(limit: int = 100, status: str | None = None, offset: int = 0)
     with connect() as db:
         if status is None:
             rows = db.execute(
-                """SELECT id,title,sport,status,scheduled_at,finished_at,updated_at
-                   FROM matches
-                   ORDER BY CASE status WHEN 'live' THEN 0 WHEN 'upcoming' THEN 1 ELSE 2 END,
-                            CASE WHEN scheduled_at IS NULL THEN 1 ELSE 0 END,
-                            scheduled_at ASC, updated_at DESC
+                """SELECT m.id,m.title,m.sport,m.status,m.scheduled_at,m.finished_at,m.updated_at,
+                          COALESCE(b.team1_logo_url,'') AS team1_logo_url,
+                          COALESCE(b.team2_logo_url,'') AS team2_logo_url,
+                          COALESCE(b.tournament_logo_url,'') AS tournament_logo_url
+                   FROM matches m LEFT JOIN match_branding b
+                     ON b.match_id=m.id AND b.status='approved'
+                   ORDER BY CASE m.status WHEN 'live' THEN 0 WHEN 'upcoming' THEN 1 ELSE 2 END,
+                            CASE WHEN m.scheduled_at IS NULL THEN 1 ELSE 0 END,
+                            m.scheduled_at ASC, m.updated_at DESC
                    LIMIT ? OFFSET ?""", (limit + 1, offset)
             ).fetchall()
         else:
             rows = db.execute(
-                """SELECT id,title,sport,status,scheduled_at,finished_at,updated_at
-                   FROM matches WHERE status=?
-                   ORDER BY CASE WHEN scheduled_at IS NULL THEN 1 ELSE 0 END,
-                            scheduled_at ASC, updated_at DESC
+                """SELECT m.id,m.title,m.sport,m.status,m.scheduled_at,m.finished_at,m.updated_at,
+                          COALESCE(b.team1_logo_url,'') AS team1_logo_url,
+                          COALESCE(b.team2_logo_url,'') AS team2_logo_url,
+                          COALESCE(b.tournament_logo_url,'') AS tournament_logo_url
+                   FROM matches m LEFT JOIN match_branding b
+                     ON b.match_id=m.id AND b.status='approved'
+                   WHERE m.status=?
+                   ORDER BY CASE WHEN m.scheduled_at IS NULL THEN 1 ELSE 0 END,
+                            m.scheduled_at ASC, m.updated_at DESC
                    LIMIT ? OFFSET ?""", (status, limit + 1, offset)
             ).fetchall()
     has_more = len(rows) > limit and offset < 5000
