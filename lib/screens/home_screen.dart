@@ -105,6 +105,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (last == null || DateTime.now().difference(last) >= const Duration(minutes: 5)) {
         unawaited(_loadProviderMatches());
       }
+      unawaited(_loadAppConfig());
     }
   }
 
@@ -449,7 +450,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _contactEmail = (data['contact_email'] ?? '').toString().trim();
         _telegramUrl = (data['telegram_url'] ?? '').toString().trim();
         _updateUrl = (data['update_url'] ?? '').toString().trim();
-        _copyrightText = (data['copyright_text'] ?? 'Cricket Guru. All rights reserved.').toString();
+        _copyrightText = (data['copyright_text'] ?? '').toString();
       });
     } catch (_) {
       // Firebase Remote Config is a fallback only; server settings stay primary.
@@ -464,7 +465,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _contactEmail = (fallback['contact_email'] as String? ?? '').trim();
         _telegramUrl = (fallback['telegram_url'] as String? ?? '').trim();
         _updateUrl = (fallback['update_url'] as String? ?? '').trim();
-        _copyrightText = fallback['copyright_text'] as String? ?? 'Cricket Guru. All rights reserved.';
+        _copyrightText = fallback['copyright_text'] as String? ?? '';
       });
     }
   }
