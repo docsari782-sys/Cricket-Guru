@@ -15,15 +15,15 @@ from .database import connect_sqlite
 from .provider_config import load_provider_config
 
 
-def _aware_iso(value: Any) -> str:
+def _aware_iso(value: Any, field: str = "finished_at") -> str:
     if not isinstance(value, str) or not value.strip():
-        raise ValueError("finished_at_required")
+        raise ValueError(f"{field}_required")
     try:
         parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
     except ValueError as exc:
-        raise ValueError("finished_at_invalid") from exc
+        raise ValueError(f"{field}_invalid") from exc
     if parsed.tzinfo is None or parsed.utcoffset() is None:
-        raise ValueError("finished_at_timezone_required")
+        raise ValueError(f"{field}_timezone_required")
     return parsed.astimezone(timezone.utc).isoformat()
 
 
@@ -39,11 +39,13 @@ def normalize_status_payload(payload: Any, expected_match_id: str, current_statu
     if status not in {"upcoming", "live", "in_progress", "ongoing", "finished", "complete", "completed"}:
         raise ValueError("provider_status_unknown")
     if current_status == "upcoming" and status in {"live", "in_progress", "ongoing"}:
-        return {"status": "live", "source": source.strip(), "finished_at": None}
+        started_at = _aware_iso(payload.get("started_at"), "started_at")
+        return {"status": "live", "source": source.strip(),
+                "started_at": started_at, "finished_at": None}
     if current_status == "live" and status in {"finished", "complete", "completed"}:
         return {"status": "finished", "source": source.strip(),
                 "finished_at": _aware_iso(payload.get("finished_at"))}
-    return {"status": None, "source": source.strip(), "finished_at": None}
+    return {"status": None, "source": source.strip(), "started_at": None, "finished_at": None}
 
 
 def apply_status_transition(match_id: str, expected_status: str, transition: dict,
@@ -66,9 +68,9 @@ def apply_status_transition(match_id: str, expected_status: str, transition: dic
             )
         else:
             cursor = db.execute(
-                """UPDATE matches SET status='live',updated_at=?
+                """UPDATE matches SET status='live',started_at=?,updated_at=?
                    WHERE id=? AND status='upcoming'""",
-                (now, match_id),
+                (transition["started_at"], now, match_id),
             )
         changed = cursor.rowcount == 1
     if changed:
