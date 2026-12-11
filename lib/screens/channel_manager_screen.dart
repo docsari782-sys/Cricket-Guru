@@ -1008,3 +1008,4 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       ]),
     );
   }
+}
