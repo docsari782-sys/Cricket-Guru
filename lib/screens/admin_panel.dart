@@ -1198,6 +1198,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final appName = TextEditingController(text: 'Cricket Guru');
     final homeMessage = TextEditingController();
     final maintenanceMessage = TextEditingController();
+    final contactEmail = TextEditingController();
+    final telegramUrl = TextEditingController();
+    final updateUrl = TextEditingController();
     bool maintenanceEnabled = false;
     bool busy = true;
     bool loadStarted = false;
@@ -1213,6 +1216,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               appName.text = data['app_name'] as String;
               homeMessage.text = data['home_message'] as String;
               maintenanceMessage.text = data['maintenance_message'] as String;
+              contactEmail.text = data['contact_email'] as String;
+              telegramUrl.text = data['telegram_url'] as String;
+              updateUrl.text = data['update_url'] as String;
               setDialogState(() {
                 maintenanceEnabled = data['maintenance_enabled'] == true;
                 busy = false;
@@ -1252,6 +1258,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   ),
                   _streamField(maintenanceMessage,
                     'Maintenance notice (required when enabled)', maxLines: 2),
+                  const Divider(color: Colors.white24),
+                  const Align(alignment: Alignment.centerLeft,
+                    child: Text('Side Menu Links', style: TextStyle(
+                      color: Colors.amber, fontWeight: FontWeight.bold))),
+                  _streamField(contactEmail, 'Contact Email (optional)'),
+                  _streamField(telegramUrl, 'Telegram URL (optional)'),
+                  _streamField(updateUrl, 'Update App URL (optional)'),
                   if (errorText != null)
                     Text(errorText!, style: const TextStyle(color: Colors.redAccent)),
                 ]),
@@ -1279,6 +1292,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       homeMessage: homeMessage.text,
                       maintenanceEnabled: maintenanceEnabled,
                       maintenanceMessage: maintenanceMessage.text,
+                      contactEmail: contactEmail.text,
+                      telegramUrl: telegramUrl.text,
+                      updateUrl: updateUrl.text,
                     );
                     if (dialogContext.mounted) Navigator.pop(dialogContext);
                     if (mounted) _showSnackBar('Remote app configuration saved.', Colors.green);
@@ -1298,6 +1314,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     appName.dispose();
     homeMessage.dispose();
     maintenanceMessage.dispose();
+    contactEmail.dispose();
+    telegramUrl.dispose();
+    updateUrl.dispose();
   }
 
   Future<void> _showPushNotificationComposer() async {
