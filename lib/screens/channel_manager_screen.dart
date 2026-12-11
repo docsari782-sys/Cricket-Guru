@@ -510,7 +510,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         final response = await request.close().timeout(const Duration(seconds: 20));
         playlistText = await response.transform(utf8.decoder).join();
         if (response.statusCode < 200 || response.statusCode >= 300) {
-          _message('Playlist download failed (\${response.statusCode}).');
+          _message('Playlist download failed (${response.statusCode}).');
           return;
         }
       } catch (error) {
@@ -524,7 +524,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       _message('This does not look like an M3U playlist.');
       return;
     }
-    final lines = playlistText.split(RegExp(r'\\r?\\n'));
+    final lines = playlistText.split(RegExp(r'\r?\n'));
     String? name;
     String category = 'Other';
     String logo = '';
