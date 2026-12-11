@@ -22,6 +22,8 @@ class BrandingResolveInput(BaseModel):
     match_id: str = Field(min_length=1, max_length=180)
     title: str = Field(min_length=1, max_length=240)
     sport: str = Field(min_length=1, max_length=80)
+    team1_name: str = Field(min_length=1, max_length=120)
+    team2_name: str = Field(min_length=1, max_length=120)
 
 
 class BrandingApprovalInput(BaseModel):
@@ -232,16 +234,20 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
             "message": "Previously verified AI suggestions were reused.",
         }
     parsed = _ai_entities(body.title, body.sport)
-    teams = parsed["teams"]
+    teams = [
+        {"name": body.team1_name.strip(), "type": "unknown", "country": ""},
+        {"name": body.team2_name.strip(), "type": "unknown", "country": ""},
+    ]
     results = []
     for team in teams:
         name = team["name"]
         image_url, source = "", ""
         if name:
-            if team["type"] == "national" and team["country"]:
-                image_url, source = await _wikidata_image(team["country"], "P41")
-            if not image_url:
-                image_url, source = await _wikidata_image(name, "P154")
+            # Prefer a team crest/logo; fall back to a national flag when a crest is unavailable.
+            for property_id in ("P94", "P154", "P41"):
+                image_url, source = await _wikidata_image(name, property_id)
+                if image_url:
+                    break
         results.append({"name": name, "type": team["type"], "country": team["country"],
                         "image_url": image_url, "source": source})
     tournament_name = parsed["tournament"]["name"]
