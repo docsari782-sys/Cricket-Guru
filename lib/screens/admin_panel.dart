@@ -4795,734 +4795,202 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Widget actionTile(String label, IconData icon, VoidCallback onTap,
+        {String? subtitle, Color color = Colors.amber}) {
+      return Card(
+        color: const Color(0xFF1c222d),
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        child: ListTile(
+          leading: Icon(icon, color: color),
+          title: Text(label, style: const TextStyle(color: Colors.white, fontSize: 14)),
+          subtitle: subtitle == null ? null : Text(subtitle,
+              style: const TextStyle(color: Colors.white54, fontSize: 11)),
+          trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+          onTap: onTap,
+        ),
+      );
+    }
+    Widget section(String title, IconData icon, List<Widget> children,
+        {String? subtitle}) {
+      return Card(
+        color: const Color(0xFF1c222d),
+        margin: const EdgeInsets.only(bottom: 10),
+        child: ExpansionTile(
+          leading: Icon(icon, color: Colors.amber),
+          title: Text(title, style: const TextStyle(
+              color: Colors.white, fontWeight: FontWeight.bold)),
+          subtitle: subtitle == null ? null : Text(subtitle,
+              style: const TextStyle(color: Colors.white54, fontSize: 11)),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          children: children,
+        ),
+      );
+    }
     return Scaffold(
       backgroundColor: const Color(0xFF0a0d14),
       appBar: AppBar(
         backgroundColor: const Color(0xFF1c222d),
         elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.white),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: const Row(
-          children: [
-            Icon(Icons.admin_panel_settings, color: Colors.amber, size: 24),
-            SizedBox(width: 8),
-            Text(
-              'অ্যাডমিন ড্যাশবোর্ড',
-              style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, letterSpacing: 1),
-            ),
-          ],
-        ),
+        title: const Row(children: [
+          Icon(Icons.admin_panel_settings, color: Colors.amber, size: 24),
+          SizedBox(width: 8),
+          Text('Cricket Guru Admin',
+              style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+        ]),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh, color: Colors.white),
-            onPressed: _healthBusy ? null : _refreshServerHealth,
-            tooltip: 'Refresh',
-          ),
-          IconButton(
-            icon: const Icon(Icons.logout, color: Colors.amber),
-            onPressed: _confirmLogout,
-            tooltip: 'Owner Logout',
-          ),
+          IconButton(icon: const Icon(Icons.refresh, color: Colors.white),
+              onPressed: _healthBusy ? null : _refreshServerHealth,
+              tooltip: 'হালনাগাদ করুন'),
+          IconButton(icon: const Icon(Icons.logout, color: Colors.amber),
+              onPressed: _confirmLogout, tooltip: 'লগআউট'),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            
-            // ==========================================
-            // 🌟 ১. লাইভ স্ট্যাটস কার্ড
-            // ==========================================
-            const Text(
-              'সিস্টেমের অবস্থা',
-              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+      body: ListView(
+        padding: const EdgeInsets.all(14),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFF1c222d),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.white12),
             ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                _buildStatCard(
-                  'সার্ভার সংযোগ',
-                  (_serverHealth?['status'] ?? 'সংযোগ নেই').toString().toUpperCase(),
-                  Icons.cloud_done,
-                  _serverHealth?['status'] == 'ok' ? Colors.greenAccent : Colors.orangeAccent,
-                ),
-                const SizedBox(width: 12),
-                _buildStatCard('সার্ভার চালু আছে', _serverUptime, Icons.timer, Colors.blueAccent),
-              ],
-            ),
-
-            const SizedBox(height: 24),
-
-            // ==========================================
-            // 🌟 ২. সার্ভার হেলথ
-            // ==========================================
-            const Text(
-              'সার্ভার ও লাইভ পর্যবেক্ষণ',
-              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1c222d),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white12),
-              ),
-              child: Column(
-                children: [
-                  _buildServerRow('সঠিকভাবে চলা লাইভ লিংক', _streamHealth == null ? '—' : '$_healthySourceCount', Colors.greenAccent),
-                  const Divider(color: Colors.white10, height: 20),
-                  _buildServerRow('সমস্যাযুক্ত লাইভ লিংক', _streamHealth == null ? '—' : '$_unhealthySourceCount', Colors.redAccent),
-                  const Divider(color: Colors.white10, height: 20),
-                  _buildStreamSourceHealthDetails(),
-                  const Divider(color: Colors.white10, height: 20),
-                  _buildChannelHealthDetails(),
-                  const Divider(color: Colors.white10, height: 20),
-                  _buildServerRow('সার্ভারের সাড়া দেওয়ার সময়', _serverPing == null ? '—' : '${_serverPing!.inMilliseconds}ms', Colors.amber),
-                  const Divider(color: Colors.white10, height: 20),
-                  _buildServerRow('স্বয়ংক্রিয় ব্যবস্থাপনা', _serverHealth == null ? '—' : (_serverHealth!['bot_enabled'] == true ? 'Enabled' : 'Disabled'), Colors.blueAccent),
-                  if (_healthCheckedAt != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text('সর্বশেষ পরীক্ষা: ${_healthCheckedAt!.toLocal()}',
-                            style: const TextStyle(color: Colors.white38, fontSize: 10)),
-                      ),
-                    ),
-                  if (_healthError != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(_healthError!, style: const TextStyle(color: Colors.redAccent, fontSize: 11)),
-                      ),
-                    ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: _healthBusy ? null : _connectServerHealth,
-                      icon: Icon(_healthBusy ? Icons.sync : Icons.cloud_sync, color: Colors.black),
-                      label: Text(_healthBusy ? 'Checking...' : (_streamAdminToken.isEmpty ? 'সার্ভার পরীক্ষা করুন' : 'সার্ভারের অবস্থা হালনাগাদ'),
-                          style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-                      style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // ==========================================
-            // 🌟 ৩. Server স্বয়ংক্রিয় ব্যবস্থাপনা
-            // ==========================================
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Server স্বয়ংক্রিয় ব্যবস্থাপনা',
-                  style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                Switch(
-                  value: isBotOnline,
-                  activeColor: Colors.green,
-                  onChanged: (_botControlBusy || _botStatus == null)
-                      ? null
-                      : _setBotEnabled,
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1c222d),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: isBotOnline ? Colors.blueAccent.withOpacity(0.5) : Colors.grey.withOpacity(0.3)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.smart_toy, color: isBotOnline ? Colors.blueAccent : Colors.grey),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          _botStatus == null
-                              ? 'অবস্থা দেখতে সার্ভার সংযোগ করুন'
-                              : (isBotOnline ? 'স্বয়ংক্রিয় ব্যবস্থা চালু' : 'স্বয়ংক্রিয় ব্যবস্থা বন্ধ'),
-                          style: TextStyle(color: isBotOnline ? Colors.white : Colors.grey, fontSize: 13),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  _buildServerRow('ম্যাচের সংখ্যা', (_botStatus?['matches'] ?? '—').toString(), Colors.white70),
-                  _buildServerRow('রক্ষণাবেক্ষণ মোড',
-                      _botStatus == null ? '—' : (isMaintenanceMode ? 'Enabled' : 'Disabled'),
-                      isMaintenanceMode ? Colors.orangeAccent : Colors.white70),
-                  const SizedBox(height: 12),
-                  _buildWorkerActivity(),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _streamAdminToken.isEmpty ? null : _showServerActivityLog,
-                      icon: const Icon(Icons.receipt_long, color: Colors.amber),
-                      label: const Text('সার্ভারের কাজের ইতিহাস দেখুন',
-                          style: TextStyle(color: Colors.amber)),
-                    ),
-                  ),
-                  if (_botStatus == null)
-                    const Text('Admin লগইন ও সার্ভার সংযোগ থাকলে এই তথ্য দেখা যাবে।',
-                        style: TextStyle(color: Colors.white38, fontSize: 10)),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _showWorkerAlertDeliveryDashboard,
-                      icon: const Icon(Icons.outbox, color: Colors.cyanAccent),
-                      label: const Text('সতর্কবার্তার ইতিহাস',
-                          style: TextStyle(color: Colors.cyanAccent)),
-                    ),
-                  ),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _healthBusy ? null : _connectServerHealth,
-                      icon: const Icon(Icons.refresh, color: Colors.amber),
-                      label: const Text('অবস্থা হালনাগাদ করুন',
-                          style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 20),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1c222d),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.deepPurpleAccent.withOpacity(0.45)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Row(children: [
-                    Icon(Icons.auto_awesome, color: Colors.deepPurpleAccent),
-                    SizedBox(width: 8),
-                    Text('AI সহকারী ও অনুমোদন',
-                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                  ]),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'AI পরামর্শ, অনুমোদনের অপেক্ষায় থাকা কাজ, এবং Owner confirmation পরিচালনা করুন।',
-                    style: TextStyle(color: Colors.white70, fontSize: 12),
-                  ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => AdminAiAssistantScreen(adminToken: _streamAdminToken)),
-                      ),
-                      icon: const Icon(Icons.admin_panel_settings, color: Colors.black),
-                      label: const Text('AI সহকারী খুলুন',
-                          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.amber,
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => AiZeroCostControlScreen(ownerToken: _streamAdminToken),
-                        ),
-                      ),
-                      icon: const Icon(Icons.savings, color: Colors.greenAccent),
-                      label: const Text('AI ও ডেভেলপার নিয়ন্ত্রণ',
-                          style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold)),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 20),
-            const Text(
-              'খেলার উৎস খোঁজা ও পরিচালনা',
-              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1c222d),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.deepPurpleAccent.withOpacity(0.4)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'বিভিন্ন দেশের পাবলিক M3U/M3U8 Playlist ও JSON Sports API Feed যোগ, Pause এবং Delete করুন।',
-                    style: TextStyle(color: Colors.white70, fontSize: 12),
-                  ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => DiscoveryFeedManagerScreen(adminToken: _streamAdminToken)),
-                      ),
-                      icon: const Icon(Icons.travel_explore, color: Colors.black),
-                      label: const Text('খেলার Feed পরিচালনা',
-                          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.amber,
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _showWebSearchDiscoveryStatus,
-                      icon: const Icon(Icons.travel_explore, color: Colors.cyanAccent),
-                      label: const Text('অনলাইন অনুসন্ধানের অবস্থা',
-                          style: TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)),
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: Colors.cyanAccent),
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => DiscoveryReviewScreen(adminToken: _streamAdminToken)),
-                      ),
-                      icon: const Icon(Icons.fact_check, color: Colors.amber),
-                      label: const Text('খুঁজে পাওয়া উৎস যাচাই',
-                          style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: Colors.amber),
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 24),
-            const Text(
-              'ম্যাচ পরিচালনা',
-              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: _showAddMatchDialog,
-                    icon: const Icon(Icons.add, color: Colors.black),
-                    label: const Text('নতুন ম্যাচ যোগ করুন',
-                        style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-                    style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
-                  ),
-                ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('স্বাগতম! প্রয়োজনীয় কাজটি বেছে নিন।',
+                  style: TextStyle(color: Colors.white, fontSize: 16,
+                      fontWeight: FontWeight.bold)),
+              const SizedBox(height: 6),
+              const Text('সাধারণ কাজগুলো উপরে রাখা হয়েছে। বাকি সেটিংস নিচের বিভাগে পাবেন।',
+                  style: TextStyle(color: Colors.white60, fontSize: 12)),
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(child: _buildStatCard('সার্ভার',
+                    (_serverHealth?['status'] ?? 'যাচাই হয়নি').toString().toUpperCase(),
+                    Icons.cloud_done,
+                    _serverHealth?['status'] == 'ok'
+                        ? Colors.greenAccent : Colors.orangeAccent)),
                 const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _manageMatchStreams,
-                    icon: const Icon(Icons.link, color: Colors.amber),
-                    label: const Text('ম্যাচের লাইভ লিংক যোগ করুন',
-                        style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
-                    style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.amber)),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            const Text(
-              'ম্যাচের লাইভ সম্প্রচার',
-              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1c222d),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white12),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'ম্যাচে লাইভ চালাতে এখানে M3U8 / HLS / Direct Stream Link যোগ করুন। নতুন ম্যাচের ID নিজে থেকেই বসবে; বিকল্প লিংকও আলাদাভাবে যোগ করা যাবে।',
-                    style: TextStyle(color: Colors.white70, fontSize: 12),
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: _manageMatchStreams,
-                      icon: const Icon(Icons.playlist_add, color: Colors.black),
-                      label: const Text('লাইভ লিংক যোগ ও পরিচালনা',
-                          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.amber,
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 7),
-                  const Text(
-                    'Admin token শুধু এই সেশনে মেমোরিতে থাকে; অ্যাপের কোডে সংরক্ষণ করা হয় না।',
-                    style: TextStyle(color: Colors.white38, fontSize: 10),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: _showDailyReportDashboard,
-                icon: const Icon(Icons.summarize, color: Colors.black),
-                label: const Text('দৈনিক লাইভ পুনরুদ্ধার রিপোর্ট',
-                    style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.deepPurpleAccent,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                ),
-              ),
-            ),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: _showAppStability,
-                icon: const Icon(Icons.health_and_safety, color: Colors.black),
-                label: const Text('অ্যাপের স্থিতিশীলতা',
-                  style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.lightGreenAccent,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: _showSecurityDashboard,
-                icon: const Icon(Icons.security, color: Colors.white),
-                label: const Text('নিরাপত্তা ও জরুরি লক',
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.redAccent,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: _showViewerAnalytics,
-                icon: const Icon(Icons.people_alt, color: Colors.black),
-                label: const Text('দর্শক পরিসংখ্যান',
-                  style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.cyanAccent,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                ),
-              ),
-            ),
-            const SizedBox(height: 20),
-            const Text(
-              'লাইভ সমস্যা ও পুনরুদ্ধার রিপোর্ট',
-              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1c222d),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white12),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'ম্যাচভিত্তিক Source Failure, Buffering, Recovery এবং Error Code-এর সার্ভার রিপোর্ট দেখুন।',
-                    style: TextStyle(color: Colors.white70, fontSize: 12),
-                  ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: _showStreamFailureAnalytics,
-                      icon: const Icon(Icons.analytics, color: Colors.black),
-                      label: const Text('লাইভ রিপোর্ট দেখুন',
-                          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.amber,
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: _showTelegramSettings,
-                      icon: const Icon(Icons.send, color: Colors.black),
-                      label: const Text('Telegram Bot সেটআপ ও পরীক্ষা',
-                          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.lightBlueAccent,
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: _showReliabilityAlerts,
-                      icon: const Icon(Icons.notification_important, color: Colors.black),
-                      label: const Text('লাইভ লিংকের সতর্কতা ও পরামর্শ',
-                          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.orangeAccent,
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: _showRecoveryPerformance,
-                      icon: const Icon(Icons.monitor_heart, color: Colors.black),
-                      label: const Text('Player-এর পুনরুদ্ধার ক্ষমতা',
-                          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.cyanAccent,
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 20),
-            const Text(
-              'দেশভিত্তিক চ্যানেল',
-              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1c222d),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white12),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'দেশ, ক্যাটাগরি, চ্যানেল, লোগো, M3U Import এবং Server Directory পরিচালনা করুন।',
-                    style: TextStyle(color: Colors.white70, fontSize: 12),
-                  ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                           builder: (_) => ChannelManagerScreen(
-                             adminMode: true,
-                             adminToken: _streamAdminToken,
-                           ),
-                         ),
-                      ),
-                      icon: const Icon(Icons.public, color: Colors.black),
-                      label: const Text('চ্যানেল পরিচালনা করুন',
-                          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.amber,
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // ==========================================
-            // 🌟 ৪. অ্যাপ সেটিংস
-            // ==========================================
-            const Text(
-              'অ্যাপের সেটিংস',
-              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1c222d),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white12),
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(Icons.build, color: Colors.orangeAccent),
-                          SizedBox(width: 10),
-                          Text('রক্ষণাবেক্ষণ মোড', style: TextStyle(color: Colors.white, fontSize: 14)),
-                        ],
-                      ),
-                      Switch(
-                        value: isMaintenanceMode,
-                        activeColor: Colors.orangeAccent,
-                        onChanged: (_botControlBusy || _botStatus == null)
-                            ? null
-                            : _setMaintenanceMode,
-                      ),
-                    ],
-                  ),
-                  const Divider(color: Colors.white10, height: 20),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _showLiveScoreProviderEditor,
-                      icon: const Icon(Icons.scoreboard, color: Colors.lightGreenAccent),
-                      label: const Text('লাইভ স্কোরের উৎস সেটিংস',
-                        style: TextStyle(color: Colors.lightGreenAccent)),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _showMatchStatusAutomation,
-                      icon: const Icon(Icons.sync_alt, color: Colors.lightBlueAccent),
-                      label: const Text('ম্যাচের অবস্থা স্বয়ংক্রিয়ভাবে নিয়ন্ত্রণ',
-                          style: TextStyle(color: Colors.lightBlueAccent)),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _showAppConfigEditor,
-                      icon: const Icon(Icons.tune, color: Colors.amber),
-                      label: const Text('অ্যাপের সাধারণ সেটিংস',
-                        style: TextStyle(color: Colors.amber)),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _showApiPerformance,
-                      icon: const Icon(Icons.speed, color: Colors.cyanAccent),
-                      label: const Text('সার্ভারের গতি পরীক্ষা',
-                          style: TextStyle(color: Colors.cyanAccent)),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _showProductionReadiness,
-                      icon: const Icon(Icons.fact_check, color: Colors.lightBlueAccent),
-                      label: const Text('রিলিজের প্রস্তুতি পরীক্ষা',
-                          style: TextStyle(color: Colors.lightBlueAccent)),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _showDatabaseBackupManager,
-                      icon: const Icon(Icons.backup, color: Colors.amber),
-                      label: const Text('ডেটা ব্যাকআপ ও পুনরুদ্ধার',
-                          style: TextStyle(color: Colors.amber)),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _showAnnouncementEditor,
-                      icon: const Icon(Icons.campaign, color: Colors.amber),
-                      label: const Text('হোম পেজের ঘোষণা',
-                          style: TextStyle(color: Colors.amber)),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: _showPushNotificationComposer,
-                      icon: const Icon(Icons.notifications_active, color: Colors.white),
-                      label: const Text('মোবাইলে নোটিফিকেশন পাঠান'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.purpleAccent,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            
-            const SizedBox(height: 30),
-          ],
-        ),
+                Expanded(child: _buildStatCard('চালু থাকার সময়', _serverUptime,
+                    Icons.timer, Colors.lightBlueAccent)),
+              ]),
+              const SizedBox(height: 8),
+              _buildServerRow('সার্ভারের সাড়া',
+                  _serverPing == null ? '—' : '${_serverPing!.inMilliseconds} ms',
+                  Colors.amber),
+              if (_healthError != null)
+                Padding(padding: const EdgeInsets.only(top: 6),
+                    child: Text(_healthError!,
+                        style: const TextStyle(color: Colors.redAccent, fontSize: 11))),
+              SizedBox(width: double.infinity, child: OutlinedButton.icon(
+                onPressed: _healthBusy ? null : _connectServerHealth,
+                icon: Icon(_healthBusy ? Icons.sync : Icons.cloud_sync),
+                label: Text(_healthBusy ? 'পরীক্ষা হচ্ছে…' : 'সার্ভারের অবস্থা পরীক্ষা করুন'),
+              )),
+            ]),
+          ),
+          const SizedBox(height: 16),
+          const Text('প্রতিদিনের কাজ', style: TextStyle(color: Colors.white,
+              fontSize: 16, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          actionTile('নতুন ম্যাচ যোগ করুন', Icons.add_circle_outline,
+              _showAddMatchDialog, subtitle: 'ম্যাচের নাম, সময় ও দল যোগ করুন'),
+          actionTile('ম্যাচের লাইভ চালু / পরিচালনা', Icons.live_tv,
+              _manageMatchStreams, subtitle: 'M3U8, M3U Playlist ও বিকল্প লিংক যোগ করুন'),
+          actionTile('দেশভিত্তিক চ্যানেল পরিচালনা', Icons.public,
+              () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => ChannelManagerScreen(
+                    adminMode: true, adminToken: _streamAdminToken))),
+              subtitle: 'চ্যানেল, দেশ, লোগো ও Playlist'),
+          actionTile('Cricket Guru AI সহকারী', Icons.auto_awesome,
+              () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => AdminAiAssistantScreen(adminToken: _streamAdminToken))),
+              subtitle: 'AI সহায়তা ও প্রয়োজনীয় অনুমোদন'),
+          const SizedBox(height: 10),
+          section('স্বয়ংক্রিয় ব্যবস্থা', Icons.smart_toy, [
+            SwitchListTile(contentPadding: EdgeInsets.zero,
+              title: const Text('Automation Bot চালু রাখুন',
+                  style: TextStyle(color: Colors.white)),
+              subtitle: Text(_botStatus == null ? 'সার্ভারের অবস্থা লোড হচ্ছে'
+                  : (isBotOnline ? 'চালু আছে' : 'বন্ধ আছে'),
+                  style: const TextStyle(color: Colors.white54, fontSize: 11)),
+              value: isBotOnline, activeColor: Colors.greenAccent,
+              onChanged: (_botControlBusy || _botStatus == null) ? null : _setBotEnabled),
+            SwitchListTile(contentPadding: EdgeInsets.zero,
+              title: const Text('রক্ষণাবেক্ষণ মোড',
+                  style: TextStyle(color: Colors.white)),
+              subtitle: const Text('Viewer-এ রক্ষণাবেক্ষণের বার্তা দেখাবে।',
+                  style: TextStyle(color: Colors.white54, fontSize: 11)),
+              value: isMaintenanceMode, activeColor: Colors.orangeAccent,
+              onChanged: (_botControlBusy || _botStatus == null)
+                  ? null : _setMaintenanceMode),
+            actionTile('Telegram Bot সেটআপ ও পরীক্ষা', Icons.send, _showTelegramSettings),
+            actionTile('ম্যাচের অবস্থা স্বয়ংক্রিয় নিয়ন্ত্রণ', Icons.sync_alt,
+                _showMatchStatusAutomation),
+            actionTile('লাইভ স্কোরের উৎস সেটিংস', Icons.scoreboard,
+                _showLiveScoreProviderEditor),
+            actionTile('হোম পেজের ঘোষণা', Icons.campaign, _showAnnouncementEditor),
+            actionTile('মোবাইলে নোটিফিকেশন পাঠান', Icons.notifications_active,
+                _showPushNotificationComposer),
+          ], subtitle: 'Bot, স্কোর, ঘোষণা ও নোটিফিকেশন'),
+          section('খেলার Feed ও নতুন উৎস', Icons.travel_explore, [
+            actionTile('খেলার Feed যোগ / পরিচালনা', Icons.playlist_add,
+                () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => DiscoveryFeedManagerScreen(adminToken: _streamAdminToken)))),
+            actionTile('অনলাইন অনুসন্ধানের অবস্থা', Icons.search,
+                _showWebSearchDiscoveryStatus),
+            actionTile('খুঁজে পাওয়া উৎস যাচাই', Icons.fact_check,
+                () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => DiscoveryReviewScreen(adminToken: _streamAdminToken)))),
+          ], subtitle: 'Feed যোগ, পরীক্ষা ও অনুমোদন'),
+          section('রিপোর্ট ও নিরাপত্তা', Icons.analytics, [
+            actionTile('দৈনিক লাইভ পুনরুদ্ধার রিপোর্ট', Icons.summarize,
+                _showDailyReportDashboard),
+            actionTile('অ্যাপের স্থিতিশীলতা', Icons.health_and_safety, _showAppStability),
+            actionTile('নিরাপত্তা ও জরুরি লক', Icons.security, _showSecurityDashboard,
+                color: Colors.redAccent),
+            actionTile('দর্শক পরিসংখ্যান', Icons.people_alt, _showViewerAnalytics),
+            actionTile('লাইভ সমস্যা ও পুনরুদ্ধার রিপোর্ট', Icons.analytics,
+                _showStreamFailureAnalytics),
+            actionTile('লাইভ লিংকের সতর্কতা ও পরামর্শ', Icons.notification_important,
+                _showReliabilityAlerts),
+            actionTile('Player-এর পুনরুদ্ধার ক্ষমতা', Icons.monitor_heart,
+                _showRecoveryPerformance),
+          ], subtitle: 'দর্শক, লাইভ লিংক, সমস্যা ও নিরাপত্তা'),
+          section('সার্ভার ও উন্নত সেটিংস', Icons.settings, [
+            actionTile('অ্যাপের সাধারণ সেটিংস', Icons.tune, _showAppConfigEditor),
+            actionTile('সার্ভারের গতি পরীক্ষা', Icons.speed, _showApiPerformance),
+            actionTile('রিলিজের প্রস্তুতি পরীক্ষা', Icons.fact_check, _showProductionReadiness),
+            actionTile('ডেটা ব্যাকআপ ও পুনরুদ্ধার', Icons.backup,
+                _showDatabaseBackupManager),
+            actionTile('সার্ভারের কাজের ইতিহাস', Icons.receipt_long, _showServerActivityLog),
+            actionTile('Worker সতর্কবার্তার ইতিহাস', Icons.outbox,
+                _showWorkerAlertDeliveryDashboard),
+            actionTile('AI ও Developer নিয়ন্ত্রণ', Icons.savings,
+                () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => AiZeroCostControlScreen(ownerToken: _streamAdminToken)))),
+          ], subtitle: 'প্রয়োজন হলে ব্যবহার করুন'),
+          section('বিস্তারিত স্বাস্থ্য পরীক্ষা', Icons.monitor_heart, [
+            _buildServerRow('সুস্থ লাইভ লিংক',
+                _streamHealth == null ? '—' : '$_healthySourceCount', Colors.greenAccent),
+            _buildServerRow('সমস্যাযুক্ত লাইভ লিংক',
+                _streamHealth == null ? '—' : '$_unhealthySourceCount', Colors.redAccent),
+            const Divider(color: Colors.white12),
+            _buildStreamSourceHealthDetails(),
+            const Divider(color: Colors.white12),
+            _buildChannelHealthDetails(),
+            const Divider(color: Colors.white12),
+            _buildWorkerActivity(),
+          ], subtitle: 'সার্ভার ও লাইভ লিংকের বিস্তারিত তথ্য'),
+          const SizedBox(height: 18),
+          Center(child: Text(
+            _healthCheckedAt == null ? 'সার্ভারের তথ্য এখনো পরীক্ষা করা হয়নি'
+                : 'সর্বশেষ পরীক্ষা: ${_healthCheckedAt!.toLocal().toString().split('.').first}',
+            style: const TextStyle(color: Colors.white38, fontSize: 10))),
+        ],
       ),
     );
   }
 
-  // ==========================================
-  // 🛠️ UI হেল্পার মেথডস
-  // ==========================================
-  
   Widget _buildStatCard(String title, String value, IconData icon, Color color) {
     return Expanded(
       child: Container(
