@@ -2531,10 +2531,16 @@ async def ai_agent_turn(
             tool_rounds += 1
             normalized_calls: list[tuple[dict[str, Any], str, str, str, dict[str, Any]]] = []
             for call in calls:
-                function = call.get("function") if isinstance(call, dict) else None
+                function = (
+                    call.get("function")
+                    if isinstance(call, dict) and isinstance(call.get("function"), dict)
+                    else call if isinstance(call, dict) else {}
+                )
                 tool_name = function.get("name") if isinstance(function, dict) else None
                 raw_arguments = function.get("arguments", "{}") if isinstance(function, dict) else "{}"
-                tool_call_id = str(call.get("id") or "")[:128] if isinstance(call, dict) else ""
+                tool_call_id = str(
+                    (call.get("id") or call.get("call_id") or "") if isinstance(call, dict) else ""
+                )[:128]
                 if (
                     not tool_call_id or not isinstance(tool_name, str) or not tool_name
                     or len(tool_name) > 80
@@ -2743,8 +2749,8 @@ async def ai_agent_turn(
         raise
     except (ValueError, TypeError, KeyError) as exc:
         logging.getLogger("cricket_guru.ai").warning(
-            "AI agent response/tool parsing failed provider=%s request_id=%s error_type=%s",
-            response_provider, request_id, type(exc).__name__,
+            "AI agent response/tool parsing failed provider=%s request_id=%s error_type=%s reason=%s",
+            response_provider, request_id, type(exc).__name__, str(exc)[:160],
         )
         _record(request_id, "invalid_agent_turn_or_tool_call")
         raise HTTPException(status_code=502, detail="AI returned an invalid response or tool call")
