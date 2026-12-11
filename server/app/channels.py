@@ -264,7 +264,7 @@ def viewer_channel_dict(row, health):
         item["stream_url"] = sources[0]["url"]
         item["backup_urls"] = [source["url"] for source in sources[1:]]
     item.pop("_secret_headers", None)
-    item["source_health"] = sources
+    item["source_health"] = [{key: value for key, value in source.items() if key != "headers"} for source in sources]
     item["health_status"] = sources[0]["health"] if sources else "pending"
     return item
 
