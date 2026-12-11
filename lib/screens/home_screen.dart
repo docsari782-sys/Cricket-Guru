@@ -523,7 +523,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     if (match.team1LogoUrl.isNotEmpty)
                       Image.network(match.team1LogoUrl, height: 38, width: 54,
                         fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                        errorBuilder: (_, __, ___) => const Icon(Icons.shield, color: Colors.white38, size: 32))
+                    else
+                      const Icon(Icons.shield, color: Colors.white38, size: 32),
                     Text(match.team1,
                   textAlign: TextAlign.center,
                     style: const TextStyle(color: Colors.white,
@@ -546,7 +548,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     if (match.team2LogoUrl.isNotEmpty)
                       Image.network(match.team2LogoUrl, height: 38, width: 54,
                         fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                        errorBuilder: (_, __, ___) => const Icon(Icons.shield, color: Colors.white38, size: 32))
+                    else
+                      const Icon(Icons.shield, color: Colors.white38, size: 32),
                     Text(match.team2, textAlign: TextAlign.center,
                       style: const TextStyle(color: Colors.white,
                         fontWeight: FontWeight.bold, fontSize: 14)),
