@@ -1535,115 +1535,149 @@ async def _web_search_with_fallback(
         base = os.getenv(
             "CRICKET_GURU_GROQ_BASE_URL", "https://api.groq.com/openai/v1"
         ).rstrip("/")
-        prompt = (
-            "You are Cricket Guru's real-time web research assistant. You MUST use the "
-            "browser_search tool for this request; do not answer from model memory alone. "
-            "For cricket fixtures, search the ICC and the relevant national board's own fixtures page "
-            "or schedule announcement first, including the board responsible for the teams/competition "
-            "(for example Cricket South Africa, Bangladesh Cricket Board/TigerCricket, BCCI, ECB, "
-            "Cricket Australia, Pakistan Cricket Board, New Zealand Cricket, Sri Lanka Cricket, "
-            "Cricket West Indies, Afghanistan Cricket Board, Cricket Ireland and Zimbabwe Cricket). "
-            "For football, search FIFA, the relevant confederation (UEFA, AFC, CAF, CONCACAF, CONMEBOL "
-            "or OFC), and the official league, club or competition organizer first. For other sports, "
-            "search the governing federation or event organizer first. Then cross-check cricket with "
-            "ESPNcricinfo/Cricbuzz and football with Sofascore plus reputable sports publishers; these "
-            "are secondary sources, not governing authorities. For major sports news, check Reuters "
-            "Sports and the relevant official organization statement, then ESPN and established "
-            "sport-specific publishers. Never treat an aggregator, prediction site, fan page or social "
-            "post as an official source. Compare every fixture start instant with the current retrieval timestamp. Never label a past event upcoming; " 
-            "classify it as past/completed, and only label live when an authoritative current source explicitly confirms live status. " 
-            "If timezone is missing or ambiguous, mark temporal status unverified instead of guessing; validate the full year. " 
-            "For every upcoming fixture, verify exact teams, sport, competition, stage/round, "
-            "match number, date, venue/city, start time and explicit timezone. Never confuse UEFA Champions League with "
-            "Europa League, league phase with group stage, or a league match with a cup match. Convert local time to UTC "
-            "only when the source timezone is explicit, and show both local and UTC values. For live scores, include "
-            "innings/period, score, wickets/goals, overs/minutes, status and provider update time only when actually supplied; "
-            "distinguish retrieval time from source update time and label missing/stale timestamps as unverified/stale. "
-            "Cross-check important dates, venues, scores and claims where possible; if sources disagree, report each "
-            "source's value separately and flag the discrepancy. Distinguish confirmed facts from reports and analysis. "
-            "A URL appearing in search output is not proof that its page was opened or verified. Label source evidence "
-            "as official primary, independent secondary, or search-result-only. State retrieval date/time and never infer "
-            "that no event exists from a missing search result. Answer in Bengali when the user writes Bengali. "
-            "Never invent facts, source names, publication timestamps or results. Include "
-            "a short Sources section with actual source names and full URLs returned by browser search. "
-            "User request: " + message.strip()
-        )
-        # Use Groq's Responses API for built-in Browser Search. It owns the
-        # browser-search/tool orchestration loop and returns the final response,
-        # avoiding chat-completions tool_use_failed errors when the model does
-        # not emit a client-visible tool call envelope.
-        payload = {
-            "model": "openai/gpt-oss-20b",
-            "input": prompt,
-            "max_output_tokens": 1800,
-            "reasoning": {"effort": "low"},
-            "store": False,
-            "tool_choice": "required",
-            "tools": [{"type": "browser_search"}],
-        }
-        try:
-            async with httpx.AsyncClient(
-                timeout=httpx.Timeout(50.0, connect=8.0), follow_redirects=False,
-            ) as client:
-                response = await client.post(
-                    base + "/responses",
-                    headers={
-                        "Authorization": f"Bearer {api_key}",
-                        "Content-Type": "application/json",
-                        "X-Client-Request-Id": request_id,
-                    },
-                    json=payload,
-                )
-        except httpx.TimeoutException:
-            last_error = HTTPException(status_code=504, detail="Online browser search timed out")
-        except httpx.HTTPError:
-            last_error = HTTPException(status_code=502, detail="Online browser search connection failed")
+        if not api_key:
+            last_error = HTTPException(status_code=503, detail="Groq Browser Search is not configured")
         else:
-            if response.status_code != 200:
-                _log_provider_rejection(response, request_id, provider="groq_browser_search")
-                last_error = HTTPException(
-                    status_code=503 if response.status_code == 429 or response.status_code >= 500 else 502,
-                    detail=(
-                        "Online search provider rate limit/quota reached; retry after the provider quota resets. "
-                        "No fixture details were verified."
-                        if response.status_code == 429
-                        else "Online browser search provider rejected the request"
-                    ),
-                )
-            else:
+            prompt = (
+                "You are Cricket Guru's live web research assistant. You MUST use browser_search before "
+                "answering; never answer from memory alone. Search the web for the user's request. Prefer "
+                "official governing bodies, national boards, leagues, clubs and event organizers first; "
+                "then cross-check with reputable independent publishers. For cricket, prioritize ICC and "
+                "the relevant national cricket board. For football, prioritize FIFA, confederations and "
+                "official league/club sources. Verify exact dates, year, venue, kickoff time and timezone. "
+                "Never invent facts, sources or timestamps. Separate confirmed facts from reports; flag "
+                "conflicts and unknown timezones. Answer in Bengali when the request is Bengali. Include "
+                "actual source names and URLs. Request: " + message.strip()
+            )
+            primary_model = (
+                os.getenv("CRICKET_GURU_GROQ_BROWSER_SEARCH_MODEL", "openai/gpt-oss-120b").strip()
+                or "openai/gpt-oss-120b"
+            )
+            fallback_model = (
+                os.getenv("CRICKET_GURU_GROQ_BROWSER_SEARCH_FALLBACK_MODEL", "openai/gpt-oss-20b").strip()
+                or "openai/gpt-oss-20b"
+            )
+            attempts = [
+                ("responses", primary_model),
+                ("responses", fallback_model),
+                ("chat", fallback_model),
+            ]
+            seen_attempts: set[tuple[str, str]] = set()
+            for api_style, model_name in attempts:
+                if (api_style, model_name) in seen_attempts:
+                    continue
+                seen_attempts.add((api_style, model_name))
+                if api_style == "responses":
+                    endpoint = base + "/responses"
+                    payload = {
+                        "model": model_name,
+                        "input": prompt,
+                        "max_output_tokens": 1800,
+                        "reasoning": {"effort": "low"},
+                        "store": False,
+                        "tool_choice": "required",
+                        "tools": [{"type": "browser_search"}],
+                    }
+                else:
+                    endpoint = base + "/chat/completions"
+                    payload = {
+                        "model": model_name,
+                        "messages": [{"role": "user", "content": prompt}],
+                        "temperature": 1,
+                        "max_completion_tokens": 1800,
+                        "top_p": 1,
+                        "stream": False,
+                        "tool_choice": "required",
+                        "tools": [{"type": "browser_search"}],
+                    }
+                try:
+                    async with httpx.AsyncClient(
+                        timeout=httpx.Timeout(50.0, connect=8.0), follow_redirects=False,
+                    ) as client:
+                        response = await client.post(
+                            endpoint,
+                            headers={
+                                "Authorization": f"Bearer {api_key}",
+                                "Content-Type": "application/json",
+                                "X-Client-Request-Id": request_id,
+                            },
+                            json=payload,
+                        )
+                except httpx.TimeoutException:
+                    last_error = HTTPException(status_code=504, detail="Online browser search timed out")
+                    continue
+                except httpx.HTTPError:
+                    last_error = HTTPException(status_code=502, detail="Online browser search connection failed")
+                    continue
+
+                if response.status_code != 200:
+                    _log_provider_rejection(
+                        response, request_id, provider=f"groq_browser_search_{api_style}_{model_name}"
+                    )
+                    if response.status_code == 429:
+                        last_error = HTTPException(
+                            status_code=503,
+                            detail="Online search provider rate limit/quota reached; retry after the provider quota resets. No fixture details were verified.",
+                        )
+                        break
+                    if response.status_code in {401, 403}:
+                        last_error = HTTPException(
+                            status_code=503,
+                            detail="Groq Browser Search credentials were rejected; no fixture details were verified.",
+                        )
+                        break
+                    last_error = HTTPException(
+                        status_code=502,
+                        detail="Groq Browser Search attempt failed; trying the next supported model/endpoint.",
+                    )
+                    continue
+
                 try:
                     data = response.json()
-                    choices = data.get("choices") if isinstance(data, dict) else None
-                    first = choices[0] if isinstance(choices, list) and choices else {}
-                    message_body = first.get("message", {}) if isinstance(first, dict) else {}
-                    # Browser Search may return text as either a string or a list of
-                    # typed content blocks. Reuse the shared provider normalizer so a
-                    # successful search is not discarded merely because content is an array.
                     answer = _extract_text(data) if isinstance(data, dict) else ""
-                    if not answer and isinstance(message_body, dict):
-                        refusal = message_body.get("refusal")
-                        if isinstance(refusal, str) and refusal.strip():
-                            answer = "Search provider refusal: " + refusal.strip()
                     if not answer:
-                        finish_reason = first.get("finish_reason") if isinstance(first, dict) else None
-                        message_keys = sorted(message_body.keys()) if isinstance(message_body, dict) else []
-                        logging.getLogger("cricket_guru.ai").warning(
-                            "Groq browser search returned empty text request_id=%s finish_reason=%s message_keys=%s",
-                            request_id, str(finish_reason or "")[:60], ",".join(str(k) for k in message_keys)[:240],
-                        )
-                except (ValueError, TypeError, AttributeError, IndexError):
-                    answer = ""
-                if isinstance(answer, str) and answer.strip():
+                        raise ValueError("browser_search_empty_response")
                     sources: list[dict[str, str]] = []
-                    seen: set[str] = set()
+                    seen_urls: set[str] = set()
+                    output_items = data.get("output", []) if isinstance(data, dict) else []
+                    if isinstance(output_items, list):
+                        for output_item in output_items:
+                            if not isinstance(output_item, dict):
+                                continue
+                            content_items = output_item.get("content", [])
+                            if not isinstance(content_items, list):
+                                continue
+                            for content_item in content_items:
+                                if not isinstance(content_item, dict):
+                                    continue
+                                annotations = content_item.get("annotations", [])
+                                if not isinstance(annotations, list):
+                                    continue
+                                for annotation in annotations:
+                                    if not isinstance(annotation, dict):
+                                        continue
+                                    source_url = annotation.get("url")
+                                    if (
+                                        isinstance(source_url, str)
+                                        and source_url.startswith("https://")
+                                        and source_url not in seen_urls
+                                        and len(sources) < 8
+                                    ):
+                                        seen_urls.add(source_url)
+                                        sources.append({
+                                            "title": str(annotation.get("title") or "Groq Browser Search source")[:180],
+                                            "url": source_url[:1000],
+                                        })
                     for found_url in re.findall(r"""https?://[^\s<>"']+""", answer):
                         clean_url = found_url.rstrip(".,);]")
-                        if clean_url.startswith("https://") and clean_url not in seen and len(sources) < 8:
-                            seen.add(clean_url)
+                        if clean_url.startswith("https://") and clean_url not in seen_urls and len(sources) < 8:
+                            seen_urls.add(clean_url)
                             sources.append({"title": "Groq Browser Search source", "url": clean_url[:1000]})
                     _record(request_id, "groq_web_search_success")
                     return answer.strip()[:12000], sources, "groq"
-                last_error = HTTPException(status_code=502, detail="Online browser search returned no answer")
+                except (ValueError, TypeError, AttributeError, IndexError):
+                    last_error = HTTPException(status_code=502, detail="Online browser search returned no answer")
+                    continue
     if last_error is not None:
         raise last_error
     raise HTTPException(status_code=503, detail="No online search provider is enabled")
