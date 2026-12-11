@@ -1797,6 +1797,7 @@ async def _extract_researched_match(
                 continue
             if isinstance(result, dict):
                 _record(request_id, "match_extract_provider_success")
+                result["_provider_used"] = provider
                 return result
             last_error = "AI returned invalid structured match research"
     raise HTTPException(status_code=503, detail=last_error)
@@ -2159,6 +2160,8 @@ async def ai_agent_turn(
                 provider_live_context = await _build_live_match_context(latest_user_message)
             except HTTPException:
                 provider_live_context = None
+        search_provider = "livecricketbd" if provider_live_context and provider_live_context.get("status") == "live_data_loaded" else None
+        match_extraction_provider = None
         if provider_live_context and provider_live_context.get("status") == "live_data_loaded":
             provider_match = provider_live_context.get("match") or {}
             provider_teams = provider_match.get("teams") or []
@@ -2188,6 +2191,7 @@ async def ai_agent_turn(
             candidate = await _extract_researched_match(
                 latest_user_message, research, research_sources, request_id,
             )
+            match_extraction_provider = candidate.pop("_provider_used", None)
         title = str(candidate.get("title") or "").strip()
         sport = str(candidate.get("sport") or "").strip()
         status = candidate.get("status")
@@ -2300,15 +2304,21 @@ async def ai_agent_turn(
                 f"ম্যাচটি ইতিমধ্যে Cricket Guru-তে আছে। Match ID: {operation_result.get('match_id')}। "
                 f"বর্তমান Status: {operation_result.get('status')}. কোনো পরিবর্তন করা হয়নি।"
             )
+        reported_provider = match_extraction_provider or search_provider or "livecricketbd"
+        reported_model = _model(reported_provider) if reported_provider in _configured_providers() else None
         return {
-            "ok": True, "request_id": request_id, "model": _model("gemini"),
-            "provider": "gemini", "reply": reply,
+            "ok": True, "request_id": request_id, "model": reported_model,
+            "provider": reported_provider, "search_provider": search_provider,
+            "extraction_provider": match_extraction_provider, "reply": reply,
             "intent": "none", "match_draft": None,
             "ready_for_owner_review": False, "match_operation": None,
             "operation_ready": False, "analysis_mode": "match_research_and_approval",
-            "data_source": "LiveCricketBD API" if provider_live_context else "Google Search grounding",
+            "data_source": "LiveCricketBD API" if search_provider == "livecricketbd" else (
+                "Google Search grounding" if search_provider == "gemini" else "Groq Browser Search"
+            ),
             "data_retrieved_at": datetime.now(timezone.utc).isoformat(),
-            "web_sources": research_sources, "executed": False,
+            "web_sources": research_sources,
+            "executed": bool(operation_result and operation_result.get("executed")),
             "created_match": operation_result, "operation_kind": operation_kind,
             "tool_execution": proposal_tool_result,
             "tool_executions": [proposal_tool_result] if proposal_tool_result else [],
