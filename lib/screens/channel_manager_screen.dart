@@ -366,22 +366,22 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: const Color(0xFF1c222d),
-        title: Text(old == null ? 'Add a new channel' : 'Edit channel',
+        title: Text(old == null ? 'নতুন চ্যানেল যোগ করুন' : 'চ্যানেল সম্পাদনা',
             style: const TextStyle(color: Colors.white)),
         content: SizedBox(
           width: double.maxFinite,
           child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              _field(_nameController, 'Channel name *'),
-              _field(_countryController, 'Country'),
-              _field(_categoryController, 'Category'),
-              _field(_urlController, 'Provider live feed URL *'),
+              _field(_nameController, 'চ্যানেলের নাম *'),
+              _field(_countryController, 'দেশ'),
+              _field(_categoryController, 'ক্যাটাগরি'),
+              _field(_urlController, 'লাইভ ভিডিও লিংক (M3U8/MP4) *'),
               const Align(
                 alignment: Alignment.centerLeft,
                 child: Padding(
                   padding: EdgeInsets.only(top: 2, bottom: 8),
                   child: Text(
-                    'The app detects the stream type automatically. For an M3U playlist, use “Import M3U playlist”.',
+                    'M3U8 লাইভ লিংক সরাসরি দিন। সম্পূর্ণ M3U তালিকা যোগ করতে Playlist Import ব্যবহার করুন।',
                     style: TextStyle(color: Colors.white54, fontSize: 11),
                   ),
                 ),
@@ -391,38 +391,38 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                 child: Padding(
                   padding: EdgeInsets.only(top: 2, bottom: 8),
                   child: Text(
-                    'Paste an M3U8, M3U, MPD, or provider HTTP/HTTPS feed URL.',
+                    'এখানে একটি চ্যানেলের সরাসরি প্লে-লিংক দিন।',
                     style: TextStyle(color: Colors.white54, fontSize: 11),
                   ),
                 ),
               ),
-              _field(_logoController, 'Logo URL (optional)'),
+              _field(_logoController, 'চ্যানেলের লোগো লিংক (ঐচ্ছিক)'),
               Theme(
                 data: Theme.of(dialogContext).copyWith(dividerColor: Colors.transparent),
                 child: ExpansionTile(
                   tilePadding: EdgeInsets.zero,
-                  title: const Text('Advanced settings (optional)',
+                  title: const Text('অতিরিক্ত সেটিংস (ঐচ্ছিক)',
                       style: TextStyle(color: Colors.white70, fontSize: 13)),
                   children: [
-                    _field(_backupUrlsController, 'Backup stream URLs (one per line, up to 9)'),
+                    _field(_backupUrlsController, 'Backup ভিডিও লিংক (প্রতি লাইনে একটি)'),
                     const Align(
                       alignment: Alignment.centerLeft,
                       child: Padding(
                         padding: EdgeInsets.only(bottom: 8),
-                        child: Text('The app tries backup links if the primary stream fails.',
+                        child: Text('প্রধান লিংক কাজ না করলে Player Backup লিংক চেষ্টা করবে।',
                             style: TextStyle(color: Colors.white54, fontSize: 11)),
                       ),
                     ),
                   ],
                 ),
               ),
-              const Text('Saved channels will appear in the Viewer app.',
+              const Text('সংরক্ষণ করলে চ্যানেল Viewer App-এ দেখা যাবে।',
                   style: TextStyle(color: Colors.white54, fontSize: 11)),
             ]),
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('বাতিল')),
           ElevatedButton(
             onPressed: () {
               if (_nameController.text.trim().isEmpty ||
@@ -573,7 +573,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('বাতিল')),
           ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Load playlist')),
         ],
       ),
@@ -678,7 +678,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
           style: const TextStyle(color: Colors.white70),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('বাতিল')),
           ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Import channels')),
         ],
       ),
@@ -875,13 +875,13 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       appBar: AppBar(
         backgroundColor: const Color(0xFF101722), elevation: 0, titleSpacing: 18,
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(widget.adminMode ? 'Channel Manager' : 'Live Channels',
+          Text(widget.adminMode ? 'চ্যানেল ম্যানেজমেন্ট' : 'Live Channels',
             style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
           const Text('INTERNATIONAL TV DIRECTORY',
             style: TextStyle(color: Colors.white38, fontSize: 9, letterSpacing: 1.3)),
         ]),
         actions: [
-          if (widget.adminMode) IconButton(tooltip: 'Connect Xtream provider',
+          if (widget.adminMode) IconButton(tooltip: 'Xtream Codes যুক্ত করুন',
             onPressed: () async {
               await Navigator.push(context, MaterialPageRoute(
                 builder: (_) => XtreamManagerScreen(adminToken: _adminToken),
@@ -889,14 +889,14 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               if (mounted) await _refreshRemote();
             },
             icon: const Icon(Icons.cloud_sync_rounded, color: Colors.orangeAccent)),
-          IconButton(tooltip: 'Refresh channels', onPressed: _loading ? null : _refreshRemote,
+          IconButton(tooltip: 'চ্যানেল Refresh করুন', onPressed: _loading ? null : _refreshRemote,
             icon: const Icon(Icons.refresh_rounded, color: Colors.white)),
           const SizedBox(width: 4),
         ],
       ),
       floatingActionButton: widget.adminMode ? FloatingActionButton.extended(
         backgroundColor: const Color(0xFFff6b00), foregroundColor: Colors.white,
-        onPressed: () => _showChannelForm(), icon: const Icon(Icons.add_rounded), label: const Text('Add channel'),
+        onPressed: () => _showChannelForm(), icon: const Icon(Icons.add_rounded), label: const Text('চ্যানেল যোগ করুন'),
       ) : null,
       body: _loading ? const Center(child: CircularProgressIndicator(color: Color(0xFFff6b00))) : Column(children: [
         Container(
@@ -961,16 +961,16 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                 selectedColor: const Color(0xFF713044), backgroundColor: const Color(0xFF0d1420),
                 labelStyle: const TextStyle(color: Colors.white, fontSize: 11), checkmarkColor: Colors.white, side: BorderSide.none),
               ActionChip(avatar: const Icon(Icons.filter_alt_off_rounded, size: 16, color: Colors.white70),
-                label: const Text('Clear filters'),
+                label: const Text('ফিল্টার মুছুন'),
                 onPressed: () => setState(() {
                   _country = 'All Countries'; _category = 'All Categories'; _search = ''; _favoritesOnly = false; _searchController.clear();
                 }),
                 backgroundColor: const Color(0xFF0d1420), labelStyle: const TextStyle(color: Colors.white70, fontSize: 11), side: BorderSide.none),
               if (widget.adminMode) ActionChip(avatar: const Icon(Icons.playlist_add_rounded, size: 16, color: Colors.white70),
-                label: const Text('Import M3U playlist'), onPressed: _importM3u,
+                label: const Text('M3U Playlist যোগ করুন'), onPressed: _importM3u,
                 backgroundColor: const Color(0xFF0d1420), labelStyle: const TextStyle(color: Colors.white70, fontSize: 11), side: BorderSide.none),
               if (widget.adminMode) ActionChip(avatar: const Icon(Icons.monitor_heart_outlined, size: 16, color: Colors.white70),
-                label: Text(_checkingHealth ? 'Checking streams…' : 'Check streams'),
+                label: Text(_checkingHealth ? 'লিংক পরীক্ষা হচ্ছে…' : 'লিংক পরীক্ষা করুন'),
                 onPressed: _checkingHealth ? null : _runChannelHealthCheck,
                 backgroundColor: const Color(0xFF0d1420), labelStyle: const TextStyle(color: Colors.white70, fontSize: 11), side: BorderSide.none),
             ]),
@@ -986,7 +986,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                 style: TextStyle(color: Colors.white54, fontSize: 12)),
               if (widget.adminMode) ...[
                 const SizedBox(height: 14),
-                OutlinedButton.icon(onPressed: _importM3u, icon: const Icon(Icons.playlist_add_rounded), label: const Text('Import M3U playlist')),
+                OutlinedButton.icon(onPressed: _importM3u, icon: const Icon(Icons.playlist_add_rounded), label: const Text('M3U Playlist যোগ করুন')),
               ],
             ])))
           : ListView.builder(
