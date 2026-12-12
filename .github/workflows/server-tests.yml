@@ -6,6 +6,7 @@ on:
       - release/cricket-guru-v1.0.0
       - release/cricket-guru-v1.0.0-build1
       - feature/wikimedia-team-logo-verification
+      - fix/wikimedia-logo-commons-fallback
   pull_request:
     branches:
       - release/cricket-guru-v1.0.0-build1
