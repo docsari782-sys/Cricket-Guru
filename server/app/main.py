@@ -1420,6 +1420,11 @@ def _telegram_capture_match_links(user_id: str, raw_text: str) -> str:
     )
 
 
+def _match_controller_status() -> str:
+    from .match_controller import _read_only_status
+    return _read_only_status()
+
+
 async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "") -> str:
     """Allowlisted operational commands; every state-changing action requires confirmation."""
     parts = raw_text.strip().split()
@@ -1535,7 +1540,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             f"Completed cycles: {WORKER_STATE['cycle_count']}\n"
             f"Last cycle: {last}\n"
             f"Telegram alerts: {'CONFIGURED' if telegram_status()['configured'] and telegram_status()['enabled'] else 'NOT READY'}"
-            + "\\n\\n" + __import__("app.match_controller", fromlist=["_read_only_status"])._read_only_status()
+            + "\n\n" + _match_controller_status()
         )
     if command == "/server_health":
         try:
