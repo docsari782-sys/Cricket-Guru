@@ -3,7 +3,7 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -90,6 +90,27 @@ class DiscoveryActivationTests(unittest.TestCase):
             ).fetchone()
             evidence = json.loads(row["evidence_json"])
             evidence["match_identity"]["confidence"] = "medium"
+            db.execute(
+                "UPDATE discovered_stream_sources SET evidence_json=? WHERE discovery_id=?",
+                (json.dumps(evidence), self.discovery_id),
+            )
+        with patch("app.discovery.require_owner_access"):
+            with self.assertRaises(HTTPException) as error:
+                discovery.activate_accepted_discovery_source(
+                    self.discovery_id, authorization="Bearer test-owner"
+                )
+        self.assertEqual(error.exception.status_code, 409)
+
+    def test_activation_rejects_stale_technical_probe(self):
+        with main.connect() as db:
+            row = db.execute(
+                "SELECT evidence_json FROM discovered_stream_sources WHERE discovery_id=?",
+                (self.discovery_id,),
+            ).fetchone()
+            evidence = json.loads(row["evidence_json"])
+            evidence["technical_probe"]["checked_at"] = (
+                datetime.now(timezone.utc) - timedelta(minutes=16)
+            ).isoformat()
             db.execute(
                 "UPDATE discovered_stream_sources SET evidence_json=? WHERE discovery_id=?",
                 (json.dumps(evidence), self.discovery_id),
