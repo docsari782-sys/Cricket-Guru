@@ -3,9 +3,9 @@ name: Build Cricket Guru Viewer and Admin APKs
 on:
   workflow_dispatch:
   push:
-    branches: [release/cricket-guru-v1.0.0-build1]
+    branches: [release/cricket-guru-v1.0.0]
   pull_request:
-    branches: [release/cricket-guru-v1.0.0-build1]
+    branches: [release/cricket-guru-v1.0.0]
     paths:
       - "lib/**"
       - "pubspec.yaml"
