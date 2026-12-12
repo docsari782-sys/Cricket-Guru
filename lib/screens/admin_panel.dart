@@ -2778,7 +2778,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     team2Name.dispose();
     team1LogoUrl.dispose();
     team2LogoUrl.dispose();
-    Future<void> _manageMatchStreams() async {
+    tournamentLogoUrl.dispose();
+  }
+
+  Future<void> _manageMatchStreams() async {
     if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
