@@ -61,7 +61,7 @@ class BackupPoolCommandTests(unittest.TestCase):
             "/backup_status match-live", "123456"
         ))
         self.assertIn("Viewer-eligible healthy sources: 1", response)
-        self.assertIn("Primary candidate: primary", response)
+        self.assertIn("Eligible pool: primary", response)
         self.assertIn("Backup candidates: 0", response)
         self.assertIn("backup-bad", response)
         self.assertIn("not healthy", response)
