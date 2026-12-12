@@ -165,6 +165,55 @@ class SportsBrandingTests(unittest.TestCase):
         self.assertTrue(result["image_url"].startswith("https://upload.wikimedia.org/"))
         self.assertEqual(result["source"], "Wikimedia Commons direct search")
 
+
+    def test_commons_image_without_license_requires_admin_review(self):
+        page = {
+            "title": "File:Example crest.png",
+            "canonicalurl": "https://commons.wikimedia.org/wiki/File:Example_crest.png",
+            "imageinfo": [{
+                "thumburl": "https://upload.wikimedia.org/wikipedia/commons/thumb/example.png",
+                "extmetadata": {}
+            }]
+        }
+        asset = branding._commons_metadata_asset(page)
+        self.assertTrue(asset["image_url"])
+        self.assertTrue(asset["review_required"])
+        self.assertTrue(branding._asset_requires_manual_review(asset))
+
+    def test_commons_attribution_required_without_credit_requires_admin_review(self):
+        page = {
+            "title": "File:Example crest.png",
+            "canonicalurl": "https://commons.wikimedia.org/wiki/File:Example_crest.png",
+            "imageinfo": [{
+                "thumburl": "https://upload.wikimedia.org/wikipedia/commons/thumb/example.png",
+                "extmetadata": {
+                    "LicenseShortName": {"value": "CC BY 4.0"},
+                    "LicenseUrl": {"value": "https://creativecommons.org/licenses/by/4.0/"},
+                    "AttributionRequired": {"value": "true"}
+                }
+            }]
+        }
+        asset = branding._commons_metadata_asset(page)
+        self.assertTrue(asset["review_required"])
+
+    def test_commons_with_license_and_required_credit_does_not_require_review(self):
+        page = {
+            "title": "File:Example crest.png",
+            "canonicalurl": "https://commons.wikimedia.org/wiki/File:Example_crest.png",
+            "imageinfo": [{
+                "thumburl": "https://upload.wikimedia.org/wikipedia/commons/thumb/example.png",
+                "extmetadata": {
+                    "LicenseShortName": {"value": "CC BY 4.0"},
+                    "LicenseUrl": {"value": "https://creativecommons.org/licenses/by/4.0/"},
+                    "AttributionRequired": {"value": "true"},
+                    "Artist": {"value": "Example Artist"}
+                }
+            }]
+        }
+        asset = branding._commons_metadata_asset(page)
+        self.assertFalse(asset["review_required"])
+        self.assertFalse(branding._asset_requires_manual_review(asset))
+
     def test_schema_migration_does_not_auto_approve_pending_branding(self):
         with tempfile.TemporaryDirectory() as directory:
             db_path = Path(directory) / "branding.sqlite3"
