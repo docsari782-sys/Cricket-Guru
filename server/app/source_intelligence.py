@@ -746,20 +746,28 @@ def should_record_automated_probe_decision(
     except (TypeError, ValueError, OverflowError):
         return True
 
-def probe_schedule_interval_seconds(decision: dict | None) -> int:
-    """Choose a conservative next probe interval from measured health evidence."""
+def probe_schedule_interval_seconds(
+    decision: dict | None, match_status: str | None = None,
+) -> int:
+    """Choose a measured-evidence interval; monitor live playback more closely."""
     item = decision if isinstance(decision, dict) else {}
     category = str(item.get("error_category") or "").lower()
     outcome = str(item.get("decision") or "inconclusive").lower()
     if category in {"upstream_client_error", "upstream_server_error"}:
+        # Avoid hammering providers that explicitly deny or reject requests.
         return 1800
     if outcome in {"degraded", "recovered"}:
-        return 300
-    if outcome == "unhealthy":
-        return 600
-    if outcome == "inconclusive":
-        return 600
-    return 900
+        interval = 300
+    elif outcome in {"unhealthy", "inconclusive"}:
+        interval = 600
+    else:
+        interval = 900
+
+    if str(match_status or "").lower() == "live":
+        # Live sources are rechecked at most every two minutes; a source with
+        # a measured failure/recovery signal is rechecked after one minute.
+        return min(interval, 60 if outcome in {"degraded", "recovered", "unhealthy"} else 120)
+    return interval
 
 
 
