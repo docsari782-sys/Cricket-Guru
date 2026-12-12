@@ -244,7 +244,7 @@ class PlayerEngineController extends ChangeNotifier {
         final controller = VideoPlayerController.networkUrl(
           Uri.parse(source.url),
           httpHeaders: source.headers,
-          videoPlayerOptions: const VideoPlayerOptions(
+          videoPlayerOptions: VideoPlayerOptions(
             mixWithOthers: false,
             allowBackgroundPlayback: true,
           ),
