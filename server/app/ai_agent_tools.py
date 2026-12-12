@@ -39,7 +39,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "inspect_external_api_status",
-            "description": "Inspect safe configuration status for external integrations used by Cricket Guru: AI providers, Brave Search, Live Cricket score provider, API-Football, Telegram and Firebase. Never returns credentials. Reports configured/last-known status, not a guaranteed live connectivity test.",
+            "description": "Inspect safe configuration status for external integrations used by Cricket Guru: AI providers, Serper and Brave Search fallback, Live Cricket score provider, API-Football, Telegram and Firebase. Never returns credentials. Reports configured/last-known status, not a guaranteed live connectivity test.",
             "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
         },
     },
@@ -237,7 +237,8 @@ def execute_read_tool(name: str, arguments: dict[str, Any], authorization: str |
             "read_only": True,
             "secrets_included": False,
             "ai_providers": ai_provider_status(authorization),
-            "brave_search": web_search_discovery_status(),
+            "web_search": web_search_discovery_status(),
+            "brave_search": web_search_discovery_status(),  # Backward-compatible status alias.
             "api_football": {
                 "configured": bool(os.getenv("CRICKET_GURU_API_FOOTBALL_KEY", "").strip()),
                 "connection_test": "not_performed",
