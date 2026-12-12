@@ -1242,10 +1242,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 child: Row(children: [
                   const Icon(Icons.campaign, color: orange, size: 22),
                   const SizedBox(width: 10),
-                  Expanded(child: Text(
-                    _announcementText,
-                    maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600))),
+                  Expanded(child: _AnnouncementMarquee(
+                    text: _announcementText,
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                  )),
                   if (_announcementLink.isNotEmpty)
                     const Icon(Icons.chevron_right, color: Colors.white),
                 ]),
@@ -1345,6 +1345,74 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         ],
       ),
+    );
+  }
+}
+
+
+/// Automatically scrolls long announcement text from right to left.
+class _AnnouncementMarquee extends StatefulWidget {
+  const _AnnouncementMarquee({required this.text, required this.style});
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  State<_AnnouncementMarquee> createState() => _AnnouncementMarqueeState();
+}
+
+class _AnnouncementMarqueeState extends State<_AnnouncementMarquee>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 12),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          text: TextSpan(text: widget.text, style: widget.style),
+          maxLines: 1,
+          textDirection: Directionality.of(context),
+        )..layout();
+        final textWidth = painter.width;
+
+        if (textWidth <= constraints.maxWidth) {
+          return Align(
+            alignment: Alignment.centerLeft,
+            child: Text(widget.text, maxLines: 1, style: widget.style),
+          );
+        }
+
+        return ClipRect(
+          child: SizedBox(
+            height: painter.height,
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, child) {
+                final distance = constraints.maxWidth + textWidth;
+                final offset = constraints.maxWidth - (_controller.value * distance);
+                return Transform.translate(
+                  offset: Offset(offset, 0),
+                  child: child,
+                );
+              },
+              child: SizedBox(
+                width: textWidth,
+                child: Text(widget.text, maxLines: 1, style: widget.style),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
