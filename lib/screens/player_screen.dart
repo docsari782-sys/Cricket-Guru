@@ -362,15 +362,17 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           }
         } else {
           // Registered live sources arrive in the Backend's exact-match
-          // playback-evidence order. Keep bundled URLs only as final fallbacks.
+          // playback-evidence order. Keep the active source first unless a
+          // materially better, evidence-backed candidate can be promoted.
           final previousUrl = _sourceIndex >= 0 && _sourceIndex < _sources.length
               ? _sources[_sourceIndex] : '';
           final known = remote.toSet();
           final remainder = _sources.where((url) => known.add(url));
-          _sources = [...remote, ...remainder].take(20).toList();
+          final recommendedOrder = [...remote, ...remainder].take(20).toList();
           _allSourcesFailed = false;
 
-          if (hadNoSources && _sources.isNotEmpty) {
+          if (hadNoSources && recommendedOrder.isNotEmpty) {
+            _sources = recommendedOrder;
             _sourceIndex = 0;
             _attemptedSources.add(_sources.first);
             try {
@@ -380,13 +382,12 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             } catch (_) {
               await _switchToNextSource();
             }
-          } else if (_sources.isNotEmpty) {
-            final currentIndex = previousUrl.isEmpty ? -1 : _sources.indexOf(previousUrl);
-            if (currentIndex >= 0) _sourceIndex = currentIndex;
+          } else if (recommendedOrder.isNotEmpty) {
             final recommendedUrl = remote.first;
             final recommendedId = _sourceIdsByUrl[recommendedUrl] ?? '';
             final activeId = _sourceIdsByUrl[previousUrl] ?? '';
-            final shouldPromote = recommendedUrl != previousUrl &&
+            final shouldPromote = previousUrl.isNotEmpty &&
+                recommendedUrl != previousUrl &&
                 !_isSwitching &&
                 !_userPausedPlayback &&
                 !_attemptedSources.contains(recommendedUrl) &&
@@ -400,7 +401,12 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                   recommendedSamples: _sourceQualitySamplesByUrl[recommendedUrl] ?? 0,
                   activeSamples: _sourceQualitySamplesByUrl[previousUrl] ?? 0,
                 );
+
             if (shouldPromote) {
+              // Put the recommended candidate first so any setup failure
+              // continues through the remaining best-to-worst candidates.
+              _sources = recommendedOrder;
+              _sourceIndex = _sources.indexOf(previousUrl);
               final targetIndex = _sources.indexOf(recommendedUrl);
               if (targetIndex >= 0) {
                 _pendingSeekPosition ??= _isLiveNow ? null : _capturePlaybackPosition();
@@ -448,6 +454,19 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                 if (_pendingSeekPosition != null && !_isLiveNow) {
                   unawaited(_restorePlaybackPosition());
                 }
+              }
+            } else {
+              // Preserve the currently playing source at index 0. The next
+              // failover then follows the Backend's measured best alternatives.
+              _sources = previousUrl.isEmpty
+                  ? recommendedOrder
+                  : [
+                      previousUrl,
+                      ...recommendedOrder.where((url) => url != previousUrl),
+                    ].take(20).toList();
+              _sourceIndex = previousUrl.isEmpty ? -1 : 0;
+              if (previousUrl.isEmpty) {
+                await _switchToNextSource();
               }
             }
           }
