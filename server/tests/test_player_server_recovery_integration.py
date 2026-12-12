@@ -54,8 +54,10 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
             checked = datetime.now(timezone.utc).isoformat()
             sources = [
                 ("match-A", "primary", "Primary", "https://primary.example/live.m3u8", 1, 1, 1, "healthy", checked, "{}", 0, None, checked),
-                ("match-A", "backup-good", "Backup Good", "https://good.example/live.m3u8", 2, 1, 1, "healthy", checked, "{}", 0, None, checked),
-                ("match-A", "backup-weak", "Backup Weak", "https://weak.example/live.m3u8", 3, 1, 1, "healthy", checked, "{}", 0, None, checked),
+                # The third-priority source must win when its actual Player
+                # feedback is materially better than the second-priority source.
+                ("match-A", "backup-good", "Backup Good", "https://good.example/live.m3u8", 3, 1, 1, "healthy", checked, "{}", 0, None, checked),
+                ("match-A", "backup-weak", "Backup Weak", "https://weak.example/live.m3u8", 2, 1, 1, "healthy", checked, "{}", 0, None, checked),
                 ("match-B", "other-match", "Other Match", "https://other.example/live.m3u8", 1, 1, 1, "healthy", checked, "{}", 0, None, checked),
             ]
             db.executemany("""
@@ -138,6 +140,8 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
         self.assertGreater(good_source["source_quality_score"],
                            weak_source["source_quality_score"])
         self.assertGreaterEqual(good_source["source_quality_samples"], 5)
+        self.assertEqual(good_source["priority"], 3)
+        self.assertEqual(weak_source["priority"], 2)
         self.assertEqual(response_a["failover_sequence"], ids_a)
         self.assertTrue(response_a["failover_candidates_ready"])
         self.assertEqual(
