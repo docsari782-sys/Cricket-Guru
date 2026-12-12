@@ -2,7 +2,7 @@ import socket
 import sqlite3
 from unittest.mock import patch
 import unittest
-from app.sports_source_registry import (classify_source_url, extract_playlist_entries, store_source_candidates, ensure_schema, list_source_candidates, review_source_candidate, probe_public_hls_url)
+from app.sports_source_registry import (classify_source_url, extract_playlist_entries, store_source_candidates, ensure_schema, list_source_candidates, review_source_candidate, probe_public_hls_url, fetch_public_m3u_playlist)
 
 
 class SportsSourceRegistryTests(unittest.TestCase):
@@ -109,6 +109,56 @@ class SportsSourceRegistryTests(unittest.TestCase):
             result = probe_public_hls_url("https://cdn.example/live.m3u8")
         self.assertEqual(result["technical_status"], "redirect_manual_review")
         self.assertEqual(result["http_status"], 302)
+
+    def test_m3u_url_fetch_pins_public_dns_and_returns_playlist_text(self):
+        class Response:
+            status = 200
+            def read(self, limit):
+                return b"#EXTM3U\\n#EXTINF:-1,Sports\\nhttps://cdn.example/live.m3u8\\n"
+
+        class Connection:
+            def __init__(self, *args, **kwargs):
+                self.args = args
+                self.request_args = None
+            def request(self, *args, **kwargs):
+                self.request_args = (args, kwargs)
+            def getresponse(self):
+                return Response()
+            def close(self):
+                pass
+
+        dns_record = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))
+        with patch("app.sports_source_registry.socket.getaddrinfo", return_value=[dns_record]), patch(
+            "app.sports_source_registry._PinnedHTTPSConnection", side_effect=Connection
+        ) as conn:
+            playlist = fetch_public_m3u_playlist("https://cdn.example/list.m3u")
+        self.assertTrue(playlist.startswith("#EXTM3U"))
+        self.assertEqual(conn.call_args.args[2], "93.184.216.34")
+
+    def test_m3u_url_fetch_rejects_private_dns_and_redirects(self):
+        private_record = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))
+        with patch("app.sports_source_registry.socket.getaddrinfo", return_value=[private_record]), patch(
+            "app.sports_source_registry._PinnedHTTPSConnection"
+        ) as conn:
+            with self.assertRaises(ValueError):
+                fetch_public_m3u_playlist("https://cdn.example/list.m3u")
+        conn.assert_not_called()
+
+        class RedirectResponse:
+            status = 302
+            def read(self, limit):
+                raise AssertionError("redirect body must not be read")
+        class RedirectConnection:
+            def __init__(self, *args, **kwargs): pass
+            def request(self, *args, **kwargs): pass
+            def getresponse(self): return RedirectResponse()
+            def close(self): pass
+        dns_record = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))
+        with patch("app.sports_source_registry.socket.getaddrinfo", return_value=[dns_record]), patch(
+            "app.sports_source_registry._PinnedHTTPSConnection", RedirectConnection
+        ):
+            with self.assertRaisesRegex(ValueError, "redirects are not followed"):
+                fetch_public_m3u_playlist("https://cdn.example/list.m3u")
 
     def test_review_queue_and_decision_never_activate_source(self):
         db = sqlite3.connect(':memory:')
