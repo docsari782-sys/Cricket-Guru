@@ -1106,6 +1106,36 @@ class AIGatewayTests(unittest.TestCase):
         self.assertIn("Never invent", instructions)
 
 
+    def test_admin_ai_chat_turn_routes_current_sports_search_to_search_api(self):
+        import asyncio
+
+        async def fake_search(query):
+            self.assertIn("latest football transfer news", query)
+            return {
+                "provider": "Serper",
+                "results": [{
+                    "title": "Official league news",
+                    "snippet": "Current report",
+                    "url": "https://example.org/news",
+                }],
+            }
+
+        with patch.dict(os.environ, {
+            "CRICKET_GURU_SERPER_API_KEY": "serper-test-key",
+            "CRICKET_GURU_BRAVE_SEARCH_API_KEY": "",
+        }, clear=False), patch("app.ai_gateway._search_engine_web_search", new=AsyncMock(side_effect=fake_search)):
+            result = asyncio.run(ai_gateway.ai_agent_turn(
+                ai_gateway.AIAgentTurnRequest(messages=[
+                    ai_gateway.AIConversationMessage(role="user", content="latest football transfer news")
+                ]),
+                "Bearer owner-ai-secret",
+            ))
+
+        self.assertEqual(result["analysis_mode"], "web_search")
+        self.assertEqual(result["provider"], "serper")
+        self.assertIn("Official league news", result["reply"])
+        self.assertEqual(result["web_sources"][0]["url"], "https://example.org/news")
+
     def test_search_engine_uses_brave_when_serper_is_unavailable(self):
         import asyncio
 
