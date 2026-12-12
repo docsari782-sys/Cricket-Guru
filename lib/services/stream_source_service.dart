@@ -887,6 +887,22 @@ class StreamSourceService {
     }
   }
 
+  static Future<Map<String, dynamic>> importMatchM3uPlaylist({
+    required String matchId,
+    required String adminToken,
+    required String content,
+  }) {
+    if (content.trim().length < 8 || content.length > 2000000) {
+      throw ArgumentError('M3U content must be between 8 bytes and 2 MB.');
+    }
+    return _priorityProposalRequest(
+      _endpoint('/v1/matches/${Uri.encodeComponent(matchId)}/streams/import-playlist'),
+      adminToken,
+      method: 'POST',
+      body: {'content': content, 'priority_start': 100},
+    );
+  }
+
   static Future<Map<String, dynamic>> fetchChannelHealthAdmin({
     required String adminToken,
   }) async {
