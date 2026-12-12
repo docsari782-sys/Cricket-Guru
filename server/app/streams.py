@@ -2637,7 +2637,8 @@ async def _check_live_sources_unlocked():
                 VALUES(?,?,?,NULL,900,'pending',?)
             """, (eligible["match_id"], eligible["source_id"], schedule_seed_at, schedule_seed_at))
         rows = db.execute("""
-            SELECT s.match_id,s.source_id,s.url,s.label,m.title AS match_title
+            SELECT s.match_id,s.source_id,s.url,s.label,m.title AS match_title,
+                   m.status AS match_status
             FROM stream_sources s
             JOIN matches m ON m.id=s.match_id
             JOIN stream_probe_schedules p
@@ -2791,7 +2792,7 @@ async def _check_live_sources_unlocked():
                                 ORDER BY created_at DESC LIMIT 5000
                             )
                         """)
-                    interval_seconds = probe_schedule_interval_seconds(decision)
+                    interval_seconds = probe_schedule_interval_seconds(decision, row["match_status"])
                     probe_stamp = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
                     next_probe_at = (
                         probe_stamp + timedelta(seconds=interval_seconds)
