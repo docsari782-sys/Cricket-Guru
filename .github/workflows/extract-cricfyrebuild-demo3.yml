@@ -1,0 +1,54 @@
+name: Extract CricfyRebuild ZIP (demo3)
+
+on:
+  push:
+    branches:
+      - demo3
+    paths:
+      - ".github/workflows/extract-cricfyrebuild-demo3.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout demo3
+        uses: actions/checkout@v4
+        with:
+          ref: demo3
+          fetch-depth: 1
+
+      - name: Extract archive into its own folder without overwriting
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="CricfyRebuild-main (1).zip"
+          test -f "$ARCHIVE"
+          mkdir -p /tmp/cricfyrebuild-unpack
+          unzip -q "$ARCHIVE" -d /tmp/cricfyrebuild-unpack
+
+          mapfile -t ROOT_DIRS < <(find /tmp/cricfyrebuild-unpack -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
+          if [ "${#ROOT_DIRS[@]}" -ne 1 ]; then
+            echo "Expected exactly one top-level project folder; found: ${ROOT_DIRS[*]:-none}"
+            exit 1
+          fi
+
+          SOURCE="/tmp/cricfyrebuild-unpack/${ROOT_DIRS[0]}"
+          TARGET="${ROOT_DIRS[0]}"
+          if [ -e "$TARGET" ]; then
+            echo "Target already exists: $TARGET. Refusing to overwrite or merge."
+            exit 1
+          fi
+
+          cp -a "$SOURCE" "$TARGET"
+          git add -f -- "$TARGET/"
+          echo "Extracted folder: $TARGET"
+          echo "Tracked files staged: $(git diff --cached --name-only -- "$TARGET/" | wc -l)"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Extract CricfyRebuild project into isolated folder"
+          git push origin HEAD:demo3
