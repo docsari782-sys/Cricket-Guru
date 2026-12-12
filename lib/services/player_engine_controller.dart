@@ -446,10 +446,11 @@ class _PlayerEngineSurfaceState extends State<PlayerEngineSurface> {
                             Expanded(
                               child: Slider(
                                 min: 0,
-                                max: duration.inMilliseconds.toDouble().clamp(1, double.infinity),
+                                max: duration.inMilliseconds.toDouble().clamp(1, double.infinity).toDouble(),
                                 value: position.inMilliseconds
                                     .toDouble()
-                                    .clamp(0, duration.inMilliseconds.toDouble()),
+                                    .clamp(0, duration.inMilliseconds.toDouble())
+                                    .toDouble(),
                                 onChanged: (milliseconds) => unawaited(
                                   controller.seekTo(Duration(milliseconds: milliseconds.round())),
                                 ),
