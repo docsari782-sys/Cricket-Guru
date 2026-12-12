@@ -33,7 +33,7 @@ class SourceSelectionPolicy {
     // A strongly performing registered candidate may replace an unregistered
     // bundled URL; it has fresh server approval and meaningful viewer evidence.
     if (!activeSourceIsRegistered || activeScore == null || activeSamples < 5) {
-      return recommendedSamples >= 10;
+      return recommendedSamples >= 5;
     }
 
     // Require a clear margin to prevent switching between near-equal sources.
