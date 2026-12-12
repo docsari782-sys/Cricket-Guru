@@ -62,6 +62,25 @@ jobs:
               print(f"Extraction complete: {added} new files added; {identical} identical files skipped.")
           PY
 
+      - name: Verify every ZIP file is tracked
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import zipfile, subprocess
+          from pathlib import PurePosixPath
+          with zipfile.ZipFile("goplay-android-main (2).zip") as z:
+              expected = {str(PurePosixPath(i.filename)) for i in z.infolist() if not i.is_dir()}
+          tracked = set(subprocess.check_output(["git","ls-files","goplay-android-main"], text=True).splitlines())
+          expected = {x for x in expected if x.startswith("goplay-android-main/")}
+          missing = sorted(expected - tracked)
+          extra = sorted(tracked - expected)
+          print(f"ZIP files: {len(expected)}; Git tracked: {len(tracked)}; missing: {len(missing)}; extra: {len(extra)}")
+          for path in missing:
+              print("MISSING:", path)
+              check = subprocess.run(["git","check-ignore","-v",path],text=True,capture_output=True)
+              print("IGNORE:", check.stdout.strip() or "No ignore rule reported")
+          PY
+
       - name: Commit extracted source files
         shell: bash
         run: |
