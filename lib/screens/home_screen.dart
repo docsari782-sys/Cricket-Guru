@@ -681,7 +681,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text(
-            'এখন চালু থাকা কোনো যাচাইকৃত ভিডিও স্ট্রিম পাওয়া যায়নি।')),
+            'No verified video streams are currently active.')),
         );
       }
       return;
