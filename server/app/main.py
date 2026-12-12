@@ -2474,6 +2474,107 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             except Exception:
                 record_admin_audit(telegram_user_id,action,"rejected","match edit rejected")
                 return "Match edit rejected; no change was applied."
+        elif action == "match_sources_batch":
+            try:
+                change = json.loads(pending["payload"])
+                match_id = str(change.get("match_id", ""))
+                sources = change.get("sources")
+                if not match_id or not isinstance(sources, list) or not 1 <= len(sources) <= 8:
+                    raise ValueError("invalid batch")
+                from .streams import validate_public_url, ensure_feedback_schema
+                prepared = []
+                for item in sources:
+                    if not isinstance(item, dict):
+                        raise ValueError("invalid source")
+                    url = str(item.get("url", ""))
+                    source_id = str(item.get("source_id", ""))
+                    label = str(item.get("label", "Unknown Provider"))
+                    source_type = str(item.get("source_type", ""))
+                    priority = int(item.get("priority", 100))
+                    if (not source_id.startswith("tg_") or len(source_id) > 120
+                            or not label or len(label) > 160
+                            or source_type not in {"live", "preview"}
+                            or not 1 <= priority <= 10000):
+                        raise ValueError("invalid source metadata")
+                    validate_public_url(url)
+                    prepared.append((source_id, label, url, priority, source_type))
+                added = 0
+                duplicates = 0
+                with connect() as db:
+                    ensure_feedback_schema(db)
+                    match = db.execute(
+                        "SELECT id,title,status FROM matches WHERE id=? AND status IN ('upcoming','live')",
+                        (match_id,),
+                    ).fetchone()
+                    if not match:
+                        raise ValueError("match missing or inactive")
+                    expected_type = "preview" if match["status"] == "upcoming" else "live"
+                    if any(item[4] != expected_type for item in prepared):
+                        raise ValueError("match status changed")
+                    for source_id, label, url, priority, source_type in prepared:
+                        exists = db.execute(
+                            "SELECT 1 FROM stream_sources WHERE match_id=? AND (source_id=? OR url=?)",
+                            (match_id, source_id, url),
+                        ).fetchone()
+                        if exists:
+                            duplicates += 1
+                            continue
+                        db.execute("""INSERT INTO stream_sources
+                                      (match_id,source_id,label,url,priority,approved,enabled,health,source_type,updated_at)
+                                      VALUES(?,?,?,?,?,1,1,'pending',?,?)""",
+                                   (match_id, source_id, label, url, priority, source_type, utc_now()))
+                        added += 1
+                    db.execute(
+                        "DELETE FROM telegram_match_link_sessions WHERE user_id=? AND match_id=?",
+                        (telegram_user_id, match_id),
+                    )
+                result = (
+                    f"{added}টি নতুন source {match['title']} [{match_id}]-এ যুক্ত ও Telegram confirmation দিয়ে "
+                    f"approved/enabled করা হয়েছে; {duplicates}টি duplicate বাদ। "
+                    "সব source-এর health এখন pending; Player-এ ব্যবহারের আগে server health probe প্রয়োজন।"
+                )
+            except Exception:
+                record_admin_audit(telegram_user_id, action, "rejected",
+                                   "batch source validation, match state or database insert failed")
+                return "লিংক ব্যাচ যোগ করা যায়নি; নিরাপত্তা যাচাই/ম্যাচের অবস্থা/duplicate পরীক্ষা ব্যর্থ হয়েছে। কোনো আংশিক ব্যাচ যোগ করা হয়নি।"
+        elif action == "match_delete":
+            try:
+                change = json.loads(pending["payload"])
+                match_id = str(change.get("match_id", ""))
+                with connect() as db:
+                    match = db.execute(
+                        "SELECT id,title,status FROM matches WHERE id=?", (match_id,)
+                    ).fetchone()
+                    if not match:
+                        raise ValueError("match missing")
+                    # Remove every match-scoped child record before deleting the
+                    # parent. This includes sources, feedback, alerts and telemetry.
+                    tables = db.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+                    ).fetchall()
+                    for table_row in tables:
+                        table_name = str(table_row["name"])
+                        if table_name == "matches":
+                            continue
+                        columns = {
+                            col["name"] for col in db.execute(
+                                f'PRAGMA table_info("{table_name.replace(chr(34), chr(34)*2)}")'
+                            ).fetchall()
+                        }
+                        if "match_id" in columns:
+                            safe_name = table_name.replace('"', '""')
+                            db.execute(f'DELETE FROM "{safe_name}" WHERE match_id=?', (match_id,))
+                    deleted = db.execute("DELETE FROM matches WHERE id=?", (match_id,)).rowcount
+                    if deleted != 1:
+                        raise ValueError("match delete did not affect one row")
+                result = (
+                    f"ম্যাচ {match['title']} [{match_id}] এবং এর সঙ্গে যুক্ত stream source, "
+                    "feedback, alert ও match-specific records মুছে ফেলা হয়েছে।"
+                )
+            except Exception:
+                record_admin_audit(telegram_user_id, action, "rejected",
+                                   "match deletion failed or match no longer exists")
+                return "ম্যাচ ডিলিট করা যায়নি; কোনো সফল ডিলিট নিশ্চিত করা যাচ্ছে না।"
         elif action == "match_source_add":
             try:
                 from .streams import validate_public_url
