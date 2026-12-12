@@ -14,6 +14,7 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
   String tab = 'upcoming', message = '';
   String? selectedId;
   List<Map<String,dynamic>> matches = [], sources = [];
+  Set<String> viewerEligibleSourceIds = {};
   bool loading = true, busy = false, autoLiveEnabled = false;
 
   @override
@@ -39,6 +40,12 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
       final data = await StreamSourceService.adminRequest(matchId: mid, adminToken: widget.adminToken);
       final rows = (data['sources'] as List? ?? const []).whereType<Map>().map((x) => Map<String,dynamic>.from(x)).toList();
       if (mounted) setState(() => sources = rows);
+      try {
+        final eligible = await StreamSourceService.fetchHealthySourceRecords(mid);
+        if (mounted) setState(() => viewerEligibleSourceIds = eligible.map((x) => x['source_id'] ?? '').where((x) => x.isNotEmpty).toSet());
+      } catch (_) {
+        if (mounted) setState(() => viewerEligibleSourceIds = {});
+      }
       try {
         final auto = await StreamSourceService.fetchMatchAutoLive(matchId: mid, adminToken: widget.adminToken);
         if (mounted) setState(() => autoLiveEnabled = auto['enabled'] == true);
@@ -297,6 +304,7 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
               Text('${sources.indexOf(s)==0 ? 'প্রাইমারি' : 'ব্যাকআপ ${sources.indexOf(s)}'} • ${format(url)} • অগ্রাধিকার ${s['priority']??'—'}',style:TextStyle(color:sources.indexOf(s)==0?Colors.amber:Colors.white60,fontSize:11,fontWeight:sources.indexOf(s)==0?FontWeight.bold:FontWeight.normal)),
               SelectableText(url,style:const TextStyle(color:Colors.white70,fontSize:11)),
               Text(originLabel(s),style:const TextStyle(color:Colors.lightBlueAccent,fontSize:10)),
+              Text(viewerEligibleSourceIds.contains((s['source_id']??'').toString()) ? 'Viewer Pool-এ প্রস্তুত' : (status(m)=='live' ? 'Viewer Pool-এ নেই' : 'ম্যাচ Live হলে Pool যাচাই হবে'),style:TextStyle(color:viewerEligibleSourceIds.contains((s['source_id']??'').toString())?Colors.greenAccent:Colors.white54,fontSize:10)),
               if((s['checked_at']??'').toString().isNotEmpty) Text('সর্বশেষ পরীক্ষা: ${s['checked_at']}',style:const TextStyle(color:Colors.white54,fontSize:10)),
               if((s['last_error']??'').toString().isNotEmpty) Text('সমস্যা: ${s['last_error']}',style:const TextStyle(color:Colors.orangeAccent,fontSize:10)),
               Wrap(spacing:4,children:[
