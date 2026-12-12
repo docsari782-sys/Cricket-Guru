@@ -98,6 +98,58 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
 
 
+def fetch_public_m3u_playlist(url: str, *, timeout: float = 6.0, max_bytes: int = 2_000_000) -> str:
+    """Fetch one public M3U playlist with DNS pinning, no redirects and a strict byte cap."""
+    classify_source_url(url)
+    parsed = urlsplit(url)
+    host = parsed.hostname.rstrip(".").lower()
+    port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
+    try:
+        records = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        addresses = sorted({item[4][0].split("%", 1)[0] for item in records})
+        parsed_addresses = [ipaddress.ip_address(item) for item in addresses]
+    except (OSError, socket.gaierror, ValueError):
+        raise ValueError("Playlist host DNS could not be safely resolved")
+    if not parsed_addresses or any(not address.is_global for address in parsed_addresses):
+        raise ValueError("Playlist host resolves to a non-public network address")
+    target = parsed.path or "/"
+    if parsed.query:
+        target += "?" + parsed.query
+    if any(ch in target for ch in "\\r\\n"):
+        raise ValueError("Invalid playlist request path")
+    connection_type = _PinnedHTTPSConnection if parsed.scheme.lower() == "https" else _PinnedHTTPConnection
+    connection = connection_type(host, port, addresses[0], timeout)
+    try:
+        host_header = f"[{host}]" if ":" in host else host
+        default_port = 443 if parsed.scheme.lower() == "https" else 80
+        if port != default_port:
+            host_header = f"{host_header}:{port}"
+        connection.request("GET", target, headers={
+            "Host": host_header,
+            "User-Agent": "CricketGuru-M3U-Import/1.0",
+            "Accept": "application/x-mpegURL, audio/x-mpegurl, text/plain, */*",
+            "Range": f"bytes=0-{max_bytes}",
+            "Connection": "close",
+        })
+        response = connection.getresponse()
+        if response.status in {301, 302, 303, 307, 308}:
+            raise ValueError("Playlist redirects are not followed; use the final public HTTPS URL")
+        if response.status not in {200, 206}:
+            raise ValueError(f"Playlist server returned HTTP {response.status}")
+        body = response.read(max_bytes + 1)
+        if len(body) > max_bytes:
+            raise ValueError("Playlist exceeds the 2 MB import limit")
+        try:
+            text = body.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise ValueError("Playlist must be UTF-8 text") from exc
+        if not any(line.strip().upper() == "#EXTM3U" for line in text.splitlines()[:5]):
+            raise ValueError("The URL did not return a valid M3U playlist")
+        return text
+    finally:
+        connection.close()
+
+
 def probe_public_hls_url(url: str, *, timeout: float = 4.0, max_bytes: int = 65536) -> dict:
     """Bounded HLS health probe. DNS is validated and the TCP connection is IP-pinned.
 
