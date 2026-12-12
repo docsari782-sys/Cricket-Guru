@@ -1524,7 +1524,7 @@ async def _web_search_with_fallback(
     """Search with Serper, Brave, Gemini grounding, then Groq Browser Search as fallbacks."""
     configured = _configured_providers()
     last_error: HTTPException | None = None
-    # Dedicated search APIs: Serper primary, Brave backup. Search results are untrusted evidence.
+    # Dedicated search APIs: Serper primary, Tavily backup, Brave final fallback. Search results are untrusted evidence.
     if os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip() or os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip():
         try:
             search_result = await _search_engine_web_search(message)
@@ -2168,7 +2168,7 @@ async def _search_engine_web_search(query: str) -> dict[str, Any]:
 
 
 async def _serper_admin_web_search(query: str) -> dict[str, Any]:
-    """Owner AI web search with Serper, Brave and Tavily fallback."""
+    """Owner AI web search with Serper, Tavily and final Brave fallback."""
     return await _search_engine_web_search(query)
 
 
