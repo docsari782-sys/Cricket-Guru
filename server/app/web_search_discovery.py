@@ -2,7 +2,7 @@
 
 Search results are only submitted to the Owner review queue. They are never
 registered as playable sources or made viewer-eligible automatically. Providers
-are attempted in Serper, Tavily, then Brave order.
+are attempted in Serper, then Tavily order.
 """
 from __future__ import annotations
 
