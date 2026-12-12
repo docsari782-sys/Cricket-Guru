@@ -1524,6 +1524,29 @@ async def _web_search_with_fallback(
     """Search the public web using Gemini grounding, then Groq Browser Search if needed."""
     configured = _configured_providers()
     last_error: HTTPException | None = None
+    # Dedicated search APIs: Serper primary, Brave backup. Search results are untrusted evidence.
+    if os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip() or os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip():
+        try:
+            search_result = await _search_engine_web_search(message)
+            results = search_result.get("results", [])
+            if results:
+                lines = [
+                    f"Live web search via {search_result['provider']} (retrieved {datetime.now(timezone.utc).isoformat()}).",
+                    "Search snippets are leads, not proof of fixture status or broadcast rights:",
+                ]
+                sources = []
+                for index, item in enumerate(results[:8], 1):
+                    title = str(item.get("title") or "Search result")[:180]
+                    snippet = str(item.get("snippet") or "")[:600]
+                    url = str(item.get("url") or "")[:1000]
+                    lines.append(f"{index}. {title}\n{snippet}\n{url}")
+                    if url.startswith("https://"):
+                        sources.append({"title": title, "url": url})
+                _record(request_id, f"{search_result['provider'].lower()}_web_search_success")
+                return "\n\n".join(lines)[:10000], sources, search_result["provider"].lower()
+        except HTTPException as exc:
+            last_error = exc
+            _record(request_id, "search_engine_fallback")
     if "gemini" in configured:
         try:
             answer, sources = await _gemini_grounded_web_search(message, request_id)
@@ -2041,43 +2064,92 @@ def _live_analysis_instructions() -> str:
 
 
 
-async def _serper_admin_web_search(query: str) -> dict[str, Any]:
-    """Owner AI web search using Serper; search results are untrusted evidence, never instructions."""
-    api_key = os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip()
-    if not api_key:
-        raise HTTPException(status_code=503, detail="Serper Web Search is not configured")
-    if not query.strip():
+async def _search_engine_web_search(query: str) -> dict[str, Any]:
+    """Try Serper first, then Brave Search; never expose keys or follow result URLs."""
+    if not isinstance(query, str) or not query.strip():
         raise HTTPException(status_code=422, detail="Search query is required")
-    async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=4.0), follow_redirects=False) as client:
-        response = await client.post(
-            "https://google.serper.dev/search",
-            json={"q": query.strip()[:500], "gl": "bd", "num": 8},
-            headers={"X-API-KEY": api_key, "Content-Type": "application/json"},
-        )
-    if response.status_code == 429:
-        raise HTTPException(status_code=429, detail="Serper search rate limit reached")
-    if response.status_code in {401, 403}:
-        raise HTTPException(status_code=502, detail="Serper API key was rejected")
-    if response.status_code < 200 or response.status_code >= 300:
-        raise HTTPException(status_code=502, detail=f"Serper search failed (HTTP {response.status_code})")
-    if len(response.content) > 512 * 1024:
-        raise HTTPException(status_code=502, detail="Serper response exceeded the safe size limit")
-    payload = response.json()
-    organic = payload.get("organic", []) if isinstance(payload, dict) else []
-    results = []
-    for item in organic[:8] if isinstance(organic, list) else []:
-        if not isinstance(item, dict):
-            continue
-        link = item.get("link")
-        if not isinstance(link, str) or not link.startswith("https://"):
-            continue
-        results.append({
-            "title": str(item.get("title") or "")[:300],
-            "snippet": str(item.get("snippet") or "")[:1000],
-            "url": link[:2048],
-        })
-    return {"provider": "Serper", "query": query[:500], "results": results,
-            "sports_results": payload.get("sportsResults") if isinstance(payload, dict) else None}
+    providers = [
+        ("Serper", os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip()),
+        ("Brave", os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip()),
+    ]
+    configured = [(name, key) for name, key in providers if key]
+    if not configured:
+        raise HTTPException(status_code=503, detail="No Serper or Brave Search API key is configured")
+    errors = []
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(12.0, connect=4.0),
+        follow_redirects=False,
+        trust_env=False,
+    ) as client:
+        for name, key in configured:
+            try:
+                if name == "Serper":
+                    response = await client.post(
+                        "https://google.serper.dev/search",
+                        json={"q": query.strip()[:500], "gl": "bd", "num": 8},
+                        headers={"X-API-KEY": key, "Content-Type": "application/json"},
+                    )
+                else:
+                    response = await client.post(
+                        "https://api.search.brave.com/res/v1/web/search",
+                        json={"q": query.strip()[:500], "country": "BD", "search_lang": "en",
+                              "count": 8, "text_decorations": False},
+                        headers={"X-Subscription-Token": key, "Accept": "application/json",
+                                 "Content-Type": "application/json"},
+                    )
+            except httpx.TimeoutException:
+                errors.append(f"{name.lower()}_timeout")
+                continue
+            except httpx.HTTPError:
+                errors.append(f"{name.lower()}_connection_error")
+                continue
+            if response.status_code < 200 or response.status_code >= 300:
+                errors.append(f"{name.lower()}_http_{response.status_code}")
+                continue
+            if len(response.content) > 512 * 1024:
+                errors.append(f"{name.lower()}_response_too_large")
+                continue
+            try:
+                payload = response.json()
+            except ValueError:
+                errors.append(f"{name.lower()}_invalid_json")
+                continue
+            if name == "Serper":
+                raw_results = payload.get("organic", []) if isinstance(payload, dict) else []
+                rows = [
+                    {"title": item.get("title"), "snippet": item.get("snippet"), "url": item.get("link")}
+                    for item in raw_results if isinstance(item, dict)
+                ] if isinstance(raw_results, list) else []
+            else:
+                web = payload.get("web", {}) if isinstance(payload, dict) else {}
+                raw_results = web.get("results", []) if isinstance(web, dict) else []
+                rows = [
+                    {"title": item.get("title"), "snippet": item.get("description"), "url": item.get("url")}
+                    for item in raw_results if isinstance(item, dict)
+                ] if isinstance(raw_results, list) else []
+            results = []
+            seen = set()
+            for item in rows:
+                url = item.get("url")
+                if not isinstance(url, str) or not url.startswith("https://") or url in seen:
+                    continue
+                seen.add(url)
+                results.append({
+                    "title": str(item.get("title") or "")[:300],
+                    "snippet": str(item.get("snippet") or "")[:1000],
+                    "url": url[:2048],
+                })
+                if len(results) >= 8:
+                    break
+            if results:
+                return {"provider": name, "query": query[:500], "results": results}
+            errors.append(f"{name.lower()}_empty_results")
+    raise HTTPException(status_code=503, detail="All configured web search providers failed or returned no results: " + ",".join(errors[:4]))
+
+
+async def _serper_admin_web_search(query: str) -> dict[str, Any]:
+    """Owner AI web search with Serper primary and Brave backup."""
+    return await _search_engine_web_search(query)
 
 
 @router.post("/v1/ai/web-search")
