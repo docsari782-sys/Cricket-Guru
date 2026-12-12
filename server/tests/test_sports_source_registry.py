@@ -114,7 +114,7 @@ class SportsSourceRegistryTests(unittest.TestCase):
         class Response:
             status = 200
             def read(self, limit):
-                return b"#EXTM3U\\n#EXTINF:-1,Sports\\nhttps://cdn.example/live.m3u8\\n"
+                return b"#EXTM3U\n#EXTINF:-1,Sports\nhttps://cdn.example/live.m3u8\n"
 
         class Connection:
             def __init__(self, *args, **kwargs):
