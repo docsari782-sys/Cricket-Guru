@@ -305,7 +305,7 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
           matchId: mid,
           adminToken: widget.adminToken,
           sourceId: 'source-$stamp-backup-$i',
-          label: '$sourceName Backup \${i + 1}',
+          label: '$sourceName Backup ${i + 1}',
           url: backups[i],
           priority: 101 + i,
           approved: false,
