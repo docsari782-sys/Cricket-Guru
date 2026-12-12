@@ -1206,15 +1206,16 @@ def set_match_auto_live(match_id: str, payload: MatchAutoLiveInput,
 
 
 def run_scheduled_match_live_transitions(current: datetime | None = None) -> dict:
-    """Optional exact-match Auto Live: kickoff minus 60s, only after a fresh healthy source probe."""
+    """Optional exact-match Auto Live near kickoff, only after a fresh healthy source probe."""
     instant = current or datetime.now(timezone.utc)
     if instant.tzinfo is None or instant.utcoffset() is None:
         raise ValueError("current must be timezone-aware")
-    stamp = instant.astimezone(timezone.utc).isoformat()
-    due_from = (instant.astimezone(timezone.utc) - timedelta(seconds=120)).isoformat()
-    due_to = (instant.astimezone(timezone.utc) + timedelta(seconds=60)).isoformat()
-    cutoff = (instant.astimezone(timezone.utc) - timedelta(seconds=180)).isoformat()
-    transitioned = waiting = failed = examined = 0
+    instant = instant.astimezone(timezone.utc)
+    stamp = instant.isoformat()
+    cutoff = (instant - timedelta(seconds=180)).isoformat()
+    due_from = instant - timedelta(seconds=60)
+    due_to = instant + timedelta(seconds=60)
+    transitioned = waiting = failed = examined = expired = 0
     with db_connect() as db:
         ensure_match_auto_live_schema(db)
         rows = db.execute("""
@@ -1222,10 +1223,30 @@ def run_scheduled_match_live_transitions(current: datetime | None = None) -> dic
             FROM match_auto_live a JOIN matches m ON m.id=a.match_id
             WHERE a.enabled=1 AND m.status='upcoming'
               AND m.scheduled_at IS NOT NULL
-              AND m.scheduled_at>=? AND m.scheduled_at<=?
-            ORDER BY m.scheduled_at LIMIT 100
-        """, (due_from, due_to)).fetchall()
+            ORDER BY m.scheduled_at LIMIT 500
+        """).fetchall()
         for match in rows:
+            try:
+                kickoff = datetime.fromisoformat(str(match["scheduled_at"]).replace("Z", "+00:00"))
+                if kickoff.tzinfo is None or kickoff.utcoffset() is None:
+                    raise ValueError("schedule timezone missing")
+                kickoff = kickoff.astimezone(timezone.utc)
+            except (TypeError, ValueError):
+                db.execute(
+                    "UPDATE match_auto_live SET last_error=?,updated_at=? WHERE match_id=?",
+                    ("Invalid timezone-aware kickoff; Auto Live was not triggered.", stamp, match["id"]),
+                )
+                failed += 1
+                continue
+            if kickoff < due_from:
+                db.execute(
+                    "UPDATE match_auto_live SET enabled=0,last_error=?,updated_at=? WHERE match_id=?",
+                    ("Auto Live window expired without a verified source; manual action is required.", stamp, match["id"]),
+                )
+                expired += 1
+                continue
+            if kickoff > due_to:
+                continue
             examined += 1
             ready = db.execute("""
                 SELECT source_id FROM stream_sources
@@ -1255,7 +1276,8 @@ def run_scheduled_match_live_transitions(current: datetime | None = None) -> dic
     if transitioned:
         record_event("INFO", "scheduled_match_auto_live",
                      f"transitioned={transitioned};waiting={waiting};examined={examined}")
-    return {"examined": examined, "transitioned": transitioned, "waiting_for_source": waiting, "failed": failed}
+    return {"examined": examined, "transitioned": transitioned,
+            "waiting_for_source": waiting, "expired": expired, "failed": failed}
 
 
 @router.post("/v1/matches/{match_id}/streams/import-playlist")
