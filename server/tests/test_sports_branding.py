@@ -117,7 +117,8 @@ class SportsBrandingTests(unittest.TestCase):
             result = asyncio.run(branding._wikidata_asset(
                 "Bangladesh", ("P154",), "Cricket", "unknown"))
         self.assertEqual(result["image_url"], "")
-        self.assertEqual(len(client.calls), 1)
+        # One Wikidata search plus one entity-claims lookup; no Commons request.
+        self.assertEqual(len(client.calls), 2)
 
 
     def test_accepts_structured_cricket_team_claim_when_description_is_sparse(self):
