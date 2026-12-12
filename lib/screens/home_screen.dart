@@ -844,13 +844,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         unawaited(StreamSourceService.trackViewerEvent(
           eventName: 'match_open', matchId: match.id,
         ));
-        unawaited(StreamSourceService.trackViewerEvent(
-          eventName: 'player_open', matchId: match.id,
-        ));
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => MatchDetailsScreen(match: match)),
-        );
+        // A live match with its own stream goes straight to playback.
+        // Score-only provider fixtures have no video source, so keep their
+        // information page instead of opening an empty player.
+        final canPlayDirectly = live && match.externalData.isEmpty;
+        if (canPlayDirectly) {
+          unawaited(StreamSourceService.trackViewerEvent(
+            eventName: 'player_open', matchId: match.id,
+          ));
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => PlayerScreen(match: match)),
+          );
+        } else {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => MatchDetailsScreen(match: match)),
+          );
+        }
       },
       child: Container(
         margin: const EdgeInsets.only(bottom: 13),
