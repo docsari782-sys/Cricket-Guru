@@ -66,9 +66,13 @@ def ensure_schema(db) -> None:
     """)
 
 
+def worker_enabled() -> bool:
+    return os.getenv(ENABLED_ENV, "0").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def configured() -> bool:
     return (
-        os.getenv(ENABLED_ENV, "0").strip().lower() in {"1", "true", "yes", "on"}
+        worker_enabled()
         and bool(os.getenv(BOT_TOKEN_ENV, "").strip())
         and os.getenv(OWNER_ID_ENV, "").strip().isdigit()
     )
@@ -282,29 +286,41 @@ def _release_lease() -> None:
 
 
 async def run_once() -> dict[str, Any]:
-    if not configured():
-        return {"enabled": False, "reason": "bot_not_configured"}
+    if not worker_enabled():
+        return {"enabled": False, "reason": "worker_disabled"}
     if not _acquire_lease():
         return {"enabled": True, "lease": "held_elsewhere"}
     try:
+        # The existing trusted Provider API and status engine remain authoritative.
+        # The Admin setting match_status_automation_enabled still gates transitions.
+        from .match_status import sync_match_statuses
+        status = await sync_match_statuses()
+        if not configured():
+            return {"enabled": True, "status_sync": status, "bot_configured": False}
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(8.0, connect=3.0),
             follow_redirects=False, trust_env=False,
         ) as client:
             outbox = await _dispatch_outbox(client)
             updates = await _poll_updates(client)
-        return {"enabled": True, "outbox": outbox, "updates": updates}
+        return {"enabled": True, "status_sync": status, "outbox": outbox,
+                "updates": updates, "bot_configured": True}
     finally:
         _release_lease()
 
 
 async def run_forever() -> None:
     """Portable controller loop; safe to supervise in-process or run as a worker."""
-    logger.info("Match Controller worker starting; configured=%s", configured())
+    logger.info("Match Controller worker starting; enabled=%s; bot_configured=%s",
+                worker_enabled(), configured())
     while True:
         try:
             result = await run_once()
-            if result.get("enabled") and (result.get("outbox", {}).get("failed") or result.get("updates", {}).get("processed")):
+            if result.get("enabled") and (
+                result.get("status_sync", {}).get("changed")
+                or result.get("outbox", {}).get("failed")
+                or result.get("updates", {}).get("processed")
+            ):
                 logger.info("Match Controller cycle: %s", result)
         except asyncio.CancelledError:
             raise
