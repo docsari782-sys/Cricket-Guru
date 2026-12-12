@@ -126,12 +126,12 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
             child:Row(children:[for(final t in [('upcoming','Upcoming'),('live','Live'),('finished','Finished')])
               Expanded(child:Padding(padding:const EdgeInsets.all(3),child:FilledButton(
                 style:FilledButton.styleFrom(backgroundColor:tab==t.$1?accent:Colors.transparent, foregroundColor:Colors.white, elevation:0),
-                onPressed:()=>setState(()=>{tab=t.$1,selectedId=null,sources=[]}), child:Text(t.$2))))])),
+                onPressed:()=>setState(() { tab=t.$1; selectedId=null; sources=[]; }), child:Text(t.$2))))])),
           const SizedBox(height:12),
           Text('${rows.length}টি ম্যাচ',style:const TextStyle(color:Colors.white70)),
           if(rows.isEmpty) _empty('এই বিভাগে কোনো ম্যাচ নেই।'),
           ...rows.map((m)=>Card(color:id(m)==selectedId?const Color(0xFF303846):card,child:ListTile(
-            onTap:() async { setState(()=>{selectedId=id(m),sources=[],message=''}); await loadSources(); },
+            onTap:() async { setState(() { selectedId=id(m); sources=[]; message=''; }); await loadSources(); },
             title:Text((m['title']??'নামহীন ম্যাচ').toString(),style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600)),
             subtitle:Text('${m['team1_name']??''} বনাম ${m['team2_name']??''}',style:const TextStyle(color:Colors.white60)),
             trailing:const Icon(Icons.chevron_right,color:Colors.white70)))),
