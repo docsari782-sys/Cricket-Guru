@@ -3032,6 +3032,45 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     activeColor: Colors.green,
                     contentPadding: EdgeInsets.zero,
                   ),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: busy || matchId.text.trim().isEmpty ? null : () async {
+                        setDialogState(() { busy = true; resultText = 'সব সোর্স পরীক্ষা হচ্ছে...'; });
+                        try {
+                          final report = await StreamSourceService.checkMatchStreamsNow(
+                            matchId: matchId.text.trim(),
+                            adminToken: _streamAdminToken,
+                          );
+                          final latest = await StreamSourceService.adminRequest(
+                            matchId: matchId.text.trim(),
+                            adminToken: _streamAdminToken,
+                          );
+                          final rows = (latest['sources'] as List? ?? const [])
+                              .whereType<Map>()
+                              .map((item) => Map<String, dynamic>.from(item)).toList();
+                          setDialogState(() {
+                            managedSources = rows;
+                            resultText = 'পরীক্ষা সম্পন্ন: ${report['checked'] ?? 0}টি • '
+                                'সচল ${report['healthy'] ?? 0}টি • '
+                                'সমস্যা ${report['unhealthy'] ?? 0}টি।';
+                          });
+                        } catch (error) {
+                          setDialogState(() => resultText = 'লিংক পরীক্ষা করা যায়নি: $error');
+                        } finally {
+                          setDialogState(() => busy = false);
+                        }
+                      },
+                      icon: const Icon(Icons.health_and_safety, color: Colors.lightBlueAccent),
+                      label: const Text('সব লিংক পরীক্ষা করুন'),
+                    ),
+                  ),
+                  if (managedSources.isNotEmpty)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text('এই ম্যাচে মোট ${managedSources.length}টি Source',
+                          style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600)),
+                    ),
                   if (resultText.isNotEmpty)
                     Align(
                       alignment: Alignment.centerLeft,
