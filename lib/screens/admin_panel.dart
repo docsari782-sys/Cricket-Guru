@@ -4394,15 +4394,18 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 _showWorkerAlertDeliveryDashboard),
           ], subtitle: 'Bot Command, সতর্কতা, রিপোর্ট ও Delivery অবস্থা'),
           section('Live Match Discovery Bot', Icons.travel_explore, [
-            actionTile('খেলার Feed যোগ / পরিচালনা', Icons.playlist_add,
+            actionTile('খোঁজার Feed যোগ / পরিচালনা', Icons.playlist_add,
                 () => Navigator.push(context, MaterialPageRoute(
-                  builder: (_) => DiscoveryFeedManagerScreen(adminToken: _streamAdminToken)))),
-            actionTile('অনলাইন অনুসন্ধানের অবস্থা', Icons.search,
-                _showWebSearchDiscoveryStatus),
-            actionTile('খুঁজে পাওয়া উৎস যাচাই', Icons.fact_check,
+                  builder: (_) => DiscoveryFeedManagerScreen(adminToken: _streamAdminToken))),
+                subtitle: 'বট কোন Feed থেকে ম্যাচ ও লাইভ লিংক খুঁজবে'),
+            actionTile('বটের অনুসন্ধান অবস্থা', Icons.search,
+                _showWebSearchDiscoveryStatus,
+                subtitle: 'অনলাইন অনুসন্ধান সংযোগ ঠিক আছে কি না'),
+            actionTile('পাওয়া লিংক Approve / Delete', Icons.fact_check,
                 () => Navigator.push(context, MaterialPageRoute(
-                  builder: (_) => DiscoveryReviewScreen(adminToken: _streamAdminToken)))),
-          ], subtitle: 'Backend Discovery Worker • Brave Search API প্রয়োজন • স্বতন্ত্র Bot Service এখনো নয় • Owner review ছাড়া Player-এ যাবে না'),
+                  builder: (_) => DiscoveryReviewScreen(adminToken: _streamAdminToken))),
+                subtitle: 'সঠিক লিংক Approve করুন, ভুল লিংক Delete করুন'),
+          ], subtitle: 'Feed যোগ করুন → বট খুঁজবে → আপনি Approve বা Delete করবেন। অনুমোদিত লিংকও সার্ভার পরীক্ষা পাস না করা পর্যন্ত Player-এ যাবে না।'),
           section('রিপোর্ট ও নিরাপত্তা', Icons.analytics, [
             actionTile('অ্যাপের স্থিতিশীলতা', Icons.health_and_safety, _showAppStability),
             actionTile('নিরাপত্তা ও জরুরি লক', Icons.security, _showSecurityDashboard,
