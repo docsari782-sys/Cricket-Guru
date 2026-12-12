@@ -2742,8 +2742,8 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                             duplicates += 1
                             continue
                         db.execute("""INSERT INTO stream_sources
-                                      (match_id,source_id,label,url,priority,approved,enabled,health,source_type,updated_at)
-                                      VALUES(?,?,?,?,?,1,1,'pending',?,?)""",
+                                      (match_id,source_id,label,url,priority,approved,enabled,health,source_type,added_by,updated_at)
+                                      VALUES(?,?,?,?,?,1,1,'pending',?,'telegram',?)""",
                                    (match_id, source_id, label, url, priority, source_type, utc_now()))
                         added += 1
                     db.execute(
