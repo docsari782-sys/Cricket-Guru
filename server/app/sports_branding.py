@@ -638,7 +638,7 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
             "source_page": tournament_asset.get("source_page", ""),
             "restrictions": tournament_asset.get("restrictions", ""),
         },
-        "message": ("Some Wikimedia Commons assets have incomplete license/credit metadata and are hidden from Viewer until Admin approval." if review_required else "Football club logos may use football-logos.cc; other team assets use Wikidata and Wikimedia Commons."),
+        "message": "Team logos and flags are added automatically from the configured authorized sources when team names are entered; no manual credit or approval step is required.",
     }
 
 
