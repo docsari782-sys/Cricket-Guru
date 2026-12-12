@@ -2794,9 +2794,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     if (mounted) await _refreshServerHealth();
   }
 
-    disableSourceId.dispose();
-  }
-
   Future<void> _showDailyReportDashboard() async {
     final token = TextEditingController(text: _streamAdminToken);
     final utc = DateTime.now().toUtc();
