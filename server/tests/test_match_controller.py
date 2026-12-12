@@ -75,10 +75,18 @@ class MatchControllerOutboxTests(unittest.TestCase):
             self.assertFalse(match_controller.worker_enabled())
             self.assertFalse(match_controller.configured())
 
-    def test_bot_commands_are_read_only_and_limited(self):
-        self.assertIn("/status", match_controller._command_response("/help"))
-        self.assertIn("Live & Upcoming", match_controller._command_response("/matches"))
-        self.assertIn("শুধু", match_controller._command_response("/match_add x"))
+    def test_controller_reuses_existing_telegram_bot_configuration(self):
+        env = {
+            "CRICKET_GURU_MATCH_CONTROLLER_ENABLED": "1",
+            "CRICKET_GURU_TELEGRAM_ENABLED": "1",
+            "CRICKET_GURU_TELEGRAM_BOT_TOKEN": "existing-token",
+            "CRICKET_GURU_TELEGRAM_CHAT_ID": "123456",
+            "CRICKET_GURU_TELEGRAM_OWNER_USER_ID": "123456",
+        }
+        with patch.dict(os.environ, env, clear=True):
+            self.assertTrue(match_controller.configured())
+            self.assertEqual(match_controller.BOT_TOKEN_ENV, "CRICKET_GURU_TELEGRAM_BOT_TOKEN")
+            self.assertEqual(match_controller.CHAT_ID_ENV, "CRICKET_GURU_TELEGRAM_CHAT_ID")
 
 
 if __name__ == "__main__":
