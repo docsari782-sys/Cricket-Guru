@@ -241,14 +241,13 @@ class SideDrawer extends StatelessWidget {
                       'News and community updates',
                       () => _openConfiguredLink(context, telegramUrl),
                     ),
-                  if (contactEmail.trim().isNotEmpty)
-                    _menuTile(
-                      context,
-                      Icons.email_outlined,
-                      'Contact by Email',
-                      'Send a message to support',
-                      () => _contactByEmail(context),
-                    ),
+                  _menuTile(
+                    context,
+                    Icons.email_outlined,
+                    'Contact by Email',
+                    'Send a message to support',
+                    () => _contactByEmail(context),
+                  ),
                   if (updateUrl.trim().isNotEmpty)
                     _menuTile(
                       context,
