@@ -307,10 +307,23 @@ class PlayerEngineController extends ChangeNotifier {
     );
     _vlcController = controller;
     controller.addListener(_onVlcChanged);
-    // LibVLC requires the native platform view to exist before initialize()
-    // can use its view ID. Publish the controller first so VlcPlayer mounts.
+    // LibVLC requires the native platform view callback to assign its view ID
+    // before initialize() can call the platform channel. A single endOfFrame
+    // is not sufficient: Android may deliver onPlatformViewCreated after that
+    // frame, which otherwise leaves _viewId uninitialized and breaks RTMP/SRT.
+    // Publish the controller first so PlayerEngineSurface mounts VlcPlayer.
     notifyListeners();
-    await WidgetsBinding.instance.endOfFrame;
+    final viewReadyDeadline = DateTime.now().add(const Duration(seconds: 8));
+    while (controller.isReadyToInitialize != true &&
+        DateTime.now().isBefore(viewReadyDeadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    if (controller.isReadyToInitialize != true) {
+      throw TimeoutException(
+        'LibVLC platform view did not become ready before initialization.',
+        const Duration(seconds: 8),
+      );
+    }
     await controller.initialize();
     if (!controller.value.isInitialized) {
       throw StateError(controller.value.errorDescription.isNotEmpty
