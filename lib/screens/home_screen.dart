@@ -523,6 +523,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       team2: team2.isEmpty ? 'TBA' : team2,
       team1LogoUrl: (record['team1_logo_url'] ?? '').toString(),
       team2LogoUrl: (record['team2_logo_url'] ?? '').toString(),
+      logoCredits: [
+        (record['team1_logo_license'] ?? '').toString(),
+        (record['team1_logo_attribution'] ?? '').toString(),
+        (record['team1_logo_source_page'] ?? '').toString(),
+        (record['team2_logo_license'] ?? '').toString(),
+        (record['team2_logo_attribution'] ?? '').toString(),
+        (record['team2_logo_source_page'] ?? '').toString(),
+      ].where((value) => value.trim().isNotEmpty).toSet().join(' • '),
       tournamentLogoUrl: (record['tournament_logo_url'] ?? '').toString(),
       tournamentName: (record['tournament_name'] ?? '').toString(),
       isLive: status == 'live',
@@ -925,6 +933,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ),
                 ],
               ),
+              if (match.logoCredits.trim().isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 5, bottom: 2),
+                  child: Text('Logo credits: ${match.logoCredits}',
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white38, fontSize: 8)),
+                ),
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 6),

@@ -56,15 +56,47 @@ def _db():
           status TEXT NOT NULL DEFAULT 'approved' CHECK(status IN ('pending','approved','rejected')),
           source_title TEXT NOT NULL DEFAULT '',
           source_sport TEXT NOT NULL DEFAULT '',
+          team1_license TEXT NOT NULL DEFAULT '',
+          team1_attribution TEXT NOT NULL DEFAULT '',
+          team1_source_page TEXT NOT NULL DEFAULT '',
+          team1_restrictions TEXT NOT NULL DEFAULT '',
+          team2_license TEXT NOT NULL DEFAULT '',
+          team2_attribution TEXT NOT NULL DEFAULT '',
+          team2_source_page TEXT NOT NULL DEFAULT '',
+          team2_restrictions TEXT NOT NULL DEFAULT '',
+          tournament_license TEXT NOT NULL DEFAULT '',
+          tournament_attribution TEXT NOT NULL DEFAULT '',
+          tournament_source_page TEXT NOT NULL DEFAULT '',
+          tournament_restrictions TEXT NOT NULL DEFAULT '',
           updated_at TEXT NOT NULL
         )
     """)
-    columns = {row['name'] for row in db.execute('PRAGMA table_info(match_branding)').fetchall()}
-    if 'source_title' not in columns:
-        db.execute("ALTER TABLE match_branding ADD COLUMN source_title TEXT NOT NULL DEFAULT ''")
-    if 'source_sport' not in columns:
-        db.execute("ALTER TABLE match_branding ADD COLUMN source_sport TEXT NOT NULL DEFAULT ''")
+    _ensure_branding_columns(db)
     return db
+
+
+def _ensure_branding_columns(db):
+    """Apply additive-only branding metadata migrations for existing installations."""
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(match_branding)").fetchall()}
+    additions = {
+        "source_title": "TEXT NOT NULL DEFAULT ''",
+        "source_sport": "TEXT NOT NULL DEFAULT ''",
+        "team1_license": "TEXT NOT NULL DEFAULT ''",
+        "team1_attribution": "TEXT NOT NULL DEFAULT ''",
+        "team1_source_page": "TEXT NOT NULL DEFAULT ''",
+        "team1_restrictions": "TEXT NOT NULL DEFAULT ''",
+        "team2_license": "TEXT NOT NULL DEFAULT ''",
+        "team2_attribution": "TEXT NOT NULL DEFAULT ''",
+        "team2_source_page": "TEXT NOT NULL DEFAULT ''",
+        "team2_restrictions": "TEXT NOT NULL DEFAULT ''",
+        "tournament_license": "TEXT NOT NULL DEFAULT ''",
+        "tournament_attribution": "TEXT NOT NULL DEFAULT ''",
+        "tournament_source_page": "TEXT NOT NULL DEFAULT ''",
+        "tournament_restrictions": "TEXT NOT NULL DEFAULT ''",
+    }
+    for name, declaration in additions.items():
+        if name not in columns:
+            db.execute(f"ALTER TABLE match_branding ADD COLUMN {name} {declaration}")
 
 
 def ensure_branding_schema(db_path=None):
@@ -87,15 +119,22 @@ def ensure_branding_schema(db_path=None):
               status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
               source_title TEXT NOT NULL DEFAULT '',
               source_sport TEXT NOT NULL DEFAULT '',
+              team1_license TEXT NOT NULL DEFAULT '',
+              team1_attribution TEXT NOT NULL DEFAULT '',
+              team1_source_page TEXT NOT NULL DEFAULT '',
+              team1_restrictions TEXT NOT NULL DEFAULT '',
+              team2_license TEXT NOT NULL DEFAULT '',
+              team2_attribution TEXT NOT NULL DEFAULT '',
+              team2_source_page TEXT NOT NULL DEFAULT '',
+              team2_restrictions TEXT NOT NULL DEFAULT '',
+              tournament_license TEXT NOT NULL DEFAULT '',
+              tournament_attribution TEXT NOT NULL DEFAULT '',
+              tournament_source_page TEXT NOT NULL DEFAULT '',
+              tournament_restrictions TEXT NOT NULL DEFAULT '',
               updated_at TEXT NOT NULL
             )
         """)
-        columns = {row["name"] for row in db.execute("PRAGMA table_info(match_branding)").fetchall()}
-        if "source_title" not in columns:
-            db.execute("ALTER TABLE match_branding ADD COLUMN source_title TEXT NOT NULL DEFAULT ''")
-        if "source_sport" not in columns:
-            db.execute("ALTER TABLE match_branding ADD COLUMN source_sport TEXT NOT NULL DEFAULT ''")
-        db.execute("UPDATE match_branding SET status='approved' WHERE status='pending'")
+        _ensure_branding_columns(db)
 
 
 def _ai_entities(title: str, sport: str) -> dict:
@@ -158,56 +197,114 @@ def _ai_entities(title: str, sport: str) -> dict:
         raise HTTPException(status_code=502, detail="AI could not reliably identify the teams and tournament") from exc
 
 
-async def _wikidata_image(search_name: str, property_id: str) -> tuple[str, str]:
+def _normalise_entity_text(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", str(value or "").casefold()).strip()
+
+
+def _has_relevant_team_description(description: str, sport: str) -> bool:
+    text = (description or "").casefold()
+    if not any(word in text for word in ("team", "club", "franchise", "national side")):
+        return False
+    sport_name = (sport or "").casefold()
+    if "cricket" in sport_name:
+        return "cricket" in text
+    if "football" in sport_name or "soccer" in sport_name:
+        return "football" in text or "soccer" in text
+    return True
+
+
+async def _wikidata_asset(search_name: str, property_ids: tuple[str, ...],
+                          sport: str = "", team_type: str = "unknown",
+                          require_team: bool = True) -> dict:
+    """Resolve only a strongly matching Wikidata entity and a Commons file with license metadata."""
+    empty = {"image_url": "", "source": "", "license": "", "attribution": "",
+             "source_page": "", "restrictions": ""}
     if not search_name:
-        return "", ""
-    headers = {"User-Agent": "CricketGuru/1.0 (sports branding metadata; contact: support@cricketguru.app)"}
-    async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=4.0), follow_redirects=False, headers=headers) as client:
+        return empty
+    headers = {"User-Agent": "CricketGuru/1.0 (team logo lookup)"}
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(12.0, connect=4.0), follow_redirects=False, headers=headers
+    ) as client:
         search = await client.get("https://www.wikidata.org/w/api.php", params={
-            "action": "wbsearchentities", "search": search_name, "language": "en",
-            "format": "json", "limit": "5",
+            "action": "wbsearchentities",
+            "search": f"{search_name} {sport} team".strip() if require_team else search_name,
+            "language": "en", "format": "json", "limit": "8",
         })
         search.raise_for_status()
         candidates = search.json().get("search", [])
-        for candidate in candidates[:5]:
+        wanted = _normalise_entity_text(search_name)
+        for candidate in candidates[:8]:
             entity_id = candidate.get("id")
             label = str(candidate.get("label") or "").strip()
+            description = str(candidate.get("description") or "").strip()
             if not isinstance(entity_id, str) or not label:
                 continue
-            similarity = SequenceMatcher(None, search_name.casefold(), label.casefold()).ratio()
-            if similarity < 0.76 and search_name.casefold() not in label.casefold():
+            label_norm = _normalise_entity_text(label)
+            similarity = SequenceMatcher(None, wanted, label_norm).ratio()
+            if similarity < 0.76 and wanted not in label_norm and label_norm not in wanted:
+                continue
+            if require_team and not _has_relevant_team_description(description, sport):
                 continue
             entity = await client.get("https://www.wikidata.org/w/api.php", params={
-                "action": "wbgetentities", "ids": entity_id, "props": "claims",
-                "format": "json",
+                "action": "wbgetentities", "ids": entity_id, "props": "claims|descriptions",
+                "languages": "en", "format": "json",
             })
             entity.raise_for_status()
-            claims = entity.json().get("entities", {}).get(entity_id, {}).get("claims", {})
-            values = claims.get(property_id, [])
-            filename = ""
-            for claim in values:
-                try:
-                    filename = claim["mainsnak"]["datavalue"]["value"]
-                    if isinstance(filename, str) and filename:
-                        break
-                except (KeyError, TypeError):
-                    continue
-            if not filename:
+            record = entity.json().get("entities", {}).get(entity_id, {})
+            entity_description = str((record.get("descriptions") or {}).get("en", {}).get("value") or description)
+            if require_team and not _has_relevant_team_description(entity_description, sport):
                 continue
-            commons = await client.get("https://commons.wikimedia.org/w/api.php", params={
-                "action": "query", "titles": "File:" + filename,
-                "prop": "imageinfo", "iiprop": "url", "iiurlwidth": "320",
-                "format": "json",
-            })
-            commons.raise_for_status()
-            pages = commons.json().get("query", {}).get("pages", {})
-            for page in pages.values():
-                info = (page.get("imageinfo") or [{}])[0]
-                image_url = info.get("thumburl") or info.get("url") or ""
-                if image_url.startswith("https://upload.wikimedia.org/"):
-                    return image_url, "Wikimedia Commons / Wikidata"
-    return "", ""
-
+            claims = record.get("claims", {})
+            for property_id in property_ids:
+                filename = ""
+                for claim in claims.get(property_id, []):
+                    try:
+                        value = claim["mainsnak"]["datavalue"]["value"]
+                        if isinstance(value, str) and value.strip():
+                            filename = value.strip()
+                            break
+                    except (KeyError, TypeError):
+                        continue
+                if not filename:
+                    continue
+                commons = await client.get("https://commons.wikimedia.org/w/api.php", params={
+                    "action": "query", "titles": "File:" + filename,
+                    "prop": "imageinfo", "inprop": "url", "iiprop": "url|extmetadata",
+                    "iiurlwidth": "320", "format": "json",
+                })
+                commons.raise_for_status()
+                pages = commons.json().get("query", {}).get("pages", {})
+                for page in pages.values():
+                    info = (page.get("imageinfo") or [{}])[0]
+                    image_url = info.get("thumburl") or info.get("url") or ""
+                    if not image_url.startswith("https://upload.wikimedia.org/"):
+                        continue
+                    metadata = info.get("extmetadata") or {}
+                    def meta(key: str) -> str:
+                        item = metadata.get(key) or {}
+                        return re.sub(r"<[^>]*>", "", str(item.get("value") or "")).strip()
+                    license_name = meta("LicenseShortName")
+                    license_url = meta("LicenseUrl")
+                    usage_terms = meta("UsageTerms")
+                    attribution = meta("Attribution") or meta("Artist") or meta("Credit")
+                    attribution_required = meta("AttributionRequired").casefold() in {"true", "1", "yes"}
+                    if not license_name or not (license_url or usage_terms):
+                        continue
+                    if attribution_required and not attribution:
+                        continue
+                    lowered_license = license_name.casefold()
+                    if any(term in lowered_license for term in ("fair use", "non-free", "unknown", "copyrighted")):
+                        continue
+                    restrictions = meta("Restrictions")
+                    return {
+                        "image_url": image_url,
+                        "source": "Wikimedia Commons / Wikidata",
+                        "license": license_name + (f" ({license_url})" if license_url else ""),
+                        "attribution": attribution,
+                        "source_page": str(page.get("canonicalurl") or f"https://commons.wikimedia.org/wiki/{page.get('title', '')}"),
+                        "restrictions": restrictions,
+                    }
+    return empty
 
 @router.post("/v1/branding/resolve")
 async def resolve_match_branding(body: BrandingResolveInput, authorization: str | None = Header(default=None)):
@@ -217,6 +314,7 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
             SELECT * FROM match_branding
             WHERE match_id=? AND source_title=? AND source_sport=?
               AND team1_name=? AND team2_name=?
+              AND team1_logo_url<>'' AND team2_logo_url<>''
               AND status IN ('pending','approved')
         """, (body.match_id, body.title.strip(), body.sport.strip(),
               body.team1_name.strip(), body.team2_name.strip())).fetchone()
@@ -226,13 +324,21 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
             "cached": True,
             "teams": [
                 {"name": cached["team1_name"], "type": "unknown", "country": "",
-                 "image_url": cached["team1_logo_url"], "source": cached["team1_source"]},
+                 "image_url": cached["team1_logo_url"], "source": cached["team1_source"],
+                 "license": cached["team1_license"], "attribution": cached["team1_attribution"],
+                 "source_page": cached["team1_source_page"], "restrictions": cached["team1_restrictions"]},
                 {"name": cached["team2_name"], "type": "unknown", "country": "",
-                 "image_url": cached["team2_logo_url"], "source": cached["team2_source"]},
+                 "image_url": cached["team2_logo_url"], "source": cached["team2_source"],
+                 "license": cached["team2_license"], "attribution": cached["team2_attribution"],
+                 "source_page": cached["team2_source_page"], "restrictions": cached["team2_restrictions"]},
             ],
             "tournament": {"name": cached["tournament_name"],
                            "image_url": cached["tournament_logo_url"],
-                           "source": cached["tournament_source"]},
+                           "source": cached["tournament_source"],
+                           "license": cached["tournament_license"],
+                           "attribution": cached["tournament_attribution"],
+                           "source_page": cached["tournament_source_page"],
+                           "restrictions": cached["tournament_restrictions"]},
             "message": "Previously verified AI suggestions were reused.",
         }
     try:
@@ -241,60 +347,105 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
         # Team logos are resolved from the explicit team names even when AI
         # tournament-name extraction is temporarily unavailable.
         parsed = {"tournament": {"name": ""}}
-    teams = [
-        {"name": body.team1_name.strip(), "type": "unknown", "country": ""},
-        {"name": body.team2_name.strip(), "type": "unknown", "country": ""},
-    ]
+    extracted_teams = parsed.get("teams", []) if isinstance(parsed, dict) else []
     results = []
-    for team in teams:
-        name = team["name"]
-        image_url, source = "", ""
-        if name:
-            # Prefer a team crest/logo; fall back to a national flag when a crest is unavailable.
-            for property_id in ("P94", "P154", "P41"):
-                image_url, source = await _wikidata_image(name, property_id)
-                if image_url:
-                    break
-        results.append({"name": name, "type": team["type"], "country": team["country"],
-                        "image_url": image_url, "source": source})
-    tournament_name = parsed["tournament"]["name"]
-    tournament_url, tournament_source = await _wikidata_image(tournament_name, "P154") if tournament_name else ("", "")
+    for name in (body.team1_name.strip(), body.team2_name.strip()):
+        extracted = {}
+        best_score = 0.0
+        for candidate in extracted_teams:
+            if not isinstance(candidate, dict):
+                continue
+            candidate_name = str(candidate.get("name") or "").strip()
+            score = SequenceMatcher(
+                None, _normalise_entity_text(name), _normalise_entity_text(candidate_name)
+            ).ratio()
+            if _normalise_entity_text(name) and (
+                _normalise_entity_text(name) in _normalise_entity_text(candidate_name)
+                or _normalise_entity_text(candidate_name) in _normalise_entity_text(name)
+            ):
+                score = max(score, 0.85)
+            if score > best_score:
+                best_score, extracted = score, candidate
+        if best_score < 0.70:
+            extracted = {}
+        team_type = str(extracted.get("type") or "unknown").lower()
+        if team_type not in {"national", "club", "franchise", "unknown"}:
+            team_type = "unknown"
+        country = str(extracted.get("country") or "")[:100]
+        properties = ("P154", "P94")
+        try:
+            asset = await _wikidata_asset(
+                name, properties, body.sport, team_type, require_team=True
+            ) if name else {}
+        except Exception:
+            # External metadata outages must never prevent an administrator from saving a match.
+            asset = {}
+        results.append({
+            "name": name, "type": team_type, "country": country,
+            "image_url": asset.get("image_url", ""), "source": asset.get("source", ""),
+            "license": asset.get("license", ""), "attribution": asset.get("attribution", ""),
+            "source_page": asset.get("source_page", ""), "restrictions": asset.get("restrictions", ""),
+        })
+    tournament_name = str((parsed.get("tournament") or {}).get("name") or "") if isinstance(parsed, dict) else ""
+    try:
+        tournament_asset = await _wikidata_asset(
+            tournament_name, ("P154",), require_team=False
+        ) if tournament_name else {}
+    except Exception:
+        tournament_asset = {}
     record = {
         "match_id": body.match_id,
         "team1_name": results[0]["name"], "team1_logo_url": results[0]["image_url"],
-        "team1_source": results[0]["source"],
+        "team1_source": results[0]["source"], "team1_license": results[0]["license"],
+        "team1_attribution": results[0]["attribution"], "team1_source_page": results[0]["source_page"],
+        "team1_restrictions": results[0]["restrictions"],
         "team2_name": results[1]["name"], "team2_logo_url": results[1]["image_url"],
-        "team2_source": results[1]["source"],
-        "tournament_name": tournament_name, "tournament_logo_url": tournament_url,
-        "tournament_source": tournament_source, "status": "approved",
-        "source_title": body.title.strip(), "source_sport": body.sport.strip(),
+        "team2_source": results[1]["source"], "team2_license": results[1]["license"],
+        "team2_attribution": results[1]["attribution"], "team2_source_page": results[1]["source_page"],
+        "team2_restrictions": results[1]["restrictions"],
+        "tournament_name": tournament_name, "tournament_logo_url": tournament_asset.get("image_url", ""),
+        "tournament_source": tournament_asset.get("source", ""),
+        "tournament_license": tournament_asset.get("license", ""),
+        "tournament_attribution": tournament_asset.get("attribution", ""),
+        "tournament_source_page": tournament_asset.get("source_page", ""),
+        "tournament_restrictions": tournament_asset.get("restrictions", ""),
+        "status": "approved", "source_title": body.title.strip(), "source_sport": body.sport.strip(),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
+    columns = tuple(record.keys())
+    placeholders = ",".join("?" for _ in columns)
+    updates = []
+    for key in columns:
+        if key in {"match_id", "updated_at"}:
+            continue
+        if key.startswith(("team1_", "team2_", "tournament_")) and key not in {
+            "team1_name", "team2_name", "tournament_name"
+        }:
+            source_column = key.split("_", 1)[0] + "_source"
+            updates.append(
+                f"{key}=CASE WHEN match_branding.{source_column}='Manual upload' "
+                f"THEN match_branding.{key} ELSE excluded.{key} END"
+            )
+        else:
+            updates.append(f"{key}=excluded.{key}")
     with _db() as db:
-        db.execute("""
-            INSERT INTO match_branding(
-              match_id,team1_name,team1_logo_url,team1_source,team2_name,team2_logo_url,
-              team2_source,tournament_name,tournament_logo_url,tournament_source,status,source_title,source_sport,updated_at
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-            ON CONFLICT(match_id) DO UPDATE SET
-              team1_name=excluded.team1_name,
-              team1_logo_url=CASE WHEN match_branding.team1_source='Manual upload' THEN match_branding.team1_logo_url ELSE excluded.team1_logo_url END,
-              team1_source=CASE WHEN match_branding.team1_source='Manual upload' THEN match_branding.team1_source ELSE excluded.team1_source END,
-              team2_name=excluded.team2_name,
-              team2_logo_url=CASE WHEN match_branding.team2_source='Manual upload' THEN match_branding.team2_logo_url ELSE excluded.team2_logo_url END,
-              team2_source=CASE WHEN match_branding.team2_source='Manual upload' THEN match_branding.team2_source ELSE excluded.team2_source END,
-              tournament_name=excluded.tournament_name,
-              tournament_logo_url=CASE WHEN match_branding.tournament_source='Manual upload' THEN match_branding.tournament_logo_url ELSE excluded.tournament_logo_url END,
-              tournament_source=CASE WHEN match_branding.tournament_source='Manual upload' THEN match_branding.tournament_source ELSE excluded.tournament_source END,
-              status='approved',
-              source_title=excluded.source_title,source_sport=excluded.source_sport,updated_at=excluded.updated_at
-        """, tuple(record[key] for key in (
-            "match_id","team1_name","team1_logo_url","team1_source","team2_name","team2_logo_url",
-            "team2_source","tournament_name","tournament_logo_url","tournament_source","status","source_title","source_sport","updated_at"
-        )))
-    return {"ok": True, "status": "approved", "recognition": "AI", "teams": results,
-            "tournament": {"name": tournament_name, "image_url": tournament_url, "source": tournament_source},
-            "message": "AI branding matched and is available automatically."}
+        db.execute(
+            f"INSERT INTO match_branding({','.join(columns)}) VALUES({placeholders}) "
+            f"ON CONFLICT(match_id) DO UPDATE SET {','.join(updates)}",
+            tuple(record[key] for key in columns),
+        )
+    return {
+        "ok": True, "status": "approved", "recognition": "Wikidata + Wikimedia Commons",
+        "teams": results,
+        "tournament": {
+            "name": tournament_name, "image_url": tournament_asset.get("image_url", ""),
+            "source": tournament_asset.get("source", ""), "license": tournament_asset.get("license", ""),
+            "attribution": tournament_asset.get("attribution", ""),
+            "source_page": tournament_asset.get("source_page", ""),
+            "restrictions": tournament_asset.get("restrictions", ""),
+        },
+        "message": "Only exact/strongly matched team entities with Commons license metadata are used.",
+    }
 
 
 @router.put("/v1/branding/{match_id}/manual")
@@ -378,8 +529,10 @@ def approve_match_branding(match_id: str, body: BrandingApprovalInput, authoriza
 def get_match_branding(match_id: str):
     with _db() as db:
         row = db.execute("""
-            SELECT team1_name,team1_logo_url,team2_name,team2_logo_url,
-                   tournament_name,tournament_logo_url,status
+            SELECT team1_name,team1_logo_url,team1_source,team1_license,team1_attribution,team1_source_page,team1_restrictions,
+                   team2_name,team2_logo_url,team2_source,team2_license,team2_attribution,team2_source_page,team2_restrictions,
+                   tournament_name,tournament_logo_url,tournament_source,tournament_license,tournament_attribution,
+                   tournament_source_page,tournament_restrictions,status
             FROM match_branding WHERE match_id=? AND status='approved'
         """, (match_id,)).fetchone()
     return {"branding": dict(row) if row else None}

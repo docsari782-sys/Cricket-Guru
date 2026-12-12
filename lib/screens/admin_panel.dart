@@ -2439,7 +2439,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       final enteredTeam1 = team1Name.text.trim();
       final enteredTeam2 = team2Name.text.trim();
       final selectedSport = sport;
-      if (enteredTitle.isEmpty || enteredTeam1.isEmpty || enteredTeam2.isEmpty) {
+      if (enteredTeam1.isEmpty || enteredTeam2.isEmpty) {
         updateDialog(() {
           brandingBusy = false;
           brandingPreview = null;
@@ -2456,7 +2456,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           final result = await StreamSourceService.resolveMatchBranding(
             adminToken: _streamAdminToken,
             matchId: matchId,
-            title: enteredTitle,
+            title: enteredTitle.isEmpty ? '$enteredTeam1 vs $enteredTeam2' : enteredTitle,
             team1Name: enteredTeam1,
             team2Name: enteredTeam2,
             sport: selectedSport,
@@ -2466,11 +2466,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             brandingPreview = result;
             brandingBusy = false;
           });
-        } catch (_) {
+        } catch (error) {
           if (!dialogContext.mounted || requestVersion != brandingRequestVersion) return;
           updateDialog(() {
             brandingPreview = null;
             brandingBusy = false;
+            errorText = 'লোগো খোঁজা যায়নি। সার্ভার/ইন্টারনেট সংযোগ পরীক্ষা করুন।';
           });
         }
       });
@@ -2518,16 +2519,26 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         Expanded(
                           child: Text(
                             brandingBusy
-                                ? 'AI দল ও টুর্নামেন্টের পতাকা/লোগো খুঁজছে...'
+                                ? 'Wikidata ও Wikimedia-তে দলের লোগো যাচাই করছে...'
                                 : brandingPreview != null
-                                    ? 'লোগো স্বয়ংক্রিয়ভাবে যুক্ত হয়েছে'
-                                    : 'দুই দলের নাম লিখলেই লোগো/পতাকা খুঁজবে',
+                                    ? (((brandingPreview!['teams'] is List) &&
+                                        (brandingPreview!['teams'] as List).any((item) =>
+                                          item is Map && (item['image_url'] ?? '').toString().isNotEmpty))
+                                        ? 'যাচাইকৃত দলের লোগো পাওয়া গেছে'
+                                        : 'যাচাইকৃত লোগো পাওয়া যায়নি—ডিফল্ট আইকন থাকবে')
+                                    : 'দুই দলের নাম লিখলেই লোগো খুঁজবে',
                             style: const TextStyle(color: Colors.white54, fontSize: 11),
                           ),
                         ),
                       ],
                     ),
                   ),
+                  if (errorText != null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(errorText!,
+                        style: const TextStyle(color: Colors.orangeAccent, fontSize: 10)),
+                    ),
                   if (brandingPreview != null) ...[
                     const SizedBox(height: 5),
                     Builder(builder: (_) {
@@ -2541,6 +2552,17 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           .where((name) => name.isNotEmpty).join(' • ');
                       final competition = (tournament['name'] ?? '').toString();
                       final text = [names, competition].where((v) => v.isNotEmpty).join('  |  ');
+                      final credits = teams.whereType<Map>()
+                          .where((item) => (item['image_url'] ?? '').toString().isNotEmpty)
+                          .map((item) {
+                            final license = (item['license'] ?? '').toString();
+                            final attribution = (item['attribution'] ?? '').toString();
+                            final sourcePage = (item['source_page'] ?? '').toString();
+                            final restrictions = (item['restrictions'] ?? '').toString();
+                            return [license, attribution, sourcePage,
+                              restrictions.isEmpty ? '' : 'সীমাবদ্ধতা: $restrictions']
+                              .where((value) => value.isNotEmpty).join(' • ');
+                          }).where((value) => value.isNotEmpty).join(' | ');
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -2567,6 +2589,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                               style: const TextStyle(color: Colors.greenAccent, fontSize: 10),
                               maxLines: 2, overflow: TextOverflow.ellipsis),
                           ),
+                          if (credits.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 3),
+                              child: Text('লাইসেন্স/ক্রেডিট: $credits',
+                                style: const TextStyle(color: Colors.white54, fontSize: 9),
+                                maxLines: 3, overflow: TextOverflow.ellipsis),
+                            ),
                         ],
                       );
                     }),
