@@ -1106,5 +1106,40 @@ class AIGatewayTests(unittest.TestCase):
         self.assertIn("Never invent", instructions)
 
 
+    def test_unified_sports_discovery_uses_existing_providers_read_only(self):
+        import asyncio
+        cricket_live = {"sport": "Cricket", "provider": "Sportmonks",
+                        "matches": [{"id": 11, "status": "Live"}]}
+        cricket_fixtures = {"sport": "Cricket", "matches": [{"id": 12, "status": "NS"}]}
+        football_fixtures = {"sport": "Football", "matches": [
+            {"fixture_id": "f1", "status": "LIVE", "home_team": "A", "away_team": "B"},
+            {"fixture_id": "f2", "status": "FT", "home_team": "C", "away_team": "D"},
+        ]}
+
+        async def run():
+            with patch("app.sportmonks_cricket_provider.get_cricket_live",
+                       new=AsyncMock(return_value=cricket_live)) as live, \
+                 patch("app.sportmonks_cricket_provider.get_cricket_fixtures",
+                       new=AsyncMock(return_value=cricket_fixtures)) as cricket, \
+                 patch("app.sportapi_provider.fetch_football_fixtures",
+                       new=AsyncMock(return_value=football_fixtures)) as football:
+                result = await ai_gateway.admin_ai_sports_discover(
+                    sport="all", days=2, include_web_search=False,
+                    authorization="Bearer owner-ai-secret",
+                )
+            self.assertEqual(live.await_count, 1)
+            self.assertEqual(cricket.await_count, 2)
+            self.assertEqual(football.await_count, 2)
+            return result
+
+        result = asyncio.run(run())
+        self.assertTrue(result["read_only"])
+        self.assertEqual(result["database_writes"], 0)
+        self.assertEqual(len(result["providers"]["football_live"]), 1)
+        self.assertEqual(result["providers"]["football_live"][0]["fixture_id"], "f1")
+        self.assertEqual(result["providers"]["cricket_live_matches"], cricket_live["matches"])
+        self.assertEqual(result["web_search"]["status"], "not_requested")
+
+
 if __name__ == "__main__":
     unittest.main()
