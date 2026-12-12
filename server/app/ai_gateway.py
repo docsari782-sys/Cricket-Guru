@@ -3560,8 +3560,8 @@ def ai_capability_registry(
     agent_tools = []
     direct_owner_tools = {
         "propose_match_creation", "propose_match_status_change",
-        "propose_channel_toggle", "propose_match_schedule_change",
-        "propose_automation_control",
+        "propose_match_auto_live", "propose_channel_toggle",
+        "propose_match_schedule_change", "propose_automation_control",
     }
     action_specific_approval_tools = {
         "propose_stream_source_action", "propose_discovery_action",
