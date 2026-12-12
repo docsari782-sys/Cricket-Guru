@@ -509,12 +509,11 @@ def execute_agent_tool(name: str, arguments: dict[str, Any], authorization: str 
             raise ValueError("match_id and enabled are required")
         from .security import require_owner_access
         require_owner_access(authorization)
-        from .streams import ensure_match_auto_live_schema
+        from .streams import db_connect, ensure_match_auto_live_schema, now
         match_id = str(arguments["match_id"]).strip()
         if not match_id or len(match_id) > 160:
             raise ValueError("Invalid exact match ID")
-        from .main import connect, utc_now
-        with connect() as db:
+        with db_connect() as db:
             match = db.execute(
                 "SELECT status,scheduled_at FROM matches WHERE id=?", (match_id,)
             ).fetchone()
@@ -528,7 +527,7 @@ def execute_agent_tool(name: str, arguments: dict[str, Any], authorization: str 
                 VALUES(?,?,?,'')
                 ON CONFLICT(match_id) DO UPDATE SET enabled=excluded.enabled,
                   updated_at=excluded.updated_at,last_error=''
-            """, (match_id, int(arguments["enabled"]), utc_now()))
+            """, (match_id, int(arguments["enabled"]), now()))
         return {"tool": name, "match_id": match_id, "enabled": arguments["enabled"], "write_executed": True}
 
     if name in {"propose_stream_source_action", "propose_match_schedule_change",
