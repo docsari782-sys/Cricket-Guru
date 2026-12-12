@@ -5,7 +5,7 @@ import re
 
 manifest = Path("android/app/src/main/AndroidManifest.xml")
 content = manifest.read_text()
-match = re.search(r"<activity\\b[^>]*>", content, flags=re.DOTALL)
+match = re.search(r"<activity\b[^>]*>", content, flags=re.DOTALL)
 if not match:
     raise SystemExit("Flutter MainActivity declaration not found")
 activity = match.group(0)
@@ -33,7 +33,7 @@ if len(activities) != 1:
     raise SystemExit(f"Expected one generated MainActivity.kt/java, found {len(activities)}")
 activity_file = activities[0]
 original = activity_file.read_text()
-package_match = re.search(r"^package\\s+([A-Za-z0-9_.]+)\\s*;?", original, re.MULTILINE)
+package_match = re.search(r"^package\s+([A-Za-z0-9_.]+)\s*;?", original, re.MULTILINE)
 if not package_match:
     raise SystemExit("Could not determine generated MainActivity package")
 package = package_match.group(1)

@@ -107,8 +107,8 @@ workflows:
               manifest.write_text(content)
           PY
       - name: Configure native Android Picture-in-Picture
-  script: python3 tool/configure_android_pip.py
-- name: Configure Firebase Android app when Codemagic config is supplied
+        script: python3 tool/configure_android_pip.py
+      - name: Configure Firebase Android app when Codemagic config is supplied
         script: |
           set -e
           if [ -n "${CRICKET_GURU_VIEWER_GOOGLE_SERVICES_JSON:-}" ] || [ -n "${CRICKET_GURU_VIEWER_GOOGLE_SERVICES_JSON_BASE64:-}" ]; then

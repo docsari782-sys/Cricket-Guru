@@ -468,14 +468,12 @@ class _PlayerEngineSurfaceState extends State<PlayerEngineSurface> {
     if (raw == null || raw.isInitialized != true) return;
     _loadingTracks = true;
     try {
-      final results = await Future.wait([
-        controller.getVideoTracks(),
-        controller.getAudioTracks(),
-      ]);
+      final videoTracks = await controller.getVideoTracks();
+      final audioTracks = await controller.getAudioTracks();
       if (!mounted || controller.dataSource?.url != source.url) return;
       setState(() {
-        _videoTracks = results[0] as List<VideoTrack>;
-        _audioTracks = results[1] as List<VideoAudioTrack>;
+        _videoTracks = videoTracks;
+        _audioTracks = audioTracks;
         _tracksLoadedForUrl = source.url;
       });
     } finally {
@@ -516,9 +514,8 @@ class _PlayerEngineSurfaceState extends State<PlayerEngineSurface> {
             tooltip: 'Video quality',
             icon: const Icon(Icons.hd, color: Colors.white),
             onSelected: (value) {
-              final track = value == 'auto'
-                  ? null
-                  : _videoTracks.where((item) => item.id == value).firstOrNull;
+              final matches = _videoTracks.where((item) => item.id == value).toList();
+              final track = value == 'auto' || matches.isEmpty ? null : matches.first;
               unawaited(controller.selectVideoTrack(track));
             },
             itemBuilder: (context) => [
