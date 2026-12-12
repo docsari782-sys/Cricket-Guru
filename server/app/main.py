@@ -4583,7 +4583,7 @@ def public_app_config():
         "maintenance_enabled": settings.get("maintenance_enabled", "0") == "1",
         "maintenance_message": settings.get("maintenance_message", ""),
         "copyright_text": settings.get("copyright_text", ""),
-        "contact_email": settings.get("contact_email", ""),
+        "contact_email": settings.get("contact_email", "").strip() or os.getenv("CRICKET_GURU_CONTACT_EMAIL", "").strip(),
         "telegram_url": settings.get("telegram_url", ""),
         "update_url": settings.get("update_url", ""),
     }
