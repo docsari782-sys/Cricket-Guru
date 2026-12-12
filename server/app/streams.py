@@ -1236,6 +1236,8 @@ def viewer_streams(match_id: str):
             recovered,
             consecutive_probe_failures=item.get("consecutive_failures", 0),
         ))
+        item["source_quality_score"] = item["reliability_score"]
+        item["source_quality_samples"] = item["reliability_evidence_sample_count"]
         try:
             item["quality_urls"] = json.loads(item.pop("quality_urls") or "{}")
         except (TypeError, ValueError):
