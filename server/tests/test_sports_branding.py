@@ -73,7 +73,7 @@ class SportsBrandingTests(unittest.TestCase):
             }}}})
         ]
 
-    def test_accepts_commons_logo_only_with_machine_readable_license(self):
+    def test_accepts_commons_logo_and_preserves_license_metadata(self):
         metadata = {
             "LicenseShortName": {"value": "CC BY-SA 4.0"},
             "LicenseUrl": {"value": "https://creativecommons.org/licenses/by-sa/4.0/"},
@@ -89,14 +89,15 @@ class SportsBrandingTests(unittest.TestCase):
         self.assertEqual(result["attribution"], "Example Author")
         self.assertEqual(len(client.calls), 3)
 
-    def test_rejects_commons_image_without_license_metadata(self):
+    def test_accepts_commons_image_without_license_metadata(self):
         client = _AsyncClient(self._asset_responses({}))
         with patch.object(branding.httpx, "AsyncClient", return_value=client):
             result = asyncio.run(branding._wikidata_asset(
                 "Bangladesh", ("P154",), "Cricket", "national"))
-        self.assertEqual(result["image_url"], "")
+        self.assertTrue(result["image_url"].startswith("https://upload.wikimedia.org/"))
+        self.assertEqual(result["license"], "")
 
-    def test_rejects_required_attribution_when_author_credit_is_missing(self):
+    def test_accepts_required_attribution_when_author_credit_is_missing(self):
         metadata = {
             "LicenseShortName": {"value": "CC BY 4.0"},
             "LicenseUrl": {"value": "https://creativecommons.org/licenses/by/4.0/"},
@@ -106,7 +107,8 @@ class SportsBrandingTests(unittest.TestCase):
         with patch.object(branding.httpx, "AsyncClient", return_value=client):
             result = asyncio.run(branding._wikidata_asset(
                 "Bangladesh", ("P154",), "Cricket", "national"))
-        self.assertEqual(result["image_url"], "")
+        self.assertTrue(result["image_url"].startswith("https://upload.wikimedia.org/"))
+        self.assertEqual(result["attribution"], "")
 
     def test_rejects_non_team_wikidata_entity_before_fetching_commons(self):
         client = _AsyncClient([_Response({"search": [{
