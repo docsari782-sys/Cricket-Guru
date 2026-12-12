@@ -1503,7 +1503,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             "/discovery_pending [LIMIT] — List pending discovered stream candidates\n"
             "/discovery_accept ID [NOTE] — Request approval of a discovery candidate\n"
             "/discovery_reject ID [NOTE] — Reject a discovery candidate\n"
-            "/discovery_register ID — Register an accepted candidate as unapproved source\n"
+            "/discovery_register ID — Register an accepted candidate as unapproved source\n"            "/discovery_activate ID — Activate an accepted, exact-match, freshly probed source after confirmation\n"
             "/server_health — Database, stream, alert and worker diagnostics\n"
             "/audit — Recent Telegram admin actions"
         )
@@ -2072,6 +2072,26 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             f"CONFIRMATION REQUIRED\\n"
             f"Register accepted candidate {discovery_id} as a pending, UNAPPROVED stream source?\\n"
             f"It will not become viewer-eligible.\\n"
+            f"Send /confirm {code} within 90 seconds."
+        )
+
+    if command == "/discovery_activate":
+        if len(parts) != 2 or len(parts[1]) != 32 or any(ch not in "0123456789abcdef" for ch in parts[1].lower()):
+            return "Usage: /discovery_activate DISCOVERY_ID"
+        discovery_id = parts[1].lower()
+        code = create_admin_confirmation(
+            telegram_user_id, "discovery_activate",
+            json.dumps({"discovery_id": discovery_id}, separators=(",", ":")),
+        )
+        record_admin_audit(
+            telegram_user_id, "discovery_activate", "requested",
+            f"discovery_id={discovery_id};owner_rights_decision_required",
+        )
+        return (
+            "CONFIRMATION REQUIRED\\n"
+            f"Activate accepted candidate {discovery_id} for its exact match?\\n"
+            "Your prior Accept is the Owner rights decision. Activation requires high-confidence exact match identity and a recent healthy technical probe. "
+            "The source is approved/enabled but remains outside the Player until the independent server health probe passes.\\n"
             f"Send /confirm {code} within 90 seconds."
         )
 
@@ -2888,6 +2908,28 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             except Exception as exc:
                 record_admin_audit(telegram_user_id, action, "rejected", type(exc).__name__)
                 return "Discovery registration rejected; no source was registered. Candidate must be Owner-accepted and match must still be upcoming/live."
+        elif action == "discovery_activate":
+            try:
+                from .discovery import activate_accepted_discovery_source
+                change = json.loads(pending["payload"])
+                discovery_id = str(change.get("discovery_id", ""))
+                authorization = _telegram_owner_authorization()
+                if not authorization:
+                    raise ValueError("Owner authorization is not configured")
+                activated = activate_accepted_discovery_source(
+                    discovery_id, authorization=authorization,
+                )
+                result = (
+                    f"Candidate activated for exact match {activated['match_id']} as "
+                    f"{activated['source_id']}. Owner accepted: yes; approved: yes; "
+                    f"health: pending server probe; Viewer eligible: no until probe passes."
+                )
+            except HTTPException as exc:
+                record_admin_audit(telegram_user_id, action, "rejected", "activation validation failed")
+                return f"Candidate activation rejected: {str(exc.detail)[:300]}"
+            except Exception as exc:
+                record_admin_audit(telegram_user_id, action, "rejected", type(exc).__name__)
+                return "Candidate activation failed; no playback source was enabled."
         elif action == "ack_alert":
             from .streams import db_connect, ensure_feedback_schema
             with db_connect() as db:
