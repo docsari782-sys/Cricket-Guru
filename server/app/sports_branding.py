@@ -203,6 +203,97 @@ def _normalise_entity_text(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", str(value or "").casefold()).strip()
 
 
+
+
+_FOOTBALL_LOGO_CATALOG_BASE = "https://cdn.jsdelivr.net/gh/julianYaman/football-logos@main/catalog/v1"
+_FOOTBALL_LOGO_META_CACHE: dict | None = None
+_FOOTBALL_LOGO_COUNTRY_CACHE: dict[str, dict] = {}
+
+
+async def _football_logos_asset(search_name: str, country_name: str) -> dict:
+    """Resolve a football club crest from football-logos.cc's published catalog."""
+    empty = {"image_url": "", "source": "", "license": "", "attribution": "",
+             "source_page": "", "restrictions": ""}
+    if not search_name or not country_name:
+        return empty
+    headers = {"User-Agent": "CricketGuru/1.0 (football club logo lookup)", "Accept": "application/json"}
+    try:
+        global _FOOTBALL_LOGO_META_CACHE
+        async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=4.0),
+                                     follow_redirects=False, headers=headers) as client:
+            if _FOOTBALL_LOGO_META_CACHE is None:
+                response = await client.get(f"{_FOOTBALL_LOGO_CATALOG_BASE}/meta.json")
+                response.raise_for_status()
+                _FOOTBALL_LOGO_META_CACHE = response.json()
+            countries = _FOOTBALL_LOGO_META_CACHE.get("countries", [])
+            wanted_country = _normalise_entity_text(country_name)
+            country = next((item for item in countries if
+                _normalise_entity_text(item.get("name", "")) == wanted_country or
+                _normalise_entity_text(item.get("slug", "")) == wanted_country or
+                str(item.get("iso2", "")).casefold() == country_name.casefold()), None)
+            # Common competition-data country aliases.
+            if country is None:
+                aliases = {"uk": "england", "united kingdom": "england", "eng": "england",
+                           "usa": "united states", "us": "united states", "south korea": "korea republic"}
+                alias = aliases.get(wanted_country)
+                if alias:
+                    country = next((item for item in countries if
+                        _normalise_entity_text(item.get("name", "")) == _normalise_entity_text(alias) or
+                        _normalise_entity_text(item.get("slug", "")) == _normalise_entity_text(alias)), None)
+            if country is None:
+                return empty
+            country_slug = str(country.get("slug", ""))
+            if not re.fullmatch(r"[a-z0-9-]{1,80}", country_slug):
+                return empty
+            if country_slug not in _FOOTBALL_LOGO_COUNTRY_CACHE:
+                response = await client.get(f"{_FOOTBALL_LOGO_CATALOG_BASE}/countries/{country_slug}.json")
+                response.raise_for_status()
+                payload = response.json()
+                _FOOTBALL_LOGO_COUNTRY_CACHE[country_slug] = payload.get("country", {})
+            record = _FOOTBALL_LOGO_COUNTRY_CACHE[country_slug]
+            wanted = _normalise_entity_text(search_name)
+            entries = []
+            for slug, club in (record.get("clubs") or {}).items():
+                entries.append(("club", slug, club))
+            for slug, league in (record.get("leagues") or {}).items():
+                entries.append(("league", slug, league))
+            ranked = []
+            for kind, slug, item in entries:
+                name = str(item.get("name") or "").strip()
+                if not name or not item.get("hash"):
+                    continue
+                candidate = _normalise_entity_text(name)
+                score = SequenceMatcher(None, wanted, candidate).ratio()
+                if wanted == candidate or wanted in candidate or candidate in wanted:
+                    score = max(score, 0.94)
+                ranked.append((score, kind, slug, item, name))
+            ranked.sort(key=lambda row: row[0], reverse=True)
+            if not ranked or ranked[0][0] < 0.90:
+                return empty
+            if len(ranked) > 1 and ranked[1][0] >= ranked[0][0] - 0.025:
+                return empty
+            score, kind, slug, item, display_name = ranked[0]
+            if kind != "club" and "national team" not in display_name.casefold():
+                return empty
+            if not re.fullmatch(r"[a-z0-9-]{1,100}", slug):
+                return empty
+            image_hash = str(item.get("hash") or "")
+            if not re.fullmatch(r"[a-f0-9]{8,64}", image_hash):
+                return empty
+            page = f"https://football-logos.cc/{country_slug}/{slug}/"
+            return {
+                "image_url": f"https://assets.football-logos.cc/logos/{country_slug}/512x512/{slug}.{image_hash}.png",
+                "source": "football-logos.cc",
+                "license": "Covered by Cricket Guru agreement (user-confirmed)",
+                "attribution": "football-logos.cc",
+                "source_page": page,
+                "restrictions": "Club, league, and federation marks remain the property of their respective owners.",
+            }
+    except Exception:
+        # Source outages must not block match creation or the existing fallback resolver.
+        return empty
+    return empty
+
 def _has_relevant_team_description(description: str, sport: str) -> bool:
     text = (description or "").casefold()
     if not any(word in text for word in ("team", "club", "franchise", "national side")):
@@ -437,13 +528,17 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
             team_type = "unknown"
         country = str(extracted.get("country") or "")[:100]
         properties = ("P154", "P94")
-        try:
-            asset = await _wikidata_asset(
-                name, properties, body.sport, team_type, require_team=True
-            ) if name else {}
-        except Exception:
-            # External metadata outages must never prevent an administrator from saving a match.
-            asset = {}
+        asset = {}
+        if name and any(token in body.sport.casefold() for token in ("football", "soccer")):
+            asset = await _football_logos_asset(name, country)
+        if not asset.get("image_url"):
+            try:
+                asset = await _wikidata_asset(
+                    name, properties, body.sport, team_type, require_team=True
+                ) if name else {}
+            except Exception:
+                # External metadata outages must never prevent an administrator from saving a match.
+                asset = {}
         flag_asset = {}
         if country:
             try:
@@ -510,7 +605,7 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
             tuple(record[key] for key in columns),
         )
     return {
-        "ok": True, "status": "approved", "recognition": "Wikidata + Wikimedia Commons",
+        "ok": True, "status": "approved", "recognition": "football-logos.cc + Wikidata + Wikimedia Commons",
         "teams": results,
         "tournament": {
             "name": tournament_name, "image_url": tournament_asset.get("image_url", ""),
@@ -519,7 +614,7 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
             "source_page": tournament_asset.get("source_page", ""),
             "restrictions": tournament_asset.get("restrictions", ""),
         },
-        "message": "Team images are sourced only from Wikidata and Wikimedia Commons.",
+        "message": "Football club logos may use football-logos.cc; other team assets use Wikidata and Wikimedia Commons.",
     }
 
 
