@@ -505,7 +505,7 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
             tuple(record[key] for key in columns),
         )
     return {
-        "ok": True, "status": "approved", "recognition": "Wikidata + Wikimedia Commons",
+        "ok": True, "status": "approved", "recognition": "Authorized sports websites + Wikidata/Wikimedia fallback",
         "teams": results,
         "tournament": {
             "name": tournament_name, "image_url": tournament_asset.get("image_url", ""),
@@ -514,7 +514,7 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
             "source_page": tournament_asset.get("source_page", ""),
             "restrictions": tournament_asset.get("restrictions", ""),
         },
-        "message": "Only exact/strongly matched team entities with Commons license metadata are used.",
+        "message": "Team images are sourced from allow-listed sports publishers first, then verified Wikidata/Wikimedia records.",
     }
 
 
