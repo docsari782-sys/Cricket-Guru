@@ -368,7 +368,13 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
             team_type = "unknown"
         country = str(extracted.get("country") or "")[:100]
         properties = ("P154", "P94", "P41") if team_type == "national" else ("P154", "P94")
-        asset = await _wikidata_asset(name, properties, body.sport, team_type, require_team=True) if name else {}
+        try:
+            asset = await _wikidata_asset(
+                name, properties, body.sport, team_type, require_team=True
+            ) if name else {}
+        except Exception:
+            # External metadata outages must never prevent an administrator from saving a match.
+            asset = {}
         results.append({
             "name": name, "type": team_type, "country": country,
             "image_url": asset.get("image_url", ""), "source": asset.get("source", ""),
@@ -376,7 +382,12 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
             "source_page": asset.get("source_page", ""), "restrictions": asset.get("restrictions", ""),
         })
     tournament_name = str((parsed.get("tournament") or {}).get("name") or "") if isinstance(parsed, dict) else ""
-    tournament_asset = await _wikidata_asset(tournament_name, ("P154",), require_team=False) if tournament_name else {}
+    try:
+        tournament_asset = await _wikidata_asset(
+            tournament_name, ("P154",), require_team=False
+        ) if tournament_name else {}
+    except Exception:
+        tournament_asset = {}
     record = {
         "match_id": body.match_id,
         "team1_name": results[0]["name"], "team1_logo_url": results[0]["image_url"],
