@@ -1300,7 +1300,7 @@ def _telegram_provider_source(url: str, match_id: str, index: int, source_type: 
 def _telegram_match_candidates(title: str) -> list[dict]:
     # Require an explicit matchup separator so a two-word team name (e.g.
     # "South Africa") can never accidentally select a match on its own.
-    if not re.search(r"\\b(?:vs|v|versus|against)\\b|বনাম|[-–—]", title, flags=re.IGNORECASE):
+    if not re.search(r"\b(?:vs|v|versus|against)\b|বনাম|[-–—]", title, flags=re.IGNORECASE):
         return []
     query_tokens = _telegram_match_tokens(title)
     if len(query_tokens) < 2:
