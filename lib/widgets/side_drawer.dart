@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:share_plus/share_plus.dart';
@@ -137,29 +139,82 @@ class SideDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Drawer(
-      width: MediaQuery.sizeOf(context).width * 0.82,
-      backgroundColor: _background,
-      child: SafeArea(
-        child: Column(
+      width: MediaQuery.sizeOf(context).width * 0.84,
+      elevation: 0,
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.horizontal(right: Radius.circular(28)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned.fill(
+            child: BackdropFilter(
+              filter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+              child: const SizedBox.expand(),
+            ),
+          ),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    const Color(0xF21B2432),
+                    const Color(0xE810141D),
+                    const Color(0xF51A202B),
+                  ],
+                ),
+                border: const Border(
+                  right: BorderSide(color: Colors.white24, width: 0.8),
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Column(
           children: [
             Container(
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(20, 25, 20, 22),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Color(0xFF252D3A), _panel],
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0x55FFFFFF), Color(0x08FFFFFF)],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
-                border: Border(bottom: BorderSide(color: Colors.white10)),
+                border: Border(
+                  bottom: BorderSide(color: Colors.white.withOpacity(0.12)),
+                ),
               ),
               child: const Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  CircleAvatar(
-                    radius: 25,
-                    backgroundColor: Color(0x22FF6B00),
-                    child: Icon(Icons.sports, color: _orange, size: 28),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        colors: [Color(0x66FF8A32), Color(0x22FF6B00)],
+                      ),
+                      border: Border.fromBorderSide(
+                        BorderSide(color: Colors.white30, width: 1),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Color(0x44FF6B00),
+                          blurRadius: 22,
+                          spreadRadius: 1,
+                        ),
+                      ],
+                    ),
+                    child: SizedBox(
+                      width: 54,
+                      height: 54,
+                      child: Icon(Icons.sports, color: _orange, size: 29),
+                    ),
                   ),
                   SizedBox(height: 13),
                   Text(
@@ -327,8 +382,9 @@ class SideDrawer extends StatelessWidget {
                 ],
               ),
             ),
-          ],
-        ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -356,10 +412,16 @@ class SideDrawer extends StatelessWidget {
       Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Material(
-          color: _panel,
-          borderRadius: BorderRadius.circular(14),
+          color: Colors.white.withOpacity(0.045),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(17),
+            side: BorderSide(color: Colors.white.withOpacity(0.085)),
+          ),
+          clipBehavior: Clip.antiAlias,
           child: InkWell(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(17),
+            splashColor: _orange.withOpacity(0.10),
+            highlightColor: Colors.white.withOpacity(0.035),
             onTap: onTap,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13),
