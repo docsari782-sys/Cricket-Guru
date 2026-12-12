@@ -298,6 +298,11 @@ class StreamSourceInput(BaseModel):
     source_type: str = Field(default="live", pattern=r"^(live|preview)$")
 
 
+class StreamPlaylistImportInput(BaseModel):
+    content: str = Field(min_length=8, max_length=2_000_000)
+    priority_start: int = Field(default=100, ge=1, le=10000)
+
+
 class StreamSourceControl(BaseModel):
     enabled: bool | None = None
     approved: bool | None = None
@@ -1140,6 +1145,61 @@ def add_stream(match_id: str, payload: StreamSourceInput,
               payload.source_type, now()))
     return {"ok": True, "match_id": match_id, "source_id": payload.source_id,
             "source_type": payload.source_type, "health": "pending"}
+
+
+@router.post("/v1/matches/{match_id}/streams/import-playlist")
+def import_match_stream_playlist(
+    match_id: str,
+    payload: StreamPlaylistImportInput,
+    authorization: str | None = Header(default=None),
+):
+    """Import owner-pasted M3U text into the exact match as pending, unapproved sources."""
+    admin(authorization)
+    from .sports_source_registry import extract_playlist_entries
+    try:
+        entries = extract_playlist_entries(payload.content, max_entries=200)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not entries:
+        raise HTTPException(status_code=422, detail="No valid public HTTP(S) entries were found in the M3U playlist")
+    prepared = []
+    for entry in entries:
+        url = str(entry["url"])
+        validate_public_url(url)
+        source_id = "m3u_" + hashlib.sha256((match_id + "\\n" + url).encode("utf-8")).hexdigest()[:24]
+        prepared.append((source_id, str(entry["name"])[:160] or "M3U source", url))
+    added = duplicates = 0
+    with db_connect() as db:
+        match = db.execute(
+            "SELECT status FROM matches WHERE id=?", (match_id,)
+        ).fetchone()
+        if match is None:
+            raise HTTPException(status_code=404, detail="Match not found")
+        if match["status"] not in {"upcoming", "live"}:
+            raise HTTPException(status_code=409, detail="Sources can only be imported for Upcoming or Live matches")
+        for index, (source_id, label, url) in enumerate(prepared):
+            exists = db.execute(
+                "SELECT 1 FROM stream_sources WHERE match_id=? AND (source_id=? OR url=?)",
+                (match_id, source_id, url),
+            ).fetchone()
+            if exists:
+                duplicates += 1
+                continue
+            db.execute(
+                """INSERT INTO stream_sources
+                   (match_id,source_id,label,url,priority,approved,enabled,health,
+                    quality_urls,source_type,updated_at)
+                   VALUES(?,?,?,?,?,0,1,'pending','{}','live',?)""",
+                (match_id, source_id, label, url,
+                 min(10000, payload.priority_start + index), now()),
+            )
+            added += 1
+    return {
+        "ok": True, "match_id": match_id, "parsed": len(prepared),
+        "added": added, "duplicates": duplicates,
+        "approval_required": True, "activation_performed": False,
+        "message": "M3U entries were imported as pending, unapproved sources. They are not Viewer-eligible.",
+    }
 
 
 @router.get("/v1/matches/{match_id}/preview-streams")
