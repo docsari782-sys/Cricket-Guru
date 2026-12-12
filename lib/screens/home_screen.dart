@@ -1,26 +1,14 @@
-import 'dart:async';
-import 'dart:convert';
-
-import '../services/stream_source_service.dart';
-import '../services/remote_app_config_service.dart';
-import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
-import '../models/match_model.dart';
-import '../widgets/side_drawer.dart';
-import 'match_details_screen.dart';
-import 'player_screen.dart';
-import 'multi_screen.dart';
-import 'channel_manager_screen.dart';
-import 'notification_center_screen.dart';
-
 String _teamCountryFlag(String value) {
-  final key = value.trim().toLowerCase().replaceAll('_', ' ').replaceAll('-', ' ');
+  final key = value.trim().toLowerCase()
+      .replaceAll(RegExp(r'\\([^)]*\\)'), ' ')
+      .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+      .trim();
   const flags = <String, String>{
     'bangladesh':'🇧🇩','bd':'🇧🇩','india':'🇮🇳','ind':'🇮🇳',
     'pakistan':'🇵🇰','pak':'🇵🇰','sri lanka':'🇱🇰','srilanka':'🇱🇰','sl':'🇱🇰',
     'afghanistan':'🇦🇫','afg':'🇦🇫','nepal':'🇳🇵','uae':'🇦🇪',
     'united arab emirates':'🇦🇪','australia':'🇦🇺','aus':'🇦🇺',
-    'new zealand':'🇳🇿','nz':'🇳🇿','south africa':'🇿🇦','sa':'🇿🇦',
+    'new zealand':'🇳🇿','nz':'🇳🇿','south africa':'🇿🇦','rsa':'🇿🇦',
     'england':'🏴','ireland':'🇮🇪','west indies':'🏝️','zimbabwe':'🇿🇼',
     'kenya':'🇰🇪','scotland':'🏴','netherlands':'🇳🇱','the netherlands':'🇳🇱',
     'usa':'🇺🇸','united states':'🇺🇸','canada':'🇨🇦','oman':'🇴🇲',
@@ -28,10 +16,40 @@ String _teamCountryFlag(String value) {
     'malaysia':'🇲🇾','singapore':'🇸🇬','italy':'🇮🇹','germany':'🇩🇪',
     'france':'🇫🇷','spain':'🇪🇸','brazil':'🇧🇷','argentina':'🇦🇷',
     'japan':'🇯🇵','south korea':'🇰🇷','china':'🇨🇳',
+    // Common franchise and club aliases; these identify the team's home country.
+    'mumbai indians':'🇮🇳','chennai super kings':'🇮🇳','kolkata knight riders':'🇮🇳',
+    'royal challengers bengaluru':'🇮🇳','royal challengers bangalore':'🇮🇳',
+    'rajasthan royals':'🇮🇳','delhi capitals':'🇮🇳','punjab kings':'🇮🇳',
+    'sunrisers hyderabad':'🇮🇳','gujarat titans':'🇮🇳','lucknow super giants':'🇮🇳',
+    'lahore qalandars':'🇵🇰','karachi kings':'🇵🇰','islamabad united':'🇵🇰',
+    'peshawar zalmi':'🇵🇰','quetta gladiators':'🇵🇰','multan sultans':'🇵🇰',
+    'sydney sixers':'🇦🇺','sydney thunder':'🇦🇺','melbourne stars':'🇦🇺',
+    'melbourne renegades':'🇦🇺','brisbane heat':'🇦🇺','perth scorchers':'🇦🇺',
+    'adelaide strikers':'🇦🇺','hobart hurricanes':'🇦🇺',
+    'cape town':'🇿🇦','pretoria capitals':'🇿🇦','joburg super kings':'🇿🇦',
+    'paarl royals':'🇿🇦','durban super giants':'🇿🇦','sunrisers eastern cape':'🇿🇦',
   };
-  return flags[key] ?? '';
+  final direct = flags[key];
+  if (direct != null) return direct;
+  final tokens = key.split(' ').where((part) => part.isNotEmpty).toList();
+  // National team suffixes/prefixes and age-group labels are common in fixtures.
+  const countryAliases = <String, String>{
+    'bangladesh':'🇧🇩','india':'🇮🇳','pakistan':'🇵🇰','sri lanka':'🇱🇰',
+    'afghanistan':'🇦🇫','australia':'🇦🇺','new zealand':'🇳🇿',
+    'south africa':'🇿🇦','england':'🏴','ireland':'🇮🇪','zimbabwe':'🇿🇼',
+    'scotland':'🏴','netherlands':'🇳🇱','nepal':'🇳🇵','oman':'🇴🇲',
+    'canada':'🇨🇦','united states':'🇺🇸','usa':'🇺🇸','uae':'🇦🇪',
+  };
+  for (final entry in countryAliases.entries) {
+    final parts = entry.key.split(' ');
+    for (var i = 0; i <= tokens.length - parts.length; i++) {
+      if (List.generate(parts.length, (j) => tokens[i + j]).join(' ') == entry.key) {
+        return entry.value;
+      }
+    }
+  }
+  return '';
 }
-
 ImageProvider _matchLogoProvider(String value) {
   if (value.startsWith('data:image/') && value.contains(',')) {
     try {
