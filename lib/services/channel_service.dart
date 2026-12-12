@@ -119,6 +119,8 @@ class ChannelService {
     Map<String, dynamic>? channel,
     String? channelId,
     List<Map<String, dynamic>> channels = const [],
+    List<String> channelIds = const [],
+    String? bulkAction,
   }) async {
     final path = action == 'list'
         ? '/v1/channels/admin'
@@ -126,7 +128,9 @@ class ChannelService {
             ? '/v1/channels/health/admin'
             : action == 'healthCheck'
                 ? '/v1/channels/health/check'
-                : action == 'import'
+                : action == 'bulk'
+                    ? '/v1/channels/bulk'
+                    : action == 'import'
             ? '/v1/channels/import'
             : channelId != null
                 ? '/v1/channels/${Uri.encodeComponent(channelId)}'
@@ -143,11 +147,13 @@ class ChannelService {
                   : await client.postUrl(uri).timeout(const Duration(seconds: 6));
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      if (action == 'save' || action == 'patch' || action == 'import') {
+      if (action == 'save' || action == 'patch' || action == 'import' || action == 'bulk') {
         request.headers.contentType = ContentType.json;
         request.write(jsonEncode(action == 'import'
             ? {'channels': channels}
-            : channel));
+            : action == 'bulk'
+                ? {'channel_ids': channelIds, 'action': bulkAction}
+                : channel));
       }
       final response = await request.close().timeout(const Duration(seconds: 15));
       final body = await response.transform(utf8.decoder).join();
