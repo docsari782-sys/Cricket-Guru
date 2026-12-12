@@ -2439,7 +2439,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       final enteredTeam1 = team1Name.text.trim();
       final enteredTeam2 = team2Name.text.trim();
       final selectedSport = sport;
-      if (enteredTitle.isEmpty || enteredTeam1.isEmpty || enteredTeam2.isEmpty) {
+      if (enteredTeam1.isEmpty || enteredTeam2.isEmpty) {
         updateDialog(() {
           brandingBusy = false;
           brandingPreview = null;
@@ -2456,7 +2456,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           final result = await StreamSourceService.resolveMatchBranding(
             adminToken: _streamAdminToken,
             matchId: matchId,
-            title: enteredTitle,
+            title: enteredTitle.isEmpty ? '$enteredTeam1 vs $enteredTeam2' : enteredTitle,
             team1Name: enteredTeam1,
             team2Name: enteredTeam2,
             sport: selectedSport,
@@ -2466,11 +2466,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             brandingPreview = result;
             brandingBusy = false;
           });
-        } catch (_) {
+        } catch (error) {
           if (!dialogContext.mounted || requestVersion != brandingRequestVersion) return;
           updateDialog(() {
             brandingPreview = null;
             brandingBusy = false;
+            errorText = 'লোগো খোঁজা যায়নি। সার্ভার/ইন্টারনেট সংযোগ পরীক্ষা করুন।';
           });
         }
       });
@@ -2532,6 +2533,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       ],
                     ),
                   ),
+                  if (errorText != null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(errorText!,
+                        style: const TextStyle(color: Colors.orangeAccent, fontSize: 10)),
+                    ),
                   if (brandingPreview != null) ...[
                     const SizedBox(height: 5),
                     Builder(builder: (_) {
