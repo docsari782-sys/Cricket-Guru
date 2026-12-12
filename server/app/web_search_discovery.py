@@ -35,6 +35,8 @@ def _main():
 
 def _status(configured: bool, **values) -> dict:
     main = _main()
+    serper_configured = bool(os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip())
+    brave_configured = bool(os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip())
     result = {
         "configured": configured,
         "provider": "Serper primary / Brave backup",
