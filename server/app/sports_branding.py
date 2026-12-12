@@ -340,11 +340,10 @@ def _commons_metadata_asset(page: dict) -> dict:
     license_display = license_name + (f" ({license_url})" if license_url else "")
     if not license_display:
         license_display = usage_terms
-    # A Commons image may be discovered without complete metadata, but it must
-    # not become publicly visible until an administrator reviews its rights.
-    review_required = not bool(license_name or usage_terms) or (
-        attribution_required and not attribution
-    )
+    # Cricket Guru has user-confirmed authorization to use Wikimedia/Wikidata
+    # sources. Preserve per-file metadata for attribution, but do not block
+    # publication solely because Commons extmetadata is incomplete.
+    review_required = False
     return {
         "image_url": image_url, "source": "Wikimedia Commons",
         "license": license_display,
