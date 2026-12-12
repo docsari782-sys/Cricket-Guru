@@ -369,9 +369,13 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           // materially better, evidence-backed candidate can be promoted.
           final previousUrl = _sourceIndex >= 0 && _sourceIndex < _sources.length
               ? _sources[_sourceIndex] : '';
-          final known = remote.toSet();
-          final remainder = _sources.where((url) => known.add(url));
-          final recommendedOrder = [...remote, ...remainder].take(20).toList();
+          final rankedRemote = remote.where((url) =>
+              url == previousUrl || !_attemptedSources.contains(url)).toList();
+          final known = rankedRemote.toSet();
+          final remainder = _sources.where((url) =>
+              (url == previousUrl || !_attemptedSources.contains(url)) &&
+              known.add(url));
+          final recommendedOrder = [...rankedRemote, ...remainder].take(20).toList();
           _allSourcesFailed = false;
 
           if (hadNoSources && recommendedOrder.isNotEmpty) {
@@ -386,10 +390,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
               await _switchToNextSource();
             }
           } else if (recommendedOrder.isNotEmpty) {
-            final recommendedUrl = remote.first;
+            final recommendedUrl = rankedRemote.isNotEmpty ? rankedRemote.first : '';
             final recommendedId = _sourceIdsByUrl[recommendedUrl] ?? '';
             final activeId = _sourceIdsByUrl[previousUrl] ?? '';
             final shouldPromote = previousUrl.isNotEmpty &&
+                recommendedUrl.isNotEmpty &&
                 recommendedUrl != previousUrl &&
                 !_isSwitching &&
                 !_userPausedPlayback &&
