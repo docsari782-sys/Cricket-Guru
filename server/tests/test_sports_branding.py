@@ -31,7 +31,9 @@ class _AsyncClient:
 
     async def get(self, url, params=None):
         self.calls.append((url, params or {}))
-        return self.responses.pop(0)
+        if self.responses:
+            return self.responses.pop(0)
+        return _Response({"query": {"search": []}})
 
 
 class SportsBrandingTests(unittest.TestCase):
@@ -116,6 +118,39 @@ class SportsBrandingTests(unittest.TestCase):
                 "Bangladesh", ("P154",), "Cricket", "unknown"))
         self.assertEqual(result["image_url"], "")
         self.assertEqual(len(client.calls), 1)
+
+
+    def test_accepts_structured_cricket_team_claim_when_description_is_sparse(self):
+        claims = {
+            "P641": [{"mainsnak": {"datavalue": {"value": {"id": "Q5375"}}}}],
+        }
+        self.assertTrue(branding._has_sport_team_claims(claims, "Cricket"))
+
+    def test_commons_direct_search_fallback_accepts_licensed_crest(self):
+        metadata = {
+            "LicenseShortName": {"value": "CC BY-SA 4.0"},
+            "LicenseUrl": {"value": "https://creativecommons.org/licenses/by-sa/4.0/"},
+            "Artist": {"value": "Commons contributor"},
+        }
+        client = _AsyncClient([
+            _Response({"search": []}),
+            _Response({"query": {"search": [{
+                "title": "File:Bangladesh cricket team crest.svg"
+            }]}}),
+            _Response({"query": {"pages": {"1": {
+                "title": "File:Bangladesh cricket team crest.svg",
+                "canonicalurl": "https://commons.wikimedia.org/wiki/File:Bangladesh_cricket_team_crest.svg",
+                "imageinfo": [{
+                    "thumburl": "https://upload.wikimedia.org/wikipedia/commons/thumb/crest.png",
+                    "extmetadata": metadata
+                }]
+            }}}}),
+        ])
+        with patch.object(branding.httpx, "AsyncClient", return_value=client):
+            result = asyncio.run(branding._wikidata_asset(
+                "Bangladesh", ("P154", "P94"), "Cricket", "unknown"))
+        self.assertTrue(result["image_url"].startswith("https://upload.wikimedia.org/"))
+        self.assertEqual(result["source"], "Wikimedia Commons direct search")
 
     def test_schema_migration_does_not_auto_approve_pending_branding(self):
         with tempfile.TemporaryDirectory() as directory:
