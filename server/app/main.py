@@ -1316,6 +1316,7 @@ def _telegram_match_candidates(title: str) -> list[dict]:
 
 def _telegram_start_match_link_capture(user_id: str, match: dict) -> str:
     _telegram_match_link_schema()
+    invalidate_admin_confirmations(user_id, "match_sources_batch")
     with connect() as db:
         db.execute("""
             INSERT INTO telegram_match_link_sessions
@@ -1422,6 +1423,11 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                 db.execute("DELETE FROM telegram_match_link_sessions WHERE user_id=?", (telegram_user_id,))
             invalidate_admin_confirmations(telegram_user_id, "match_sources_batch")
             return "চলমান ম্যাচ-লিংক সেশন বাতিল করা হয়েছে।"
+        # A new title replaces any unfinished previous match selection/batch.
+        _telegram_match_link_schema()
+        with connect() as db:
+            db.execute("DELETE FROM telegram_match_link_sessions WHERE user_id=?", (telegram_user_id,))
+        invalidate_admin_confirmations(telegram_user_id, "match_sources_batch")
         candidates = _telegram_match_candidates(raw_text.strip())
         if len(candidates) == 1:
             return _telegram_start_match_link_capture(telegram_user_id, candidates[0])
