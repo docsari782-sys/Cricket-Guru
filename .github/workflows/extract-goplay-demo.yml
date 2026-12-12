@@ -1,0 +1,86 @@
+name: Extract GoPlay source into demo
+
+on:
+  push:
+    branches:
+      - demo
+    paths:
+      - ".github/workflows/extract-goplay-demo.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout demo branch
+        uses: actions/checkout@v4
+        with:
+          ref: demo
+          fetch-depth: 0
+
+      - name: Safely extract GoPlay ZIP without overwriting existing files
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          import hashlib, shutil, zipfile, sys
+
+          archive = Path("goplay-android-main (2).zip")
+          if not archive.is_file():
+              raise SystemExit("GoPlay ZIP archive is missing.")
+
+          with zipfile.ZipFile(archive) as z:
+              files = [i for i in z.infolist() if not i.is_dir()]
+              if not files:
+                  raise SystemExit("Archive contains no files.")
+
+              names = [i.filename for i in files]
+              if any(n.startswith("/") or "\\" in n or ".." in PurePosixPath(n).parts for n in names):
+                  raise SystemExit("Unsafe archive path detected; extraction stopped.")
+
+              roots = {PurePosixPath(n).parts[0] for n in names}
+              strip_root = next(iter(roots)) if len(roots) == 1 else None
+
+              added = identical = 0
+              conflicts = []
+              for info in files:
+                  parts = PurePosixPath(info.filename).parts
+                  rel = PurePosixPath(*parts[1:]) if strip_root and parts[0] == strip_root else PurePosixPath(*parts)
+                  if not rel.parts:
+                      continue
+                  target = Path(*rel.parts)
+                  data = z.read(info)
+                  if target.exists():
+                      if target.is_file() and hashlib.sha256(target.read_bytes()).digest() == hashlib.sha256(data).digest():
+                          identical += 1
+                          continue
+                      conflicts.append(str(target))
+                      continue
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(data)
+                  added += 1
+
+              if conflicts:
+                  print("Conflicting existing files; none were overwritten:")
+                  print("\n".join(conflicts[:100]))
+                  raise SystemExit(f"Stopped: {len(conflicts)} path conflicts need review.")
+
+              print(f"Extraction complete: {added} new files added; {identical} identical files skipped.")
+              if added == 0:
+                  print("No new files were needed.")
+          PY
+
+      - name: Commit extracted source files
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No source changes to commit."
+          else
+            git commit -m "Add GoPlay source files to demo"
+            git push origin HEAD:demo
+          fi
