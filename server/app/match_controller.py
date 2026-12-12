@@ -110,6 +110,18 @@ def _read_only_status() -> str:
     )
 
 
+def _eligible_live_source_count(match_id: str) -> int:
+    cutoff = (datetime.now(timezone.utc) - timedelta(seconds=180)).isoformat()
+    with connect_sqlite(DB_PATH, timeout=10) as db:
+        row = db.execute(
+            "SELECT COUNT(*) AS amount FROM stream_sources "
+            "WHERE match_id=? AND source_type='live' AND approved=1 AND enabled=1 "
+            "AND health='healthy' AND checked_at IS NOT NULL AND checked_at>=?",
+            (match_id, cutoff),
+        ).fetchone()
+    return int(row["amount"] or 0)
+
+
 def _matches_report() -> str:
     with connect_sqlite(DB_PATH, timeout=10) as db:
         rows = db.execute(
@@ -221,10 +233,17 @@ async def _dispatch_outbox(client: httpx.AsyncClient, limit: int = 10) -> dict[s
     for row in rows:
         title = str(row["match_title"])[:140]
         if row["new_status"] == "live":
+            ready_sources = _eligible_live_source_count(str(row["match_id"]))
+            source_note = (
+                f"Player-ready approved sources: {ready_sources}"
+                if ready_sources else
+                "Player-ready sources: 0 (waiting for an approved, healthy source check)"
+            )
             message = (
                 "🏏 MATCH LIVE\n"
                 f"{title}\nMatch ID: {row['match_id']}\n"
-                "Approved, healthy stream sources are now available through the Cricket Guru Player API."
+                f"{source_note}\n"
+                "The Viewer Player reads eligible links automatically from the existing API."
             )
         else:
             message = (
