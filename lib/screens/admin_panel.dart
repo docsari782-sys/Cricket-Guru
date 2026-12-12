@@ -2574,7 +2574,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         Expanded(
                           child: Text(
                             brandingBusy
-                                ? (selectedSport.toLowerCase().contains('football') || selectedSport.toLowerCase().contains('soccer')
+                                ? (sport.toLowerCase().contains('football') || sport.toLowerCase().contains('soccer')
                                     ? 'Football-logos.cc, Wikidata ও Wikimedia Commons-এ খুঁজছে...'
                                     : 'Wikidata ও Wikimedia Commons-এ দলের লোগো খুঁজছে...')
                                 : brandingPreview != null
