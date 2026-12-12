@@ -1106,6 +1106,54 @@ class AIGatewayTests(unittest.TestCase):
         self.assertIn("Never invent", instructions)
 
 
+    def test_search_engine_uses_brave_when_serper_is_unavailable(self):
+        import asyncio
+
+        class FakeResponse:
+            def __init__(self, status, payload):
+                self.status_code = status
+                self._payload = payload
+                self.content = b"{}"
+
+            def json(self):
+                return self._payload
+
+        class FakeClient:
+            def __init__(self):
+                self.calls = []
+                self.responses = [
+                    FakeResponse(429, {"error": "rate limited"}),
+                    FakeResponse(200, {"web": {"results": [
+                        {"title": "Official fixture", "description": "Verified schedule page",
+                         "url": "https://example.org/fixtures"},
+                        {"title": "Unsafe URL", "description": "Ignore", "url": "http://example.org"}
+                    ]}}),
+                ]
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def post(self, url, **kwargs):
+                self.calls.append((url, kwargs))
+                return self.responses.pop(0)
+
+        client = FakeClient()
+        with patch.dict(os.environ, {
+            "CRICKET_GURU_SERPER_API_KEY": "serper-test-key",
+            "CRICKET_GURU_BRAVE_SEARCH_API_KEY": "brave-test-key",
+        }, clear=False), patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+            result = asyncio.run(ai_gateway._search_engine_web_search("Bangladesh cricket fixtures"))
+
+        self.assertEqual(result["provider"], "Brave")
+        self.assertEqual(len(result["results"]), 1)
+        self.assertEqual(result["results"][0]["url"], "https://example.org/fixtures")
+        self.assertEqual(client.calls[0][0], "https://google.serper.dev/search")
+        self.assertEqual(client.calls[1][0], "https://api.search.brave.com/res/v1/web/search")
+        self.assertEqual(client.calls[1][1]["headers"]["X-Subscription-Token"], "brave-test-key")
+
     def test_unified_sports_discovery_uses_existing_providers_read_only(self):
         import asyncio
         cricket_live = {"sport": "Cricket", "provider": "Sportmonks",
