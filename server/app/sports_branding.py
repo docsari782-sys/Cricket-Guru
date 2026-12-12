@@ -334,7 +334,7 @@ async def _thesportsdb_asset(search_name: str, sport: str = "") -> dict:
                     continue
                 label = str(team.get("strTeam") or "").strip()
                 image_url = str(team.get("strBadge") or "").strip()
-                if not label or not image_url.startswith("https://"):
+                if not label:
                     continue
                 score = SequenceMatcher(None, wanted, _normalise_entity_text(label)).ratio()
                 if wanted == _normalise_entity_text(label):
@@ -346,9 +346,11 @@ async def _thesportsdb_asset(search_name: str, sport: str = "") -> dict:
             if len(ranked) > 1 and ranked[1][0] >= ranked[0][0] - 0.02:
                 return empty
             _, team, label, image_url = ranked[0]
+            has_badge = image_url.startswith("https://")
             return {
-                "image_url": image_url, "source": "TheSportsDB (logo only)",
-                "license": "Covered by Cricket Guru agreement (user-confirmed)",
+                "image_url": image_url if has_badge else "",
+                "source": "TheSportsDB (logo only)" if has_badge else "",
+                "license": "Covered by Cricket Guru agreement (user-confirmed)" if has_badge else "",
                 "attribution": "", "source_page": "https://www.thesportsdb.com/",
                 "restrictions": "", "country": str(team.get("strCountry") or "").strip(),
             }
