@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import asyncio
 import json
 import logging
 import sqlite3
@@ -16,7 +17,7 @@ from typing import Any, Literal
 from datetime import datetime, timezone
 
 import httpx
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from .database import connect_sqlite
@@ -2087,6 +2088,90 @@ async def admin_ai_web_search(
     """Explicit on-demand web search for the authenticated Admin AI."""
     require_owner_access(authorization)
     return await _serper_admin_web_search(body.message)
+
+
+@router.get("/v1/ai/sports/discover")
+async def admin_ai_sports_discover(
+    sport: str = Query(default="all", pattern="^(all|cricket|football)$"),
+    days: int = Query(default=2, ge=1, le=3),
+    include_web_search: bool = Query(default=True),
+    authorization: str | None = Header(default=None),
+):
+    """Owner-only, read-only sports fixture/live discovery using existing providers.
+
+    Structured provider data is authoritative for status; Serper is supplemental
+    research only. This endpoint never creates or changes match records or sources.
+    """
+    require_owner_access(authorization)
+    from datetime import timedelta
+    from .sportapi_provider import fetch_football_fixtures
+    from .sportmonks_cricket_provider import get_cricket_fixtures, get_cricket_live
+
+    today = datetime.now(timezone.utc).date()
+    dates = [(today + timedelta(days=offset)).isoformat() for offset in range(days)]
+    tasks = {}
+    if sport in {"all", "cricket"}:
+        tasks["cricket_live"] = get_cricket_live()
+        tasks["cricket_fixtures"] = asyncio.gather(*[
+            get_cricket_fixtures(day, "localteam,visitorteam,league,venue")
+            for day in dates
+        ])
+    if sport in {"all", "football"}:
+        tasks["football_fixtures"] = asyncio.gather(*[
+            fetch_football_fixtures(fixture_date=day) for day in dates
+        ])
+
+    async def settled(value):
+        try:
+            return await value
+        except Exception as exc:
+            if isinstance(exc, HTTPException):
+                return {"ok": False, "error": str(exc.detail)[:180], "http_status": exc.status_code}
+            return {"ok": False, "error": type(exc).__name__}
+
+    names = list(tasks)
+    values = await asyncio.gather(*(settled(tasks[name]) for name in names))
+    providers = dict(zip(names, values))
+    # Mark only explicit provider live states. No fuzzy name matching or writes.
+    football_live_states = {"LIVE", "HT", "1H", "2H", "ET", "PENS", "IN PLAY", "INPLAY"}
+    football_payloads = providers.get("football_fixtures", [])
+    if isinstance(football_payloads, list):
+        providers["football_live"] = [
+            row for payload in football_payloads if isinstance(payload, dict)
+            for row in payload.get("matches", [])
+            if str(row.get("status") or "").strip().upper() in football_live_states
+        ]
+    cricket_live_payload = providers.get("cricket_live")
+    if isinstance(cricket_live_payload, dict) and isinstance(cricket_live_payload.get("matches"), list):
+        providers["cricket_live_matches"] = cricket_live_payload["matches"]
+    else:
+        providers["cricket_live_matches"] = cricket_live_payload
+
+    web = {"requested": bool(include_web_search), "configured": bool(os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip()),
+           "results": [], "status": "not_requested"}
+    if include_web_search and web["configured"]:
+        query_sports = "cricket and football" if sport == "all" else sport
+        try:
+            result = await _serper_admin_web_search(
+                f"upcoming {query_sports} match fixtures schedule next {days} days Bangladesh"
+            )
+            web.update({"status": "ok", "results": result.get("results", [])[:8]})
+        except HTTPException as exc:
+            web.update({"status": "unavailable", "error": str(exc.detail)[:180]})
+    elif include_web_search:
+        web["status"] = "not_configured"
+
+    return {
+        "ok": True,
+        "read_only": True,
+        "database_writes": 0,
+        "source_policy": "Structured sports providers determine fixture and live status. Serper results are discovery leads only, not verified fixtures.",
+        "sport": sport,
+        "dates_utc": dates,
+        "providers": providers,
+        "web_search": web,
+        "retrieved_at": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 @router.post("/v1/ai/agent/turn")
