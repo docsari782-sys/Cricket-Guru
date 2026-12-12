@@ -1,0 +1,120 @@
+name: Cricket Guru Network Stream Emulator Smoke Tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [release/cricket-guru-v1.0.0]
+    paths:
+      - "lib/services/player_engine_controller.dart"
+      - "tool/configure_android_pip.py"
+      - "integration_test/**"
+      - "pubspec.yaml"
+      - ".github/workflows/network-stream-emulator-smoke.yml"
+
+concurrency:
+  group: cricket-guru-network-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  android-network-smoke:
+    name: Android 11 emulator protocol playback
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout release branch
+        uses: actions/checkout@v4
+        with:
+          ref: release/cricket-guru-v1.0.0
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Android SDK 36 and test media tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          curl -fsSL https://github.com/bluenviron/mediamtx/releases/download/v1.11.3/mediamtx_v1.11.3_linux_amd64.tar.gz -o /tmp/mediamtx.tar.gz
+          mkdir -p /tmp/mediamtx
+          tar -xzf /tmp/mediamtx.tar.gz -C /tmp/mediamtx
+          chmod +x /tmp/mediamtx/mediamtx
+          ffmpeg -hide_banner -muxers 2>/dev/null | grep -q rtp_mpegts
+
+      - name: Generate Android project and install test dependencies
+        run: |
+          flutter create --platforms=android --no-pub .
+          python3 tool/configure_android_pip.py
+          flutter pub get
+
+      - name: Run protocol playback tests on Android 11 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            cd "$GITHUB_WORKSPACE"
+            /tmp/mediamtx/mediamtx >/tmp/mediamtx.log 2>&1 &
+            MEDIAMTX_PID=$!
+            trap 'kill "$MEDIAMTX_PID" 2>/dev/null || true; kill "${RTSP_PID:-}" "${UDP_PID:-}" "${RTP_PID:-}" "${HTTP_PID:-}" 2>/dev/null || true' EXIT
+
+            for attempt in $(seq 1 30); do
+              if nc -z 127.0.0.1 8554 && nc -z 127.0.0.1 1935; then break; fi
+              sleep 1
+            done
+
+            ffmpeg -hide_banner -loglevel error -re \
+              -f lavfi -i testsrc2=size=320x180:rate=15 \
+              -f lavfi -i sine=frequency=1000:sample_rate=44100 \
+              -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 15 \
+              -c:a aac -b:a 64k -f rtsp rtsp://127.0.0.1:8554/smoke \
+              >/tmp/rtsp-publisher.log 2>&1 &
+            RTSP_PID=$!
+
+            ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=15 \
+              -f lavfi -i sine=frequency=440:sample_rate=44100 -t 30 \
+              -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac \
+              -movflags +faststart /tmp/smoke.mp4
+            python3 -m http.server 8000 --directory /tmp >/tmp/http.log 2>&1 &
+            HTTP_PID=$!
+
+            for attempt in $(seq 1 30); do
+              if ffprobe -v error -rtsp_transport tcp rtsp://127.0.0.1:8554/smoke >/dev/null 2>&1; then break; fi
+              sleep 1
+            done
+            ffprobe -v error -rtsp_transport tcp rtsp://127.0.0.1:8554/smoke >/dev/null
+
+            EMULATOR_IP="$(adb shell ip -o -4 addr show eth0 | awk '{print $4}' | cut -d/ -f1 | tr -d '\r')"
+            test -n "$EMULATOR_IP"
+
+            ffmpeg -hide_banner -loglevel error -re -f lavfi -i testsrc2=size=320x180:rate=15 \
+              -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p \
+              -f mpegts "udp://${EMULATOR_IP}:1234?pkt_size=1316" \
+              >/tmp/udp-publisher.log 2>&1 &
+            UDP_PID=$!
+
+            ffmpeg -hide_banner -loglevel error -re -f lavfi -i testsrc2=size=320x180:rate=15 \
+              -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p \
+              -f rtp_mpegts "rtp://${EMULATOR_IP}:5004?pkt_size=1316" \
+              >/tmp/rtp-publisher.log 2>&1 &
+            RTP_PID=$!
+
+            sleep 3
+            flutter test integration_test/player_engine_smoke_test.dart \
+              -d emulator-5554 --timeout 5m

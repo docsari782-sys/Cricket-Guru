@@ -120,6 +120,8 @@ class PlayerEngineController extends ChangeNotifier {
   bool _lastBuffering = false;
   bool _initializedEventSent = false;
   bool _errorEventSent = false;
+  bool _isTryingRtspFallback = false;
+  bool _rtspFallbackAttempted = false;
   PlayerDataSource? _dataSource;
 
   PlayerEngineKind? get engineKind => _engineKind;
@@ -159,6 +161,7 @@ class PlayerEngineController extends ChangeNotifier {
     if (controller == null) return;
     final value = controller.value;
     if (value.hasError && !_errorEventSent) {
+      if (_isTryingRtspFallback) return;
       _errorEventSent = true;
       _emit(PlayerEngineEventType.exception, value.errorDescription);
       return;
@@ -224,37 +227,17 @@ class PlayerEngineController extends ChangeNotifier {
     _lastBuffering = false;
     _initializedEventSent = false;
     _errorEventSent = false;
+    _isTryingRtspFallback = protocol == StreamProtocol.rtsp && source.headers.isEmpty;
+    _rtspFallbackAttempted = false;
 
-    // Media3 ExoPlayer supports HTTP(S), HLS, DASH, progressive files and RTSP.
-    // LibVLC is reserved for RTMP/SRT/raw UDP/RTP protocol families.
+    // Media3 ExoPlayer is primary for HTTP(S), HLS, DASH, files and RTSP.
+    // LibVLC handles protocols outside Media3's supported network stack.
     final selectedEngine = engineForProtocol(protocol);
-    final useVlc = selectedEngine == PlayerEngineKind.libVlc;
     _engineKind = selectedEngine;
 
     try {
-      if (useVlc) {
-        if (source.headers.isNotEmpty) {
-          throw UnsupportedError(
-            'Custom HTTP headers are not available for this LibVLC protocol route.',
-          );
-        }
-        final controller = VlcPlayerController.network(
-          source.url,
-          autoInitialize: false,
-          allowBackgroundPlayback: true,
-          autoPlay: true,
-          hwAcc: HwAcc.auto,
-          options: VlcPlayerOptions(),
-        );
-        _vlcController = controller;
-        controller.addListener(_onVlcChanged);
-        await controller.initialize();
-        if (!controller.value.isInitialized) {
-          throw StateError(controller.value.errorDescription.isNotEmpty
-              ? controller.value.errorDescription
-              : 'LibVLC did not initialize the stream.');
-        }
-        await controller.play();
+      if (selectedEngine == PlayerEngineKind.libVlc) {
+        await _initializeVlcSource(source);
       } else {
         final controller = VideoPlayerController.networkUrl(
           Uri.parse(source.url),
@@ -266,19 +249,70 @@ class PlayerEngineController extends ChangeNotifier {
         );
         _exoController = controller;
         controller.addListener(_onExoChanged);
-        await controller.initialize();
-        if (!controller.value.isInitialized) {
-          throw StateError('Media3 ExoPlayer did not initialize the stream.');
+        try {
+          await controller.initialize();
+          if (!controller.value.isInitialized) {
+            throw StateError(controller.value.errorDescription.isNotEmpty
+                ? controller.value.errorDescription
+                : 'Media3 ExoPlayer did not initialize the stream.');
+          }
+          await controller.setLooping(false);
+          await controller.setVolume(1);
+          await controller.play();
+          _isTryingRtspFallback = false;
+        } catch (exoError) {
+          if (protocol != StreamProtocol.rtsp || source.headers.isNotEmpty ||
+              _rtspFallbackAttempted) {
+            rethrow;
+          }
+          _rtspFallbackAttempted = true;
+          _isTryingRtspFallback = false;
+          controller.removeListener(_onExoChanged);
+          _exoController = null;
+          await controller.dispose();
+          _engineKind = PlayerEngineKind.libVlc;
+          _errorEventSent = false;
+          try {
+            await _initializeVlcSource(source);
+          } catch (vlcError) {
+            throw StateError(
+              'RTSP failed on ExoPlayer ($exoError) and LibVLC fallback ($vlcError).',
+            );
+          }
         }
-        await controller.setLooping(false);
-        await controller.setVolume(1);
-        await controller.play();
       }
+      _isTryingRtspFallback = false;
       notifyListeners();
     } catch (error) {
+      _isTryingRtspFallback = false;
       _emit(PlayerEngineEventType.exception, error);
       rethrow;
     }
+  }
+
+  Future<void> _initializeVlcSource(PlayerDataSource source) async {
+    if (source.headers.isNotEmpty) {
+      throw UnsupportedError(
+        'Custom HTTP headers are not available for this LibVLC protocol route.',
+      );
+    }
+    final controller = VlcPlayerController.network(
+      source.url,
+      autoInitialize: false,
+      allowBackgroundPlayback: true,
+      autoPlay: true,
+      hwAcc: HwAcc.auto,
+      options: VlcPlayerOptions(),
+    );
+    _vlcController = controller;
+    controller.addListener(_onVlcChanged);
+    await controller.initialize();
+    if (!controller.value.isInitialized) {
+      throw StateError(controller.value.errorDescription.isNotEmpty
+          ? controller.value.errorDescription
+          : 'LibVLC did not initialize the stream.');
+    }
+    await controller.play();
   }
 
   Future<void> play() async {
@@ -351,8 +385,19 @@ class PlayerEngineController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> isPictureInPictureSupported() async =>
-      defaultTargetPlatform == TargetPlatform.android;
+  Future<bool> isPictureInPictureSupported() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return false;
+    try {
+      return await _pipChannel.invokeMethod<bool>(
+            'isPictureInPictureSupported',
+          ) ??
+          false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
 
   Future<void> enablePictureInPicture(GlobalKey key) async {
     await _pipChannel.invokeMethod<void>('enterPictureInPicture');

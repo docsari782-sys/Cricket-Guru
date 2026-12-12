@@ -59,6 +59,12 @@ class MainActivity : FlutterActivity() {{
         pipChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cricket_guru/pip")
         pipChannel?.setMethodCallHandler {{ call, result ->
             when (call.method) {{
+                "isPictureInPictureSupported" -> {{
+                    result.success(
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                        packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+                    )
+                }}
                 "setAutoEnterEnabled" -> {{
                     pipAutoEnterEnabled = call.argument<Boolean>("enabled") ?: false
                     updatePictureInPictureParams(pipAutoEnterEnabled)
@@ -134,7 +140,10 @@ public class MainActivity extends FlutterActivity {{
         super.configureFlutterEngine(flutterEngine);
         pipChannel = new MethodChannel(flutterEngine.getDartExecutor().getBinaryMessenger(), "cricket_guru/pip");
         pipChannel.setMethodCallHandler((call, result) -> {{
-            if ("setAutoEnterEnabled".equals(call.method)) {{
+            if ("isPictureInPictureSupported".equals(call.method)) {{
+                result.success(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE));
+            }} else if ("setAutoEnterEnabled".equals(call.method)) {{
                 Boolean enabled = call.argument("enabled");
                 pipAutoEnterEnabled = Boolean.TRUE.equals(enabled);
                 updatePictureInPictureParams(pipAutoEnterEnabled);
