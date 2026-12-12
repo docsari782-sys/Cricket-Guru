@@ -374,7 +374,9 @@ def register_accepted_discovery_source(
     """Register an Owner-accepted candidate as a disabled-for-playback pending source."""
     require_owner_access(authorization)
     ensure_schema()
+    from .streams import ensure_feedback_schema
     with db_connect() as db:
+        ensure_feedback_schema(db)
         row = db.execute("""
           SELECT discovery_id,match_id,label,url,status,registered_source_id
           FROM discovered_stream_sources WHERE discovery_id=?
@@ -398,8 +400,8 @@ def register_accepted_discovery_source(
         db.execute("""
           INSERT INTO stream_sources
             (match_id,source_id,label,url,priority,approved,enabled,health,
-             consecutive_failures,updated_at,quality_urls)
-          VALUES(?,?,?,?,100,0,1,'pending',0,?,'{}')
+             consecutive_failures,updated_at,quality_urls,added_by)
+          VALUES(?,?,?,?,100,0,1,'pending',0,?,'{}','ai_discovery')
           ON CONFLICT(match_id,source_id) DO NOTHING
         """, (row["match_id"], source_id, row["label"], row["url"], stamp))
         db.execute("""
@@ -477,8 +479,8 @@ def activate_accepted_discovery_source(
         db.execute("""
             INSERT INTO stream_sources
               (match_id,source_id,label,url,priority,approved,enabled,health,
-               consecutive_failures,checked_at,last_error,quality_urls,source_type,updated_at)
-            VALUES(?,?,?,?,100,1,1,'pending',0,NULL,NULL,'{}','live',?)
+               consecutive_failures,checked_at,last_error,quality_urls,source_type,updated_at,added_by)
+            VALUES(?,?,?,?,100,1,1,'pending',0,NULL,NULL,'{}','live',?,'ai_discovery')
             ON CONFLICT(match_id,source_id) DO UPDATE SET
               label=excluded.label,url=excluded.url,approved=1,enabled=1,
               health='pending',consecutive_failures=0,checked_at=NULL,
