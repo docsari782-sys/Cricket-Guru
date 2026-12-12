@@ -26,6 +26,16 @@ void main() {
           StreamProtocol.rtp);
     });
 
+    test('routes RTSP through Media3 ExoPlayer and other advanced protocols through LibVLC', () {
+      expect(engineForProtocol(StreamProtocol.rtsp), PlayerEngineKind.exoPlayer);
+      expect(engineForProtocol(StreamProtocol.http), PlayerEngineKind.exoPlayer);
+      expect(engineForProtocol(StreamProtocol.https), PlayerEngineKind.exoPlayer);
+      expect(engineForProtocol(StreamProtocol.rtmp), PlayerEngineKind.libVlc);
+      expect(engineForProtocol(StreamProtocol.srt), PlayerEngineKind.libVlc);
+      expect(engineForProtocol(StreamProtocol.udp), PlayerEngineKind.libVlc);
+      expect(engineForProtocol(StreamProtocol.rtp), PlayerEngineKind.libVlc);
+    });
+
     test('rejects unsupported and malformed schemes', () {
       expect(classifyStreamProtocol('file:///sdcard/video.mp4'),
           StreamProtocol.unsupported);

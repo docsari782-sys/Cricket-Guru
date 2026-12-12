@@ -67,6 +67,23 @@ StreamProtocol classifyStreamProtocol(String rawUrl) {
   }
 }
 
+
+PlayerEngineKind engineForProtocol(StreamProtocol protocol) {
+  switch (protocol) {
+    case StreamProtocol.rtmp:
+    case StreamProtocol.srt:
+    case StreamProtocol.udp:
+    case StreamProtocol.rtp:
+      return PlayerEngineKind.libVlc;
+    case StreamProtocol.http:
+    case StreamProtocol.https:
+    case StreamProtocol.rtsp:
+      return PlayerEngineKind.exoPlayer;
+    case StreamProtocol.unsupported:
+      throw ArgumentError.value(protocol, 'protocol', 'Unsupported stream protocol');
+  }
+}
+
 class _VlcValueAdapter {
   const _VlcValueAdapter(this._value);
   final VlcPlayerValue _value;
@@ -210,12 +227,9 @@ class PlayerEngineController extends ChangeNotifier {
 
     // Media3 ExoPlayer supports HTTP(S), HLS, DASH, progressive files and RTSP.
     // LibVLC is reserved for RTMP/SRT/raw UDP/RTP protocol families.
-    final useVlc = const {
-      StreamProtocol.rtmp,
-      StreamProtocol.srt,
-      StreamProtocol.udp,
-      StreamProtocol.rtp,
-    }.contains(protocol);
+    final selectedEngine = engineForProtocol(protocol);
+    final useVlc = selectedEngine == PlayerEngineKind.libVlc;
+    _engineKind = selectedEngine;
 
     try {
       if (useVlc) {
@@ -291,6 +305,46 @@ class PlayerEngineController extends ChangeNotifier {
     }
   }
 
+  Future<List<VideoTrack>> getVideoTracks() async {
+    final controller = _exoController;
+    if (controller == null || !controller.value.isInitialized ||
+        !controller.isVideoTrackSupportAvailable()) {
+      return <VideoTrack>[];
+    }
+    try {
+      return await controller.getVideoTracks();
+    } catch (_) {
+      return <VideoTrack>[];
+    }
+  }
+
+  Future<List<VideoAudioTrack>> getAudioTracks() async {
+    final controller = _exoController;
+    if (controller == null || !controller.value.isInitialized ||
+        !controller.isAudioTrackSupportAvailable()) {
+      return <VideoAudioTrack>[];
+    }
+    try {
+      return await controller.getAudioTracks();
+    } catch (_) {
+      return <VideoAudioTrack>[];
+    }
+  }
+
+  Future<void> selectVideoTrack(VideoTrack? track) async {
+    final controller = _exoController;
+    if (controller == null || !controller.value.isInitialized ||
+        !controller.isVideoTrackSupportAvailable()) return;
+    await controller.selectVideoTrack(track);
+  }
+
+  Future<void> selectAudioTrack(String trackId) async {
+    final controller = _exoController;
+    if (controller == null || !controller.value.isInitialized ||
+        !controller.isAudioTrackSupportAvailable()) return;
+    await controller.selectAudioTrack(trackId);
+  }
+
   void setControlsEnabled(bool enabled) {
     if (_controlsEnabled == enabled) return;
     _controlsEnabled = enabled;
@@ -359,13 +413,19 @@ class PlayerEngineSurface extends StatefulWidget {
   State<PlayerEngineSurface> createState() => _PlayerEngineSurfaceState();
 }
 
+
 class _PlayerEngineSurfaceState extends State<PlayerEngineSurface> {
   bool _showControls = true;
+  List<VideoTrack> _videoTracks = <VideoTrack>[];
+  List<VideoAudioTrack> _audioTracks = <VideoAudioTrack>[];
+  String? _tracksLoadedForUrl;
+  bool _loadingTracks = false;
 
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_refresh);
+    unawaited(_loadTracks());
   }
 
   @override
@@ -374,11 +434,125 @@ class _PlayerEngineSurfaceState extends State<PlayerEngineSurface> {
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_refresh);
       widget.controller.addListener(_refresh);
+      _tracksLoadedForUrl = null;
+      _videoTracks = <VideoTrack>[];
+      _audioTracks = <VideoAudioTrack>[];
+      unawaited(_loadTracks());
     }
   }
 
   void _refresh() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    final sourceUrl = widget.controller.dataSource?.url;
+    if (sourceUrl != null && sourceUrl != _tracksLoadedForUrl && !_loadingTracks) {
+      unawaited(_loadTracks());
+    }
+  }
+
+  Future<void> _loadTracks() async {
+    final controller = widget.controller;
+    final source = controller.dataSource;
+    if (_loadingTracks || source == null) return;
+    if (controller.engineKind != PlayerEngineKind.exoPlayer) {
+      if (mounted) {
+        setState(() {
+          _videoTracks = <VideoTrack>[];
+          _audioTracks = <VideoAudioTrack>[];
+          _tracksLoadedForUrl = source.url;
+        });
+      }
+      return;
+    }
+    final dynamic raw = controller.videoPlayerController?.value;
+    if (raw == null || raw.isInitialized != true) return;
+    _loadingTracks = true;
+    try {
+      final results = await Future.wait([
+        controller.getVideoTracks(),
+        controller.getAudioTracks(),
+      ]);
+      if (!mounted || controller.dataSource?.url != source.url) return;
+      setState(() {
+        _videoTracks = results[0] as List<VideoTrack>;
+        _audioTracks = results[1] as List<VideoAudioTrack>;
+        _tracksLoadedForUrl = source.url;
+      });
+    } finally {
+      _loadingTracks = false;
+    }
+  }
+
+  String _videoTrackLabel(VideoTrack track) {
+    final label = track.label?.trim();
+    if (label != null && label.isNotEmpty) return label;
+    if (track.height != null) return '${track.height}p';
+    if (track.bitrate != null) return '${(track.bitrate! / 1000).round()} kbps';
+    return 'Video';
+  }
+
+  String _audioTrackLabel(VideoAudioTrack track) {
+    final parts = <String>[];
+    final label = track.label?.trim();
+    final language = track.language?.trim();
+    if (label != null && label.isNotEmpty) parts.add(label);
+    if (language != null && language.isNotEmpty && language != 'und' && language != label) {
+      parts.add(language.toUpperCase());
+    }
+    if (parts.isEmpty && track.codec != null) parts.add(track.codec!.toUpperCase());
+    return parts.isEmpty ? 'Audio track' : parts.join(' · ');
+  }
+
+  Widget _buildTrackMenus(PlayerEngineController controller) {
+    if (controller.engineKind != PlayerEngineKind.exoPlayer ||
+        (_videoTracks.isEmpty && _audioTracks.isEmpty)) {
+      return const SizedBox.shrink();
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (_videoTracks.length > 1)
+          PopupMenuButton<String>(
+            tooltip: 'Video quality',
+            icon: const Icon(Icons.hd, color: Colors.white),
+            onSelected: (value) {
+              final track = value == 'auto'
+                  ? null
+                  : _videoTracks.where((item) => item.id == value).firstOrNull;
+              unawaited(controller.selectVideoTrack(track));
+            },
+            itemBuilder: (context) => [
+              const PopupMenuItem<String>(value: 'auto', child: Text('Auto')),
+              ..._videoTracks.map((track) => PopupMenuItem<String>(
+                    value: track.id,
+                    child: Row(
+                      children: [
+                        if (track.isSelected) const Icon(Icons.check, size: 16),
+                        if (track.isSelected) const SizedBox(width: 8),
+                        Text(_videoTrackLabel(track)),
+                      ],
+                    ),
+                  )),
+            ],
+          ),
+        if (_audioTracks.length > 1)
+          PopupMenuButton<String>(
+            tooltip: 'Audio track',
+            icon: const Icon(Icons.audiotrack, color: Colors.white),
+            onSelected: (value) => unawaited(controller.selectAudioTrack(value)),
+            itemBuilder: (context) => _audioTracks.map((track) => PopupMenuItem<String>(
+                  value: track.id,
+                  child: Row(
+                    children: [
+                      if (track.isSelected) const Icon(Icons.check, size: 16),
+                      if (track.isSelected) const SizedBox(width: 8),
+                      Text(_audioTrackLabel(track)),
+                    ],
+                  ),
+                )).toList(),
+          ),
+      ],
+    );
   }
 
   String _formatTime(Duration value) {
@@ -425,6 +599,10 @@ class _PlayerEngineSurfaceState extends State<PlayerEngineSurface> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: _buildTrackMenus(controller),
+                    ),
                     IconButton(
                       onPressed: initialized
                           ? () => isPlaying

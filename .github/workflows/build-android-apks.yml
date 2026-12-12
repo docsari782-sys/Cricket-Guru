@@ -58,6 +58,9 @@ jobs:
             flutter create --platforms=android --no-pub .
           fi
 
+      - name: Configure native Android Picture-in-Picture
+        run: python3 tool/configure_android_pip.py
+
       - name: Set Viewer launcher label
         run: |
           python3 - <<'PY'
