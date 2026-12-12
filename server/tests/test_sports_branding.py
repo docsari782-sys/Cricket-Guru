@@ -94,6 +94,18 @@ class SportsBrandingTests(unittest.TestCase):
                 "Bangladesh", ("P154",), "Cricket", "national"))
         self.assertEqual(result["image_url"], "")
 
+    def test_rejects_required_attribution_when_author_credit_is_missing(self):
+        metadata = {
+            "LicenseShortName": {"value": "CC BY 4.0"},
+            "LicenseUrl": {"value": "https://creativecommons.org/licenses/by/4.0/"},
+            "AttributionRequired": {"value": "true"},
+        }
+        client = _AsyncClient(self._asset_responses(metadata))
+        with patch.object(branding.httpx, "AsyncClient", return_value=client):
+            result = asyncio.run(branding._wikidata_asset(
+                "Bangladesh", ("P154",), "Cricket", "national"))
+        self.assertEqual(result["image_url"], "")
+
     def test_rejects_non_team_wikidata_entity_before_fetching_commons(self):
         client = _AsyncClient([_Response({"search": [{
             "id": "Q999", "label": "Bangladesh",
