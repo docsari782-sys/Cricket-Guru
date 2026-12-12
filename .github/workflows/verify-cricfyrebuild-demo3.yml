@@ -1,0 +1,63 @@
+name: Verify CricfyRebuild ZIP completeness (demo3)
+
+on:
+  push:
+    branches:
+      - demo3
+    paths:
+      - ".github/workflows/verify-cricfyrebuild-demo3.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout demo3
+        uses: actions/checkout@v4
+        with:
+          ref: demo3
+          fetch-depth: 1
+
+      - name: Compare ZIP contents with extracted folder
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          import sys
+
+          archive = Path("CricfyRebuild-main (1).zip")
+          target = Path("CricfyRebuild-main")
+          if not archive.is_file() or not target.is_dir():
+              raise SystemExit("ZIP archive or extracted folder is missing")
+
+          with ZipFile(archive) as z:
+              zip_files = {n for n in z.namelist() if not n.endswith("/")}
+          # ZIP entries include the root folder; compare relative file paths.
+          roots = {n.split("/", 1)[0] for n in zip_files if "/" in n}
+          if len(roots) != 1:
+              raise SystemExit(f"Expected one root folder in ZIP; found: {sorted(roots)}")
+          root = next(iter(roots))
+          expected = {n[len(root)+1:] for n in zip_files if n.startswith(root + "/") and n[len(root)+1:]}
+          actual = {p.relative_to(target).as_posix() for p in target.rglob("*") if p.is_file()}
+          missing = sorted(expected - actual)
+          extra = sorted(actual - expected)
+
+          print(f"ZIP regular files: {len(expected)}")
+          print(f"Extracted regular files: {len(actual)}")
+          print(f"Missing files: {len(missing)}")
+          print(f"Extra files: {len(extra)}")
+          if missing:
+              print("MISSING PATHS:")
+              print("\n".join(missing))
+          if extra:
+              print("EXTRA PATHS:")
+              print("\n".join(extra))
+          if missing or extra:
+              sys.exit(1)
+          print("PASS: extracted folder exactly matches ZIP file paths.")
+          PY
