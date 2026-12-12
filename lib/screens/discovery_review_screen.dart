@@ -102,7 +102,7 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
         _notice = 'উৎসটি মুছে ফেলা হয়েছে।';
       });
     });
-  });
+  }
 
   InputDecoration _decoration(String label) => InputDecoration(
     labelText: label,
@@ -219,18 +219,14 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
                   Padding(padding: const EdgeInsets.only(top: 6),
                     child: Text('Registered: ${item['registered_source_id']} • স্বাস্থ্য পরীক্ষা বাকি • চালানোর অনুমতি নেই',
                       style: const TextStyle(color: Colors.orangeAccent, fontSize: 11))),
-                if (status == 'pending') ...[
-                  const SizedBox(height: 8),
-                  TextField(controller: _note, maxLength: 500,
-                    style: const TextStyle(color: Colors.white),
-                    decoration: _decoration('ঐচ্ছিক নোট লিখুন')),
-                  Wrap(spacing: 8, runSpacing: 4, children: [
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, runSpacing: 4, children: [
+                  if (status != 'rejected')
                     _action('Approve', Icons.check_circle_outline,
                         () => _approve(item)),
-                    _action('Delete', Icons.delete_outline,
-                        () => _delete(item), danger: true),
-                  ]),
-                ],
+                  _action('Delete', Icons.delete_outline,
+                      () => _delete(item), danger: true),
+                ]),
 
               ]),
             );
