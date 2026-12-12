@@ -285,6 +285,8 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
       return;
     }
     setState(() { busy = true; message = 'ভিডিও সোর্স সংরক্ষণ হচ্ছে...'; });
+    var primarySaved = false;
+    var savedBackups = 0;
     try {
       final sourceName = name.isEmpty ? 'লাইভ সোর্স' : name;
       final stamp = DateTime.now().millisecondsSinceEpoch;
@@ -299,7 +301,7 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
         sourceType: 'live',
         qualityUrls: qualityUrls,
       );
-      var savedBackups = 0;
+      primarySaved = true;
       for (var i = 0; i < backups.length; i++) {
         await StreamSourceService.adminRequest(
           matchId: mid,
@@ -319,8 +321,13 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
           'Primary সোর্স এবং $savedBackupsটি Backup যোগ হয়েছে। সবগুলো Viewer-এ যাওয়ার আগে Admin approval ও health check প্রয়োজন।');
       }
     } catch (e) {
-      if (mounted) setState(() => message = 'সোর্স যোগ হয়নি: $e');
       await loadSources();
+      if (mounted) {
+        final savedCount = (primarySaved ? 1 : 0) + savedBackups;
+        setState(() => message = savedCount == 0
+            ? 'কোনো সোর্স সংরক্ষণ হয়নি: $e'
+            : '$savedCountটি সোর্স সংরক্ষিত হয়েছে; বাকি সোর্সে সমস্যা: $e');
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
