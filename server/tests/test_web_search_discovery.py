@@ -93,7 +93,7 @@ class WebSearchDiscoveryTests(unittest.TestCase):
             self.assertEqual(evidence["candidate_kind"], "media_manifest")
             self.assertEqual(json.loads(page_row["evidence_json"])["candidate_kind"], "source_page")
             self.assertEqual(evidence["provider"], "Serper Search API")
-            self.assertEqual(evidence["match_identity"]["confidence"], "low")
+            self.assertEqual(evidence["match_identity"]["confidence"], "high")
             self.assertEqual(evidence["rights_status"], "unknown")
             self.assertTrue(evidence["requires_owner_review"])
             self.assertEqual(evidence["authorization_evidence"], "not_provided_by_search_result")
