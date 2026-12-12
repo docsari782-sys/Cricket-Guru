@@ -882,8 +882,12 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
         ]),
         actions: [
           if (widget.adminMode) IconButton(tooltip: 'Connect Xtream provider',
-            onPressed: () async { await Navigator.push(context, MaterialPageRoute(
-              builder: (_) => XtreamManagerScreen(adminToken: _adminToken))); },
+            onPressed: () async {
+              await Navigator.push(context, MaterialPageRoute(
+                builder: (_) => XtreamManagerScreen(adminToken: _adminToken),
+              ));
+              if (mounted) await _refreshRemote();
+            },
             icon: const Icon(Icons.cloud_sync_rounded, color: Colors.orangeAccent)),
           IconButton(tooltip: 'Refresh channels', onPressed: _loading ? null : _refreshRemote,
             icon: const Icon(Icons.refresh_rounded, color: Colors.white)),
