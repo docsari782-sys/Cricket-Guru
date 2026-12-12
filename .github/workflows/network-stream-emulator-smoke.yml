@@ -7,6 +7,7 @@ on:
     paths:
       - "lib/services/player_engine_controller.dart"
       - "tool/configure_android_pip.py"
+      - "tool/patch_vlc_android.py"
       - "tool/run_network_stream_smoke.sh"
       - "tool/network_smoke_http_server.py"
       - "integration_test/**"
@@ -76,6 +77,9 @@ jobs:
 
       - name: Install Flutter test dependencies
         run: flutter pub get
+
+      - name: Apply LibVLC 16 KB page-size patch
+        run: python3 tool/patch_vlc_android.py
 
       - name: Run protocol playback tests on selected Android API level
         uses: reactivecircus/android-emulator-runner@v2
