@@ -232,13 +232,14 @@ def execute_read_tool(name: str, arguments: dict[str, Any], authorization: str |
         from .telegram import telegram_status
         from .web_search_discovery import web_search_discovery_status
 
+        search_status = web_search_discovery_status()
         result: dict[str, Any] = {
             "tool": name,
             "read_only": True,
             "secrets_included": False,
             "ai_providers": ai_provider_status(authorization),
-            "web_search": web_search_discovery_status(),
-            "brave_search": web_search_discovery_status(),  # Backward-compatible status alias.
+            "web_search": search_status,
+            "brave_search": search_status,  # Backward-compatible status alias.
             "api_football": {
                 "configured": bool(os.getenv("CRICKET_GURU_API_FOOTBALL_KEY", "").strip()),
                 "connection_test": "not_performed",
