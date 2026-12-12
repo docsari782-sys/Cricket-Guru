@@ -2882,9 +2882,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           scheduledAt: (match['scheduled_at'] ?? '').toString().isEmpty
               ? null : match['scheduled_at'].toString(),
         );
-        final refreshed = await StreamSourceService.fetchMatches(limit: 100);
+        availableMatches[index] = {...availableMatches[index], 'status': nextStatus};
         updateDialog(() {
-          availableMatches = refreshed;
           managedSources = sources;
           resultText = nextStatus == 'live'
               ? 'ম্যাচ Live হয়েছে। Player এখন এই ম্যাচের অনুমোদিত সচল সোর্স নেবে।'
