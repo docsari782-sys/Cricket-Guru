@@ -81,7 +81,8 @@ def web_search_discovery_status() -> dict:
         saved = {}
     return {
         "configured": configured,
-        "provider": "Serper Search API",
+        "provider": "Serper primary / Brave backup",
+        "providers": {"serper_configured": serper_configured, "brave_configured": brave_configured},
         "scan_interval_seconds": SCAN_INTERVAL_SECONDS,
         "match_rescan_interval_seconds": MATCH_RESCAN_INTERVAL_SECONDS,
         "daily_query_count": _daily_usage()["queries"],
