@@ -131,6 +131,13 @@ class PlayerServerRecoveryIntegrationTests(unittest.TestCase):
         self.assertNotIn("other-match", ids_a)
         self.assertEqual(response_a["primary_source_id"], "backup-good")
         self.assertEqual(response_a["backup_source_ids"], ["backup-weak", "primary"])
+        good_source = next(item for item in response_a["sources"]
+                           if item["source_id"] == "backup-good")
+        weak_source = next(item for item in response_a["sources"]
+                           if item["source_id"] == "backup-weak")
+        self.assertGreater(good_source["source_quality_score"],
+                           weak_source["source_quality_score"])
+        self.assertGreaterEqual(good_source["source_quality_samples"], 5)
         self.assertEqual(response_a["failover_sequence"], ids_a)
         self.assertTrue(response_a["failover_candidates_ready"])
         self.assertEqual(
