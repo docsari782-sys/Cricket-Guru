@@ -3218,8 +3218,12 @@ async def worker_loop() -> None:
                     )
                     # Poll the server-configured trusted score provider. It is
                     # disabled until HTTPS endpoint/credentials are configured.
+                    controller_owns_status = os.getenv(
+                        "CRICKET_GURU_MATCH_CONTROLLER_ENABLED", "0"
+                    ).strip().lower() in {"1", "true", "yes", "on"}
                     score_result = await run_worker_phase_resilient(
-                        'live_score_sync', sync_live_scores(), {}
+                        'live_score_sync',
+                        sync_live_scores(include_status=not controller_owns_status), {}
                     )
                     if score_result.get('updated') or score_result.get('rejected'):
                         record_event(
