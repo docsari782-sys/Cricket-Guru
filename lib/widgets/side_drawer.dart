@@ -27,7 +27,6 @@ class SideDrawer extends StatelessWidget {
     this.copyrightText = '',
   });
 
-  static const Color _background = Color(0xFF10141D);
   static const Color _panel = Color(0xFF1C222D);
   static const Color _orange = Color(0xFFFF6B00);
 
@@ -431,8 +430,16 @@ class SideDrawer extends StatelessWidget {
                     width: 42,
                     height: 42,
                     decoration: BoxDecoration(
-                      color: _orange.withOpacity(0.12),
-                      borderRadius: BorderRadius.circular(12),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          _orange.withOpacity(0.22),
+                          _orange.withOpacity(0.065),
+                        ],
+                      ),
+                      border: Border.all(color: _orange.withOpacity(0.16)),
+                      borderRadius: BorderRadius.circular(13),
                     ),
                     child: Icon(icon, color: _orange, size: 22),
                   ),
