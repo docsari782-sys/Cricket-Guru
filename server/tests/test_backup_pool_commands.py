@@ -20,6 +20,8 @@ class BackupPoolCommandTests(unittest.TestCase):
         main.DB_PATH = Path(self.db_path)
         main.initialize_database()
         discovery.ensure_schema()
+        with streams_db_connect() as db:
+            ensure_feedback_schema(db)
         with main.connect() as db:
             stamp = main.utc_now()
             db.execute(
@@ -49,7 +51,6 @@ class BackupPoolCommandTests(unittest.TestCase):
                   "https://candidate.example/live.m3u8", "", "unknown",
                   "test", '{"match_identity":{"confidence":"high"},"technical_probe":{"status":"healthy"}}',
                   stamp))
-        with streams_db_connect() as db:\n            ensure_feedback_schema(db)
 
     def tearDown(self):
         main.DB_PATH = self.old_db_path
@@ -62,7 +63,7 @@ class BackupPoolCommandTests(unittest.TestCase):
         ))
         self.assertIn("Viewer-eligible healthy sources: 1", response)
         self.assertIn("Eligible pool: primary", response)
-        self.assertIn("Backup candidates: 0", response)
+        self.assertIn("Backup capacity: 0", response)
         self.assertIn("backup-bad", response)
         self.assertIn("not healthy", response)
         self.assertIn("Pending: 1", response)
@@ -85,7 +86,7 @@ class BackupPoolCommandTests(unittest.TestCase):
             "/backup_status match-live", "123456"
         ))
         self.assertNotIn("other-source", response)
-        self.assertIn("Primary candidate: primary", response)
+        self.assertIn("Eligible pool: primary", response)
 
     def test_backup_status_requires_an_exact_match_id(self):
         response = asyncio.run(main.handle_telegram_admin_command(
