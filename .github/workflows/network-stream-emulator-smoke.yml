@@ -106,5 +106,5 @@ jobs:
             SMOKE_TS_BASE64="$(base64 -w0 /tmp/network-smoke.ts)"
             sleep 3
             flutter test integration_test/player_engine_smoke_test.dart \
-              -d emulator-5554 --timeout 5m \
+              -d emulator-5554 \
               --dart-define=SMOKE_TS_BASE64="$SMOKE_TS_BASE64"

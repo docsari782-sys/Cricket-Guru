@@ -114,12 +114,16 @@ Future<void> _verifyPlayer(
       );
     }
 
+    debugPrint('NETWORK_SMOKE_START $name');
     await tester.runAsync(() async {
-      await controller.setupDataSource(PlayerDataSource(url, liveStream: true));
+      await controller
+          .setupDataSource(PlayerDataSource(url, liveStream: true))
+          .timeout(const Duration(seconds: 45));
     });
+    debugPrint('NETWORK_SMOKE_INITIALIZED $name');
 
     await tester.runAsync(() async {
-      final deadline = DateTime.now().add(const Duration(seconds: 30));
+      final deadline = DateTime.now().add(const Duration(seconds: 25));
       while (DateTime.now().isBefore(deadline)) {
         final dynamic value = controller.videoPlayerController?.value;
         if (value != null &&
@@ -198,7 +202,7 @@ void main() {
         url: item.url,
         engine: item.engine,
       );
-    }, timeout: const Timeout(Duration(minutes: 2)));
+    }, timeout: const Timeout(Duration(seconds: 90)));
   }
 
   testWidgets('UDP MPEG-TS uses LibVLC and advances', (tester) async {

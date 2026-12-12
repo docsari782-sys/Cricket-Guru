@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
-"""Configure native Android Picture-in-Picture for Cricket Guru."""
+"""Configure Android PiP and cleartext networking for user-supplied stream URLs."""
 from pathlib import Path
 import re
 
 manifest = Path("android/app/src/main/AndroidManifest.xml")
 content = manifest.read_text()
+
+application_match = re.search(r"<application\\b[^>]*>", content, flags=re.DOTALL)
+if not application_match:
+    raise SystemExit("Android application declaration not found")
+application = application_match.group(0)
+if "android:usesCleartextTraffic=" not in application:
+    application = application[:-1] + ' android:usesCleartextTraffic="true">'
+    content = content[:application_match.start()] + application + content[application_match.end():]
 match = re.search(r"<activity\b[^>]*>", content, flags=re.DOTALL)
 if not match:
     raise SystemExit("Flutter MainActivity declaration not found")
