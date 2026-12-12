@@ -1796,7 +1796,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                 f"/backup_status {match_id}", telegram_user_id
             )
             return (
-                f"Immediate exact-match source recheck: {checked} checked; {failed} failed.\\n"
+                f"Immediate exact-match source recheck: {checked} checked; {failed} failed.\n"
                 + summary
             )[:3800]
         except Exception as exc:
@@ -2088,10 +2088,10 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             f"discovery_id={discovery_id};owner_rights_decision_required",
         )
         return (
-            "CONFIRMATION REQUIRED\\n"
-            f"Activate accepted candidate {discovery_id} for its exact match?\\n"
+            "CONFIRMATION REQUIRED\n"
+            f"Activate accepted candidate {discovery_id} for its exact match?\n"
             "Your prior Accept is the Owner rights decision. Activation requires high-confidence exact match identity and a recent healthy technical probe. "
-            "The source is approved/enabled but remains outside the Player until the independent server health probe passes.\\n"
+            "The source is approved/enabled but remains outside the Player until the independent server health probe passes.\n"
             f"Send /confirm {code} within 90 seconds."
         )
 
