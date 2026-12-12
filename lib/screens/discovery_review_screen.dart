@@ -11,7 +11,6 @@ class DiscoveryReviewScreen extends StatefulWidget {
 
 class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
   final _token = TextEditingController();
-  final _note = TextEditingController();
   final _matchId = TextEditingController();
   Map<String, dynamic>? _readiness;
   String _status = 'pending';
@@ -34,7 +33,6 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
   @override
   void dispose() {
     _token.dispose();
-    _note.dispose();
     _matchId.dispose();
     super.dispose();
   }
@@ -73,28 +71,8 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
     setState(() => _readiness = result);
   });
 
-  Future<void> _review(Map<String, dynamic> item, String decision) => _run(() async {
-    await StreamSourceService.reviewDiscoveredSource(
-      adminToken: _token.text.trim(),
-      discoveryId: item['discovery_id'].toString(),
-      decision: decision,
-      note: _note.text.trim(),
-    );
-    final result = await StreamSourceService.fetchDiscoveredSources(
-      adminToken: _token.text.trim(), status: _status, limit: 200,
-    );
-    if (!mounted) return;
-    setState(() {
-      _items = result;
-      _note.clear();
-      _notice = decision == 'accept'
-          ? 'Candidate accepted. এখন চাইলে pending stream registry-তে register করুন।'
-          : 'Candidate rejected.';
-    });
-  });
-
-  Future<void> _register(Map<String, dynamic> item) => _run(() async {
-    final result = await StreamSourceService.registerAcceptedDiscoverySource(
+  Future<void> _approve(Map<String, dynamic> item) => _run(() async {
+    await StreamSourceService.approveDiscoveredStreamSource(
       adminToken: _token.text.trim(),
       discoveryId: item['discovery_id'].toString(),
     );
@@ -104,7 +82,40 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
     if (!mounted) return;
     setState(() {
       _items = refreshed;
-      _notice = 'Registered as ${result['source_id']} — Health: pending, playback approval: OFF.';
+      _notice = 'উৎস অনুমোদিত হয়েছে। সার্ভারের শেষ স্বাস্থ্য পরীক্ষার পর Player-এ যাবে।';
+    });
+  });
+
+  Future<void> _delete(Map<String, dynamic> item) async {
+    final label = (item['label'] ?? 'এই উৎস').toString();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF1c222d),
+        title: const Text('উৎসটি মুছে ফেলবেন?', style: TextStyle(color: Colors.white)),
+        content: Text(label, style: const TextStyle(color: Colors.white70)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('ফিরে যান')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('মুছে ফেলুন', style: TextStyle(color: Colors.redAccent))),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await _run(() async {
+      await StreamSourceService.deleteDiscoveredStreamSource(
+        adminToken: _token.text.trim(),
+        discoveryId: item['discovery_id'].toString(),
+      );
+      final refreshed = await StreamSourceService.fetchDiscoveredSources(
+        adminToken: _token.text.trim(), status: _status, limit: 200,
+      );
+      if (!mounted) return;
+      setState(() {
+        _items = refreshed;
+        _notice = 'উৎসটি মুছে ফেলা হয়েছে।';
+      });
     });
   });
 
@@ -130,7 +141,7 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
       backgroundColor: const Color(0xFF0a0d14),
       appBar: AppBar(
         backgroundColor: const Color(0xFF1c222d),
-        title: const Text('খুঁজে পাওয়া খেলার উৎস',
+        title: const Text('বটের খুঁজে পাওয়া লাইভ লিংক',
             style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
         actions: [
           IconButton(onPressed: _busy ? null : _load,
@@ -145,7 +156,7 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
             decoration: BoxDecoration(color: const Color(0xFF1c222d),
                 borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white12)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              const Text('আপনার Admin লগইন দিয়েই এই তালিকা পরিচালিত হবে.',
+              const Text('বটের পাওয়া লিংক এখানে দেখুন। সঠিক হলে Approve, ভুল হলে Delete করুন.',
                   style: TextStyle(color: Colors.white70, fontSize: 12)),
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
@@ -154,7 +165,7 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
                 style: const TextStyle(color: Colors.white),
                 decoration: _decoration('যাচাইয়ের অবস্থা'),
                 items: const [
-                  DropdownMenuItem(value: 'pending', child: Text('যাচাই বাকি')),
+                  DropdownMenuItem(value: 'pending', child: Text('অনুমোদনের অপেক্ষায়')),
                   DropdownMenuItem(value: 'accepted', child: Text('অনুমোদিত')),
                   DropdownMenuItem(value: 'rejected', child: Text('বাতিল')),
                   DropdownMenuItem(value: 'all', child: Text('সব উৎস')),
@@ -167,7 +178,7 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
               SizedBox(height: 44, child: ElevatedButton.icon(
                 onPressed: _busy ? null : _load,
                 icon: const Icon(Icons.search, color: Colors.black),
-                label: const Text('উৎসের তালিকা দেখুন',
+                label: const Text('খুঁজে পাওয়া লিংক দেখুন',
                     style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
               )),
@@ -270,17 +281,13 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
                     style: const TextStyle(color: Colors.white),
                     decoration: _decoration('ঐচ্ছিক নোট লিখুন')),
                   Wrap(spacing: 8, runSpacing: 4, children: [
-                    _action('উৎস গ্রহণ করুন', Icons.check_circle_outline,
-                        () => _review(item, 'accept')),
-                    _action('বাতিল করুন', Icons.cancel_outlined,
-                        () => _review(item, 'reject'), danger: true),
+                    _action('Approve', Icons.check_circle_outline,
+                        () => _approve(item)),
+                    _action('Delete', Icons.delete_outline,
+                        () => _delete(item), danger: true),
                   ]),
                 ],
-                if (accepted && !registered)
-                  SizedBox(width: double.infinity,
-                    child: _action('অনুমোদনহীন উৎস হিসেবে নিবন্ধন',
-                      Icons.playlist_add_check,
-                      () => _register(item))),
+
               ]),
             );
           }),
