@@ -306,7 +306,8 @@ class MatchAutoLiveInput(BaseModel):
 
 
 class StreamPlaylistImportInput(BaseModel):
-    content: str = Field(min_length=8, max_length=2_000_000)
+    content: str | None = Field(default=None, max_length=2_000_000)
+    playlist_url: str | None = Field(default=None, max_length=2048)
     priority_start: int = Field(default=100, ge=1, le=10000)
 
 
@@ -1288,9 +1289,16 @@ def import_match_stream_playlist(
 ):
     """Import owner-pasted M3U text into the exact match as pending, unapproved sources."""
     admin(authorization)
-    from .sports_source_registry import extract_playlist_entries
+    from .sports_source_registry import extract_playlist_entries, fetch_public_m3u_playlist
+    if bool(payload.content and payload.content.strip()) == bool(payload.playlist_url and payload.playlist_url.strip()):
+        raise HTTPException(status_code=422, detail="Provide exactly one M3U playlist URL or pasted playlist content")
     try:
-        entries = extract_playlist_entries(payload.content, max_entries=200)
+        if payload.playlist_url:
+            validate_public_url(payload.playlist_url)
+            playlist_text = fetch_public_m3u_playlist(payload.playlist_url)
+        else:
+            playlist_text = payload.content or ""
+        entries = extract_playlist_entries(playlist_text, max_entries=200)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if not entries:
