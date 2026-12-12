@@ -1,0 +1,192 @@
+import 'package:flutter/material.dart';
+import '../services/stream_source_service.dart';
+
+class MatchControlScreen extends StatefulWidget {
+  final String adminToken;
+  final String initialMatchId;
+  const MatchControlScreen({super.key, required this.adminToken, this.initialMatchId = ''});
+  @override
+  State<MatchControlScreen> createState() => _MatchControlScreenState();
+}
+
+class _MatchControlScreenState extends State<MatchControlScreen> {
+  static const bg = Color(0xFF10141D), card = Color(0xFF1C222D), accent = Color(0xFFFF6B00);
+  String tab = 'upcoming', message = '';
+  String? selectedId;
+  List<Map<String,dynamic>> matches = [], sources = [];
+  bool loading = true, busy = false;
+
+  @override
+  void initState() { super.initState(); selectedId = widget.initialMatchId.isEmpty ? null : widget.initialMatchId; load(); }
+  String id(Map<String,dynamic> m) => (m['id'] ?? '').toString();
+  String status(Map<String,dynamic> m) => (m['status'] ?? 'upcoming').toString();
+  Map<String,dynamic>? get selected {
+    for (final m in matches) { if (id(m) == selectedId) return m; }
+    return null;
+  }
+  Future<void> load() async {
+    setState(() { loading = true; message = ''; });
+    try {
+      final rows = await StreamSourceService.fetchMatches(limit: 150);
+      if (!mounted) return;
+      setState(() { matches = rows; loading = false; if (selectedId != null && !matches.any((m) => id(m) == selectedId)) selectedId = null; });
+      if (selectedId != null) await loadSources();
+    } catch (e) { if (mounted) setState(() { loading = false; message = 'ম্যাচ লোড হয়নি: $e'; }); }
+  }
+  Future<void> loadSources() async {
+    final mid = selectedId; if (mid == null) return;
+    try {
+      final data = await StreamSourceService.adminRequest(matchId: mid, adminToken: widget.adminToken);
+      final rows = (data['sources'] as List? ?? const []).whereType<Map>().map((x) => Map<String,dynamic>.from(x)).toList();
+      if (mounted) setState(() => sources = rows);
+    } catch (e) { if (mounted) setState(() => message = 'সোর্স লোড হয়নি: $e'); }
+  }
+  Future<void> addSources() async {
+    final mid = selectedId; if (mid == null) return;
+    final urlsCtrl = TextEditingController(), nameCtrl = TextEditingController(text: 'লাইভ সোর্স');
+    final urls = await showDialog<List<String>>(context: context, builder: (ctx) => AlertDialog(
+      backgroundColor: card, title: const Text('ভিডিও লিংক যোগ করুন', style: TextStyle(color: Colors.white)),
+      content: SizedBox(width: 440, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: nameCtrl, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'লিংকের নাম')),
+        const SizedBox(height: 10),
+        TextField(controller: urlsCtrl, minLines: 3, maxLines: 7, style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(labelText: 'এক বা একাধিক URL', helperText: 'প্রতি লাইনে একটি URL দিন: M3U, M3U8, MPD, MP4 বা Provider URL')),
+      ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বাতিল')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, urlsCtrl.text.split(RegExp(r'\r?\n')).map((s) => s.trim()).where((s) => s.isNotEmpty).toList()), child: const Text('যোগ করুন')),
+      ],
+    ));
+    final name = nameCtrl.text.trim(); urlsCtrl.dispose(); nameCtrl.dispose();
+    if (urls == null || urls.isEmpty) return;
+    setState(() { busy = true; message = 'সোর্স সংরক্ষণ হচ্ছে...'; });
+    try {
+      var saved = 0;
+      for (var i=0; i<urls.length; i++) {
+        final u = Uri.tryParse(urls[i]);
+        if (u == null || !u.hasAuthority || !{'http','https'}.contains(u.scheme.toLowerCase())) continue;
+        await StreamSourceService.adminRequest(matchId: mid, adminToken: widget.adminToken,
+          sourceId: 'source-${DateTime.now().millisecondsSinceEpoch}-$i',
+          label: urls.length == 1 ? name : '$name ${i+1}', url: urls[i], priority: 100+i,
+          approved: false, sourceType: 'live');
+        saved++;
+      }
+      await loadSources();
+      if (mounted) setState(() => message = '$savedটি সোর্স যোগ হয়েছে। Admin অনুমোদনের পর Viewer-এ যাবে।');
+    } catch (e) { if (mounted) setState(() => message = 'সোর্স যোগ হয়নি: $e'); }
+    finally { if (mounted) setState(() => busy = false); }
+  }
+  Future<void> checkSources() async {
+    if (selectedId == null) return;
+    setState(() { busy = true; message = 'সব সোর্স পরীক্ষা হচ্ছে...'; });
+    try {
+      final r = await StreamSourceService.checkMatchStreamsNow(matchId: selectedId!, adminToken: widget.adminToken);
+      await loadSources();
+      if (mounted) setState(() => message = 'পরীক্ষা: ${r['checked'] ?? 0}টি • সচল ${r['healthy'] ?? 0}টি • সমস্যা ${r['unhealthy'] ?? 0}টি');
+    } catch (e) { if (mounted) setState(() => message = 'পরীক্ষা ব্যর্থ: $e'); }
+    finally { if (mounted) setState(() => busy = false); }
+  }
+  Future<void> setStatus(String next) async {
+    final m = selected; if (m == null || busy) return;
+    if (next == 'live' && !sources.any((s) => s['source_type']=='live' && (s['approved']==true || s['approved']==1) && (s['enabled']==true || s['enabled']==1) && s['health']=='healthy')) {
+      setState(() => message = 'Live করার আগে অন্তত একটি সচল, পরীক্ষিত ও অনুমোদিত সোর্স প্রয়োজন।'); return;
+    }
+    setState(() { busy = true; message = 'ম্যাচের অবস্থা পরিবর্তন হচ্ছে...'; });
+    try {
+      await StreamSourceService.upsertMatch(adminToken: widget.adminToken, id: id(m),
+        title: (m['title'] ?? '').toString(), team1Name: (m['team1_name'] ?? '').toString(),
+        team2Name: (m['team2_name'] ?? '').toString(), sport: (m['sport'] ?? 'Cricket').toString(),
+        status: next, scheduledAt: (m['scheduled_at'] ?? '').toString().isEmpty ? null : m['scheduled_at'].toString());
+      if (mounted) setState(() { final i=matches.indexWhere((x)=>id(x)==id(m)); if(i>=0) matches[i]={...matches[i], 'status':next}; message = next=='live' ? 'ম্যাচ Live হয়েছে।' : next=='finished' ? 'ম্যাচ Finished হয়েছে।' : 'ম্যাচ Upcoming হয়েছে।'; });
+    } catch (e) { if (mounted) setState(() => message = 'স্ট্যাটাস পরিবর্তন হয়নি: $e'); }
+    finally { if (mounted) setState(() => busy = false); }
+  }
+  Future<void> control(Map<String,dynamic> s, {bool? enabled, bool? approved}) async {
+    final mid=selectedId, sid=(s['source_id']??'').toString(); if(mid==null || sid.isEmpty) return;
+    setState(()=>busy=true);
+    try { await StreamSourceService.controlSource(matchId:mid, sourceId:sid, adminToken:widget.adminToken, enabled:enabled, approved:approved); await loadSources(); }
+    catch(e) { if(mounted) setState(()=>message='সোর্স আপডেট হয়নি: $e'); }
+    finally { if(mounted) setState(()=>busy=false); }
+  }
+  String format(String raw) {
+    final u=Uri.tryParse(raw); if(u==null) return 'Other';
+    final h=u.host.toLowerCase(), p=u.path.toLowerCase();
+    if(h=='youtu.be'||h.endsWith('youtube.com')) return 'YouTube';
+    if(p.endsWith('.m3u8')) return 'HLS / M3U8'; if(p.endsWith('.m3u')) return 'M3U';
+    if(p.endsWith('.mpd')) return 'DASH / MPD'; if(p.endsWith('.mp4')) return 'MP4'; return 'Provider / Other';
+  }
+  @override
+  Widget build(BuildContext context) {
+    final rows=matches.where((m)=>status(m)==tab).toList();
+    return Scaffold(backgroundColor:bg, appBar:AppBar(backgroundColor:bg, foregroundColor:Colors.white,
+      title:const Text('ম্যাচ ম্যানেজমেন্ট'), actions:[IconButton(onPressed:busy?null:load, icon:const Icon(Icons.refresh))]),
+      body:loading ? const Center(child:CircularProgressIndicator()) : RefreshIndicator(onRefresh:load,
+        child:ListView(padding:const EdgeInsets.all(16), children:[
+          Container(padding:const EdgeInsets.all(5), decoration:BoxDecoration(color:card,borderRadius:BorderRadius.circular(14)),
+            child:Row(children:[for(final t in [('upcoming','Upcoming'),('live','Live'),('finished','Finished')])
+              Expanded(child:Padding(padding:const EdgeInsets.all(3),child:FilledButton(
+                style:FilledButton.styleFrom(backgroundColor:tab==t.$1?accent:Colors.transparent, foregroundColor:Colors.white, elevation:0),
+                onPressed:()=>setState(()=>{tab=t.$1,selectedId=null,sources=[]}), child:Text(t.$2))))])),
+          const SizedBox(height:12),
+          Text('${rows.length}টি ম্যাচ',style:const TextStyle(color:Colors.white70)),
+          if(rows.isEmpty) _empty('এই বিভাগে কোনো ম্যাচ নেই।'),
+          ...rows.map((m)=>Card(color:id(m)==selectedId?const Color(0xFF303846):card,child:ListTile(
+            onTap:() async { setState(()=>{selectedId=id(m),sources=[],message=''}); await loadSources(); },
+            title:Text((m['title']??'নামহীন ম্যাচ').toString(),style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600)),
+            subtitle:Text('${m['team1_name']??''} বনাম ${m['team2_name']??''}',style:const TextStyle(color:Colors.white60)),
+            trailing:const Icon(Icons.chevron_right,color:Colors.white70)))),
+          if(selected!=null) ...[const SizedBox(height:14), _detail(selected!)],
+          if(message.isNotEmpty) Container(margin:const EdgeInsets.only(top:12),padding:const EdgeInsets.all(12),
+            decoration:BoxDecoration(color:const Color(0xFF293447),borderRadius:BorderRadius.circular(12)),
+            child:Text(message,style:const TextStyle(color:Colors.white,fontSize:13))),
+        ])));
+  }
+  Widget _detail(Map<String,dynamic> m) {
+    final healthy=sources.where((s)=>s['health']=='healthy').length;
+    final approved=sources.where((s)=>s['approved']==true||s['approved']==1).length;
+    return Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:card,borderRadius:BorderRadius.circular(18),border:Border.all(color:Colors.white10)),
+      child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text((m['title']??'ম্যাচ কন্ট্রোল').toString(),style:const TextStyle(color:Colors.white,fontSize:18,fontWeight:FontWeight.bold)),
+        const SizedBox(height:5), Text('${m['team1_name']??''} বনাম ${m['team2_name']??''}',style:const TextStyle(color:Colors.white70)),
+        const SizedBox(height:14),
+        Row(children:[_metric('মোট সোর্স','${sources.length}'),_metric('সচল','$healthy'),_metric('অনুমোদিত','$approved')]),
+        const SizedBox(height:14),
+        const Text('লাইভ প্রস্তুতি',style:TextStyle(color:Colors.white,fontWeight:FontWeight.bold)),
+        Wrap(spacing:8,children:[
+          OutlinedButton.icon(onPressed:busy?null:addSources,icon:const Icon(Icons.add_link),label:const Text('লিংক যোগ')),
+          OutlinedButton.icon(onPressed:busy?null:checkSources,icon:const Icon(Icons.health_and_safety),label:const Text('সব পরীক্ষা')),
+        ]),
+        if(sources.isEmpty) const Text('এখনো কোনো সোর্স যোগ করা হয়নি।',style:TextStyle(color:Colors.white54)),
+        ...sources.map((s) {
+          final ok=s['health']=='healthy', a=s['approved']==true||s['approved']==1, en=s['enabled']==true||s['enabled']==1;
+          final url=(s['url']??'').toString();
+          return Container(margin:const EdgeInsets.only(top:8),padding:const EdgeInsets.all(12),
+            decoration:BoxDecoration(color:bg,borderRadius:BorderRadius.circular(12)),
+            child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Row(children:[Expanded(child:Text((s['label']??'Stream').toString(),style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600))),
+                Text(ok?'সচল':(s['health']??'যাচাই হয়নি').toString(),style:TextStyle(color:ok?Colors.greenAccent:Colors.orangeAccent,fontSize:12))]),
+              Text('${format(url)} • অগ্রাধিকার ${s['priority']??'—'}',style:const TextStyle(color:Colors.white60,fontSize:11)),
+              SelectableText(url,style:const TextStyle(color:Colors.white70,fontSize:11)),
+              Wrap(spacing:4,children:[
+                if(!a) TextButton(onPressed:busy?null:()=>control(s,approved:true),child:const Text('অনুমোদন')),
+                TextButton(onPressed:busy?null:()=>control(s,enabled:!en),child:Text(en?'বন্ধ':'চালু')),
+              ]),
+            ]));
+        }),
+        const Divider(color:Colors.white24,height:24),
+        const Text('ম্যাচের অবস্থা',style:TextStyle(color:Colors.white,fontWeight:FontWeight.bold)),
+        Wrap(spacing:8,children:[
+          OutlinedButton(onPressed:busy?null:()=>setStatus('upcoming'),child:const Text('Upcoming')),
+          FilledButton(style:FilledButton.styleFrom(backgroundColor:Colors.redAccent),onPressed:busy?null:()=>setStatus('live'),child:const Text('LIVE করুন')),
+          OutlinedButton(onPressed:busy?null:()=>setStatus('finished'),child:const Text('Finished')),
+        ]),
+        const Text('Live করতে অন্তত একটি সচল, অনুমোদিত ও পরীক্ষিত Live Source প্রয়োজন।',style:TextStyle(color:Colors.white54,fontSize:11)),
+      ]));
+  }
+  Widget _metric(String label,String value)=>Expanded(child:Container(margin:const EdgeInsets.only(right:6),padding:const EdgeInsets.all(10),
+    decoration:BoxDecoration(color:bg,borderRadius:BorderRadius.circular(10)),child:Column(children:[
+      Text(value,style:const TextStyle(color:Colors.white,fontSize:20,fontWeight:FontWeight.bold)),
+      Text(label,style:const TextStyle(color:Colors.white54,fontSize:10))])));
+  Widget _empty(String s)=>Container(padding:const EdgeInsets.all(24),decoration:BoxDecoration(color:card,borderRadius:BorderRadius.circular(14)),
+    child:Center(child:Text(s,style:const TextStyle(color:Colors.white60))));
+}
