@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 
-from app import main, discovery
+from app import main, discovery, streams
 from app.streams import db_connect as streams_db_connect, ensure_feedback_schema
 
 
@@ -20,7 +20,9 @@ class DiscoveryActivationTests(unittest.TestCase):
         self.env = patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": self.db_path}, clear=False)
         self.env.start()
         self.old_db_path = main.DB_PATH
+        self.old_stream_db_path = streams.DB_PATH
         main.DB_PATH = Path(self.db_path)
+        streams.DB_PATH = self.db_path
         main.initialize_database()
         discovery.ensure_schema()
         with streams_db_connect() as db:
@@ -58,11 +60,12 @@ class DiscoveryActivationTests(unittest.TestCase):
 
     def tearDown(self):
         main.DB_PATH = self.old_db_path
+        streams.DB_PATH = self.old_stream_db_path
         self.env.stop()
         self.temp.cleanup()
 
     def test_owner_accepted_fresh_exact_match_source_is_activated_pending_server_probe(self):
-        with patch("app.discovery.require_owner_access"):
+        with patch("app.discovery.require_owner_access"), patch("app.discovery.validate_public_url"):
             result = discovery.activate_accepted_discovery_source(
                 self.discovery_id, authorization="Bearer test-owner"
             )
