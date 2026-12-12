@@ -40,7 +40,7 @@ class MatchControllerOutboxTests(unittest.TestCase):
         self.assertFalse(apply_status_transition("match-1", "upcoming", transition, self.db_path))
         with main.connect() as db:
             rows = db.execute(
-                "SELECT match_id,previous_status,new_status,match_title,sent_at "
+                "SELECT match_id,previous_status,new_status,match_title,sent_at,transition_at "
                 "FROM match_controller_outbox"
             ).fetchall()
         self.assertEqual(len(rows), 1)
@@ -49,6 +49,7 @@ class MatchControllerOutboxTests(unittest.TestCase):
         self.assertEqual(rows[0]["new_status"], "live")
         self.assertEqual(rows[0]["match_title"], "Bangladesh vs India")
         self.assertIsNone(rows[0]["sent_at"])
+        self.assertEqual(rows[0]["transition_at"], "2026-12-13T14:02:00+00:00")
 
     def test_finished_transition_queues_event_with_exact_match_id(self):
         with main.connect() as db:
@@ -64,8 +65,14 @@ class MatchControllerOutboxTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(tuple(row), ("match-1", "live", "finished"))
 
-    def test_bot_is_disabled_without_its_own_credentials_and_flag(self):
+    def test_worker_can_own_status_engine_before_bot_token_is_configured(self):
+        with patch.dict(os.environ, {"CRICKET_GURU_MATCH_CONTROLLER_ENABLED": "1"}, clear=True):
+            self.assertTrue(match_controller.worker_enabled())
+            self.assertFalse(match_controller.configured())
+
+    def test_bot_is_disabled_without_its_own_enable_flag(self):
         with patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(match_controller.worker_enabled())
             self.assertFalse(match_controller.configured())
 
     def test_bot_commands_are_read_only_and_limited(self):
