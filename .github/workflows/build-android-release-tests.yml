@@ -110,13 +110,13 @@ jobs:
               raise SystemExit("Android app Gradle build file was not generated")
           source = build_file.read_text()
           if build_file.suffix == ".kts":
-              updated, count = re.subn(r"compileSdk\\s*=\\s*flutter\\.compileSdkVersion", "compileSdk = 36", source, count=1)
+              updated, count = re.subn(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 36", source, count=1)
               if count == 0:
-                  updated, count = re.subn(r"compileSdk\\s*=\\s*\\d+", "compileSdk = 36", source, count=1)
+                  updated, count = re.subn(r"compileSdk\s*=\s*\d+", "compileSdk = 36", source, count=1)
           else:
-              updated, count = re.subn(r"compileSdkVersion\\s+flutter\\.compileSdkVersion", "compileSdkVersion 36", source, count=1)
+              updated, count = re.subn(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 36", source, count=1)
               if count == 0:
-                  updated, count = re.subn(r"compileSdkVersion\\s+\\d+", "compileSdkVersion 36", source, count=1)
+                  updated, count = re.subn(r"compileSdkVersion\s+\d+", "compileSdkVersion 36", source, count=1)
           if count == 0:
               raise SystemExit("Could not set app compileSdk to 36")
           build_file.write_text(updated)
