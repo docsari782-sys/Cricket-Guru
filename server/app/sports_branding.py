@@ -207,9 +207,9 @@ def _has_relevant_team_description(description: str, sport: str) -> bool:
         return False
     sport_name = (sport or "").casefold()
     if "cricket" in sport_name:
-        return "cricket" in text or "team" in text
+        return "cricket" in text
     if "football" in sport_name or "soccer" in sport_name:
-        return any(word in text for word in ("football", "soccer", "team", "club"))
+        return "football" in text or "soccer" in text
     return True
 
 
