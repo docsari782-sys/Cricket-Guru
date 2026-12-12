@@ -76,6 +76,62 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
     } catch (e) { if (mounted) setState(() => message = 'সোর্স যোগ হয়নি: $e'); }
     finally { if (mounted) setState(() => busy = false); }
   }
+  Future<void> importM3uPlaylist() async {
+    final mid = selectedId;
+    if (mid == null || busy) return;
+    final contentCtrl = TextEditingController();
+    final content = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: card,
+        title: const Text('M3U Playlist Import', style: TextStyle(color: Colors.white)),
+        content: SizedBox(
+          width: 480,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text(
+              'M3U ফাইলের লেখা এখানে পেস্ট করুন। প্রতিটি লিংক এই ম্যাচে আলাদা Pending সোর্স হবে। Playlist URL নিজে এখানে পেস্ট করবেন না।',
+              style: TextStyle(color: Colors.white70),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: contentCtrl,
+              minLines: 8,
+              maxLines: 14,
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+              decoration: const InputDecoration(
+                labelText: 'M3U Content',
+                hintText: '#EXTM3U\\n#EXTINF:-1,Channel\\nhttps://example.com/live.m3u8',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বাতিল')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, contentCtrl.text), child: const Text('Import করুন')),
+        ],
+      ),
+    );
+    final raw = contentCtrl.text;
+    contentCtrl.dispose();
+    if (content == null || content.trim().length < 8) return;
+    setState(() { busy = true; message = 'M3U Playlist যাচাই ও Import হচ্ছে...'; });
+    try {
+      final result = await StreamSourceService.importMatchM3uPlaylist(
+        matchId: mid, adminToken: widget.adminToken, content: content,
+      );
+      await loadSources();
+      if (mounted) {
+        setState(() => message =
+          'Playlist: ${result['parsed'] ?? 0}টি • নতুন Pending: ${result['added'] ?? 0}টি • Duplicate: ${result['duplicates'] ?? 0}টি। অনুমোদন না হওয়া পর্যন্ত Viewer-এ যাবে না।');
+      }
+    } catch (e) {
+      if (mounted) setState(() => message = 'M3U Import ব্যর্থ: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+    raw.length;
+  }
   Future<void> checkSources() async {
     if (selectedId == null) return;
     setState(() { busy = true; message = 'সব সোর্স পরীক্ষা হচ্ছে...'; });
@@ -157,6 +213,7 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
         Wrap(spacing:8,children:[
           OutlinedButton.icon(onPressed:busy?null:addSources,icon:const Icon(Icons.add_link),label:const Text('লিংক যোগ')),
           OutlinedButton.icon(onPressed:busy?null:checkSources,icon:const Icon(Icons.health_and_safety),label:const Text('সব পরীক্ষা')),
+          OutlinedButton.icon(onPressed:busy?null:importM3uPlaylist,icon:const Icon(Icons.playlist_add),label:const Text('M3U Import')),
         ]),
         if(sources.isEmpty) const Text('এখনো কোনো সোর্স যোগ করা হয়নি।',style:TextStyle(color:Colors.white54)),
         ...sources.map((s) {
@@ -169,6 +226,8 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
                 Text(ok?'সচল':(s['health']??'যাচাই হয়নি').toString(),style:TextStyle(color:ok?Colors.greenAccent:Colors.orangeAccent,fontSize:12))]),
               Text('${sources.indexOf(s)==0 ? 'প্রাইমারি' : 'ব্যাকআপ ${sources.indexOf(s)}'} • ${format(url)} • অগ্রাধিকার ${s['priority']??'—'}',style:TextStyle(color:sources.indexOf(s)==0?Colors.amber:Colors.white60,fontSize:11,fontWeight:sources.indexOf(s)==0?FontWeight.bold:FontWeight.normal)),
               SelectableText(url,style:const TextStyle(color:Colors.white70,fontSize:11)),
+              if((s['checked_at']??'').toString().isNotEmpty) Text('সর্বশেষ পরীক্ষা: ${s['checked_at']}',style:const TextStyle(color:Colors.white54,fontSize:10)),
+              if((s['last_error']??'').toString().isNotEmpty) Text('সমস্যা: ${s['last_error']}',style:const TextStyle(color:Colors.orangeAccent,fontSize:10)),
               Wrap(spacing:4,children:[
                 if(!a) TextButton(onPressed:busy?null:()=>control(s,approved:true),child:const Text('অনুমোদন')),
                 if(sources.indexOf(s)!=0) TextButton(onPressed:busy?null:() async { final current = (s['priority'] as num?)?.toInt() ?? 100; final first = sources.isEmpty ? null : sources.first; if(first!=null) await control(first, priority: current); if(mounted) await control(s, priority: 1); },child:const Text('প্রাইমারি করুন')),
