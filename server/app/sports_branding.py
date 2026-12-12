@@ -299,6 +299,124 @@ async def _football_logos_asset(search_name: str, country_name: str) -> dict:
         return empty
     return empty
 
+
+
+async def _thesportsdb_asset(search_name: str, sport: str = "") -> dict:
+    """Search TheSportsDB for team badge artwork only (never consume score/event data)."""
+    empty = {"image_url": "", "source": "", "license": "", "attribution": "",
+             "source_page": "", "restrictions": "", "country": ""}
+    if not search_name:
+        return empty
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(10.0, connect=4.0), follow_redirects=True,
+            headers={"User-Agent": "CricketGuru/1.0 (team badge lookup)"}
+        ) as client:
+            response = await client.get(
+                "https://www.thesportsdb.com/api/v1/json/123/searchteams.php",
+                params={"t": search_name},
+            )
+            response.raise_for_status()
+            teams = response.json().get("teams") or []
+            wanted = _normalise_entity_text(search_name)
+            ranked = []
+            for team in teams:
+                if not isinstance(team, dict):
+                    continue
+                team_sport = str(team.get("strSport") or "").casefold()
+                sport_name = (sport or "").casefold()
+                if sport_name and not any(x in sport_name for x in ("football", "soccer", "cricket")):
+                    continue
+                if team_sport and sport_name and not (
+                    ("football" in sport_name or "soccer" in sport_name) and team_sport == "soccer"
+                    or "cricket" in sport_name and team_sport == "cricket"
+                ):
+                    continue
+                label = str(team.get("strTeam") or "").strip()
+                image_url = str(team.get("strBadge") or "").strip()
+                if not label or not image_url.startswith("https://"):
+                    continue
+                score = SequenceMatcher(None, wanted, _normalise_entity_text(label)).ratio()
+                if wanted == _normalise_entity_text(label):
+                    score = 1.0
+                ranked.append((score, team, label, image_url))
+            ranked.sort(key=lambda row: row[0], reverse=True)
+            if not ranked or ranked[0][0] < 0.88:
+                return empty
+            if len(ranked) > 1 and ranked[1][0] >= ranked[0][0] - 0.02:
+                return empty
+            _, team, label, image_url = ranked[0]
+            return {
+                "image_url": image_url, "source": "TheSportsDB (logo only)",
+                "license": "Covered by Cricket Guru agreement (user-confirmed)",
+                "attribution": "", "source_page": "https://www.thesportsdb.com/",
+                "restrictions": "", "country": str(team.get("strCountry") or "").strip(),
+            }
+    except Exception:
+        return empty
+
+
+async def _footylogos_asset(search_name: str) -> dict:
+    """Resolve the current crest from the team's FootyLogos public logo page."""
+    empty = {"image_url": "", "source": "", "license": "", "attribution": "",
+             "source_page": "", "restrictions": "", "country": ""}
+    if not search_name:
+        return empty
+    import unicodedata
+    slug = unicodedata.normalize("NFKD", search_name).encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^a-zA-Z0-9]+", "-", slug).strip("-").lower()
+    if not slug:
+        return empty
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(10.0, connect=4.0), follow_redirects=True,
+            headers={"User-Agent": "CricketGuru/1.0 (football identity lookup)",
+                     "Accept": "text/html,application/xhtml+xml"}
+        ) as client:
+            response = await client.get(f"https://www.footylogos.com/logos/{slug}")
+            if response.status_code != 200:
+                return empty
+            page = response.text[:2_000_000]
+            title_match = re.search(
+                r'<meta[^>]+property=["\\']og:title["\\'][^>]+content=["\\']([^"\\']+)',
+                page, re.I
+            )
+            if not title_match:
+                title_match = re.search(
+                    r'<title[^>]*>(.*?)</title>', page, re.I | re.S
+                )
+            page_title = re.sub(r"<[^>]+>", " ", title_match.group(1) if title_match else "")
+            page_title = re.sub(r"\\s+", " ", page_title).strip()
+            wanted = _normalise_entity_text(search_name)
+            title_norm = _normalise_entity_text(page_title)
+            if not title_norm or not (
+                wanted in title_norm or title_norm.startswith(wanted)
+                or SequenceMatcher(None, wanted, title_norm).ratio() >= 0.82
+            ):
+                return empty
+            image_match = re.search(
+                r'<meta[^>]+(?:property|name)=["\\'](?:og:image|twitter:image)["\\'][^>]+content=["\\']([^"\\']+)',
+                page, re.I
+            )
+            if not image_match:
+                image_match = re.search(
+                    r'<meta[^>]+content=["\\']([^"\\']+)["\\'][^>]+(?:property|name)=["\\'](?:og:image|twitter:image)["\\']',
+                    page, re.I
+                )
+            image_url = (image_match.group(1).replace("&amp;", "&").strip()
+                         if image_match else "")
+            if not image_url.startswith("https://"):
+                return empty
+            return {
+                "image_url": image_url, "source": "FootyLogos.com",
+                "license": "Covered by Cricket Guru agreement (user-confirmed)",
+                "attribution": "", "source_page": f"https://www.footylogos.com/logos/{slug}",
+                "restrictions": "", "country": "",
+            }
+    except Exception:
+        return empty
+
+
 def _has_relevant_team_description(description: str, sport: str) -> bool:
     text = (description or "").casefold()
     if not any(word in text for word in ("team", "club", "franchise", "national side")):
@@ -546,8 +664,16 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
         country = str(extracted.get("country") or "")[:100]
         properties = ("P154", "P94")
         asset = {}
-        if name and any(token in body.sport.casefold() for token in ("football", "soccer")):
-            asset = await _football_logos_asset(name, country)
+        sportsdb_asset = await _thesportsdb_asset(name, body.sport) if name else {}
+        if not country:
+            country = str(sportsdb_asset.get("country") or "")[:100]
+        is_football = any(token in body.sport.casefold() for token in ("football", "soccer"))
+        if name and is_football:
+            asset = await _footylogos_asset(name)
+            if not asset.get("image_url"):
+                asset = await _football_logos_asset(name, country)
+        if not asset.get("image_url") and sportsdb_asset.get("image_url"):
+            asset = sportsdb_asset
         if not asset.get("image_url"):
             try:
                 asset = await _wikidata_asset(
@@ -629,7 +755,7 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
             tuple(record[key] for key in columns),
         )
     return {
-        "ok": True, "status": branding_status, "recognition": "football-logos.cc + Wikidata + Wikimedia Commons",
+        "ok": True, "status": branding_status, "recognition": "FootyLogos.com + football-logos.cc + TheSportsDB (logo only) + Wikidata + Wikimedia Commons",
         "teams": results,
         "tournament": {
             "name": tournament_name, "image_url": tournament_asset.get("image_url", ""),
