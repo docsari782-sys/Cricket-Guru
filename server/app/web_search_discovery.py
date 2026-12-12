@@ -17,6 +17,7 @@ import httpx
 from .streams import validate_public_url
 
 SERPER_SEARCH_URL = "https://google.serper.dev/search"
+BRAVE_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
 MAX_MATCHES_PER_SCAN = 12
 MAX_RESULTS_PER_MATCH = 20
 QUERIES_PER_MATCH = 8
@@ -36,7 +37,8 @@ def _status(configured: bool, **values) -> dict:
     main = _main()
     result = {
         "configured": configured,
-        "provider": "Serper Search API",
+        "provider": "Serper primary / Brave backup",
+        "providers": {"serper_configured": serper_configured, "brave_configured": brave_configured},
         "scan_interval_seconds": SCAN_INTERVAL_SECONDS,
         **values,
     }
@@ -68,7 +70,9 @@ def _parse_scan_timestamp(value: str) -> datetime | None:
 
 def web_search_discovery_status() -> dict:
     main = _main()
-    configured = bool(os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip())
+    serper_configured = bool(os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip())
+    brave_configured = bool(os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip())
+    configured = serper_configured or brave_configured
     try:
         saved = json.loads(main.get_setting("web_search_discovery_status", "{}") or "{}")
         if not isinstance(saved, dict):
@@ -171,33 +175,72 @@ def _match_identity_assessment(match_title: str, result_title: str, description:
     }
 
 
-async def _search_match(client: httpx.AsyncClient, api_key: str, query: str) -> list[dict]:
-    response = await client.post(
-        SERPER_SEARCH_URL,
-        json={"q": query[:600], "gl": "bd", "num": MAX_RESULTS_PER_MATCH},
-        headers={"Accept": "application/json", "Content-Type": "application/json", "X-API-KEY": api_key},
-    )
-    if response.status_code == 429:
-        raise RuntimeError("provider_rate_limited")
-    if response.status_code in {401, 403}:
-        raise RuntimeError("provider_auth_failed")
-    if response.status_code < 200 or response.status_code >= 300:
-        raise RuntimeError(f"provider_http_{response.status_code}")
-    if len(response.content) > MAX_RESPONSE_BYTES:
-        raise RuntimeError("provider_response_too_large")
-    payload = response.json()
-    results = payload.get("organic", []) if isinstance(payload, dict) else []
-    normalized = []
-    if isinstance(results, list):
-        for item in results:
-            if not isinstance(item, dict):
-                continue
-            normalized.append({
-                "title": item.get("title", ""),
-                "url": item.get("link", ""),
-                "description": item.get("snippet", ""),
-            })
-    return normalized
+async def _search_match(
+    client: httpx.AsyncClient, serper_api_key: str, query: str,
+    brave_api_key: str = "",
+) -> list[dict]:
+    """Search Serper first and automatically retry Brave when Serper is unavailable."""
+    providers = []
+    if serper_api_key:
+        providers.append(("Serper", SERPER_SEARCH_URL, serper_api_key))
+    if brave_api_key:
+        providers.append(("Brave", BRAVE_SEARCH_URL, brave_api_key))
+    if not providers:
+        raise RuntimeError("provider_api_key_missing")
+    errors = []
+    for provider, endpoint, api_key in providers:
+        try:
+            if provider == "Serper":
+                response = await client.post(
+                    endpoint,
+                    json={"q": query[:600], "gl": "bd", "num": MAX_RESULTS_PER_MATCH},
+                    headers={"Accept": "application/json", "Content-Type": "application/json",
+                             "X-API-KEY": api_key},
+                )
+            else:
+                response = await client.post(
+                    endpoint,
+                    json={"q": query[:600], "country": "BD", "search_lang": "en",
+                          "count": MAX_RESULTS_PER_MATCH, "text_decorations": False},
+                    headers={"Accept": "application/json", "Content-Type": "application/json",
+                             "X-Subscription-Token": api_key},
+                )
+        except httpx.TimeoutException:
+            errors.append(f"{provider.lower()}_timeout")
+            continue
+        except httpx.HTTPError:
+            errors.append(f"{provider.lower()}_connection_error")
+            continue
+        if response.status_code < 200 or response.status_code >= 300:
+            errors.append(f"{provider.lower()}_http_{response.status_code}")
+            continue
+        if len(response.content) > MAX_RESPONSE_BYTES:
+            errors.append(f"{provider.lower()}_response_too_large")
+            continue
+        try:
+            payload = response.json()
+        except ValueError:
+            errors.append(f"{provider.lower()}_invalid_json")
+            continue
+        if provider == "Serper":
+            raw_results = payload.get("organic", []) if isinstance(payload, dict) else []
+            normalized = [
+                {"title": item.get("title", ""), "url": item.get("link", ""),
+                 "description": item.get("snippet", ""), "provider": provider}
+                for item in raw_results if isinstance(item, dict)
+            ] if isinstance(raw_results, list) else []
+        else:
+            web = payload.get("web", {}) if isinstance(payload, dict) else {}
+            raw_results = web.get("results", []) if isinstance(web, dict) else []
+            normalized = [
+                {"title": item.get("title", ""), "url": item.get("url", ""),
+                 "description": item.get("description", ""), "provider": provider}
+                for item in raw_results if isinstance(item, dict)
+            ] if isinstance(raw_results, list) else []
+        if normalized:
+            return normalized
+        errors.append(f"{provider.lower()}_empty_results")
+    raise RuntimeError(",".join(errors[:4]) or "provider_request_failed")
 
 
 def _match_queries(match: dict) -> list[str]:
@@ -224,7 +267,8 @@ async def discover_web_candidates() -> dict:
     """Search the web every 15 minutes and add safe candidates to Pending review."""
     main = _main()
     api_key = os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip()
-    if not api_key:
+    brave_api_key = os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip()
+    if not api_key and not brave_api_key:
         return {
             "configured": False,
             "skipped": True,
@@ -250,7 +294,8 @@ async def discover_web_candidates() -> dict:
     main.set_setting("last_web_search_discovery_scan_at", started_at)
     main.set_setting("web_search_discovery_status", json.dumps({
         "configured": True,
-        "provider": "Serper Search API",
+        "provider": "Serper primary / Brave backup",
+        "providers": {"serper_configured": bool(api_key), "brave_configured": bool(brave_api_key)},
         "last_attempt_at": started_at,
         "last_status": "running",
     }, separators=(",", ":")))
@@ -324,7 +369,7 @@ async def discover_web_candidates() -> dict:
                     usage["queries"] += 1
                     main.set_setting("web_search_daily_usage", json.dumps(usage, separators=(",", ":")))
                     try:
-                        results = await _search_match(client, api_key, query)
+                        results = await _search_match(client, api_key, query, brave_api_key)
                     except RuntimeError as exc:
                         error_code = str(exc)[:80]
                         query_errors += 1
@@ -353,7 +398,7 @@ async def discover_web_candidates() -> dict:
                             str(match.get("title") or ""), result_title, description
                         )
                         evidence = json.dumps({
-                            "provider": "Serper Search API", "channel": host[:200],
+                            "provider": str(item.get("provider") or "unknown") + " Search API", "channel": host[:200],
                             "event": str(match.get("title") or "")[:200],
                             "observed_at": started_at, "content_type": "web_search_result",
                             "candidate_kind": _candidate_kind(url),
@@ -375,7 +420,7 @@ async def discover_web_candidates() -> dict:
                                 "discovery_id,match_id,label,url,source_country,quality,discovery_method,"
                                 "evidence_json,status,submitted_at) VALUES(?,?,?,?,?,?,?,?, 'pending',?)",
                                 (discovery_id, match["id"], label, url, "", "",
-                                 "serper_web_search", evidence, started_at),
+                                 str(item.get("provider") or "web").lower() + "_web_search", evidence, started_at),
                             )
                         totals["submitted"] += 1
                 main.set_setting("web_search_match_last_scan:" + str(match["id"]), started_at)
