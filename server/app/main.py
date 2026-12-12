@@ -3379,8 +3379,8 @@ async def lifespan(app: FastAPI):
     initialize_database()
     restore_worker_phase_errors()
     supervisor_task = asyncio.create_task(worker_supervisor())
-    # Dedicated Match Controller runs independently from the existing Admin bot.
-    # It is inert until its own token, owner ID and enable flag are configured.
+    # Match Controller shares the existing Admin Telegram bot credentials and chat.
+    # The existing Admin worker remains the sole Telegram getUpdates poller.
     from .match_controller import run_forever as run_match_controller
     match_controller_task = asyncio.create_task(run_match_controller())
     app.state.worker_supervisor_task = supervisor_task
