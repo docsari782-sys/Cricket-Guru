@@ -2065,16 +2065,17 @@ def _live_analysis_instructions() -> str:
 
 
 async def _search_engine_web_search(query: str) -> dict[str, Any]:
-    """Try Serper first, then Brave Search; never expose keys or follow result URLs."""
+    """Try Serper, Brave, then Tavily; never expose keys or follow result URLs."""
     if not isinstance(query, str) or not query.strip():
         raise HTTPException(status_code=422, detail="Search query is required")
     providers = [
         ("Serper", os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip()),
         ("Brave", os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip()),
+        ("Tavily", os.getenv("CRICKET_GURU_TAVILY_API_KEY", "").strip()),
     ]
     configured = [(name, key) for name, key in providers if key]
     if not configured:
-        raise HTTPException(status_code=503, detail="No Serper or Brave Search API key is configured")
+        raise HTTPException(status_code=503, detail="No Serper, Brave or Tavily Search API key is configured")
     errors = []
     async with httpx.AsyncClient(
         timeout=httpx.Timeout(12.0, connect=4.0),
@@ -2089,12 +2090,25 @@ async def _search_engine_web_search(query: str) -> dict[str, Any]:
                         json={"q": query.strip()[:500], "gl": "bd", "num": 8},
                         headers={"X-API-KEY": key, "Content-Type": "application/json"},
                     )
-                else:
+                elif name == "Brave":
                     response = await client.post(
                         "https://api.search.brave.com/res/v1/web/search",
                         json={"q": query.strip()[:500], "country": "BD", "search_lang": "en",
                               "count": 8, "text_decorations": False},
                         headers={"X-Subscription-Token": key, "Accept": "application/json",
+                                 "Content-Type": "application/json"},
+                    )
+                else:
+                    response = await client.post(
+                        "https://api.tavily.com/search",
+                        json={"query": query.strip()[:500], "topic": "news",
+                              "search_depth": "basic", "max_results": 8,
+                              "include_domains": [
+                                  "espncricinfo.com", "cricbuzz.com", "espn.com",
+                                  "goal.com", "skysports.com", "prothomalo.com",
+                              ], "include_domains_mode": "prefer",
+                              "include_answer": False, "include_raw_content": False},
+                        headers={"Authorization": f"Bearer {key}", "Accept": "application/json",
                                  "Content-Type": "application/json"},
                     )
             except httpx.TimeoutException:
@@ -2120,11 +2134,17 @@ async def _search_engine_web_search(query: str) -> dict[str, Any]:
                     {"title": item.get("title"), "snippet": item.get("snippet"), "url": item.get("link")}
                     for item in raw_results if isinstance(item, dict)
                 ] if isinstance(raw_results, list) else []
-            else:
+            elif name == "Brave":
                 web = payload.get("web", {}) if isinstance(payload, dict) else {}
                 raw_results = web.get("results", []) if isinstance(web, dict) else []
                 rows = [
                     {"title": item.get("title"), "snippet": item.get("description"), "url": item.get("url")}
+                    for item in raw_results if isinstance(item, dict)
+                ] if isinstance(raw_results, list) else []
+            else:
+                raw_results = payload.get("results", []) if isinstance(payload, dict) else []
+                rows = [
+                    {"title": item.get("title"), "snippet": item.get("content"), "url": item.get("url")}
                     for item in raw_results if isinstance(item, dict)
                 ] if isinstance(raw_results, list) else []
             results = []
@@ -2148,7 +2168,7 @@ async def _search_engine_web_search(query: str) -> dict[str, Any]:
 
 
 async def _serper_admin_web_search(query: str) -> dict[str, Any]:
-    """Owner AI web search with Serper primary and Brave backup."""
+    """Owner AI web search with Serper, Brave and Tavily fallback."""
     return await _search_engine_web_search(query)
 
 
