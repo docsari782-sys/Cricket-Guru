@@ -252,7 +252,7 @@ class WebSearchDiscoveryTests(unittest.TestCase):
         self.assertEqual(results[0]["provider"], "Tavily")
         self.assertEqual(results[0]["description"], "Latest verified match update")
         self.assertEqual(client.calls[1][0], web_search_discovery.TAVILY_SEARCH_URL)
-        self.assertEqual(client.calls[1][1]["topic"], "news")
+        self.assertEqual(client.calls[1][1]["topic"], "general")
         self.assertIn("espncricinfo.com", client.calls[1][1]["include_domains"])
         self.assertEqual(client.calls[1][2]["Authorization"], "Bearer tavily-key")
 
@@ -271,6 +271,17 @@ class WebSearchDiscoveryTests(unittest.TestCase):
             result = asyncio.run(web_search_discovery.discover_web_candidates())
         self.assertTrue(result["skipped"])
         self.assertEqual(result["reason"], "api_key_missing")
+
+    def test_editorial_news_and_score_pages_are_rejected(self):
+        self.assertTrue(web_search_discovery._is_news_article(
+            "Bangladesh vs India match report", "Latest score updates", "https://sports.example.com/story/123"
+        ))
+        self.assertTrue(web_search_discovery._is_news_article(
+            "Latest cricket news", "Team update", "https://sports.example.com/news/live"
+        ))
+        self.assertFalse(web_search_discovery._is_news_article(
+            "Official live stream", "Watch the match live", "https://streams.example.com/watch"
+        ))
 
     def test_non_https_results_are_rejected_before_url_validation(self):
         self.assertIsNone(web_search_discovery._candidate_url("http://example.com/live.m3u8"))
