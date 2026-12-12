@@ -2904,6 +2904,21 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       }
     }
 
+    String sourceFormatLabel(String rawUrl) {
+      final uri = Uri.tryParse(rawUrl.trim());
+      if (uri == null) return 'Other';
+      final host = uri.host.toLowerCase();
+      final path = uri.path.toLowerCase();
+      if (host == 'youtu.be' || host.endsWith('youtube.com') || host.endsWith('youtube-nocookie.com')) return 'YouTube';
+      if (path.endsWith('.m3u8')) return 'HLS / M3U8';
+      if (path.endsWith('.m3u')) return 'M3U Playlist';
+      if (path.endsWith('.mpd')) return 'DASH / MPD';
+      if (path.endsWith('.mp4')) return 'MP4';
+      if (path.endsWith('.webm')) return 'WebM';
+      if (path.endsWith('.ts')) return 'MPEG-TS';
+      return 'Provider / Other';
+    }
+
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -3089,6 +3104,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         subtitle: Text(
                           '$health • ${enabled ? 'চালু' : 'বন্ধ'} • '
                           '${source['approved'] == true ? 'অনুমোদিত' : 'অনুমোদনের অপেক্ষায়'} • '
+                          '${sourceFormatLabel((source['url'] ?? '').toString())} • '
                           '${source['source_type'] ?? 'live'} • অগ্রাধিকার ${source['priority'] ?? '—'}\n'
                           '${(source['url'] ?? '').toString()}',
                           maxLines: 3, overflow: TextOverflow.ellipsis,
