@@ -360,6 +360,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             }
             _isSwitching = false;
           }
+        } else if (_isChannelMatch) {
+          // A temporary empty channel refresh must not enter match-source
+          // ranking or disturb the channel's current playback.
         } else {
           // Registered live sources arrive in the Backend's exact-match
           // playback-evidence order. Keep the active source first unless a
