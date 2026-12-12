@@ -2352,6 +2352,20 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final team2LogoUrl = TextEditingController();
     final tournamentLogoUrl = TextEditingController();
 
+    String countryFlag(String raw) {
+      final key = raw.trim().toLowerCase().replaceAll('_', ' ').replaceAll('-', ' ');
+      const flags = <String, String>{
+        'bangladesh':'🇧🇩','india':'🇮🇳','pakistan':'🇵🇰','sri lanka':'🇱🇰',
+        'afghanistan':'🇦🇫','nepal':'🇳🇵','united arab emirates':'🇦🇪','uae':'🇦🇪',
+        'australia':'🇦🇺','new zealand':'🇳🇿','south africa':'🇿🇦','england':'🏴',
+        'ireland':'🇮🇪','west indies':'🏝️','zimbabwe':'🇿🇼','kenya':'🇰🇪',
+        'scotland':'🏴','netherlands':'🇳🇱','usa':'🇺🇸','united states':'🇺🇸',
+        'canada':'🇨🇦','oman':'🇴🇲','qatar':'🇶🇦','hong kong':'🇭🇰',
+        'papua new guinea':'🇵🇬','malaysia':'🇲🇾','singapore':'🇸🇬',
+      };
+      return flags[key] ?? '';
+    }
+
     Future<void> saveManualLogo(String asset, String imageUrl, String imageData,
         StateSetter updateDialog, BuildContext dialogContext) async {
       try {
@@ -2566,20 +2580,29 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (teams.whereType<Map>().any((item) =>
-                              (item['image_url'] ?? '').toString().isNotEmpty))
+                          if (teams.whereType<Map>().isNotEmpty)
                             Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: teams.whereType<Map>().take(2).map((item) {
                                 final imageUrl = (item['image_url'] ?? '').toString();
+                                final flag = countryFlag(
+                                  (item['country'] ?? item['name'] ?? '').toString(),
+                                );
                                 return Padding(
                                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                                  child: imageUrl.isEmpty
-                                      ? const Icon(Icons.shield, color: Colors.white38, size: 34)
-                                      : Image.network(imageUrl, width: 42, height: 42,
-                                          fit: BoxFit.contain,
-                                          errorBuilder: (_, __, ___) => const Icon(
-                                            Icons.shield, color: Colors.white38, size: 34)),
+                                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                    if (flag.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(right: 6),
+                                        child: Text(flag, style: const TextStyle(fontSize: 22)),
+                                      ),
+                                    imageUrl.isEmpty
+                                        ? const Icon(Icons.shield_outlined, color: Colors.white54, size: 34)
+                                        : Image.network(imageUrl, width: 42, height: 42,
+                                            fit: BoxFit.contain,
+                                            errorBuilder: (_, __, ___) => const Icon(
+                                              Icons.shield_outlined, color: Colors.white54, size: 34)),
+                                  ]),
                                 );
                               }).toList(),
                             ),
