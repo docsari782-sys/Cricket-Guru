@@ -1638,7 +1638,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         if upcoming:
             lines.append("Upcoming:")
             for row in upcoming:
-                lines.append(f"🕒 {row['title']} — {row['scheduled_at'] or 'Time TBA'}")
+                lines.append(f"🕒 {row['title']} [{row['id']}] — {row['scheduled_at'] or 'Time TBA'}")
         if not live and not upcoming:
             lines.append("No live or upcoming matches are currently registered.")
         return "\n".join(lines)[:3800]
