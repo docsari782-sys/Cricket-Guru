@@ -2355,7 +2355,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
     String countryFlag(String value) {
       final key = value.trim().toLowerCase()
-          .replaceAll(RegExp(r'\\([^)]*\\)'), ' ')
+          .replaceAll(RegExp(r'[(][^)]*[)]'), ' ')
           .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
           .trim();
       const flags = <String, String>{
