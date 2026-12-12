@@ -26,6 +26,8 @@ class CricketGuruApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Cricket Guru',
+      locale: const Locale('en'),
+      supportedLocales: const [Locale('en')],
       navigatorKey: cricketGuruNavigatorKey,
       scaffoldMessengerKey: cricketGuruMessengerKey,
       theme: ThemeData(
