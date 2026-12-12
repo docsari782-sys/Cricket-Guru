@@ -40,7 +40,7 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
       final rows = await StreamSourceService.fetchDiscoveredStreamSources(
         adminToken: widget.adminToken, status: 'all', limit: 100,
       );
-      if (mounted) setState(() => candidates = rows);
+      if (mounted) setState(() => candidates = rows.where((item) => ['pending', 'accepted'].contains((item['status'] ?? '').toString())).toList());
     } catch (e) {
       if (mounted) setState(() => message = 'বটের জমা লিংক লোড হয়নি: $e');
     }
