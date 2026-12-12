@@ -3515,7 +3515,19 @@ async def worker_loop() -> None:
                             ),
                         )
                     await run_worker_phase_resilient('live_source_health', check_live_sources())
-                    await run_worker_phase_resilient('scheduled_auto_live', asyncio.to_thread(run_scheduled_match_live_transitions), {})
+                    auto_live_result = await run_worker_phase_resilient(
+                        'scheduled_auto_live', asyncio.to_thread(run_scheduled_match_live_transitions), {}
+                    )
+                    if auto_live_result.get("transitioned") or auto_live_result.get("waiting_for_source") or auto_live_result.get("expired"):
+                        record_event(
+                            "INFO", "scheduled_match_auto_live_cycle",
+                            "examined={};transitioned={};waiting={};expired={}".format(
+                                auto_live_result.get("examined", 0),
+                                auto_live_result.get("transitioned", 0),
+                                auto_live_result.get("waiting_for_source", 0),
+                                auto_live_result.get("expired", 0),
+                            ),
+                        )
                     readiness = await run_worker_phase_resilient('pre_match_readiness', asyncio.to_thread(monitor_pre_match_readiness), {})
                     if readiness.get('matches_examined'):
                         record_event(
