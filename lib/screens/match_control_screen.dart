@@ -112,7 +112,6 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
         ],
       ),
     );
-    final raw = contentCtrl.text;
     contentCtrl.dispose();
     if (content == null || content.trim().length < 8) return;
     setState(() { busy = true; message = 'M3U Playlist যাচাই ও Import হচ্ছে...'; });
@@ -130,7 +129,6 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
-    raw.length;
   }
   Future<void> checkSources() async {
     if (selectedId == null) return;
@@ -165,6 +163,15 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
     try { await StreamSourceService.controlSource(matchId:mid, sourceId:sid, adminToken:widget.adminToken, enabled:enabled, approved:approved, priority:priority); await loadSources(); }
     catch(e) { if(mounted) setState(()=>message='সোর্স আপডেট হয়নি: $e'); }
     finally { if(mounted) setState(()=>busy=false); }
+  }
+  String originLabel(Map<String,dynamic> source) {
+    switch ((source['added_by'] ?? 'unknown').toString()) {
+      case 'telegram': return 'Telegram Bot থেকে';
+      case 'm3u_playlist': return 'M3U Playlist থেকে';
+      case 'admin': return 'Admin থেকে';
+      case 'ai_discovery': return 'AI Discovery থেকে';
+      default: return 'উৎস অজানা';
+    }
   }
   String format(String raw) {
     final u=Uri.tryParse(raw); if(u==null) return 'Other';
@@ -226,6 +233,7 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
                 Text(ok?'সচল':(s['health']??'যাচাই হয়নি').toString(),style:TextStyle(color:ok?Colors.greenAccent:Colors.orangeAccent,fontSize:12))]),
               Text('${sources.indexOf(s)==0 ? 'প্রাইমারি' : 'ব্যাকআপ ${sources.indexOf(s)}'} • ${format(url)} • অগ্রাধিকার ${s['priority']??'—'}',style:TextStyle(color:sources.indexOf(s)==0?Colors.amber:Colors.white60,fontSize:11,fontWeight:sources.indexOf(s)==0?FontWeight.bold:FontWeight.normal)),
               SelectableText(url,style:const TextStyle(color:Colors.white70,fontSize:11)),
+              Text(originLabel(s),style:const TextStyle(color:Colors.lightBlueAccent,fontSize:10)),
               if((s['checked_at']??'').toString().isNotEmpty) Text('সর্বশেষ পরীক্ষা: ${s['checked_at']}',style:const TextStyle(color:Colors.white54,fontSize:10)),
               if((s['last_error']??'').toString().isNotEmpty) Text('সমস্যা: ${s['last_error']}',style:const TextStyle(color:Colors.orangeAccent,fontSize:10)),
               Wrap(spacing:4,children:[
