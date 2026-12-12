@@ -59,7 +59,7 @@ jobs:
           fi
 
       - name: Cache Gradle dependencies after Android project generation
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v5
 
       - name: Set Viewer launcher label
         run: |
