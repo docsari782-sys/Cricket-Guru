@@ -2221,7 +2221,9 @@ async def admin_ai_sports_discover(
     else:
         providers["cricket_live_matches"] = cricket_live_payload
 
-    web = {"requested": bool(include_web_search), "configured": bool(os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip()),
+    web = {"requested": bool(include_web_search), "configured": bool(os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip() or os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip()),
+           "providers": {"serper_configured": bool(os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip()), "brave_configured": bool(os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip())},
+           "provider_order": ["Serper", "Brave"],
            "results": [], "status": "not_requested"}
     if include_web_search and web["configured"]:
         query_sports = "cricket and football" if sport == "all" else sport
@@ -2239,7 +2241,7 @@ async def admin_ai_sports_discover(
         "ok": True,
         "read_only": True,
         "database_writes": 0,
-        "source_policy": "Structured sports providers determine fixture and live status. Serper results are discovery leads only, not verified fixtures.",
+        "source_policy": "Structured sports providers determine fixture and live status. Serper/Brave results are discovery leads only, not verified fixtures.",
         "sport": sport,
         "dates_utc": dates,
         "providers": providers,
