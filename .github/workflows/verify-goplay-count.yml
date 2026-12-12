@@ -1,0 +1,47 @@
+name: Verify GoPlay extraction file count
+
+on:
+  push:
+    branches:
+      - demo
+    paths:
+      - ".github/workflows/verify-goplay-count.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: demo
+          fetch-depth: 1
+      - name: Compare ZIP entries with tracked source files
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import zipfile, subprocess
+          from pathlib import PurePosixPath
+          archive = "goplay-android-main (2).zip"
+          with zipfile.ZipFile(archive) as z:
+              expected = {str(PurePosixPath(i.filename)) for i in z.infolist() if not i.is_dir()}
+          tracked = set(subprocess.check_output(["git","ls-files","goplay-android-main"], text=True).splitlines())
+          expected = {x for x in expected if x.startswith("goplay-android-main/")}
+          missing = sorted(expected - tracked)
+          extra = sorted(tracked - expected)
+          print(f"ZIP file entries under project root: {len(expected)}")
+          print(f"Tracked extracted files: {len(tracked)}")
+          print(f"Missing from Git index: {len(missing)}")
+          for p in missing:
+              print("MISSING:", p)
+              reason = subprocess.run(["git","check-ignore","-v",p],text=True,capture_output=True)
+              if reason.stdout.strip():
+                  print("IGNORE RULE:",reason.stdout.strip())
+              else:
+                  print("IGNORE RULE: none (check path normalization or extraction)")
+          print(f"Tracked files not in ZIP: {len(extra)}")
+          for p in extra[:20]:
+              print("EXTRA:",p)
+          PY
