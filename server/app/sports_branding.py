@@ -385,12 +385,14 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
     for key in columns:
         if key in {"match_id", "updated_at"}:
             continue
-        if key in {"team1_logo_url", "team1_source", "team1_license", "team1_attribution", "team1_source_page", "team1_restrictions",
-                   "team2_logo_url", "team2_source", "team2_license", "team2_attribution", "team2_source_page", "team2_restrictions",
-                   "tournament_logo_url", "tournament_source", "tournament_license", "tournament_attribution", "tournament_source_page", "tournament_restrictions"}:
-            updates.append(f"{key}=CASE WHEN match_branding.{key}<>'' AND "
-                           f"(match_branding.{key.replace('_license','_source').replace('_attribution','_source').replace('_source_page','_source').replace('_restrictions','_source')}='Manual upload') "
-                           f"THEN match_branding.{key} ELSE excluded.{key} END")
+        if key.startswith(("team1_", "team2_", "tournament_")) and key not in {
+            "team1_name", "team2_name", "tournament_name"
+        }:
+            source_column = key.split("_", 1)[0] + "_source"
+            updates.append(
+                f"{key}=CASE WHEN match_branding.{source_column}='Manual upload' "
+                f"THEN match_branding.{key} ELSE excluded.{key} END"
+            )
         else:
             updates.append(f"{key}=excluded.{key}")
     with _db() as db:
