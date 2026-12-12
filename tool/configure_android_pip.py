@@ -6,7 +6,7 @@ import re
 manifest = Path("android/app/src/main/AndroidManifest.xml")
 content = manifest.read_text()
 
-application_match = re.search(r"<application\\b[^>]*>", content, flags=re.DOTALL)
+application_match = re.search(r"<application\b[^>]*>", content, flags=re.DOTALL)
 if not application_match:
     raise SystemExit("Android application declaration not found")
 application = application_match.group(0)
