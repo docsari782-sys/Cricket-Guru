@@ -661,5 +661,31 @@ class SourceIntelligenceTests(unittest.TestCase):
         self.assertEqual(result["successful_probes"], 0)
 
 
+
+    def test_live_match_health_probes_are_at_most_two_minutes_apart(self):
+        healthy = probe_schedule_interval_seconds({"decision": "healthy"}, "live")
+        inconclusive = probe_schedule_interval_seconds({"decision": "inconclusive"}, "live")
+        self.assertEqual(healthy, 120)
+        self.assertEqual(inconclusive, 120)
+
+    def test_live_match_failure_or_recovery_is_rechecked_within_one_minute(self):
+        for outcome in ("degraded", "recovered", "unhealthy"):
+            with self.subTest(outcome=outcome):
+                self.assertEqual(
+                    probe_schedule_interval_seconds({"decision": outcome}, "live"), 60
+                )
+
+    def test_live_provider_denials_are_backed_off_not_hammered(self):
+        self.assertEqual(
+            probe_schedule_interval_seconds({
+                "decision": "unhealthy", "error_category": "upstream_server_error"
+            }, "live"),
+            1800,
+        )
+
+    def test_non_live_probe_schedule_keeps_existing_backoff(self):
+        self.assertEqual(probe_schedule_interval_seconds({"decision": "healthy"}, "upcoming"), 900)
+        self.assertEqual(probe_schedule_interval_seconds({"decision": "degraded"}, "upcoming"), 300)
+
 if __name__ == "__main__":
     unittest.main()
