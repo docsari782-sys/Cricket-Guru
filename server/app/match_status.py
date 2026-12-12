@@ -6,6 +6,7 @@ Only exact-match, explicit upcoming->live or live->finished signals are applied.
 from __future__ import annotations
 
 import os
+import hashlib
 from datetime import datetime, timezone
 from typing import Any
 
@@ -59,6 +60,25 @@ def apply_status_transition(match_id: str, expected_status: str, transition: dic
     path = db_path or os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3")
     now = datetime.now(timezone.utc).isoformat()
     with connect_sqlite(path, timeout=20) as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS match_controller_outbox (
+              event_key TEXT PRIMARY KEY,
+              match_id TEXT NOT NULL,
+              match_title TEXT NOT NULL,
+              previous_status TEXT NOT NULL,
+              new_status TEXT NOT NULL,
+              transition_at TEXT NOT NULL,
+              attempts INTEGER NOT NULL DEFAULT 0,
+              next_attempt_at TEXT NOT NULL,
+              sent_at TEXT,
+              last_error TEXT NOT NULL DEFAULT '',
+              created_at TEXT NOT NULL
+            )
+        """)
+        db.execute("""
+            CREATE INDEX IF NOT EXISTS idx_match_controller_outbox_pending
+            ON match_controller_outbox(sent_at,next_attempt_at)
+        """)
         if transition["status"] == "finished":
             cursor = db.execute(
                 """UPDATE matches SET status='finished',finished_at=?,updated_at=?,
@@ -73,6 +93,20 @@ def apply_status_transition(match_id: str, expected_status: str, transition: dic
                 (transition["started_at"], now, match_id),
             )
         changed = cursor.rowcount == 1
+        if changed:
+            match = db.execute("SELECT title FROM matches WHERE id=?", (match_id,)).fetchone()
+            title = str(match["title"]) if match else match_id
+            event_key = hashlib.sha256(
+                f"match-status:{match_id}:{expected_status}:{transition['status']}:{now}".encode("utf-8")
+            ).hexdigest()
+            db.execute(
+                """INSERT OR IGNORE INTO match_controller_outbox
+                   (event_key,match_id,match_title,previous_status,new_status,
+                    transition_at,next_attempt_at,created_at)
+                   VALUES(?,?,?,?,?,?,?,?)""",
+                (event_key, match_id, title, expected_status, transition["status"],
+                 now, now, now),
+            )
     if changed:
         try:
             from .notifications import publish_match_status_change
