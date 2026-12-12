@@ -14,7 +14,7 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
   String tab = 'upcoming', message = '';
   String? selectedId;
   List<Map<String,dynamic>> matches = [], sources = [];
-  bool loading = true, busy = false;
+  bool loading = true, busy = false, autoLiveEnabled = false;
 
   @override
   void initState() { super.initState(); selectedId = widget.initialMatchId.isEmpty ? null : widget.initialMatchId; load(); }
@@ -39,6 +39,12 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
       final data = await StreamSourceService.adminRequest(matchId: mid, adminToken: widget.adminToken);
       final rows = (data['sources'] as List? ?? const []).whereType<Map>().map((x) => Map<String,dynamic>.from(x)).toList();
       if (mounted) setState(() => sources = rows);
+      try {
+        final auto = await StreamSourceService.fetchMatchAutoLive(matchId: mid, adminToken: widget.adminToken);
+        if (mounted) setState(() => autoLiveEnabled = auto['enabled'] == true);
+      } catch (_) {
+        if (mounted) setState(() => autoLiveEnabled = false);
+      }
     } catch (e) { if (mounted) setState(() => message = 'সোর্স লোড হয়নি: $e'); }
   }
   Future<void> addSources() async {
@@ -130,6 +136,26 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
       if (mounted) setState(() => busy = false);
     }
   }
+  Future<void> toggleAutoLive(bool enabled) async {
+    final mid = selectedId;
+    if (mid == null || busy) return;
+    setState(() { busy = true; message = enabled ? 'নির্ধারিত Auto Live চালু হচ্ছে...' : 'Auto Live বন্ধ হচ্ছে...'; });
+    try {
+      final result = await StreamSourceService.setMatchAutoLive(
+        matchId: mid, adminToken: widget.adminToken, enabled: enabled,
+      );
+      if (mounted) setState(() {
+        autoLiveEnabled = result['enabled'] == true;
+        message = autoLiveEnabled
+          ? 'Auto Live চালু। ম্যাচ শুরুর প্রায় ১ মিনিট আগে প্রস্তুত সোর্স থাকলে Live হবে।'
+          : 'Auto Live বন্ধ করা হয়েছে।';
+      });
+    } catch (e) {
+      if (mounted) setState(() => message = 'Auto Live পরিবর্তন হয়নি: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
   Future<void> checkSources() async {
     if (selectedId == null) return;
     setState(() { busy = true; message = 'সব সোর্স পরীক্ষা হচ্ছে...'; });
@@ -216,6 +242,20 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
         const SizedBox(height:14),
         Row(children:[_metric('মোট সোর্স','${sources.length}'),_metric('সচল','$healthy'),_metric('অনুমোদিত','$approved')]),
         const SizedBox(height:14),
+        if(status(m)=='upcoming' && (m['scheduled_at']??'').toString().isNotEmpty) Container(
+          margin: const EdgeInsets.only(bottom:12), padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color:bg,borderRadius:BorderRadius.circular(12)),
+          child: Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Row(children:[
+              const Expanded(child:Text('নির্ধারিত Auto Live',style:TextStyle(color:Colors.white,fontWeight:FontWeight.w600))),
+              Switch(value:autoLiveEnabled,onChanged:busy?null:toggleAutoLive,activeColor:accent),
+            ]),
+            Text(autoLiveEnabled
+              ? 'চালু আছে • Kickoff-এর প্রায় ১ মিনিট আগে স্বাস্থ্য-পরীক্ষা পাস করা অনুমোদিত Live সোর্স থাকলে স্বয়ংক্রিয়ভাবে Live হবে।'
+              : 'বন্ধ আছে • চালু করলে নির্ধারিত সময়ের আগে সোর্স পরীক্ষা করে স্বয়ংক্রিয় Live করার চেষ্টা করবে।',
+              style:const TextStyle(color:Colors.white60,fontSize:11)),
+          ]),
+        ),
         const Text('লাইভ প্রস্তুতি',style:TextStyle(color:Colors.white,fontWeight:FontWeight.bold)),
         Wrap(spacing:8,children:[
           OutlinedButton.icon(onPressed:busy?null:addSources,icon:const Icon(Icons.add_link),label:const Text('লিংক যোগ')),
