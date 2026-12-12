@@ -52,6 +52,52 @@ class XtreamAccountTests(unittest.TestCase):
         self.assertNotIn("never-store-plaintext", stored["credentials_enc"])
         self.assertNotIn("demo-user", stored["credentials_enc"])
 
+
+    def test_existing_account_can_update_username_and_password_without_server_url(self):
+        first = xtream.XtreamAccountInput(
+            server_url="https://provider.example",
+            username="old-user",
+            password="old-pass",
+        )
+        with patch.object(xtream, "validate_public_url"):
+            xtream.save_account(first, "Bearer owner-secret")
+            update = xtream.XtreamAccountInput(username="new-user", password="new-pass")
+            xtream.save_account(update, "Bearer owner-secret")
+        account = xtream._load_account()
+        self.assertEqual(account["server_url"], "https://provider.example")
+        self.assertEqual(account["username"], "new-user")
+        self.assertEqual(account["password"], "new-pass")
+
+    def test_existing_account_can_update_only_password_and_keep_username_and_host(self):
+        first = xtream.XtreamAccountInput(
+            server_url="https://provider.example:8080",
+            username="same-user",
+            password="old-pass",
+        )
+        with patch.object(xtream, "validate_public_url"):
+            xtream.save_account(first, "Bearer owner-secret")
+            xtream.save_account(
+                xtream.XtreamAccountInput(password="new-pass"),
+                "Bearer owner-secret",
+            )
+        account = xtream._load_account()
+        self.assertEqual(account["server_url"], "https://provider.example:8080")
+        self.assertEqual(account["username"], "same-user")
+        self.assertEqual(account["password"], "new-pass")
+
+    def test_new_account_still_requires_server_and_credentials(self):
+        with self.assertRaises(HTTPException) as caught:
+            xtream.save_account(
+                xtream.XtreamAccountInput(username="user", password="pass"),
+                "Bearer owner-secret",
+            )
+        self.assertEqual(caught.exception.status_code, 422)
+
+    def test_provider_url_without_explicit_port_is_validated_and_preserved(self):
+        with patch.object(xtream, "validate_public_url"):
+            normalized = xtream._normalize_server_url("https://provider.example")
+        self.assertEqual(normalized, "https://provider.example")
+
     def test_owner_authentication_is_required_for_account_mutations(self):
         payload = xtream.XtreamAccountInput(
             server_url="https://provider.example",
