@@ -48,6 +48,7 @@ from .security import (firebase_id_token_context, verify_owner, verify_admin_log
 from .streams import (
     router as streams_router,
     check_live_sources,
+    run_scheduled_match_live_transitions,
     check_stream_reliability_alerts,
     queue_daily_telegram_recovery_report,
     dispatch_pending_telegram_daily_reports,
@@ -3466,6 +3467,7 @@ async def worker_loop() -> None:
                             ),
                         )
                     await run_worker_phase_resilient('live_source_health', check_live_sources())
+                    await run_worker_phase_resilient('scheduled_auto_live', asyncio.to_thread(run_scheduled_match_live_transitions), {})
                     readiness = await run_worker_phase_resilient('pre_match_readiness', asyncio.to_thread(monitor_pre_match_readiness), {})
                     if readiness.get('matches_examined'):
                         record_event(
