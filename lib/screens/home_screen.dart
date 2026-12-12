@@ -1385,29 +1385,30 @@ class _AnnouncementMarqueeState extends State<_AnnouncementMarquee>
         )..layout();
         final textWidth = painter.width;
 
-        if (textWidth <= constraints.maxWidth) {
-          return Align(
-            alignment: Alignment.centerLeft,
-            child: Text(widget.text, maxLines: 1, style: widget.style),
-          );
-        }
-
+        const gap = 48.0;
+        final loopWidth = textWidth + gap;
         return ClipRect(
           child: SizedBox(
             height: painter.height,
             child: AnimatedBuilder(
               animation: _controller,
-              builder: (context, child) {
-                final distance = constraints.maxWidth + textWidth;
-                final offset = constraints.maxWidth - (_controller.value * distance);
-                return Transform.translate(
-                  offset: Offset(offset, 0),
-                  child: child,
-                );
-              },
-              child: SizedBox(
-                width: textWidth,
-                child: Text(widget.text, maxLines: 1, style: widget.style),
+              builder: (context, child) => Transform.translate(
+                offset: Offset(-_controller.value * loopWidth, 0),
+                child: child,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: textWidth,
+                    child: Text(widget.text, maxLines: 1, style: widget.style),
+                  ),
+                  const SizedBox(width: gap),
+                  SizedBox(
+                    width: textWidth,
+                    child: Text(widget.text, maxLines: 1, style: widget.style),
+                  ),
+                ],
               ),
             ),
           ),
