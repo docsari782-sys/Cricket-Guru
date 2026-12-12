@@ -2767,7 +2767,7 @@ async def _check_live_sources_unlocked():
             FROM stream_sources s JOIN matches m ON m.id=s.match_id
             WHERE s.enabled=1 AND s.approved=1 AND (
               (m.status='live' AND s.source_type='live') OR
-              (m.status='upcoming' AND s.source_type='preview'
+              (m.status='upcoming' AND s.source_type IN ('preview','live')
                AND m.scheduled_at IS NOT NULL
                AND m.scheduled_at>=? AND m.scheduled_at<=?)
             )
@@ -2783,7 +2783,7 @@ async def _check_live_sources_unlocked():
                 AND s.approved=1 AND s.enabled=1
                 AND (
                   (m.status='live' AND s.source_type='live') OR
-                  (m.status='upcoming' AND s.source_type='preview')
+                  (m.status='upcoming' AND s.source_type IN ('preview','live'))
                 )
             )
         """)
@@ -2797,7 +2797,7 @@ async def _check_live_sources_unlocked():
                 AND s.approved=1 AND s.enabled=1
                 AND (
                   (m.status='live' AND s.source_type='live') OR
-                  (m.status='upcoming' AND s.source_type='preview')
+                  (m.status='upcoming' AND s.source_type IN ('preview','live'))
                 )
             )
         """)
@@ -2817,7 +2817,7 @@ async def _check_live_sources_unlocked():
               ON p.match_id=s.match_id AND p.source_id=s.source_id
             WHERE s.enabled=1 AND s.approved=1 AND p.next_probe_at<=? AND (
               (m.status='live' AND s.source_type='live') OR
-              (m.status='upcoming' AND s.source_type='preview'
+              (m.status='upcoming' AND s.source_type IN ('preview','live')
                AND m.scheduled_at IS NOT NULL
                AND m.scheduled_at>=? AND m.scheduled_at<=?)
             )
@@ -2964,7 +2964,7 @@ async def _check_live_sources_unlocked():
                                 ORDER BY created_at DESC LIMIT 5000
                             )
                         """)
-                    interval_seconds = probe_schedule_interval_seconds(decision, row["match_status"])
+                    interval_seconds = 60 if row["match_status"] == "upcoming" else probe_schedule_interval_seconds(decision, row["match_status"])
                     probe_stamp = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
                     next_probe_at = (
                         probe_stamp + timedelta(seconds=interval_seconds)
