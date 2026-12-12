@@ -118,7 +118,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _controller = PlayerEngineController();
     _controller.addEventsListener(_handlePlayerEvent);
     if (initialUrl.isNotEmpty) {
-      unawaited(_controller.setupDataSource(_buildDataSource(initialUrl)));
+      unawaited(_controller.setupDataSource(_buildDataSource(initialUrl)).catchError((_) {}));
     }
     unawaited(_loadPreferredQuality());
     _startPlaybackWatchdog();
