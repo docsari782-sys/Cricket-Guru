@@ -387,7 +387,8 @@ async def import_xtream_channels(payload: XtreamImportInput, authorization: str 
         channel_id = "xtream-" + stream_id
         stream_url = f"/v1/xtream/live/{stream_id}.{extension}"
         accepted.append((
-            channel_id, name[:160], payload.country.strip(), category_name, "",
+            channel_id, name[:160], payload.country.strip(), category_name,
+            str(item.get("stream_icon", "")).strip()[:2048],
             stream_url, "[]", "{}", "{}", "hls" if extension == "m3u8" else ("mp4" if extension == "mp4" else "auto"),
             1, stamp, stamp,
         ))
