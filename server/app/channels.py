@@ -94,6 +94,11 @@ class ChannelImport(BaseModel):
     channels: list[ChannelInput] = Field(min_length=1, max_length=500)
 
 
+class ChannelBulkAction(BaseModel):
+    channel_ids: list[str] = Field(min_length=1, max_length=500)
+    action: str = Field(pattern=r"^(enable|disable|delete)$")
+
+
 ALLOWED_CHANNEL_HEADERS = {"user-agent", "referer", "origin", "accept"}
 ALLOWED_SECRET_HEADERS = {"authorization", "cookie", "x-api-key", "x-auth-token", "x-access-token", "x-client-id"}
 
@@ -343,6 +348,27 @@ def list_channels_admin(authorization: str | None = Header(default=None)):
     for item in items:
         item.pop("_secret_headers", None)
     return {"channels": items}
+
+
+@router.post("/v1/channels/bulk")
+def bulk_manage_channels(payload: ChannelBulkAction, authorization: str | None = Header(default=None)):
+    """Enable, disable or delete up to 500 channels in one owner action."""
+    require_admin(authorization)
+    ensure_schema()
+    channel_ids = list(dict.fromkeys(payload.channel_ids))
+    placeholders = ",".join("?" for _ in channel_ids)
+    with db_connect() as db:
+        if payload.action == "delete":
+            cursor = db.execute(f"DELETE FROM channels WHERE channel_id IN ({placeholders})", tuple(channel_ids))
+            db.execute(f"DELETE FROM channel_stream_health WHERE channel_id IN ({placeholders})", tuple(channel_ids))
+            db.execute(f"DELETE FROM channel_source_events WHERE channel_id IN ({placeholders})", tuple(channel_ids))
+        else:
+            enabled = 1 if payload.action == "enable" else 0
+            cursor = db.execute(
+                f"UPDATE channels SET enabled=?,updated_at=? WHERE channel_id IN ({placeholders})",
+                (enabled, now(), *channel_ids),
+            )
+    return {"ok": True, "action": payload.action, "requested": len(channel_ids), "affected": cursor.rowcount}
 
 
 @router.post("/v1/channels")
