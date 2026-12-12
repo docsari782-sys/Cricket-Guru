@@ -139,5 +139,97 @@ class DiscoveryActivationTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 409)
 
 
+    def test_admin_approve_links_verified_candidate_to_exact_match(self):
+        with main.connect() as db:
+            db.execute(
+                "UPDATE discovered_stream_sources SET status='pending' WHERE discovery_id=?",
+                (self.discovery_id,),
+            )
+        with patch("app.discovery.require_owner_access"), patch("app.discovery.validate_public_url"):
+            result = discovery.approve_discovered_source(
+                self.discovery_id, authorization="Bearer test-owner"
+            )
+        self.assertEqual(result["match_id"], "match-activation")
+        self.assertTrue(result["approved"])
+        self.assertFalse(result["viewer_eligible"])
+        with main.connect() as db:
+            row = db.execute(
+                "SELECT approved,enabled,health,added_by FROM stream_sources WHERE match_id=? AND source_id=?",
+                ("match-activation", "disc_" + self.discovery_id),
+            ).fetchone()
+        self.assertEqual(row["approved"], 1)
+        self.assertEqual(row["enabled"], 1)
+        self.assertEqual(row["health"], "pending")
+        self.assertEqual(row["added_by"], "ai_discovery")
+
+    def test_admin_approve_does_not_activate_unknown_or_unhealthy_candidate(self):
+        with main.connect() as db:
+            row = db.execute(
+                "SELECT evidence_json FROM discovered_stream_sources WHERE discovery_id=?",
+                (self.discovery_id,),
+            ).fetchone()
+            evidence = json.loads(row["evidence_json"])
+            evidence["technical_probe"]["status"] = "unknown"
+            db.execute(
+                "UPDATE discovered_stream_sources SET status='pending',evidence_json=? WHERE discovery_id=?",
+                (json.dumps(evidence), self.discovery_id),
+            )
+        with patch("app.discovery.require_owner_access"), patch("app.discovery.validate_public_url"):
+            with self.assertRaises(HTTPException) as error:
+                discovery.approve_discovered_source(
+                    self.discovery_id, authorization="Bearer test-owner"
+                )
+        self.assertEqual(error.exception.status_code, 409)
+        with main.connect() as db:
+            count = db.execute(
+                "SELECT COUNT(*) AS n FROM stream_sources WHERE match_id=?",
+                ("match-activation",),
+            ).fetchone()["n"]
+        self.assertEqual(count, 0)
+
+    def test_delete_candidate_removes_only_its_own_registered_stream(self):
+        own_source = "disc_" + self.discovery_id
+        with main.connect() as db:
+            db.execute(
+                "UPDATE discovered_stream_sources SET registered_source_id=? WHERE discovery_id=?",
+                (own_source, self.discovery_id),
+            )
+            db.execute("""
+                INSERT INTO stream_sources
+                  (match_id,source_id,label,url,priority,approved,enabled,health,
+                   consecutive_failures,updated_at,added_by)
+                VALUES(?,?,?,?,100,0,1,'pending',0,?,'ai_discovery')
+            """, ("match-activation", own_source, "Own candidate",
+                  "https://authorized.example/live.m3u8", self.stamp))
+            db.execute("""
+                INSERT INTO stream_sources
+                  (match_id,source_id,label,url,priority,approved,enabled,health,
+                   consecutive_failures,updated_at,added_by)
+                VALUES(?,?,?,?,100,0,1,'pending',0,?,'admin')
+            """, ("match-activation", "keep-me", "Manual source",
+                  "https://manual.example/live.m3u8", self.stamp))
+        with patch("app.discovery.require_owner_access"):
+            result = discovery.delete_discovered_source(
+                self.discovery_id, authorization="Bearer test-owner"
+            )
+        self.assertTrue(result["deleted"])
+        with main.connect() as db:
+            own = db.execute(
+                "SELECT COUNT(*) AS n FROM stream_sources WHERE match_id=? AND source_id=?",
+                ("match-activation", own_source),
+            ).fetchone()["n"]
+            other = db.execute(
+                "SELECT COUNT(*) AS n FROM stream_sources WHERE match_id=? AND source_id='keep-me'",
+                ("match-activation",),
+            ).fetchone()["n"]
+            candidate = db.execute(
+                "SELECT COUNT(*) AS n FROM discovered_stream_sources WHERE discovery_id=?",
+                (self.discovery_id,),
+            ).fetchone()["n"]
+        self.assertEqual(own, 0)
+        self.assertEqual(other, 1)
+        self.assertEqual(candidate, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
