@@ -38,11 +38,11 @@ class _MultiScreenState extends State<MultiScreen> {
     try {
       final records = await StreamSourceService.fetchHealthySourceRecords(match.id);
       if (!mounted) return;
-      if (records.isEmpty) { setState(() => _error = 'এই ম্যাচের সচল অনুমোদিত ভিডিও সোর্স নেই।'); return; }
+      if (records.isEmpty) { setState(() => _error = 'No active, admin-approved video sources are available for this match.'); return; }
       final first = records.first;
       final url = first['url'];
       if (url == null || Uri.tryParse(url)?.hasAuthority != true) {
-        setState(() => _error = 'ভিডিও সোর্সটি ব্যবহারযোগ্য নয়।'); return;
+        setState(() => _error = 'This video source is not valid.'); return;
       }
       final qualities = <String, String>{};
       for (final q in const ['240p','360p','480p','720p','1080p']) {
@@ -66,7 +66,7 @@ class _MultiScreenState extends State<MultiScreen> {
         }
       });
     } catch (_) {
-      if (mounted) setState(() => _error = 'ভিডিও সোর্স যাচাই করা যায়নি। আবার চেষ্টা করুন।');
+      if (mounted) setState(() => _error = 'Could not verify the video source. Please try again.');
     } finally {
       _loading.remove(match.id);
       if (mounted) setState(() {});
@@ -111,7 +111,7 @@ class _MultiScreenState extends State<MultiScreen> {
       setState(() { _controllers.addAll(made); _playing = true; _starting = false; });
     } catch (_) {
       for (final c in made) { c.dispose(); }
-      if (mounted) setState(() { _starting = false; _error = 'চারটি ভিডিও একসঙ্গে চালু করা যায়নি। সোর্স পরীক্ষা করুন।'; });
+      if (mounted) setState(() { _starting = false; _error = 'Could not start all four videos. Please check the sources.'; });
     }
   }
 
@@ -126,7 +126,7 @@ class _MultiScreenState extends State<MultiScreen> {
     backgroundColor: Colors.black,
     appBar: AppBar(
       backgroundColor: _panel,
-      title: Text(_playing ? 'চার ম্যাচ একসঙ্গে' : '৪-ম্যাচ Multi-View'),
+      title: Text(_playing ? 'Four-Match Multi-View' : '4-Match Multi-View'),
       actions: [if (_playing) IconButton(onPressed: _stop, icon: const Icon(Icons.stop_circle_outlined))],
     ),
     body: _playing ? _players() : _selection(),
@@ -139,16 +139,16 @@ class _MultiScreenState extends State<MultiScreen> {
         width: double.infinity, margin: const EdgeInsets.all(12), padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(12)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('চারটি লাইভ ম্যাচ নির্বাচন করুন (${_selected.length}/4)',
+          Text('Select Four Live Matches (${_selected.length}/4)',
             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
           const SizedBox(height: 5),
-          const Text('শুধু Admin-অনুমোদিত ও সচল ভিডিও সোর্স ব্যবহার হবে।',
+          const Text('Only active, admin-approved video sources can be used.',
             style: TextStyle(color: Colors.white60, fontSize: 12)),
           if (_error != null) Text(_error!, style: const TextStyle(color: Colors.redAccent)),
         ]),
       ),
       Expanded(child: matches.isEmpty
-        ? const Center(child: Text('এখন কোনো Admin-যুক্ত লাইভ ম্যাচ নেই।', style: TextStyle(color: Colors.white70)))
+        ? const Center(child: Text('No admin-enabled live matches are currently available.', style: TextStyle(color: Colors.white70)))
         : ListView.builder(itemCount: matches.length, itemBuilder: (context,i) {
           final m = matches[i], chosen = _selected.any((x) => x.id == m.id), busy = _loading.contains(m.id);
           return Card(color: _panel, child: ListTile(
@@ -167,7 +167,7 @@ class _MultiScreenState extends State<MultiScreen> {
         child: SizedBox(width:double.infinity, child: ElevatedButton.icon(
           onPressed: _selected.length == 4 && !_starting ? _start : null,
           icon: _starting ? const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)) : const Icon(Icons.grid_view),
-          label: Text(_starting ? 'ভিডিও প্রস্তুত হচ্ছে…' : 'চারটি ম্যাচ চালু করুন'),
+          label: Text(_starting ? 'Preparing videos…' : 'Start Four Matches'),
           style: ElevatedButton.styleFrom(backgroundColor:_orange,foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(vertical:14)),
         )),
       )),
@@ -194,10 +194,10 @@ class _MultiScreenState extends State<MultiScreen> {
       },
     )),
     SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(8),child:Row(children:[
-      const Expanded(child:Text('৪টি স্ট্রিমে ডেটা ও ব্যাটারি বেশি লাগতে পারে।',
+      const Expanded(child:Text('Streaming four videos may use more data and battery.',
         style:TextStyle(color:Colors.white60,fontSize:11))),
       TextButton.icon(onPressed:_stop,icon:const Icon(Icons.edit,color:_orange),
-        label:const Text('পরিবর্তন',style:TextStyle(color:_orange))),
+        label:const Text('Edit Selection',style:TextStyle(color:_orange))),
     ]))),
   ]);
 }
