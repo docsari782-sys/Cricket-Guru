@@ -153,39 +153,177 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
     } catch (e) { if (mounted) setState(() => message = 'সোর্স লোড হয়নি: $e'); }
   }
   Future<void> addSources() async {
-    final mid = selectedId; if (mid == null) return;
-    final urlsCtrl = TextEditingController(), nameCtrl = TextEditingController(text: 'লাইভ সোর্স');
-    final urls = await showDialog<List<String>>(context: context, builder: (ctx) => AlertDialog(
-      backgroundColor: card, title: const Text('ভিডিও লিংক যোগ করুন', style: TextStyle(color: Colors.white)),
-      content: SizedBox(width: 440, child: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(controller: nameCtrl, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'লিংকের নাম')),
-        const SizedBox(height: 10),
-        TextField(controller: urlsCtrl, minLines: 3, maxLines: 7, style: const TextStyle(color: Colors.white),
-          decoration: const InputDecoration(labelText: 'এক বা একাধিক URL', helperText: 'প্রতি লাইনে একটি URL দিন: M3U, M3U8, MPD, MP4 বা Provider URL')),
-      ])),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বাতিল')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, urlsCtrl.text.split(RegExp(r'\r?\n')).map((s) => s.trim()).where((s) => s.isNotEmpty).toList()), child: const Text('যোগ করুন')),
-      ],
-    ));
-    final name = nameCtrl.text.trim(); urlsCtrl.dispose(); nameCtrl.dispose();
-    if (urls == null || urls.isEmpty) return;
-    setState(() { busy = true; message = 'সোর্স সংরক্ষণ হচ্ছে...'; });
+    final mid = selectedId;
+    if (mid == null || busy) return;
+    final nameCtrl = TextEditingController(text: 'লাইভ সোর্স');
+    final primaryCtrl = TextEditingController();
+    final backupCtrl = TextEditingController();
+    final qualityCtrls = {
+      '240p': TextEditingController(),
+      '360p': TextEditingController(),
+      '480p': TextEditingController(),
+      '720p': TextEditingController(),
+      '1080p': TextEditingController(),
+    };
+    final input = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: card,
+        title: const Text('ম্যাচের ভিডিও সোর্স যোগ করুন',
+            style: TextStyle(color: Colors.white)),
+        content: SizedBox(
+          width: 460,
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(
+                controller: nameCtrl,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(labelText: 'সোর্সের নাম'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: primaryCtrl,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(
+                  labelText: 'Primary video URL *',
+                  helperText: 'M3U8, MPD বা MP4 সরাসরি লিংক দিন।',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: backupCtrl,
+                minLines: 2,
+                maxLines: 4,
+                keyboardType: TextInputType.multiline,
+                autocorrect: false,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(
+                  labelText: 'Backup URLs (ঐচ্ছিক)',
+                  helperText: 'প্রতি লাইনে একটি URL দিন।',
+                ),
+              ),
+              const SizedBox(height: 8),
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: const Text('Quality URLs (ঐচ্ছিক)',
+                    style: TextStyle(color: Colors.white70)),
+                subtitle: const Text(
+                  'আলাদা quality link থাকলেই পূরণ করুন।',
+                  style: TextStyle(color: Colors.white54, fontSize: 11),
+                ),
+                children: [
+                  for (final quality in ['240p', '360p', '480p', '720p', '1080p'])
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: TextField(
+                        controller: qualityCtrls[quality],
+                        keyboardType: TextInputType.url,
+                        autocorrect: false,
+                        style: const TextStyle(color: Colors.white),
+                        decoration: InputDecoration(labelText: '$quality URL'),
+                      ),
+                    ),
+                ],
+              ),
+            ]),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('বাতিল'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, {
+              'name': nameCtrl.text.trim(),
+              'primary': primaryCtrl.text.trim(),
+              'backups': backupCtrl.text,
+              'qualities': {
+                for (final entry in qualityCtrls.entries)
+                  if (entry.value.text.trim().isNotEmpty)
+                    entry.key: entry.value.text.trim(),
+              },
+            }),
+            child: const Text('সোর্স সংরক্ষণ'),
+          ),
+        ],
+      ),
+    );
+    final name = nameCtrl.text.trim();
+    final primary = primaryCtrl.text.trim();
+    final backups = backupCtrl.text
+        .split(RegExp(r'\r?\n'))
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .toList();
+    final qualityUrls = {
+      for (final entry in qualityCtrls.entries)
+        if (entry.value.text.trim().isNotEmpty)
+          entry.key: entry.value.text.trim(),
+    };
+    nameCtrl.dispose();
+    primaryCtrl.dispose();
+    backupCtrl.dispose();
+    for (final controller in qualityCtrls.values) {
+      controller.dispose();
+    }
+    if (input == null) return;
+    if (primary.isEmpty) {
+      setState(() => message = 'একটি Primary video URL দিতে হবে।');
+      return;
+    }
+    final allUrls = [primary, ...backups, ...qualityUrls.values];
+    final invalid = allUrls.any((raw) {
+      final uri = Uri.tryParse(raw);
+      return uri == null || !uri.hasAuthority ||
+          !{'http', 'https'}.contains(uri.scheme.toLowerCase());
+    });
+    if (invalid) {
+      setState(() => message = 'প্রতিটি ভিডিও লিংক অবশ্যই বৈধ HTTP বা HTTPS URL হতে হবে।');
+      return;
+    }
+    setState(() { busy = true; message = 'ভিডিও সোর্স সংরক্ষণ হচ্ছে...'; });
     try {
-      var saved = 0;
-      for (var i=0; i<urls.length; i++) {
-        final u = Uri.tryParse(urls[i]);
-        if (u == null || !u.hasAuthority || !{'http','https'}.contains(u.scheme.toLowerCase())) continue;
-        await StreamSourceService.adminRequest(matchId: mid, adminToken: widget.adminToken,
-          sourceId: 'source-${DateTime.now().millisecondsSinceEpoch}-$i',
-          label: urls.length == 1 ? name : '$name ${i+1}', url: urls[i], priority: 100+i,
-          approved: false, sourceType: 'live');
-        saved++;
+      final sourceName = name.isEmpty ? 'লাইভ সোর্স' : name;
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      await StreamSourceService.adminRequest(
+        matchId: mid,
+        adminToken: widget.adminToken,
+        sourceId: 'source-$stamp-primary',
+        label: sourceName,
+        url: primary,
+        priority: 100,
+        approved: false,
+        sourceType: 'live',
+        qualityUrls: qualityUrls,
+      );
+      var savedBackups = 0;
+      for (var i = 0; i < backups.length; i++) {
+        await StreamSourceService.adminRequest(
+          matchId: mid,
+          adminToken: widget.adminToken,
+          sourceId: 'source-$stamp-backup-$i',
+          label: '$sourceName Backup \${i + 1}',
+          url: backups[i],
+          priority: 101 + i,
+          approved: false,
+          sourceType: 'live',
+        );
+        savedBackups++;
       }
       await loadSources();
-      if (mounted) setState(() => message = '$savedটি সোর্স যোগ হয়েছে। Admin অনুমোদনের পর Viewer-এ যাবে।');
-    } catch (e) { if (mounted) setState(() => message = 'সোর্স যোগ হয়নি: $e'); }
-    finally { if (mounted) setState(() => busy = false); }
+      if (mounted) {
+        setState(() => message =
+          'Primary সোর্স এবং $savedBackupsটি Backup যোগ হয়েছে। সবগুলো Viewer-এ যাওয়ার আগে Admin approval ও health check প্রয়োজন।');
+      }
+    } catch (e) {
+      if (mounted) setState(() => message = 'সোর্স যোগ হয়নি: $e');
+      await loadSources();
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
   Future<void> importM3uPlaylist() async {
     final mid = selectedId;
