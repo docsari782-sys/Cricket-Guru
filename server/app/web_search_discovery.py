@@ -16,7 +16,7 @@ import httpx
 
 from .streams import validate_public_url
 
-BRAVE_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
+SERPER_SEARCH_URL = "https://google.serper.dev/search"
 MAX_MATCHES_PER_SCAN = 12
 MAX_RESULTS_PER_MATCH = 20
 QUERIES_PER_MATCH = 8
@@ -36,7 +36,7 @@ def _status(configured: bool, **values) -> dict:
     main = _main()
     result = {
         "configured": configured,
-        "provider": "Brave Search API",
+        "provider": "Serper Search API",
         "scan_interval_seconds": SCAN_INTERVAL_SECONDS,
         **values,
     }
@@ -68,7 +68,7 @@ def _parse_scan_timestamp(value: str) -> datetime | None:
 
 def web_search_discovery_status() -> dict:
     main = _main()
-    configured = bool(os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip())
+    configured = bool(os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip())
     try:
         saved = json.loads(main.get_setting("web_search_discovery_status", "{}") or "{}")
         if not isinstance(saved, dict):
@@ -77,7 +77,7 @@ def web_search_discovery_status() -> dict:
         saved = {}
     return {
         "configured": configured,
-        "provider": "Brave Search API",
+        "provider": "Serper Search API",
         "scan_interval_seconds": SCAN_INTERVAL_SECONDS,
         "match_rescan_interval_seconds": MATCH_RESCAN_INTERVAL_SECONDS,
         "daily_query_count": _daily_usage()["queries"],
@@ -172,14 +172,10 @@ def _match_identity_assessment(match_title: str, result_title: str, description:
 
 
 async def _search_match(client: httpx.AsyncClient, api_key: str, query: str) -> list[dict]:
-    response = await client.get(
-        BRAVE_SEARCH_URL,
-        params={
-            "q": query[:600], "country": "ALL", "search_lang": "en",
-            "count": MAX_RESULTS_PER_MATCH, "safesearch": "strict",
-            "text_decorations": "false",
-        },
-        headers={"Accept": "application/json", "X-Subscription-Token": api_key},
+    response = await client.post(
+        SERPER_SEARCH_URL,
+        json={"q": query[:600], "gl": "bd", "num": MAX_RESULTS_PER_MATCH},
+        headers={"Accept": "application/json", "Content-Type": "application/json", "X-API-KEY": api_key},
     )
     if response.status_code == 429:
         raise RuntimeError("provider_rate_limited")
@@ -190,8 +186,18 @@ async def _search_match(client: httpx.AsyncClient, api_key: str, query: str) -> 
     if len(response.content) > MAX_RESPONSE_BYTES:
         raise RuntimeError("provider_response_too_large")
     payload = response.json()
-    results = payload.get("web", {}).get("results", []) if isinstance(payload, dict) else []
-    return results if isinstance(results, list) else []
+    results = payload.get("organic", []) if isinstance(payload, dict) else []
+    normalized = []
+    if isinstance(results, list):
+        for item in results:
+            if not isinstance(item, dict):
+                continue
+            normalized.append({
+                "title": item.get("title", ""),
+                "url": item.get("link", ""),
+                "description": item.get("snippet", ""),
+            })
+    return normalized
 
 
 def _match_queries(match: dict) -> list[str]:
@@ -217,7 +223,7 @@ def _match_queries(match: dict) -> list[str]:
 async def discover_web_candidates() -> dict:
     """Search the web every 15 minutes and add safe candidates to Pending review."""
     main = _main()
-    api_key = os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip()
+    api_key = os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip()
     if not api_key:
         return {
             "configured": False,
@@ -244,7 +250,7 @@ async def discover_web_candidates() -> dict:
     main.set_setting("last_web_search_discovery_scan_at", started_at)
     main.set_setting("web_search_discovery_status", json.dumps({
         "configured": True,
-        "provider": "Brave Search API",
+        "provider": "Serper Search API",
         "last_attempt_at": started_at,
         "last_status": "running",
     }, separators=(",", ":")))
@@ -347,7 +353,7 @@ async def discover_web_candidates() -> dict:
                             str(match.get("title") or ""), result_title, description
                         )
                         evidence = json.dumps({
-                            "provider": "Brave Search API", "channel": host[:200],
+                            "provider": "Serper Search API", "channel": host[:200],
                             "event": str(match.get("title") or "")[:200],
                             "observed_at": started_at, "content_type": "web_search_result",
                             "candidate_kind": _candidate_kind(url),
@@ -369,7 +375,7 @@ async def discover_web_candidates() -> dict:
                                 "discovery_id,match_id,label,url,source_country,quality,discovery_method,"
                                 "evidence_json,status,submitted_at) VALUES(?,?,?,?,?,?,?,?, 'pending',?)",
                                 (discovery_id, match["id"], label, url, "", "",
-                                 "brave_web_search", evidence, started_at),
+                                 "serper_web_search", evidence, started_at),
                             )
                         totals["submitted"] += 1
                 main.set_setting("web_search_match_last_scan:" + str(match["id"]), started_at)
