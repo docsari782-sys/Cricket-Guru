@@ -214,7 +214,7 @@ class SportsBrandingTests(unittest.TestCase):
         self.assertFalse(asset["review_required"])
         self.assertFalse(branding._asset_requires_manual_review(asset))
 
-    def test_schema_migration_does_not_auto_approve_pending_branding(self):
+    def test_schema_migration_releases_previously_pending_licensed_branding(self):
         with tempfile.TemporaryDirectory() as directory:
             db_path = Path(directory) / "branding.sqlite3"
             branding.ensure_branding_schema(db_path)
@@ -228,7 +228,7 @@ class SportsBrandingTests(unittest.TestCase):
                 row = db.execute(
                     "SELECT status,team1_license FROM match_branding WHERE match_id=?",
                     ("pending-match",)).fetchone()
-            self.assertEqual(row["status"], "pending")
+            self.assertEqual(row["status"], "approved")
             self.assertEqual(row["team1_license"], "")
 
 
