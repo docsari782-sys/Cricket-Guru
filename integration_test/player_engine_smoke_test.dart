@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,10 +10,156 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:cricket_guru/services/player_engine_controller.dart';
 
+const _transportStreamBase64 = String.fromEnvironment('SMOKE_TS_BASE64');
+
+class _TransportStreamSender {
+  _TransportStreamSender._(this._socket, this._bytes, this._port, this._rtp);
+
+  final RawDatagramSocket _socket;
+  final Uint8List _bytes;
+  final int _port;
+  final bool _rtp;
+  Timer? _timer;
+  int _offset = 0;
+  int _sequence = 0;
+
+  static Future<_TransportStreamSender> start({
+    required int port,
+    required bool rtp,
+  }) async {
+    if (_transportStreamBase64.isEmpty) {
+      throw StateError('SMOKE_TS_BASE64 was not supplied by the emulator workflow.');
+    }
+    final socket = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final sender = _TransportStreamSender._(
+      socket,
+      Uint8List.fromList(base64Decode(_transportStreamBase64)),
+      port,
+      rtp,
+    );
+    if (sender._bytes.isEmpty || sender._bytes.length % 188 != 0) {
+      socket.close();
+      throw StateError('Generated MPEG-TS fixture is invalid.');
+    }
+    sender._timer = Timer.periodic(const Duration(milliseconds: 20), (_) {
+      sender._sendNextPacket();
+    });
+    return sender;
+  }
+
+  void _sendNextPacket() {
+    final remaining = _bytes.length - _offset;
+    var payloadLength = math.min(1316, remaining);
+    payloadLength -= payloadLength % 188;
+    if (payloadLength == 0) {
+      _offset = 0;
+      return;
+    }
+    final payload = Uint8List.sublistView(_bytes, _offset, _offset + payloadLength);
+    if (_rtp) {
+      final packet = Uint8List(12 + payload.length);
+      packet[0] = 0x80;
+      packet[1] = 33; // Static RTP payload type for MPEG-2 transport streams.
+      final header = ByteData.sublistView(packet);
+      header.setUint16(2, _sequence & 0xffff);
+      header.setUint32(4, (_sequence * 3600) & 0xffffffff);
+      header.setUint32(8, 0x43524755);
+      packet.setRange(12, packet.length, payload);
+      _socket.send(packet, InternetAddress.loopbackIPv4, _port);
+    } else {
+      _socket.send(payload, InternetAddress.loopbackIPv4, _port);
+    }
+    _offset += payloadLength;
+    if (_offset >= _bytes.length) _offset = 0;
+    _sequence++;
+  }
+
+  void dispose() {
+    _timer?.cancel();
+    _socket.close();
+  }
+}
+
+Future<void> _verifyPlayer(
+  WidgetTester tester, {
+  required String name,
+  required String url,
+  required PlayerEngineKind engine,
+  int? datagramPort,
+  bool rtp = false,
+}) async {
+  final controller = PlayerEngineController();
+  _TransportStreamSender? sender;
+  try {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          backgroundColor: Colors.black,
+          body: Center(
+            child: SizedBox(
+              width: 320,
+              height: 180,
+              child: controller.buildPlayer(),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (datagramPort != null) {
+      sender = await tester.runAsync(
+        () => _TransportStreamSender.start(port: datagramPort, rtp: rtp),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 150)),
+      );
+    }
+
+    await tester.runAsync(() async {
+      await controller.setupDataSource(PlayerDataSource(url, liveStream: true));
+    });
+
+    await tester.runAsync(() async {
+      final deadline = DateTime.now().add(const Duration(seconds: 30));
+      while (DateTime.now().isBefore(deadline)) {
+        final dynamic value = controller.videoPlayerController?.value;
+        if (value != null &&
+            value.isInitialized == true &&
+            value.isPlaying == true) {
+          return;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+    });
+
+    final dynamic initial = controller.videoPlayerController?.value;
+    expect(initial, isNotNull, reason: '$name: no player value was created');
+    expect(initial.isInitialized, isTrue, reason: '$name: player did not initialize');
+    expect(initial.isPlaying, isTrue, reason: '$name: playback did not start');
+    expect(controller.engineKind, engine, reason: '$name: wrong playback engine');
+
+    final Duration initialPosition = initial.position as Duration;
+    await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 3)));
+    final dynamic later = controller.videoPlayerController?.value;
+    expect(later.isPlaying, isTrue, reason: '$name: playback stopped');
+    expect(
+      (later.position as Duration) > initialPosition,
+      isTrue,
+      reason: '$name: stream position did not advance',
+    );
+  } finally {
+    sender?.dispose();
+    await tester.runAsync(() async {
+      controller.dispose();
+    });
+    await tester.pump();
+  }
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  const cases = <({
+  final cases = <({
     String name,
     String url,
     PlayerEngineKind engine,
@@ -39,77 +189,39 @@ void main() {
       url: 'srt://10.0.2.2:8890?streamid=read:smoke',
       engine: PlayerEngineKind.libVlc,
     ),
-    (
-      name: 'UDP MPEG-TS uses LibVLC',
-      url: 'udp://@:1234',
-      engine: PlayerEngineKind.libVlc,
-    ),
-    (
-      name: 'RTP MPEG-TS uses LibVLC',
-      url: 'rtp://@:5004',
-      engine: PlayerEngineKind.libVlc,
-    ),
   ];
 
   for (final item in cases) {
     testWidgets(item.name, (tester) async {
-      final controller = PlayerEngineController();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            backgroundColor: Colors.black,
-            body: Center(
-              child: SizedBox(
-                width: 320,
-                height: 180,
-                child: controller.buildPlayer(),
-              ),
-            ),
-          ),
-        ),
+      await _verifyPlayer(
+        tester,
+        name: item.name,
+        url: item.url,
+        engine: item.engine,
       );
-
-      try {
-        await tester.runAsync(() async {
-          await controller.setupDataSource(
-            PlayerDataSource(item.url, liveStream: true),
-          );
-        });
-
-        await tester.runAsync(() async {
-          final deadline = DateTime.now().add(const Duration(seconds: 30));
-          while (DateTime.now().isBefore(deadline)) {
-            final dynamic value = controller.videoPlayerController?.value;
-            if (value != null &&
-                value.isInitialized == true &&
-                value.isPlaying == true) {
-              return;
-            }
-            await Future<void>.delayed(const Duration(milliseconds: 250));
-          }
-        });
-
-        final dynamic initial = controller.videoPlayerController?.value;
-        expect(initial, isNotNull, reason: 'No player value was created for ${item.url}');
-        expect(initial.isInitialized, isTrue, reason: 'Player did not initialize: ${item.url}');
-        expect(initial.isPlaying, isTrue, reason: 'Playback did not start: ${item.url}');
-        expect(controller.engineKind, item.engine);
-
-        final Duration initialPosition = initial.position as Duration;
-        await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 3)));
-        final dynamic later = controller.videoPlayerController?.value;
-        expect(later.isPlaying, isTrue, reason: 'Playback stopped: ${item.url}');
-        expect(
-          (later.position as Duration) > initialPosition,
-          isTrue,
-          reason: 'Stream position did not advance: ${item.url}',
-        );
-      } finally {
-        await tester.runAsync(() => controller.dispose());
-        await tester.pump();
-      }
     }, timeout: const Timeout(Duration(minutes: 2)));
   }
+
+  testWidgets('UDP MPEG-TS uses LibVLC and advances', (tester) async {
+    await _verifyPlayer(
+      tester,
+      name: 'UDP MPEG-TS',
+      url: 'udp://@:1234',
+      engine: PlayerEngineKind.libVlc,
+      datagramPort: 1234,
+    );
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  testWidgets('RTP MPEG-TS uses LibVLC and advances', (tester) async {
+    await _verifyPlayer(
+      tester,
+      name: 'RTP MPEG-TS',
+      url: 'rtp://@:5004',
+      engine: PlayerEngineKind.libVlc,
+      datagramPort: 5004,
+      rtp: true,
+    );
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   testWidgets('Android PiP native channel is available', (tester) async {
     const pip = MethodChannel('cricket_guru/pip');

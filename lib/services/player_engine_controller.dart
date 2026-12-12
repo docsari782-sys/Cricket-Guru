@@ -252,8 +252,9 @@ class PlayerEngineController extends ChangeNotifier {
         try {
           await controller.initialize();
           if (!controller.value.isInitialized) {
-            throw StateError(controller.value.errorDescription.isNotEmpty
-                ? controller.value.errorDescription
+            final description = controller.value.errorDescription;
+            throw StateError(description != null && description.isNotEmpty
+                ? description
                 : 'Media3 ExoPlayer did not initialize the stream.');
           }
           await controller.setLooping(false);
