@@ -48,6 +48,7 @@ class WebSearchDiscoveryTests(unittest.TestCase):
         self.env = patch.dict(os.environ, {
             "CRICKET_GURU_DB_PATH": self.db_path,
             "CRICKET_GURU_SERPER_API_KEY": "test-search-key",
+            "CRICKET_GURU_TAVILY_API_KEY": "",
         }, clear=True)
         self.env.start()
         self.db_patch = patch.object(main, "DB_PATH", Path(self.db_path))
@@ -254,6 +255,41 @@ class WebSearchDiscoveryTests(unittest.TestCase):
         self.assertEqual(client.calls[0][0], web_search_discovery.SERPER_SEARCH_URL)
         self.assertEqual(client.calls[1][0], web_search_discovery.BRAVE_SEARCH_URL)
         self.assertEqual(client.calls[1][2]["X-Subscription-Token"], "brave-test-key")
+
+    def test_automatic_discovery_falls_back_to_tavily_after_serper_and_brave(self):
+        class Response:
+            def __init__(self, status, payload):
+                self.status_code = status
+                self._payload = payload
+                self.content = b"{}"
+            def json(self):
+                return self._payload
+
+        class Client:
+            def __init__(self):
+                self.calls = []
+                self.responses = [
+                    Response(429, {}), Response(503, {}),
+                    Response(200, {"results": [
+                        {"title": "Team Alpha vs Team Beta match update",
+                         "url": "https://espncricinfo.com/story/match",
+                         "content": "Latest verified match update"}
+                    ]}),
+                ]
+            async def post(self, url, *, json, headers):
+                self.calls.append((url, json, headers))
+                return self.responses.pop(0)
+
+        client = Client()
+        results = asyncio.run(web_search_discovery._search_match(
+            client, "serper-key", "Team Alpha vs Team Beta update", "brave-key", "tavily-key"
+        ))
+        self.assertEqual(results[0]["provider"], "Tavily")
+        self.assertEqual(results[0]["description"], "Latest verified match update")
+        self.assertEqual(client.calls[2][0], web_search_discovery.TAVILY_SEARCH_URL)
+        self.assertEqual(client.calls[2][1]["topic"], "news")
+        self.assertIn("espncricinfo.com", client.calls[2][1]["include_domains"])
+        self.assertEqual(client.calls[2][2]["Authorization"], "Bearer tavily-key")
 
     def test_search_is_disabled_without_server_secret(self):
         with patch.dict(os.environ, {"CRICKET_GURU_SERPER_API_KEY": ""}, clear=False):
