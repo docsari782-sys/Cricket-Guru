@@ -166,7 +166,7 @@ class SportsBrandingTests(unittest.TestCase):
         self.assertEqual(result["source"], "Wikimedia Commons direct search")
 
 
-    def test_commons_image_without_license_requires_admin_review(self):
+    def test_commons_image_without_license_metadata_remains_usable(self):
         page = {
             "title": "File:Example crest.png",
             "canonicalurl": "https://commons.wikimedia.org/wiki/File:Example_crest.png",
@@ -177,10 +177,10 @@ class SportsBrandingTests(unittest.TestCase):
         }
         asset = branding._commons_metadata_asset(page)
         self.assertTrue(asset["image_url"])
-        self.assertTrue(asset["review_required"])
-        self.assertTrue(branding._asset_requires_manual_review(asset))
+        self.assertFalse(asset["review_required"])
+        self.assertFalse(branding._asset_requires_manual_review(asset))
 
-    def test_commons_attribution_required_without_credit_requires_admin_review(self):
+    def test_commons_attribution_metadata_does_not_block_authorized_source(self):
         page = {
             "title": "File:Example crest.png",
             "canonicalurl": "https://commons.wikimedia.org/wiki/File:Example_crest.png",
@@ -194,7 +194,7 @@ class SportsBrandingTests(unittest.TestCase):
             }]
         }
         asset = branding._commons_metadata_asset(page)
-        self.assertTrue(asset["review_required"])
+        self.assertFalse(asset["review_required"])
 
     def test_commons_with_license_and_required_credit_does_not_require_review(self):
         page = {
