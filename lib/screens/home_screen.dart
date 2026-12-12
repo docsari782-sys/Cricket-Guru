@@ -575,6 +575,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       team2: team2.isEmpty ? 'TBA' : team2,
       team1LogoUrl: (record['team1_logo_url'] ?? '').toString(),
       team2LogoUrl: (record['team2_logo_url'] ?? '').toString(),
+      team1FlagUrl: (record['team1_flag_url'] ?? '').toString(),
+      team2FlagUrl: (record['team2_flag_url'] ?? '').toString(),
       logoCredits: [
         (record['team1_logo_license'] ?? '').toString(),
         (record['team1_logo_attribution'] ?? '').toString(),
@@ -783,7 +785,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return '${_twoDigits(hours)}:${_twoDigits(minutes)}:${_twoDigits(remaining)}';
   }
 
-  Widget _teamIdentity(String name, String logoUrl, {required bool alignEnd}) {
+  Widget _teamIdentity(String name, String logoUrl, String flagUrl, {required bool alignEnd}) {
     final flag = _teamCountryFlag(name);
     final logo = logoUrl.trim().isNotEmpty
         ? Image(
@@ -795,12 +797,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 const Icon(Icons.shield_outlined, color: Colors.white54, size: 42),
           )
         : const Icon(Icons.shield_outlined, color: Colors.white54, size: 42);
-    final flagWidget = flag.isEmpty
+    final flagUri = Uri.tryParse(flagUrl.trim());
+    final hasFlagImage = flagUri != null &&
+        (flagUri.scheme == 'https' || flagUri.scheme == 'http') &&
+        flagUri.host.isNotEmpty;
+    final fallbackFlag = flag.isEmpty
         ? const SizedBox.shrink()
-        : Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            child: Text(flag, style: const TextStyle(fontSize: 21)),
-          );
+        : Text(flag, style: const TextStyle(fontSize: 21));
+    final flagWidget = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: hasFlagImage
+          ? Image(
+              image: _matchLogoProvider(flagUrl.trim()),
+              width: 28,
+              height: 19,
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => fallbackFlag,
+            )
+          : fallbackFlag,
+    );
     final label = Flexible(
       child: Text(
         name,
@@ -927,7 +942,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 children: [
                   Expanded(
                     flex: 4,
-                    child: _teamIdentity(match.team1, match.team1LogoUrl, alignEnd: false),
+                    child: _teamIdentity(match.team1, match.team1LogoUrl, match.team1FlagUrl, alignEnd: false),
                   ),
                   const SizedBox(width: 5),
                   Expanded(
@@ -999,7 +1014,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   const SizedBox(width: 5),
                   Expanded(
                     flex: 4,
-                    child: _teamIdentity(match.team2, match.team2LogoUrl, alignEnd: true),
+                    child: _teamIdentity(match.team2, match.team2LogoUrl, match.team2FlagUrl, alignEnd: true),
                   ),
                 ],
               ),
