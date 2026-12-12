@@ -64,6 +64,7 @@ from .telegram import (
     telegram_status,
     poll_telegram_commands,
     create_admin_confirmation,
+    invalidate_admin_confirmations,
     consume_admin_confirmation,
     record_admin_audit,
     recent_admin_audit,
@@ -1245,15 +1246,213 @@ def _telegram_owner_authorization() -> str | None:
     return f"Bearer {token}" if token else None
 
 
+def _telegram_match_tokens(value: str) -> set[str]:
+    """Normalize English/Bengali match titles without guessing team identity."""
+    aliases = {
+        "বাংলাদেশ": "bangladesh", "বাংলাদেশের": "bangladesh", "বাংলাদেশী": "bangladesh",
+        "ban": "bangladesh", "bd": "bangladesh",
+        "ভারত": "india", "ভারতের": "india", "ইন্ডিয়া": "india", "ইন্ডিয়া": "india",
+        "ইন্ডিয়ার": "india", "ইন্ডিয়ার": "india", "bharat": "india", "ind": "india",
+        "vs": "", "v": "", "versus": "", "বনাম": "", "against": "", "আর": "",
+    }
+    text = re.sub(r"https?://\S+", " ", str(value).casefold())
+    text = re.sub(r"[^\w]+", " ", text, flags=re.UNICODE)
+    result = set()
+    for token in text.split():
+        token = aliases.get(token, token)
+        if token:
+            result.add(token)
+    return result
+
+
+def _telegram_match_link_schema() -> None:
+    with connect() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS telegram_match_link_sessions (
+              user_id TEXT PRIMARY KEY,
+              match_id TEXT,
+              candidate_ids_json TEXT NOT NULL DEFAULT '[]',
+              urls_json TEXT NOT NULL DEFAULT '[]',
+              updated_at REAL NOT NULL
+            )
+        """)
+        db.execute(
+            "DELETE FROM telegram_match_link_sessions WHERE updated_at<?",
+            (time.time() - 900,),
+        )
+
+
+def _telegram_provider_source(url: str, match_id: str, index: int, source_type: str) -> dict:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    provider = host or "Unknown Provider"
+    source_id = "tg_" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:20]
+    return {
+        "match_id": match_id,
+        "source_id": source_id,
+        "label": provider[:150],
+        "url": url,
+        "priority": 100 + index,
+        "source_type": source_type,
+    }
+
+
+def _telegram_match_candidates(title: str) -> list[dict]:
+    query_tokens = _telegram_match_tokens(title)
+    if len(query_tokens) < 2:
+        return []
+    with connect() as db:
+        rows = db.execute(
+            "SELECT id,title,sport,status,scheduled_at FROM matches "
+            "WHERE status IN ('upcoming','live') ORDER BY scheduled_at LIMIT 500"
+        ).fetchall()
+    candidates = []
+    for row in rows:
+        title_tokens = _telegram_match_tokens(row["title"])
+        if query_tokens.issubset(title_tokens):
+            candidates.append(dict(row))
+    return candidates
+
+
+def _telegram_start_match_link_capture(user_id: str, match: dict) -> str:
+    _telegram_match_link_schema()
+    with connect() as db:
+        db.execute("""
+            INSERT INTO telegram_match_link_sessions
+              (user_id,match_id,candidate_ids_json,urls_json,updated_at)
+            VALUES(?,?, '[]', '[]', ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+              match_id=excluded.match_id,candidate_ids_json='[]',
+              urls_json='[]',updated_at=excluded.updated_at
+        """, (user_id, match["id"], time.time()))
+    return (
+        f"ম্যাচ নির্বাচন হয়েছে: {match['title']} [{match['id']}].\n"
+        "এখন এই ম্যাচের এক বা একাধিক HTTP(S) লাইভ লিংক পাঠাও। "
+        "প্রতিটি লিংক একই ম্যাচে জমা হবে; সবশেষে পাওয়া Confirmation Code-টাই ব্যবহার করবে।"
+    )
+
+
+def _telegram_capture_match_links(user_id: str, raw_text: str) -> str:
+    _telegram_match_link_schema()
+    urls = [
+        item.rstrip(".,;!?)]}>'\"")
+        for item in re.findall(r"https?://[^\s<>]+", raw_text, flags=re.IGNORECASE)
+    ]
+    if not urls:
+        return ""
+    try:
+        from .streams import validate_public_url
+        valid = []
+        rejected = 0
+        for url in urls[:8]:
+            try:
+                validate_public_url(url)
+                if url not in valid:
+                    valid.append(url)
+            except Exception:
+                rejected += 1
+    except Exception:
+        return "লিংক নিরাপত্তা যাচাই এখন সম্ভব হয়নি; কোনো লিংক যোগ করা হয়নি।"
+    if not valid:
+        return "কোনো নিরাপদ HTTP(S) লিংক পাওয়া যায়নি; কোনো পরিবর্তন হয়নি।"
+    with connect() as db:
+        session = db.execute(
+            "SELECT match_id,urls_json FROM telegram_match_link_sessions WHERE user_id=?",
+            (user_id,),
+        ).fetchone()
+        if not session or not session["match_id"]:
+            return "আগে শুধু ম্যাচের নাম পাঠাও, তারপর সেই ম্যাচের লিংক পাঠাও।"
+        match = db.execute(
+            "SELECT id,title,status FROM matches WHERE id=? AND status IN ('upcoming','live')",
+            (session["match_id"],),
+        ).fetchone()
+        if not match:
+            db.execute("DELETE FROM telegram_match_link_sessions WHERE user_id=?", (user_id,))
+            return "নির্বাচিত ম্যাচটি আর Upcoming/Live নেই। /matches দেখে আবার ম্যাচ নির্বাচন করো।"
+        try:
+            collected = json.loads(session["urls_json"] or "[]")
+        except (TypeError, ValueError):
+            collected = []
+        collected = [item for item in collected if isinstance(item, str)]
+        added = [url for url in valid if url not in collected]
+        if not added:
+            return f"এই লিংকগুলো আগে থেকেই জমা আছে। মোট {len(collected)}টি লিংক আছে।"
+        if len(collected) + len(added) > 8 or sum(len(x) for x in collected + added) > 3500:
+            return "একটি ম্যাচে এক ব্যাচে সর্বোচ্চ ৮টি লিংক/মোট ৩৫০০ URL অক্ষর রাখা যাবে। অতিরিক্ত লিংক আলাদা ব্যাচে পাঠাও।"
+        collected.extend(added)
+        db.execute(
+            "UPDATE telegram_match_link_sessions SET urls_json=?,updated_at=? WHERE user_id=?",
+            (json.dumps(collected, ensure_ascii=False), time.time(), user_id),
+        )
+    source_type = "preview" if match["status"] == "upcoming" else "live"
+    sources = [
+        _telegram_provider_source(url, match["id"], index, source_type)
+        for index, url in enumerate(collected)
+    ]
+    payload = json.dumps({"match_id": match["id"], "sources": sources}, ensure_ascii=False, separators=(",", ":"))
+    if len(payload) > 5800:
+        return "লিংক ব্যাচটি Confirmation-এর জন্য বেশি বড়। ছোট URL বা কম লিংক দিয়ে আবার পাঠাও।"
+    invalidate_admin_confirmations(user_id, "match_sources_batch")
+    code = create_admin_confirmation(user_id, "match_sources_batch", payload)
+    record_admin_audit(
+        user_id, "match_sources_batch", "requested",
+        f"match_id={match['id']};source_count={len(sources)};new_links={len(added)}",
+    )
+    host_list = ", ".join(dict.fromkeys(urlparse(x).hostname or "Unknown Provider" for x in collected))
+    return (
+        f"লিংক জমা হয়েছে: {len(added)}টি নতুন, মোট {len(collected)}টি।\n"
+        f"ম্যাচ: {match['title']} [{match['id']}]\n"
+        f"Provider/domain: {host_list[:500]}\n"
+        f"{rejected}টি অনিরাপদ/অবৈধ লিংক বাদ গেছে।\n"
+        f"আরও লিংক পাঠাতে পারো। সব লিংক পাঠানো শেষ হলে সর্বশেষ কোড দিয়ে /confirm {code} পাঠাও। "
+        "নতুন লিংক পাঠালে আগের কোড বাতিল হয়ে নতুন কোড হবে।"
+    )
+
+
 async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "") -> str:
     """Allowlisted operational commands; every state-changing action requires confirmation."""
     parts = raw_text.strip().split()
     command = parts[0].split("@", 1)[0].lower() if parts else ""
+    if command and not command.startswith("/"):
+        if re.search(r"https?://", raw_text, flags=re.IGNORECASE):
+            return _telegram_capture_match_links(telegram_user_id, raw_text)
+        if raw_text.strip().lower() in {"cancel", "বাতিল", "বন্ধ"}:
+            _telegram_match_link_schema()
+            with connect() as db:
+                db.execute("DELETE FROM telegram_match_link_sessions WHERE user_id=?", (telegram_user_id,))
+            invalidate_admin_confirmations(telegram_user_id, "match_sources_batch")
+            return "চলমান ম্যাচ-লিংক সেশন বাতিল করা হয়েছে।"
+        candidates = _telegram_match_candidates(raw_text.strip())
+        if len(candidates) == 1:
+            return _telegram_start_match_link_capture(telegram_user_id, candidates[0])
+        if len(candidates) > 1:
+            _telegram_match_link_schema()
+            ids = [item["id"] for item in candidates[:12]]
+            with connect() as db:
+                db.execute("""
+                    INSERT INTO telegram_match_link_sessions
+                      (user_id,match_id,candidate_ids_json,urls_json,updated_at)
+                    VALUES(?,NULL,?,'[]',?)
+                    ON CONFLICT(user_id) DO UPDATE SET
+                      match_id=NULL,candidate_ids_json=excluded.candidate_ids_json,
+                      urls_json='[]',updated_at=excluded.updated_at
+                """, (telegram_user_id, json.dumps(ids), time.time()))
+            choices = "\n".join(
+                f"- {item['title']} [{item['id']}] — {item['status']}"
+                for item in candidates[:12]
+            )
+            return "একাধিক ম্যাচ পাওয়া গেছে; ভুল ম্যাচে লিংক যাবে না। সঠিকটি বেছে /match_use MATCH_ID পাঠাও:\n" + choices
+        return "এই নামে কোনো একক Upcoming/Live ম্যাচ মেলেনি। /matches দেখে ম্যাচের নাম ঠিক করে পাঠাও।"
+    if command == "/start" and len(parts) == 1:
+        return "Cricket Guru Bot চালু আছে। /help পাঠাও।"
     if command in {"/start", "/help"}:
         return (
             "Cricket Guru Admin Bot\n"
             "/status — Automation worker status\n"
             "/matches — Live and upcoming match summary\n"
+            "Send match title, then one or more stream URLs — auto-detect provider and collect sources\n"
+            "/match_use MATCH_ID — Select one exact match when titles are ambiguous\n"
+            "/match_delete MATCH_ID — Request deletion of a wrong match and its match data\n"
             "/alerts — Open source reliability alerts\n"
             "/channels — Country channel health summary\n"
             "/channel CHANNEL_ID — View one channel's status\n"
@@ -1376,6 +1575,53 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             f"Channels: {channel_state}\n"
             f"Telegram: {'READY' if telegram_status()['configured'] and telegram_status()['enabled'] else 'NOT READY'}"
         )[:3800]
+    if command == "/match_use":
+        if len(parts) != 2:
+            return "Usage: /match_use MATCH_ID"
+        _telegram_match_link_schema()
+        with connect() as db:
+            session = db.execute(
+                "SELECT candidate_ids_json FROM telegram_match_link_sessions WHERE user_id=?",
+                (telegram_user_id,),
+            ).fetchone()
+            if not session:
+                return "কোনো দ্ব্যর্থক ম্যাচ নির্বাচন অপেক্ষমাণ নেই। আগে ম্যাচের নাম পাঠাও।"
+            try:
+                allowed_ids = json.loads(session["candidate_ids_json"] or "[]")
+            except (TypeError, ValueError):
+                allowed_ids = []
+            if parts[1] not in allowed_ids:
+                return "এই Match ID বর্তমান নির্বাচনের তালিকায় নেই; ভুল ম্যাচ এড়াতে নির্বাচন করা হয়নি।"
+            match = db.execute(
+                "SELECT id,title,status FROM matches WHERE id=? AND status IN ('upcoming','live')",
+                (parts[1],),
+            ).fetchone()
+            if not match:
+                return "ম্যাচটি আর Upcoming/Live নেই; /matches দেখে আবার নির্বাচন করো।"
+        return _telegram_start_match_link_capture(telegram_user_id, dict(match))
+    if command == "/match_delete":
+        if len(parts) != 2 or len(parts[1]) > 120:
+            return "Usage: /match_delete MATCH_ID"
+        match_id = parts[1].strip()
+        with connect() as db:
+            row = db.execute(
+                "SELECT id,title,sport,status FROM matches WHERE id=?", (match_id,)
+            ).fetchone()
+            source_count = db.execute(
+                "SELECT COUNT(*) AS n FROM stream_sources WHERE match_id=?", (match_id,)
+            ).fetchone()["n"] if row else 0
+        if not row:
+            return "এই Match ID পাওয়া যায়নি; কিছুই ডিলিট করা হয়নি।"
+        payload = json.dumps({"match_id": match_id}, separators=(",", ":"))
+        code = create_admin_confirmation(telegram_user_id, "match_delete", payload)
+        record_admin_audit(telegram_user_id, "match_delete", "requested",
+                           f"match_id={match_id};source_count={source_count}")
+        return (
+            f"⚠️ ম্যাচ ডিলিটের Confirmation প্রয়োজন।\n{row['title']} [{match_id}] — "
+            f"{row['status']} | {source_count}টি stream source।\n"
+            "Confirm করলে ম্যাচ ও এর সঙ্গে যুক্ত source, feedback, alert এবং match-specific data মুছে যাবে।\n"
+            f"নিশ্চিত হলে ৯০ সেকেন্ডের মধ্যে /confirm {code} পাঠাও।"
+        )
     if command == "/matches":
         with connect() as db:
             live = db.execute(
