@@ -18,6 +18,7 @@ import stat as stat_module
 import shutil
 import time
 import tempfile
+import unicodedata
 from contextlib import asynccontextmanager, closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -1256,7 +1257,12 @@ def _telegram_match_tokens(value: str) -> set[str]:
         "vs": "", "v": "", "versus": "", "বনাম": "", "against": "", "আর": "",
     }
     text = re.sub(r"https?://\S+", " ", str(value).casefold())
-    text = re.sub(r"[^\w]+", " ", text, flags=re.UNICODE)
+    # Bengali vowel signs are Unicode combining marks, which Python's \w
+    # does not retain. Keep letters, numbers and marks as one token.
+    text = "".join(
+        char if char.isalnum() or unicodedata.category(char).startswith("M") else " "
+        for char in text
+    )
     result = set()
     for token in text.split():
         token = aliases.get(token, token)
