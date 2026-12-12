@@ -2206,13 +2206,15 @@ async def admin_ai_sports_discover(
     providers = dict(zip(names, values))
     # Mark only explicit provider live states. No fuzzy name matching or writes.
     football_live_states = {"LIVE", "HT", "1H", "2H", "ET", "PENS", "IN PLAY", "INPLAY"}
-    football_payloads = providers.get("football_fixtures", [])
-    if isinstance(football_payloads, list):
-        providers["football_live"] = [
-            row for payload in football_payloads if isinstance(payload, dict)
-            for row in payload.get("matches", [])
-            if str(row.get("status") or "").strip().upper() in football_live_states
-        ]
+    football_payload = providers.get("football_fixtures", [])
+    football_payloads = [football_payload] if isinstance(football_payload, dict) else (
+        football_payload if isinstance(football_payload, list) else []
+    )
+    providers["football_live"] = [
+        row for payload in football_payloads if isinstance(payload, dict)
+        for row in payload.get("matches", []) if isinstance(row, dict)
+        if str(row.get("status") or "").strip().upper() in football_live_states
+    ]
     cricket_live_payload = providers.get("cricket_live")
     if isinstance(cricket_live_payload, dict) and isinstance(cricket_live_payload.get("matches"), list):
         providers["cricket_live_matches"] = cricket_live_payload["matches"]
