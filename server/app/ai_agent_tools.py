@@ -39,7 +39,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "inspect_external_api_status",
-            "description": "Inspect safe configuration status for external integrations used by Cricket Guru: AI providers, Serper, Brave and Tavily Search fallback, Live Cricket score provider, API-Football, Telegram and Firebase. Never returns credentials. Reports configured/last-known status, not a guaranteed live connectivity test.",
+            "description": "Inspect safe configuration status for external integrations used by Cricket Guru: AI providers, Serper primary, Tavily backup and Brave final web-search fallback, Live Cricket score provider, API-Football, Telegram and Firebase. Never returns credentials. Reports configured/last-known status, not a guaranteed live connectivity test.",
             "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
         },
     },
