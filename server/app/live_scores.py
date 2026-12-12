@@ -356,10 +356,17 @@ async def _sync_live_scores() -> dict:
     }
 
 
-async def sync_live_scores() -> dict:
-    """Run optional trusted status polling and the existing live score poll."""
-    from .match_status import sync_match_statuses
-    status_result = await sync_match_statuses()
+async def sync_live_scores(*, include_status: bool = True) -> dict:
+    """Run the existing live-score poll, optionally including trusted status polling.
+
+    When the dedicated Match Controller owns status polling, the API worker
+    calls this with include_status=False to avoid a second provider poll.
+    """
+    if include_status:
+        from .match_status import sync_match_statuses
+        status_result = await sync_match_statuses()
+    else:
+        status_result = {"enabled": False, "delegated_to_match_controller": True}
     score_result = await _sync_live_scores()
     score_result["status_sync"] = status_result
     return score_result

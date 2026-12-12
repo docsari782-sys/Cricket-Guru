@@ -1420,6 +1420,11 @@ def _telegram_capture_match_links(user_id: str, raw_text: str) -> str:
     )
 
 
+def _match_controller_status() -> str:
+    from .match_controller import _read_only_status
+    return _read_only_status()
+
+
 async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "") -> str:
     """Allowlisted operational commands; every state-changing action requires confirmation."""
     parts = raw_text.strip().split()
@@ -1535,6 +1540,7 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             f"Completed cycles: {WORKER_STATE['cycle_count']}\n"
             f"Last cycle: {last}\n"
             f"Telegram alerts: {'CONFIGURED' if telegram_status()['configured'] and telegram_status()['enabled'] else 'NOT READY'}"
+            + "\n\n" + _match_controller_status()
         )
     if command == "/server_health":
         try:
@@ -3218,8 +3224,12 @@ async def worker_loop() -> None:
                     )
                     # Poll the server-configured trusted score provider. It is
                     # disabled until HTTPS endpoint/credentials are configured.
+                    controller_owns_status = os.getenv(
+                        "CRICKET_GURU_MATCH_CONTROLLER_ENABLED", "0"
+                    ).strip().lower() in {"1", "true", "yes", "on"}
                     score_result = await run_worker_phase_resilient(
-                        'live_score_sync', sync_live_scores(), {}
+                        'live_score_sync',
+                        sync_live_scores(include_status=not controller_owns_status), {}
                     )
                     if score_result.get('updated') or score_result.get('rejected'):
                         record_event(
@@ -3369,16 +3379,23 @@ async def lifespan(app: FastAPI):
     initialize_database()
     restore_worker_phase_errors()
     supervisor_task = asyncio.create_task(worker_supervisor())
+    # Match Controller shares the existing Admin Telegram bot credentials and chat.
+    # The existing Admin worker remains the sole Telegram getUpdates poller.
+    from .match_controller import run_forever as run_match_controller
+    match_controller_task = asyncio.create_task(run_match_controller())
     app.state.worker_supervisor_task = supervisor_task
+    app.state.match_controller_task = match_controller_task
     record_event("INFO", "server_started", "Automation service initialized")
     try:
         yield
     finally:
-        supervisor_task.cancel()
-        try:
-            await supervisor_task
-        except asyncio.CancelledError:
-            pass
+        for task in (supervisor_task, match_controller_task):
+            task.cancel()
+        for task in (supervisor_task, match_controller_task):
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
         record_event("INFO", "server_stopped", "Automation service stopped")
 
 
