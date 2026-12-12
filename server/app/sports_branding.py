@@ -435,13 +435,21 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
             team_type = "unknown"
         country = str(extracted.get("country") or "")[:100]
         properties = ("P154", "P94")
+        # Prefer the user's authorized sports publishers; use Wikidata/Commons
+        # only as a fallback when the publisher page has no usable team image.
         try:
-            asset = await _wikidata_asset(
-                name, properties, body.sport, team_type, require_team=True
-            ) if name else {}
+            from .sports_site_assets import find_authorized_site_team_logo
+            asset = await find_authorized_site_team_logo(name, body.sport) if name else {}
         except Exception:
-            # External metadata outages must never prevent an administrator from saving a match.
             asset = {}
+        if not asset or not asset.get("image_url"):
+            try:
+                asset = await _wikidata_asset(
+                    name, properties, body.sport, team_type, require_team=True
+                ) if name else {}
+            except Exception:
+                # External metadata outages must never prevent an administrator from saving a match.
+                asset = {}
         results.append({
             "name": name, "type": team_type, "country": country,
             "image_url": asset.get("image_url", ""), "source": asset.get("source", ""),
