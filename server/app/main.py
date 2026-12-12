@@ -3434,6 +3434,21 @@ async def worker_loop() -> None:
                     WORKER_STATE["cycle_started_at"] = utc_now()
                     WORKER_STATE["cycle_phase_duration_ms"] = 0
                     WORKER_STATE["cycle_timing_active"] = True
+                    # Check exact-match Live sources and Auto Live before slower provider scans.
+                    await run_worker_phase_resilient('live_source_health', check_live_sources())
+                    auto_live_result = await run_worker_phase_resilient(
+                        'scheduled_auto_live', asyncio.to_thread(run_scheduled_match_live_transitions), {}
+                    )
+                    if auto_live_result.get("transitioned") or auto_live_result.get("waiting_for_source") or auto_live_result.get("expired"):
+                        record_event(
+                            "INFO", "scheduled_match_auto_live_cycle",
+                            "examined={};transitioned={};waiting={};expired={}".format(
+                                auto_live_result.get("examined", 0),
+                                auto_live_result.get("transitioned", 0),
+                                auto_live_result.get("waiting_for_source", 0),
+                                auto_live_result.get("expired", 0),
+                            ),
+                        )
                     # Import fixtures from the Owner-configured trusted data provider.
                     fixture_result = await run_worker_phase_resilient(
                         'fixture_provider_sync', sync_fixtures(), {}
@@ -3512,20 +3527,6 @@ async def worker_loop() -> None:
                                 score_result.get('matches_checked', 0),
                                 score_result.get('updated', 0),
                                 score_result.get('rejected', 0),
-                            ),
-                        )
-                    await run_worker_phase_resilient('live_source_health', check_live_sources())
-                    auto_live_result = await run_worker_phase_resilient(
-                        'scheduled_auto_live', asyncio.to_thread(run_scheduled_match_live_transitions), {}
-                    )
-                    if auto_live_result.get("transitioned") or auto_live_result.get("waiting_for_source") or auto_live_result.get("expired"):
-                        record_event(
-                            "INFO", "scheduled_match_auto_live_cycle",
-                            "examined={};transitioned={};waiting={};expired={}".format(
-                                auto_live_result.get("examined", 0),
-                                auto_live_result.get("transitioned", 0),
-                                auto_live_result.get("waiting_for_source", 0),
-                                auto_live_result.get("expired", 0),
                             ),
                         )
                     readiness = await run_worker_phase_resilient('pre_match_readiness', asyncio.to_thread(monitor_pre_match_readiness), {})
