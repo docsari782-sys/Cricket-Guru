@@ -220,6 +220,11 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
     catch(e) { if(mounted) setState(()=>message='সোর্স আপডেট হয়নি: $e'); }
     finally { if(mounted) setState(()=>busy=false); }
   }
+  int liveSourceIndex(Map<String,dynamic> source) {
+    if ((source['source_type'] ?? 'live').toString() != 'live') return -1;
+    final live = sources.where((item) => (item['source_type'] ?? 'live').toString() == 'live').toList();
+    return live.indexWhere((item) => item['source_id'] == source['source_id']);
+  }
   String originLabel(Map<String,dynamic> source) {
     switch ((source['added_by'] ?? 'unknown').toString()) {
       case 'telegram': return 'Telegram Bot থেকে';
@@ -301,7 +306,7 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
             child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Row(children:[Expanded(child:Text((s['label']??'Stream').toString(),style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600))),
                 Text('${a?'অনুমোদিত':'অনুমোদন অপেক্ষমাণ'} • ${en?'চালু':'বন্ধ'} • ${ok?'সচল':(s['health']??'যাচাই হয়নি')}',style:TextStyle(color:ok?Colors.greenAccent:Colors.orangeAccent,fontSize:11))]),
-              Text('${sources.indexOf(s)==0 ? 'প্রাইমারি' : 'ব্যাকআপ ${sources.indexOf(s)}'} • ${format(url)} • অগ্রাধিকার ${s['priority']??'—'}',style:TextStyle(color:sources.indexOf(s)==0?Colors.amber:Colors.white60,fontSize:11,fontWeight:sources.indexOf(s)==0?FontWeight.bold:FontWeight.normal)),
+              Text('${liveSourceIndex(s)<0 ? 'PREVIEW' : liveSourceIndex(s)==0 ? 'প্রাইমারি' : 'ব্যাকআপ ${liveSourceIndex(s)}'} • ${format(url)} • অগ্রাধিকার ${s['priority']??'—'}',style:TextStyle(color:liveSourceIndex(s)==0?Colors.amber:Colors.white60,fontSize:11,fontWeight:liveSourceIndex(s)==0?FontWeight.bold:FontWeight.normal)),
               SelectableText(url,style:const TextStyle(color:Colors.white70,fontSize:11)),
               Text(originLabel(s),style:const TextStyle(color:Colors.lightBlueAccent,fontSize:10)),
               Text(viewerEligibleSourceIds.contains((s['source_id']??'').toString()) ? 'Viewer Pool-এ প্রস্তুত' : (status(m)=='live' ? 'Viewer Pool-এ নেই' : 'ম্যাচ Live হলে Pool যাচাই হবে'),style:TextStyle(color:viewerEligibleSourceIds.contains((s['source_id']??'').toString())?Colors.greenAccent:Colors.white54,fontSize:10)),
@@ -310,7 +315,7 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
               Wrap(spacing:4,children:[
                 if(!a) TextButton(onPressed:busy?null:()=>control(s,approved:true),child:const Text('অনুমোদন')),
                 if(a) TextButton(onPressed:busy?null:()=>control(s,approved:false,enabled:false),child:const Text('Reject')),
-                if(sources.indexOf(s)!=0) TextButton(onPressed:busy?null:() async { final current = (s['priority'] as num?)?.toInt() ?? 100; final first = sources.isEmpty ? null : sources.first; if(first!=null) await control(first, priority: current); if(mounted) await control(s, priority: 1); },child:const Text('প্রাইমারি করুন')),
+                if(liveSourceIndex(s)>0) TextButton(onPressed:busy?null:() async { final current = (s['priority'] as num?)?.toInt() ?? 100; final live = sources.where((x)=>(x['source_type']??'live').toString()=='live').toList(); final first = live.isEmpty ? null : live.first; if(first!=null) await control(first, priority: current); if(mounted) await control(s, priority: 1); },child:const Text('প্রাইমারি করুন')),
                 TextButton(onPressed:busy?null:()=>control(s,enabled:!en),child:Text(en?'বন্ধ':'চালু')),
               ]),
             ]));
