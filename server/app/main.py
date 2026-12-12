@@ -3369,16 +3369,23 @@ async def lifespan(app: FastAPI):
     initialize_database()
     restore_worker_phase_errors()
     supervisor_task = asyncio.create_task(worker_supervisor())
+    # Dedicated Match Controller runs independently from the existing Admin bot.
+    # It is inert until its own token, owner ID and enable flag are configured.
+    from .match_controller import run_forever as run_match_controller
+    match_controller_task = asyncio.create_task(run_match_controller())
     app.state.worker_supervisor_task = supervisor_task
+    app.state.match_controller_task = match_controller_task
     record_event("INFO", "server_started", "Automation service initialized")
     try:
         yield
     finally:
-        supervisor_task.cancel()
-        try:
-            await supervisor_task
-        except asyncio.CancelledError:
-            pass
+        for task in (supervisor_task, match_controller_task):
+            task.cancel()
+        for task in (supervisor_task, match_controller_task):
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
         record_event("INFO", "server_stopped", "Automation service stopped")
 
 
