@@ -171,16 +171,16 @@ Future<void> _verifyPlayer(
       final Duration duration = initial.duration as Duration;
       debugPrint(
         'NETWORK_SMOKE_STATE $name initial='
-        '\${initialPosition.inMilliseconds}ms duration=\${duration.inMilliseconds}ms '
-        'playing=\${initial.isPlaying}',
+        '${initialPosition.inMilliseconds}ms duration=${duration.inMilliseconds}ms '
+        'playing=${initial.isPlaying}',
       );
       await Future<void>.delayed(const Duration(seconds: 3));
       final dynamic later = controller.videoPlayerController?.value;
       final Duration laterPosition = later.position as Duration;
       debugPrint(
-        'NETWORK_SMOKE_STATE $name later=\${laterPosition.inMilliseconds}ms '
-        'duration=\${(later.duration as Duration).inMilliseconds}ms '
-        'playing=\${later.isPlaying} error=\${later.hasError}',
+        'NETWORK_SMOKE_STATE $name later=${laterPosition.inMilliseconds}ms '
+        'duration=${(later.duration as Duration).inMilliseconds}ms '
+        'playing=${later.isPlaying} error=${later.hasError}',
       );
       expect(later.hasError, isFalse, reason: '$name: player reported an error');
       expect(later.isPlaying, isTrue, reason: '$name: playback stopped');
