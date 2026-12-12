@@ -2210,11 +2210,18 @@ async def admin_ai_sports_discover(
     football_payloads = [football_payload] if isinstance(football_payload, dict) else (
         football_payload if isinstance(football_payload, list) else []
     )
-    providers["football_live"] = [
-        row for payload in football_payloads if isinstance(payload, dict)
-        for row in payload.get("matches", []) if isinstance(row, dict)
-        if str(row.get("status") or "").strip().upper() in football_live_states
-    ]
+    football_live_by_id: dict[str, dict[str, Any]] = {}
+    for payload in football_payloads:
+        if not isinstance(payload, dict):
+            continue
+        for row in payload.get("matches", []):
+            if not isinstance(row, dict):
+                continue
+            status = str(row.get("status") or "").strip().upper()
+            fixture_id = str(row.get("fixture_id") or "").strip()
+            if status in football_live_states and fixture_id:
+                football_live_by_id[fixture_id] = row
+    providers["football_live"] = list(football_live_by_id.values())[:100]
     cricket_live_payload = providers.get("cricket_live")
     if isinstance(cricket_live_payload, dict) and isinstance(cricket_live_payload.get("matches"), list):
         providers["cricket_live_matches"] = cricket_live_payload["matches"]
