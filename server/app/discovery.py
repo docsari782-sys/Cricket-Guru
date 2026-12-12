@@ -366,6 +366,63 @@ def review_discovered_source(
     }
 
 
+@router.post("/v1/discovery/sources/{discovery_id}/approve")
+def approve_discovered_source(
+    discovery_id: str,
+    authorization: str | None = Header(default=None),
+):
+    """Owner approval records the rights decision; only a verified fresh source is activated."""
+    require_owner_access(authorization)
+    ensure_schema()
+    if len(discovery_id) != 32 or any(ch not in "0123456789abcdef" for ch in discovery_id.lower()):
+        raise HTTPException(422, "Invalid discovery ID")
+    with db_connect() as db:
+        row = db.execute(
+            "SELECT status FROM discovered_stream_sources WHERE discovery_id=?",
+            (discovery_id.lower(),),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(404, "Discovery candidate not found")
+        if row["status"] == "pending":
+            db.execute(
+                "UPDATE discovered_stream_sources SET status='accepted',reviewed_at=?,review_note='Owner approved' WHERE discovery_id=? AND status='pending'",
+                (now(), discovery_id.lower()),
+            )
+        elif row["status"] != "accepted":
+            raise HTTPException(409, "Candidate is no longer awaiting approval")
+    # Activation independently enforces exact-match confidence and a fresh healthy probe.
+    return activate_accepted_discovery_source(discovery_id.lower(), authorization=authorization)
+
+
+@router.delete("/v1/discovery/sources/{discovery_id}")
+def delete_discovered_source(
+    discovery_id: str,
+    authorization: str | None = Header(default=None),
+):
+    """Delete only this discovery candidate and its own registered stream row, if any."""
+    require_owner_access(authorization)
+    ensure_schema()
+    if len(discovery_id) != 32 or any(ch not in "0123456789abcdef" for ch in discovery_id.lower()):
+        raise HTTPException(422, "Invalid discovery ID")
+    with db_connect() as db:
+        row = db.execute(
+            "SELECT match_id,registered_source_id FROM discovered_stream_sources WHERE discovery_id=?",
+            (discovery_id.lower(),),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(404, "Discovery candidate not found")
+        if row["registered_source_id"]:
+            db.execute(
+                "DELETE FROM stream_sources WHERE match_id=? AND source_id=? AND added_by='ai_discovery'",
+                (row["match_id"], row["registered_source_id"]),
+            )
+        db.execute(
+            "DELETE FROM discovered_stream_sources WHERE discovery_id=?",
+            (discovery_id.lower(),),
+        )
+    return {"ok": True, "discovery_id": discovery_id.lower(), "deleted": True}
+
+
 @router.post("/v1/discovery/sources/{discovery_id}/register")
 def register_accepted_discovery_source(
     discovery_id: str,
