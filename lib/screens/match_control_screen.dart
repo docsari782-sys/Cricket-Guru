@@ -293,7 +293,7 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
             decoration:BoxDecoration(color:bg,borderRadius:BorderRadius.circular(12)),
             child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Row(children:[Expanded(child:Text((s['label']??'Stream').toString(),style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600))),
-                Text(ok?'সচল':(s['health']??'যাচাই হয়নি').toString(),style:TextStyle(color:ok?Colors.greenAccent:Colors.orangeAccent,fontSize:12))]),
+                Text('${a?'অনুমোদিত':'অনুমোদন অপেক্ষমাণ'} • ${en?'চালু':'বন্ধ'} • ${ok?'সচল':(s['health']??'যাচাই হয়নি')}',style:TextStyle(color:ok?Colors.greenAccent:Colors.orangeAccent,fontSize:11))]),
               Text('${sources.indexOf(s)==0 ? 'প্রাইমারি' : 'ব্যাকআপ ${sources.indexOf(s)}'} • ${format(url)} • অগ্রাধিকার ${s['priority']??'—'}',style:TextStyle(color:sources.indexOf(s)==0?Colors.amber:Colors.white60,fontSize:11,fontWeight:sources.indexOf(s)==0?FontWeight.bold:FontWeight.normal)),
               SelectableText(url,style:const TextStyle(color:Colors.white70,fontSize:11)),
               Text(originLabel(s),style:const TextStyle(color:Colors.lightBlueAccent,fontSize:10)),
@@ -301,6 +301,7 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
               if((s['last_error']??'').toString().isNotEmpty) Text('সমস্যা: ${s['last_error']}',style:const TextStyle(color:Colors.orangeAccent,fontSize:10)),
               Wrap(spacing:4,children:[
                 if(!a) TextButton(onPressed:busy?null:()=>control(s,approved:true),child:const Text('অনুমোদন')),
+                if(a) TextButton(onPressed:busy?null:()=>control(s,approved:false,enabled:false),child:const Text('Reject')),
                 if(sources.indexOf(s)!=0) TextButton(onPressed:busy?null:() async { final current = (s['priority'] as num?)?.toInt() ?? 100; final first = sources.isEmpty ? null : sources.first; if(first!=null) await control(first, priority: current); if(mounted) await control(s, priority: 1); },child:const Text('প্রাইমারি করুন')),
                 TextButton(onPressed:busy?null:()=>control(s,enabled:!en),child:Text(en?'বন্ধ':'চালু')),
               ]),
