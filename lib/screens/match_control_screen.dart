@@ -13,7 +13,7 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
   static const bg = Color(0xFF10141D), card = Color(0xFF1C222D), accent = Color(0xFFFF6B00);
   String tab = 'upcoming', message = '';
   String? selectedId;
-  List<Map<String,dynamic>> matches = [], sources = [];
+  List<Map<String,dynamic>> matches = [], sources = [], candidates = [];
   Set<String> viewerEligibleSourceIds = {};
   bool loading = true, busy = false, autoLiveEnabled = false;
 
@@ -31,9 +31,107 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
       final rows = await StreamSourceService.fetchMatches(limit: 150);
       if (!mounted) return;
       setState(() { matches = rows; loading = false; if (selectedId != null && !matches.any((m) => id(m) == selectedId)) selectedId = null; final picked = selected; if (picked != null) tab = status(picked); });
+      await loadCandidates();
       if (selectedId != null) await loadSources();
     } catch (e) { if (mounted) setState(() { loading = false; message = 'ম্যাচ লোড হয়নি: $e'; }); }
   }
+  Future<void> loadCandidates() async {
+    try {
+      final rows = await StreamSourceService.fetchDiscoveredStreamSources(
+        adminToken: widget.adminToken, status: 'pending', limit: 100,
+      );
+      if (mounted) setState(() => candidates = rows);
+    } catch (e) {
+      if (mounted) setState(() => message = 'বটের জমা লিংক লোড হয়নি: $e');
+    }
+  }
+  Future<void> decideCandidate(Map<String,dynamic> item, {required bool approve}) async {
+    final candidateId = (item['discovery_id'] ?? '').toString();
+    if (candidateId.isEmpty || busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: card,
+        title: Text(approve ? 'সোর্স অনুমোদন করবেন?' : 'সোর্স Delete করবেন?', style: const TextStyle(color: Colors.white)),
+        content: Text(
+          approve
+            ? 'অনুমোদনের পরও ম্যাচ পরিচয় ও সাম্প্রতিক স্বাস্থ্য পরীক্ষা সফল না হলে Player-এ যুক্ত হবে না।'
+            : 'শুধু এই বট-প্রার্থী এবং তার নিজস্ব নিবন্ধিত সোর্স মুছে যাবে।',
+          style: const TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('বাতিল')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(approve ? 'Approve' : 'Delete')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() { busy = true; message = approve ? 'সোর্স যাচাই ও অনুমোদন হচ্ছে...' : 'সোর্স Delete হচ্ছে...'; });
+    try {
+      if (approve) {
+        await StreamSourceService.approveDiscoveredStreamSource(
+          adminToken: widget.adminToken, discoveryId: candidateId,
+        );
+        if (mounted) setState(() => message = 'সোর্স অনুমোদিত হয়েছে। স্বাস্থ্য পরীক্ষা সফল হলে Player-এ যাবে।');
+      } else {
+        await StreamSourceService.deleteDiscoveredStreamSource(
+          adminToken: widget.adminToken, discoveryId: candidateId,
+        );
+        if (mounted) setState(() => message = 'প্রার্থীটি Delete করা হয়েছে।');
+      }
+      await loadCandidates();
+      if (selectedId != null) await loadSources();
+    } catch (e) {
+      if (mounted) setState(() => message = approve
+        ? 'এখনো Player-এ অনুমোদন করা যায়নি: $e'
+        : 'Delete করা যায়নি: $e');
+      await loadCandidates();
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+  Widget _candidateQueue() {
+    return Container(
+      margin: const EdgeInsets.only(top: 12, bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(16)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Expanded(child: Text('বটের সংগ্রহ করা লিংক', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+          Text('${candidates.length}টি অপেক্ষমাণ', style: const TextStyle(color: Colors.orangeAccent, fontSize: 11)),
+          IconButton(onPressed: busy ? null : loadCandidates, icon: const Icon(Icons.refresh, color: Colors.white70)),
+        ]),
+        if (candidates.isEmpty)
+          const Text('নতুন কোনো লিংক পর্যালোচনার অপেক্ষায় নেই।', style: TextStyle(color: Colors.white54, fontSize: 12)),
+        ...candidates.map((item) {
+          final evidence = item['evidence'] is Map ? Map<String,dynamic>.from(item['evidence'] as Map) : <String,dynamic>{};
+          final rights = (evidence['rights_status'] ?? 'অজানা').toString();
+          final technical = evidence['technical_probe'] is Map
+            ? ((evidence['technical_probe'] as Map)['status'] ?? 'যাচাই হয়নি').toString()
+            : 'যাচাই হয়নি';
+          return Container(
+            margin: const EdgeInsets.only(top: 9), padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text((item['match_title'] ?? item['match_id'] ?? 'ম্যাচ অজানা').toString(),
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+              Text((item['label'] ?? 'Stream').toString(), style: const TextStyle(color: Colors.white70)),
+              SelectableText((item['url'] ?? '').toString(), style: const TextStyle(color: Colors.lightBlueAccent, fontSize: 11)),
+              Text('উৎস: ${item['discovery_method'] ?? 'অজানা'} • অধিকার: $rights • টেকনিক্যাল: $technical',
+                style: const TextStyle(color: Colors.orangeAccent, fontSize: 10)),
+              Wrap(spacing: 6, children: [
+                FilledButton(onPressed: busy ? null : () => decideCandidate(item, approve: true),
+                  style: FilledButton.styleFrom(backgroundColor: accent), child: const Text('Approve')),
+                OutlinedButton(onPressed: busy ? null : () => decideCandidate(item, approve: false),
+                  child: const Text('Delete')),
+              ]),
+            ]),
+          );
+        }),
+      ]),
+    );
+  }
+
   Future<void> loadSources() async {
     final mid = selectedId; if (mid == null) return;
     try {
@@ -255,6 +353,7 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
                 onPressed:()=>setState(() { tab=t.$1; selectedId=null; sources=[]; viewerEligibleSourceIds={}; }), child:Text(t.$2))))])),
           const SizedBox(height:12),
           Text('${rows.length}টি ম্যাচ',style:const TextStyle(color:Colors.white70)),
+          _candidateQueue(),
           if(rows.isEmpty) _empty('এই বিভাগে কোনো ম্যাচ নেই।'),
           ...rows.map((m)=>Card(color:id(m)==selectedId?const Color(0xFF303846):card,child:ListTile(
             onTap:() async { setState(() { selectedId=id(m); sources=[]; viewerEligibleSourceIds={}; message=''; }); await loadSources(); },
