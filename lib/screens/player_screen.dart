@@ -571,7 +571,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       if (!mounted) return;
       if (!supported) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('এই ডিভাইসে Picture-in-Picture সমর্থিত নয়।')),
+          const SnackBar(content: Text('Picture-in-Picture is not supported on this device.')),
         );
         return;
       }
@@ -579,7 +579,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Floating Player চালু করা যায়নি: $error')),
+          SnackBar(content: Text('Could not start Floating Player: $error')),
         );
       }
     }
@@ -1403,7 +1403,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                         children: [
                           CircularProgressIndicator(color: Colors.orange),
                           SizedBox(height: 10),
-                          Text('সচল লাইভ সোর্স খোঁজা হচ্ছে...',
+                          Text('Finding an active live source…',
                               style: TextStyle(color: Colors.white70)),
                         ],
                       )
@@ -1422,7 +1422,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Text(
-                  'এই ম্যাচের সব যাচাইকৃত স্ট্রিম বর্তমানে অকার্যকর।',
+                  'All verified streams for this match are currently unavailable.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white),
                 ),
@@ -1430,7 +1430,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                 ElevatedButton.icon(
                   onPressed: _retryPlayback,
                   icon: const Icon(Icons.refresh, color: Colors.black),
-                  label: const Text('আবার চেষ্টা করুন',
+                  label: const Text('Try Again',
                       style: TextStyle(color: Colors.black)),
                   style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
                 ),
@@ -1483,7 +1483,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         .toList(growable: false);
     if (related.isEmpty) {
       return const Center(
-        child: Text('পরবর্তী Live বা Upcoming ম্যাচ নেই',
+        child: Text('No other live or upcoming matches.',
             style: TextStyle(color: Colors.white60)),
       );
     }
@@ -1599,7 +1599,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                         width: double.infinity,
                         padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
                         child: const Text(
-                          'পরবর্তী Live ও Upcoming ম্যাচ',
+                          'More Live & Upcoming Matches',
                           style: TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.bold,
