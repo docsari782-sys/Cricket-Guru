@@ -1184,6 +1184,50 @@ class AIGatewayTests(unittest.TestCase):
         self.assertEqual(client.calls[1][0], "https://api.search.brave.com/res/v1/web/search")
         self.assertEqual(client.calls[1][1]["headers"]["X-Subscription-Token"], "brave-test-key")
 
+    def test_search_engine_uses_tavily_when_serper_and_brave_are_unavailable(self):
+        import asyncio
+
+        class FakeResponse:
+            def __init__(self, status, payload):
+                self.status_code = status
+                self._payload = payload
+                self.content = b"{}"
+            def json(self):
+                return self._payload
+
+        class FakeClient:
+            def __init__(self):
+                self.calls = []
+                self.responses = [
+                    FakeResponse(503, {}), FakeResponse(429, {}),
+                    FakeResponse(200, {"results": [
+                        {"title": "Bangladesh match report", "content": "Recent sports report",
+                         "url": "https://espncricinfo.com/story/report"}
+                    ]}),
+                ]
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, url, **kwargs):
+                self.calls.append((url, kwargs))
+                return self.responses.pop(0)
+
+        client = FakeClient()
+        with patch.dict(os.environ, {
+            "CRICKET_GURU_SERPER_API_KEY": "serper-test-key",
+            "CRICKET_GURU_BRAVE_SEARCH_API_KEY": "brave-test-key",
+            "CRICKET_GURU_TAVILY_API_KEY": "tavily-test-key",
+        }, clear=False), patch("app.ai_gateway.httpx.AsyncClient", return_value=client):
+            result = asyncio.run(ai_gateway._search_engine_web_search("Bangladesh match update"))
+
+        self.assertEqual(result["provider"], "Tavily")
+        self.assertEqual(result["results"][0]["snippet"], "Recent sports report")
+        self.assertEqual(client.calls[2][0], "https://api.tavily.com/search")
+        self.assertEqual(client.calls[2][1]["headers"]["Authorization"], "Bearer tavily-test-key")
+        self.assertEqual(client.calls[2][1]["json"]["topic"], "news")
+        self.assertIn("cricbuzz.com", client.calls[2][1]["json"]["include_domains"])
+
     def test_unified_sports_discovery_uses_existing_providers_read_only(self):
         import asyncio
         cricket_live = {"sport": "Cricket", "provider": "Sportmonks",
