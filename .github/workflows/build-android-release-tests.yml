@@ -99,50 +99,29 @@ jobs:
       - name: Install Flutter dependencies
         run: flutter pub get
 
-      - name: Configure Android compile SDK and player plugin
+      - name: Configure Android compile SDK
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import re
-
           candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
           build_file = next((p for p in candidates if p.exists()), None)
           if build_file is None:
               raise SystemExit("Android app Gradle build file was not generated")
           source = build_file.read_text()
           if build_file.suffix == ".kts":
-              source, count = re.subn(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 36", source, count=1)
+              updated, count = re.subn(r"compileSdk\\s*=\\s*flutter\\.compileSdkVersion", "compileSdk = 36", source, count=1)
               if count == 0:
-                  source, count = re.subn(r"compileSdk\s*=\s*\d+", "compileSdk = 36", source, count=1)
+                  updated, count = re.subn(r"compileSdk\\s*=\\s*\\d+", "compileSdk = 36", source, count=1)
           else:
-              source, count = re.subn(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 36", source, count=1)
+              updated, count = re.subn(r"compileSdkVersion\\s+flutter\\.compileSdkVersion", "compileSdkVersion 36", source, count=1)
               if count == 0:
-                  source, count = re.subn(r"compileSdkVersion\s+\d+", "compileSdkVersion 36", source, count=1)
+                  updated, count = re.subn(r"compileSdkVersion\\s+\\d+", "compileSdkVersion 36", source, count=1)
           if count == 0:
               raise SystemExit("Could not set app compileSdk to 36")
-          build_file.write_text(source)
-
-          cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
-          package_dirs = sorted(cache.glob("better_player_enhanced-*"))
-          if not package_dirs:
-              raise SystemExit("better_player_enhanced package was not found")
-          changed = []
-          for package_dir in package_dirs:
-              for gradle_file in (package_dir / "android" / "build.gradle", package_dir / "android" / "build.gradle.kts"):
-                  if not gradle_file.exists():
-                      continue
-                  plugin_source = gradle_file.read_text()
-                  updated, matches = re.subn(r"compileSdkVersion\s+(?:flutter\.compileSdkVersion|\d+)", "compileSdkVersion 36", plugin_source)
-                  if matches == 0:
-                      updated, matches = re.subn(r"compileSdk\s*=\s*(?:flutter\.compileSdkVersion|\d+)", "compileSdk = 36", plugin_source)
-                  if matches:
-                      gradle_file.write_text(updated)
-                      changed.append(str(gradle_file))
-          if not changed:
-              raise SystemExit("Could not configure better_player_enhanced compileSdk")
-          print("Android app and better_player_enhanced configured for SDK 36")
+          build_file.write_text(updated)
+          print("Android app configured for SDK 36")
           PY
-
       - name: Build Viewer release APKs split by ABI
         run: |
           set -e

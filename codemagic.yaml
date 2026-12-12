@@ -147,32 +147,6 @@ workflows:
           fi
       - name: Install Flutter dependencies
         script: flutter pub get
-      - name: Set better_player_enhanced compile SDK to 36
-        script: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
-          package_dirs = sorted(cache.glob("better_player_enhanced-*"))
-          if not package_dirs:
-              raise SystemExit("better_player_enhanced package was not found in Pub cache")
-          changed = []
-          for package_dir in package_dirs:
-              for gradle_file in (package_dir / "android" / "build.gradle", package_dir / "android" / "build.gradle.kts"):
-                  if not gradle_file.exists():
-                      continue
-                  source = gradle_file.read_text()
-                  updated, count = re.subn(r"compileSdkVersion\s+(?:flutter\.compileSdkVersion|\d+)", "compileSdkVersion 36", source)
-                  if count == 0:
-                      updated, count = re.subn(r"compileSdk\s*=\s*(?:flutter\.compileSdkVersion|\d+)", "compileSdk = 36", source)
-                  if count:
-                      gradle_file.write_text(updated)
-                      changed.append(str(gradle_file))
-          if not changed:
-              raise SystemExit("Could not update compileSdk in better_player_enhanced Android Gradle file")
-          print("Configured plugin compile SDK 36:", ", ".join(changed))
-          PY
       - name: Add WorkManager startup crash keep rules
         script: |
           python3 - <<'PY'
@@ -501,31 +475,6 @@ workflows:
           fi
       - name: Install Flutter dependencies
         script: flutter pub get
-      - name: Set better_player_enhanced compile SDK to 36
-        script: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
-          package_dirs = sorted(cache.glob("better_player_enhanced-*"))
-          if not package_dirs:
-              raise SystemExit("better_player_enhanced package was not found in Pub cache")
-          changed = []
-          for package_dir in package_dirs:
-              for gradle_file in (package_dir / "android" / "build.gradle", package_dir / "android" / "build.gradle.kts"):
-                  if not gradle_file.exists():
-                      continue
-                  source = gradle_file.read_text()
-                  updated, count = re.subn(r"compileSdkVersion\s+(?:flutter\.compileSdkVersion|\d+)", "compileSdkVersion 36", source)
-                  if count == 0:
-                      updated, count = re.subn(r"compileSdk\s*=\s*(?:flutter\.compileSdkVersion|\d+)", "compileSdk = 36", source)
-                  if count:
-                      gradle_file.write_text(updated)
-                      changed.append(str(gradle_file))
-          if not changed:
-              raise SystemExit("Could not update better_player_enhanced compile SDK")
-          PY
       - name: Configure Android release signing
         script: |
           set -e
