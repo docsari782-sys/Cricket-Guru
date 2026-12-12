@@ -1,9 +1,9 @@
-"""Dedicated match-controller bot and durable match-status notification worker.
+"""Match automation worker integrated with the existing Telegram Admin bot.
 
 The existing trusted provider/status engine remains authoritative. This module
-only consumes its transactional outbox and exposes read-only match commands.
-It can run as a supervised task in the API process or as a separate process
-when the database is shared by the deployment.
+consumes its transactional outbox and sends notifications with the existing
+Telegram token/chat. It never polls Telegram updates; the existing Admin bot
+remains the sole getUpdates consumer.
 """
 from __future__ import annotations
 
