@@ -1660,6 +1660,913 @@ class StreamSourceService {
     }
   }
 
+  static Future<List<Map<String, dynamic>>> fetchDiscoveredStreamSources({
+    required String adminToken,
+    String status = 'pending',
+    int limit = 100,
+  }) async {
+    if (!{'pending', 'accepted', 'rejected', 'all'}.contains(status)) {
+      throw ArgumentError.value(status, 'status');
+    }
+    final result = await _discoveryFeedRequest(
+      path: '/v1/discovery/sources/admin?status=$status&limit=${limit.clamp(1, 500)}',
+      adminToken: adminToken,
+    );
+    final raw = result['sources'];
+    if (raw is! List) throw const FormatException('Invalid discovered source queue.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> approveDiscoveredStreamSource({
+    required String adminToken,
+    required String discoveryId,
+  }) {
+    if (!RegExp(r'^[a-f0-9]{32}
+    required String adminToken,
+  }) async {
+    final result = await _discoveryFeedRequest(
+      path: '/v1/discovery/feeds/admin', adminToken: adminToken,
+    );
+    final raw = result['feeds'];
+    if (raw is! List) throw const FormatException('Invalid discovery feed response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> createDiscoveryFeed({
+    required String adminToken,
+    required String url,
+    required String feedType,
+    required String provider,
+    required String country,
+    int scanIntervalMinutes = 5,
+    int retryAttempts = 1,
+    bool autoPauseEnabled = true,
+    int failureThreshold = 3,
+  }) => _discoveryFeedRequest(
+    path: '/v1/discovery/feeds/admin', adminToken: adminToken, method: 'POST',
+    body: {
+      'url': url, 'feed_type': feedType, 'provider': provider,
+      'country': country, 'enabled': true,
+      'scan_interval_minutes': scanIntervalMinutes, 'retry_attempts': retryAttempts,
+      'auto_pause_enabled': autoPauseEnabled, 'failure_threshold': failureThreshold,
+    },
+  );
+
+  static Future<Map<String, dynamic>> updateDiscoveryFeed({
+    required String adminToken,
+    required String feedId,
+    required Map<String, dynamic> changes,
+  }) => _discoveryFeedRequest(
+    path: '/v1/discovery/feeds/admin/${Uri.encodeComponent(feedId)}',
+    adminToken: adminToken, method: 'PATCH', body: changes,
+  );
+
+  static Future<Map<String, dynamic>> deleteDiscoveryFeed({
+    required String adminToken,
+    required String feedId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/discovery/feeds/admin/${Uri.encodeComponent(feedId)}',
+    adminToken: adminToken, method: 'DELETE',
+  );
+
+  static Future<Map<String, dynamic>> fetchMatchSourceReadiness({
+    required String adminToken,
+    required String matchId,
+    int target = 5,
+  }) => _discoveryFeedRequest(
+    path: '/v1/matches/${Uri.encodeComponent(matchId)}/source-readiness?target=$target',
+    adminToken: adminToken,
+  );
+
+  static Future<List<Map<String, dynamic>>> fetchDiscoveredSources({
+    required String adminToken,
+    String status = 'pending',
+    int limit = 100,
+  }) async {
+    final result = await _discoveryFeedRequest(
+      path: '/v1/discovery/sources/admin?status=${Uri.encodeQueryComponent(status)}&limit=$limit',
+      adminToken: adminToken,
+    );
+    final raw = result['sources'];
+    if (raw is! List) throw const FormatException('Invalid discovery source response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> reviewDiscoveredSource({
+    required String adminToken,
+    required String discoveryId,
+    required String decision,
+    String note = '',
+  }) => _discoveryFeedRequest(
+    path: '/v1/discovery/sources/${Uri.encodeComponent(discoveryId)}/review',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'decision': decision, 'note': note},
+  );
+
+  static Future<Map<String, dynamic>> registerAcceptedDiscoverySource({
+    required String adminToken,
+    required String discoveryId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/discovery/sources/${Uri.encodeComponent(discoveryId)}/register',
+    adminToken: adminToken,
+    method: 'POST',
+  );
+
+  static Future<Map<String, dynamic>> scanDiscoveryFeedNow({
+    required String adminToken,
+    required String feedId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/discovery/feeds/admin/${Uri.encodeComponent(feedId)}/scan',
+    adminToken: adminToken,
+    method: 'POST',
+  );
+
+  static Future<List<Map<String, dynamic>>> fetchDiscoveryFeedHistory({
+    required String adminToken,
+    String? feedId,
+    int limit = 50,
+  }) async {
+    final query = <String, String>{'limit': limit.toString()};
+    if (feedId != null && feedId.isNotEmpty) query['feed_id'] = feedId;
+    final result = await _discoveryFeedRequest(
+      path: '/v1/discovery/feeds/admin/history?${Uri(queryParameters: query).query}',
+      adminToken: adminToken,
+    );
+    final raw = result['runs'];
+    if (raw is! List) throw const FormatException('Invalid feed history response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+
+  static Future<Map<String, dynamic>> fetchDatabaseBackupHealth({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/backup-health',
+    adminToken: adminToken,
+  );
+
+  static Future<List<Map<String, dynamic>>> fetchDatabaseBackups({
+    required String adminToken,
+    int limit = 20,
+  }) async {
+    final result = await _discoveryFeedRequest(
+      path: '/v1/admin/database/backups?limit=$limit',
+      adminToken: adminToken,
+    );
+    final raw = result['backups'];
+    if (raw is! List) throw const FormatException('Invalid database backup response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> createDatabaseBackup({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/backups',
+    adminToken: adminToken,
+    method: 'POST',
+  );
+
+  static Future<Map<String, dynamic>> restoreDatabaseBackup({
+    required String adminToken,
+    required String backupId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/restore',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'backup_id': backupId},
+  );
+
+  static Future<List<Map<String, dynamic>>> fetchOffsiteDatabaseBackups({
+    required String adminToken,
+    int limit = 50,
+  }) async {
+    final result = await _discoveryFeedRequest(
+      path: '/v1/admin/database/offsite-backups?limit=$limit',
+      adminToken: adminToken,
+    );
+    final raw = result['backups'];
+    if (raw is! List) throw const FormatException('Invalid off-site backup response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> verifyOffsiteDatabaseBackup({
+    required String adminToken,
+    required String backupId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/verify-offsite',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'backup_id': backupId},
+  );
+
+  static Future<Map<String, dynamic>> fetchApiPerformance({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/api-performance',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> fetchMatchStatusAutomation({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/match-status-automation',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> updateMatchStatusAutomation({
+    required String adminToken,
+    required bool enabled,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/match-status-automation',
+    adminToken: adminToken,
+    method: 'PUT',
+    body: {'enabled': enabled},
+  );
+
+  static Future<Map<String, dynamic>> fetchLiveScoreProviderConfig({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/live-score-provider',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> testLiveScoreProviderConnection({
+    required String adminToken,
+    required String endpointUrl,
+    String accessToken = '',
+  }) {
+    final parsed = Uri.tryParse(endpointUrl.trim());
+    if (parsed == null || parsed.scheme != 'https' || !parsed.hasAuthority ||
+        parsed.userInfo.isNotEmpty || parsed.query.isNotEmpty || parsed.fragment.isNotEmpty) {
+      throw ArgumentError.value(endpointUrl, 'endpointUrl', 'Use a fixed HTTPS endpoint URL.');
+    }
+    if (accessToken.length > 512) {
+      throw ArgumentError.value(accessToken, 'accessToken', 'Token is too long.');
+    }
+    return _discoveryFeedRequest(
+      path: '/v1/admin/live-score-provider/test',
+      adminToken: adminToken,
+      method: 'POST',
+      body: {
+        'endpoint_url': endpointUrl.trim(),
+        'access_token': accessToken,
+      },
+    );
+  }
+
+  static Future<Map<String, dynamic>> updateLiveScoreProviderConfig({
+    required String adminToken,
+    required String endpointUrl,
+    required bool enabled,
+    String accessToken = '',
+  }) {
+    final parsed = Uri.tryParse(endpointUrl.trim());
+    if (parsed == null || parsed.scheme != 'https' || !parsed.hasAuthority ||
+        parsed.userInfo.isNotEmpty || parsed.query.isNotEmpty || parsed.fragment.isNotEmpty) {
+      throw ArgumentError.value(endpointUrl, 'endpointUrl', 'Use a fixed HTTPS endpoint URL.');
+    }
+    if (accessToken.length > 512) {
+      throw ArgumentError.value(accessToken, 'accessToken', 'Token is too long.');
+    }
+    return _discoveryFeedRequest(
+      path: '/v1/admin/live-score-provider',
+      adminToken: adminToken,
+      method: 'PUT',
+      body: {
+        'endpoint_url': endpointUrl.trim(),
+        'enabled': enabled,
+        'access_token': accessToken,
+      },
+    );
+  }
+
+  static Future<Map<String, dynamic>> fetchWebSearchDiscoveryStatus({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/web-search-discovery',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> fetchSecurityStatus({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/security/status',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> setEmergencyLock({
+    required String adminToken,
+    required bool locked,
+  }) => _discoveryFeedRequest(
+    path: locked ? '/v1/security/emergency-lock' : '/v1/security/emergency-unlock',
+    adminToken: adminToken,
+    method: 'POST',
+  );
+
+  static Future<Map<String, dynamic>> fetchProductionReadiness({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/production-readiness',
+    adminToken: adminToken,
+  );
+
+  static Future<List<Map<String, dynamic>>> fetchDatabaseBackupAlerts({
+    required String adminToken,
+    String status = 'all',
+    int limit = 50,
+  }) async {
+    const allowed = {'open', 'acknowledged', 'resolved', 'all'};
+    if (!allowed.contains(status)) throw ArgumentError.value(status, 'status');
+    final result = await _discoveryFeedRequest(
+      path: '/v1/admin/database/backup-alerts?status=$status&limit=${limit.clamp(1, 200)}',
+      adminToken: adminToken,
+    );
+    final raw = result['alerts'];
+    if (raw is! List) throw const FormatException('Invalid backup alert response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> updateDatabaseBackupAlert({
+    required String adminToken,
+    required String alertId,
+    required String action,
+  }) {
+    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(alertId) ||
+        !{'acknowledge', 'resolve'}.contains(action)) {
+      throw ArgumentError('Invalid backup alert action or ID.');
+    }
+    return _discoveryFeedRequest(
+      path: '/v1/admin/database/backup-alerts/$alertId/$action',
+      adminToken: adminToken,
+      method: 'POST',
+    );
+  }
+
+  static Future<List<Map<String, dynamic>>> fetchDatabaseBackupAlertHistory({
+    required String adminToken,
+    required String alertId,
+  }) async {
+    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(alertId)) {
+      throw ArgumentError.value(alertId, 'alertId', 'Invalid backup alert ID');
+    }
+    final result = await _discoveryFeedRequest(
+      path: '/v1/admin/database/backup-alerts/$alertId/history',
+      adminToken: adminToken,
+    );
+    final raw = result['history'];
+    if (raw is! List) throw const FormatException('Invalid backup alert history response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> verifyLocalDatabaseBackup({
+    required String adminToken,
+    required String backupId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/verify-local',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'backup_id': backupId},
+  );
+
+  static Future<Map<String, dynamic>> preflightDatabaseRestore({
+    required String adminToken,
+    required String backupId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/restore-preflight',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'backup_id': backupId},
+  );
+
+
+
+  static Future<Map<String, dynamic>> resolveMatchBranding({
+    required String adminToken,
+    required String matchId,
+    required String title,
+    required String team1Name,
+    required String team2Name,
+    required String sport,
+  }) => _brandingRequest(
+    path: '/v1/branding/resolve',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {
+      'match_id': matchId,
+      'title': title.trim(),
+      'team1_name': team1Name.trim(),
+      'team2_name': team2Name.trim(),
+      'sport': sport.trim(),
+    },
+  );
+
+  static Future<Map<String, dynamic>> saveManualMatchBranding({
+    required String adminToken,
+    required String matchId,
+    required String asset,
+    String imageUrl = '',
+    String imageData = '',
+  }) {
+    if (!{'team1', 'team2', 'tournament'}.contains(asset)) {
+      throw ArgumentError.value(asset, 'asset');
+    }
+    return _brandingRequest(
+      path: '/v1/branding/$matchId/manual',
+      adminToken: adminToken,
+      method: 'PUT',
+      body: {
+        'asset': asset,
+        'image_url': imageUrl.trim(),
+        'image_data': imageData,
+      },
+    );
+  }
+
+  static Future<Map<String, dynamic>> clearManualMatchBranding({
+    required String adminToken,
+    required String matchId,
+    required String asset,
+  }) {
+    if (!{'team1', 'team2', 'tournament'}.contains(asset)) {
+      throw ArgumentError.value(asset, 'asset');
+    }
+    return _brandingRequest(
+      path: '/v1/branding/$matchId/manual/$asset',
+      adminToken: adminToken,
+      method: 'DELETE',
+      body: const {},
+    );
+  }
+
+  static Future<Map<String, dynamic>> approveMatchBranding({
+    required String adminToken,
+    required String matchId,
+    required bool approved,
+  }) => _discoveryFeedRequest(
+    path: '/v1/branding/$matchId/approval',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'approved': approved},
+  );
+
+
+}
+).hasMatch(discoveryId)) {
+      throw ArgumentError.value(discoveryId, 'discoveryId');
+    }
+    return _discoveryFeedRequest(
+      path: '/v1/discovery/sources/$discoveryId/approve',
+      adminToken: adminToken,
+      method: 'POST',
+    );
+  }
+
+  static Future<Map<String, dynamic>> deleteDiscoveredStreamSource({
+    required String adminToken,
+    required String discoveryId,
+  }) {
+    if (!RegExp(r'^[a-f0-9]{32}
+    required String adminToken,
+  }) async {
+    final result = await _discoveryFeedRequest(
+      path: '/v1/discovery/feeds/admin', adminToken: adminToken,
+    );
+    final raw = result['feeds'];
+    if (raw is! List) throw const FormatException('Invalid discovery feed response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> createDiscoveryFeed({
+    required String adminToken,
+    required String url,
+    required String feedType,
+    required String provider,
+    required String country,
+    int scanIntervalMinutes = 5,
+    int retryAttempts = 1,
+    bool autoPauseEnabled = true,
+    int failureThreshold = 3,
+  }) => _discoveryFeedRequest(
+    path: '/v1/discovery/feeds/admin', adminToken: adminToken, method: 'POST',
+    body: {
+      'url': url, 'feed_type': feedType, 'provider': provider,
+      'country': country, 'enabled': true,
+      'scan_interval_minutes': scanIntervalMinutes, 'retry_attempts': retryAttempts,
+      'auto_pause_enabled': autoPauseEnabled, 'failure_threshold': failureThreshold,
+    },
+  );
+
+  static Future<Map<String, dynamic>> updateDiscoveryFeed({
+    required String adminToken,
+    required String feedId,
+    required Map<String, dynamic> changes,
+  }) => _discoveryFeedRequest(
+    path: '/v1/discovery/feeds/admin/${Uri.encodeComponent(feedId)}',
+    adminToken: adminToken, method: 'PATCH', body: changes,
+  );
+
+  static Future<Map<String, dynamic>> deleteDiscoveryFeed({
+    required String adminToken,
+    required String feedId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/discovery/feeds/admin/${Uri.encodeComponent(feedId)}',
+    adminToken: adminToken, method: 'DELETE',
+  );
+
+  static Future<Map<String, dynamic>> fetchMatchSourceReadiness({
+    required String adminToken,
+    required String matchId,
+    int target = 5,
+  }) => _discoveryFeedRequest(
+    path: '/v1/matches/${Uri.encodeComponent(matchId)}/source-readiness?target=$target',
+    adminToken: adminToken,
+  );
+
+  static Future<List<Map<String, dynamic>>> fetchDiscoveredSources({
+    required String adminToken,
+    String status = 'pending',
+    int limit = 100,
+  }) async {
+    final result = await _discoveryFeedRequest(
+      path: '/v1/discovery/sources/admin?status=${Uri.encodeQueryComponent(status)}&limit=$limit',
+      adminToken: adminToken,
+    );
+    final raw = result['sources'];
+    if (raw is! List) throw const FormatException('Invalid discovery source response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> reviewDiscoveredSource({
+    required String adminToken,
+    required String discoveryId,
+    required String decision,
+    String note = '',
+  }) => _discoveryFeedRequest(
+    path: '/v1/discovery/sources/${Uri.encodeComponent(discoveryId)}/review',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'decision': decision, 'note': note},
+  );
+
+  static Future<Map<String, dynamic>> registerAcceptedDiscoverySource({
+    required String adminToken,
+    required String discoveryId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/discovery/sources/${Uri.encodeComponent(discoveryId)}/register',
+    adminToken: adminToken,
+    method: 'POST',
+  );
+
+  static Future<Map<String, dynamic>> scanDiscoveryFeedNow({
+    required String adminToken,
+    required String feedId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/discovery/feeds/admin/${Uri.encodeComponent(feedId)}/scan',
+    adminToken: adminToken,
+    method: 'POST',
+  );
+
+  static Future<List<Map<String, dynamic>>> fetchDiscoveryFeedHistory({
+    required String adminToken,
+    String? feedId,
+    int limit = 50,
+  }) async {
+    final query = <String, String>{'limit': limit.toString()};
+    if (feedId != null && feedId.isNotEmpty) query['feed_id'] = feedId;
+    final result = await _discoveryFeedRequest(
+      path: '/v1/discovery/feeds/admin/history?${Uri(queryParameters: query).query}',
+      adminToken: adminToken,
+    );
+    final raw = result['runs'];
+    if (raw is! List) throw const FormatException('Invalid feed history response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+
+  static Future<Map<String, dynamic>> fetchDatabaseBackupHealth({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/backup-health',
+    adminToken: adminToken,
+  );
+
+  static Future<List<Map<String, dynamic>>> fetchDatabaseBackups({
+    required String adminToken,
+    int limit = 20,
+  }) async {
+    final result = await _discoveryFeedRequest(
+      path: '/v1/admin/database/backups?limit=$limit',
+      adminToken: adminToken,
+    );
+    final raw = result['backups'];
+    if (raw is! List) throw const FormatException('Invalid database backup response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> createDatabaseBackup({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/backups',
+    adminToken: adminToken,
+    method: 'POST',
+  );
+
+  static Future<Map<String, dynamic>> restoreDatabaseBackup({
+    required String adminToken,
+    required String backupId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/restore',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'backup_id': backupId},
+  );
+
+  static Future<List<Map<String, dynamic>>> fetchOffsiteDatabaseBackups({
+    required String adminToken,
+    int limit = 50,
+  }) async {
+    final result = await _discoveryFeedRequest(
+      path: '/v1/admin/database/offsite-backups?limit=$limit',
+      adminToken: adminToken,
+    );
+    final raw = result['backups'];
+    if (raw is! List) throw const FormatException('Invalid off-site backup response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> verifyOffsiteDatabaseBackup({
+    required String adminToken,
+    required String backupId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/verify-offsite',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'backup_id': backupId},
+  );
+
+  static Future<Map<String, dynamic>> fetchApiPerformance({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/api-performance',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> fetchMatchStatusAutomation({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/match-status-automation',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> updateMatchStatusAutomation({
+    required String adminToken,
+    required bool enabled,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/match-status-automation',
+    adminToken: adminToken,
+    method: 'PUT',
+    body: {'enabled': enabled},
+  );
+
+  static Future<Map<String, dynamic>> fetchLiveScoreProviderConfig({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/live-score-provider',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> testLiveScoreProviderConnection({
+    required String adminToken,
+    required String endpointUrl,
+    String accessToken = '',
+  }) {
+    final parsed = Uri.tryParse(endpointUrl.trim());
+    if (parsed == null || parsed.scheme != 'https' || !parsed.hasAuthority ||
+        parsed.userInfo.isNotEmpty || parsed.query.isNotEmpty || parsed.fragment.isNotEmpty) {
+      throw ArgumentError.value(endpointUrl, 'endpointUrl', 'Use a fixed HTTPS endpoint URL.');
+    }
+    if (accessToken.length > 512) {
+      throw ArgumentError.value(accessToken, 'accessToken', 'Token is too long.');
+    }
+    return _discoveryFeedRequest(
+      path: '/v1/admin/live-score-provider/test',
+      adminToken: adminToken,
+      method: 'POST',
+      body: {
+        'endpoint_url': endpointUrl.trim(),
+        'access_token': accessToken,
+      },
+    );
+  }
+
+  static Future<Map<String, dynamic>> updateLiveScoreProviderConfig({
+    required String adminToken,
+    required String endpointUrl,
+    required bool enabled,
+    String accessToken = '',
+  }) {
+    final parsed = Uri.tryParse(endpointUrl.trim());
+    if (parsed == null || parsed.scheme != 'https' || !parsed.hasAuthority ||
+        parsed.userInfo.isNotEmpty || parsed.query.isNotEmpty || parsed.fragment.isNotEmpty) {
+      throw ArgumentError.value(endpointUrl, 'endpointUrl', 'Use a fixed HTTPS endpoint URL.');
+    }
+    if (accessToken.length > 512) {
+      throw ArgumentError.value(accessToken, 'accessToken', 'Token is too long.');
+    }
+    return _discoveryFeedRequest(
+      path: '/v1/admin/live-score-provider',
+      adminToken: adminToken,
+      method: 'PUT',
+      body: {
+        'endpoint_url': endpointUrl.trim(),
+        'enabled': enabled,
+        'access_token': accessToken,
+      },
+    );
+  }
+
+  static Future<Map<String, dynamic>> fetchWebSearchDiscoveryStatus({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/web-search-discovery',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> fetchSecurityStatus({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/security/status',
+    adminToken: adminToken,
+  );
+
+  static Future<Map<String, dynamic>> setEmergencyLock({
+    required String adminToken,
+    required bool locked,
+  }) => _discoveryFeedRequest(
+    path: locked ? '/v1/security/emergency-lock' : '/v1/security/emergency-unlock',
+    adminToken: adminToken,
+    method: 'POST',
+  );
+
+  static Future<Map<String, dynamic>> fetchProductionReadiness({
+    required String adminToken,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/production-readiness',
+    adminToken: adminToken,
+  );
+
+  static Future<List<Map<String, dynamic>>> fetchDatabaseBackupAlerts({
+    required String adminToken,
+    String status = 'all',
+    int limit = 50,
+  }) async {
+    const allowed = {'open', 'acknowledged', 'resolved', 'all'};
+    if (!allowed.contains(status)) throw ArgumentError.value(status, 'status');
+    final result = await _discoveryFeedRequest(
+      path: '/v1/admin/database/backup-alerts?status=$status&limit=${limit.clamp(1, 200)}',
+      adminToken: adminToken,
+    );
+    final raw = result['alerts'];
+    if (raw is! List) throw const FormatException('Invalid backup alert response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> updateDatabaseBackupAlert({
+    required String adminToken,
+    required String alertId,
+    required String action,
+  }) {
+    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(alertId) ||
+        !{'acknowledge', 'resolve'}.contains(action)) {
+      throw ArgumentError('Invalid backup alert action or ID.');
+    }
+    return _discoveryFeedRequest(
+      path: '/v1/admin/database/backup-alerts/$alertId/$action',
+      adminToken: adminToken,
+      method: 'POST',
+    );
+  }
+
+  static Future<List<Map<String, dynamic>>> fetchDatabaseBackupAlertHistory({
+    required String adminToken,
+    required String alertId,
+  }) async {
+    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(alertId)) {
+      throw ArgumentError.value(alertId, 'alertId', 'Invalid backup alert ID');
+    }
+    final result = await _discoveryFeedRequest(
+      path: '/v1/admin/database/backup-alerts/$alertId/history',
+      adminToken: adminToken,
+    );
+    final raw = result['history'];
+    if (raw is! List) throw const FormatException('Invalid backup alert history response.');
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> verifyLocalDatabaseBackup({
+    required String adminToken,
+    required String backupId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/verify-local',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'backup_id': backupId},
+  );
+
+  static Future<Map<String, dynamic>> preflightDatabaseRestore({
+    required String adminToken,
+    required String backupId,
+  }) => _discoveryFeedRequest(
+    path: '/v1/admin/database/restore-preflight',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'backup_id': backupId},
+  );
+
+
+
+  static Future<Map<String, dynamic>> resolveMatchBranding({
+    required String adminToken,
+    required String matchId,
+    required String title,
+    required String team1Name,
+    required String team2Name,
+    required String sport,
+  }) => _brandingRequest(
+    path: '/v1/branding/resolve',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {
+      'match_id': matchId,
+      'title': title.trim(),
+      'team1_name': team1Name.trim(),
+      'team2_name': team2Name.trim(),
+      'sport': sport.trim(),
+    },
+  );
+
+  static Future<Map<String, dynamic>> saveManualMatchBranding({
+    required String adminToken,
+    required String matchId,
+    required String asset,
+    String imageUrl = '',
+    String imageData = '',
+  }) {
+    if (!{'team1', 'team2', 'tournament'}.contains(asset)) {
+      throw ArgumentError.value(asset, 'asset');
+    }
+    return _brandingRequest(
+      path: '/v1/branding/$matchId/manual',
+      adminToken: adminToken,
+      method: 'PUT',
+      body: {
+        'asset': asset,
+        'image_url': imageUrl.trim(),
+        'image_data': imageData,
+      },
+    );
+  }
+
+  static Future<Map<String, dynamic>> clearManualMatchBranding({
+    required String adminToken,
+    required String matchId,
+    required String asset,
+  }) {
+    if (!{'team1', 'team2', 'tournament'}.contains(asset)) {
+      throw ArgumentError.value(asset, 'asset');
+    }
+    return _brandingRequest(
+      path: '/v1/branding/$matchId/manual/$asset',
+      adminToken: adminToken,
+      method: 'DELETE',
+      body: const {},
+    );
+  }
+
+  static Future<Map<String, dynamic>> approveMatchBranding({
+    required String adminToken,
+    required String matchId,
+    required bool approved,
+  }) => _discoveryFeedRequest(
+    path: '/v1/branding/$matchId/approval',
+    adminToken: adminToken,
+    method: 'POST',
+    body: {'approved': approved},
+  );
+
+
+}
+).hasMatch(discoveryId)) {
+      throw ArgumentError.value(discoveryId, 'discoveryId');
+    }
+    return _discoveryFeedRequest(
+      path: '/v1/discovery/sources/$discoveryId',
+      adminToken: adminToken,
+      method: 'DELETE',
+    );
+  }
+
   static Future<List<Map<String, dynamic>>> fetchDiscoveryFeeds({
     required String adminToken,
   }) async {
