@@ -1965,6 +1965,28 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         code=create_admin_confirmation(telegram_user_id,"match_edit",payload)
         record_admin_audit(telegram_user_id,"match_edit","requested",f"match_id={match_id};field={field}")
         return f"CONFIRMATION REQUIRED\\nEdit match {match_id}: {field}.\\nSend /confirm {code} within 90 seconds."
+    if command == "/match_auto_live":
+        if len(parts) < 2:
+            return "Usage: /match_auto_live MATCH_ID|on/off"
+        fields = raw_text.strip().split(None, 1)[1].split("|", 1)
+        if len(fields) != 2 or fields[1].strip().lower() not in {"on", "off"}:
+            return "Use /match_auto_live MATCH_ID|on or /match_auto_live MATCH_ID|off."
+        match_id, setting = fields[0].strip(), fields[1].strip().lower()
+        with connect() as db:
+            match = db.execute("SELECT status,scheduled_at FROM matches WHERE id=?", (match_id,)).fetchone()
+        if match is None:
+            return "Exact Match ID not found."
+        if setting == "on" and (match["status"] != "upcoming" or not match["scheduled_at"]):
+            return "Auto Live can only be enabled for a scheduled Upcoming match."
+        code = create_admin_confirmation(
+            telegram_user_id, "match_auto_live",
+            json.dumps({"match_id": match_id, "enabled": setting == "on"}, separators=(",", ":")),
+        )
+        record_admin_audit(telegram_user_id, "match_auto_live", "requested",
+                           f"match_id={match_id};enabled={setting == 'on'}")
+        return (f"CONFIRMATION REQUIRED\\nAuto Live {'চালু' if setting == 'on' else 'বন্ধ'} করবেন? "
+                f"ম্যাচ {match_id}.\\nSend /confirm {code} within 90 seconds.")
+
     if command == "/match_source_add":
         if len(parts)<2:
             return "Usage: /match_source_add MATCH_ID|SOURCE_ID|LABEL|URL|PRIORITY[|live|preview]"
@@ -2700,6 +2722,31 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             except Exception:
                 record_admin_audit(telegram_user_id,action,"rejected","match edit rejected")
                 return "Match edit rejected; no change was applied."
+        elif action == "match_auto_live":
+            try:
+                change = json.loads(pending["payload"])
+                match_id = str(change.get("match_id", ""))
+                enabled = bool(change.get("enabled"))
+                with connect() as db:
+                    match = db.execute(
+                        "SELECT status,scheduled_at FROM matches WHERE id=?", (match_id,)
+                    ).fetchone()
+                    if match is None:
+                        raise ValueError("match missing")
+                    if enabled and (match["status"] != "upcoming" or not match["scheduled_at"]):
+                        raise ValueError("match is not scheduled upcoming")
+                    from .streams import ensure_match_auto_live_schema
+                    ensure_match_auto_live_schema(db)
+                    db.execute("""
+                        INSERT INTO match_auto_live(match_id,enabled,updated_at,last_error)
+                        VALUES(?,?,?,'')
+                        ON CONFLICT(match_id) DO UPDATE SET enabled=excluded.enabled,
+                          updated_at=excluded.updated_at,last_error=''
+                    """, (match_id, int(enabled), utc_now()))
+                result = f"Scheduled Auto Live {'enabled' if enabled else 'disabled'} for exact match {match_id}."
+            except Exception:
+                record_admin_audit(telegram_user_id, action, "rejected", "Auto Live setting rejected")
+                return "Auto Live setting rejected; no change was applied."
         elif action == "match_sources_batch":
             try:
                 change = json.loads(pending["payload"])
