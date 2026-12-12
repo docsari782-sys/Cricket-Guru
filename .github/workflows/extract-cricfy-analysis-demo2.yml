@@ -1,0 +1,55 @@
+name: Extract CRICFy Analysis ZIP (demo2)
+
+on:
+  push:
+    branches:
+      - demo2
+    paths:
+      - ".github/workflows/extract-cricfy-analysis-demo2.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout demo2
+        uses: actions/checkout@v4
+        with:
+          ref: demo2
+          fetch-depth: 1
+
+      - name: Extract archive without overwriting repository files
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="cricfy-analysis-main (1).zip"
+          TARGET="cricfy-analysis-main"
+          test -f "$ARCHIVE"
+          if [ -e "$TARGET" ]; then
+            echo "Target already exists; refusing to overwrite."
+            exit 1
+          fi
+          mkdir -p /tmp/cricfy-unpack
+          unzip -q "$ARCHIVE" -d /tmp/cricfy-unpack
+          if [ ! -d "/tmp/cricfy-unpack/cricfy-analysis-main" ]; then
+            echo "Expected top-level folder not found in archive."
+            find /tmp/cricfy-unpack -maxdepth 2 -type d | head -50
+            exit 1
+          fi
+          cp -a "/tmp/cricfy-unpack/cricfy-analysis-main" "$TARGET"
+          echo "Extracted file count:"
+          find "$TARGET" -type f | wc -l
+          du -sh "$TARGET"
+
+      - name: Commit extracted folder only
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- cricfy-analysis-main/
+          git commit -m "Extract CRICFy analysis archive into isolated folder"
+          git push origin HEAD:demo2
