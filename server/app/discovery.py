@@ -413,6 +413,92 @@ def register_accepted_discovery_source(
         "health": "pending", "viewer_eligible": False,
     }
 
+
+def activate_accepted_discovery_source(
+    discovery_id: str,
+    authorization: str | None = None,
+) -> dict:
+    """Activate only an explicitly Owner-accepted, exact-match, freshly probed candidate.
+
+    Approval records the Owner's rights decision. The source remains health='pending'
+    until the independent live-source worker probes it; it is never immediately
+    Viewer-eligible.
+    """
+    require_owner_access(authorization)
+    ensure_schema()
+    if len(discovery_id) != 32 or any(ch not in "0123456789abcdef" for ch in discovery_id.lower()):
+        raise HTTPException(422, "Invalid discovery ID")
+    with db_connect() as db:
+        from .streams import ensure_feedback_schema
+        ensure_feedback_schema(db)
+        row = db.execute("""
+            SELECT d.discovery_id,d.match_id,d.label,d.url,d.status,d.evidence_json,
+                   d.registered_source_id,m.status AS match_status
+            FROM discovered_stream_sources d
+            JOIN matches m ON m.id=d.match_id
+            WHERE d.discovery_id=?
+        """, (discovery_id.lower(),)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Discovery candidate or exact match not found")
+        if row["status"] != "accepted":
+            raise HTTPException(409, "Owner must accept the candidate before activation")
+        if row["match_status"] not in {"upcoming", "live"}:
+            raise HTTPException(409, "Exact match is no longer upcoming or live")
+        try:
+            evidence = json.loads(row["evidence_json"] or "{}")
+            if not isinstance(evidence, dict):
+                evidence = {}
+        except (TypeError, ValueError):
+            evidence = {}
+        identity = evidence.get("match_identity") if isinstance(evidence.get("match_identity"), dict) else {}
+        technical = evidence.get("technical_probe") if isinstance(evidence.get("technical_probe"), dict) else {}
+        if (identity.get("confidence") != "high"
+                or identity.get("conflicting_team_pair_detected") is True
+                or int(identity.get("matched_team_count", 0) or 0) < 2):
+            raise HTTPException(409, "Exact match identity is not confirmed with high confidence")
+        if technical.get("status") != "healthy":
+            raise HTTPException(409, "Candidate has not passed the technical media probe")
+        try:
+            checked_at = datetime.fromisoformat(str(technical.get("checked_at", "")).replace("Z", "+00:00"))
+            if checked_at.tzinfo is None:
+                raise ValueError("timezone required")
+            age = (datetime.now(timezone.utc) - checked_at.astimezone(timezone.utc)).total_seconds()
+            if age < 0 or age > 900:
+                raise ValueError("technical probe is stale")
+        except (TypeError, ValueError, OverflowError):
+            raise HTTPException(409, "Technical probe is missing, stale or has no timezone")
+        validate_public_url(row["url"])
+        source_id = row["registered_source_id"] or ("disc_" + row["discovery_id"])
+        stamp = now()
+        db.execute("""
+            INSERT INTO stream_sources
+              (match_id,source_id,label,url,priority,approved,enabled,health,
+               consecutive_failures,checked_at,last_error,quality_urls,source_type,updated_at)
+            VALUES(?,?,?,?,100,1,1,'pending',0,NULL,NULL,'{}','live',?)
+            ON CONFLICT(match_id,source_id) DO UPDATE SET
+              label=excluded.label,url=excluded.url,approved=1,enabled=1,
+              health='pending',consecutive_failures=0,checked_at=NULL,
+              last_error=NULL,source_type='live',updated_at=excluded.updated_at
+        """, (row["match_id"], source_id, row["label"], row["url"], stamp))
+        db.execute("""
+            UPDATE discovered_stream_sources
+            SET registered_source_id=?,registered_at=COALESCE(registered_at,?)
+            WHERE discovery_id=? AND status='accepted'
+        """, (source_id, stamp, discovery_id.lower()))
+    return {
+        "ok": True,
+        "match_id": row["match_id"],
+        "source_id": source_id,
+        "owner_accepted": True,
+        "approved": True,
+        "enabled": True,
+        "health": "pending",
+        "awaiting_server_probe": True,
+        "viewer_eligible": False,
+        "note": "Owner acceptance records the rights decision; the independent server probe must pass before the Player receives this source.",
+    }
+
+
 @router.get("/v1/matches/{match_id}/source-readiness")
 def match_source_readiness(
     match_id: str,
