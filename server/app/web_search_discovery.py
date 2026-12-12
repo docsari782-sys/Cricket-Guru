@@ -45,7 +45,7 @@ def _status(configured: bool, **values) -> dict:
     tavily_configured = bool(os.getenv("CRICKET_GURU_TAVILY_API_KEY", "").strip())
     result = {
         "configured": configured,
-        "provider": "Serper primary / Brave backup / Tavily third fallback",
+        "provider": "Serper primary / Tavily backup / Brave final fallback",
         "providers": {"serper_configured": serper_configured, "brave_configured": brave_configured,
                       "tavily_configured": tavily_configured},
         "scan_interval_seconds": SCAN_INTERVAL_SECONDS,
@@ -91,7 +91,7 @@ def web_search_discovery_status() -> dict:
         saved = {}
     return {
         "configured": configured,
-        "provider": "Serper primary / Brave backup / Tavily third fallback",
+        "provider": "Serper primary / Tavily backup / Brave final fallback",
         "providers": {"serper_configured": serper_configured, "brave_configured": brave_configured,
                      "tavily_configured": tavily_configured},
         "scan_interval_seconds": SCAN_INTERVAL_SECONDS,
@@ -191,14 +191,14 @@ async def _search_match(
     client: httpx.AsyncClient, serper_api_key: str, query: str,
     brave_api_key: str = "", tavily_api_key: str = "",
 ) -> list[dict]:
-    """Search Serper, then Brave, then Tavily when earlier providers fail."""
+    """Search Serper first, Tavily second, and Brave only as the final fallback."""
     providers = []
     if serper_api_key:
         providers.append(("Serper", SERPER_SEARCH_URL, serper_api_key))
-    if brave_api_key:
-        providers.append(("Brave", BRAVE_SEARCH_URL, brave_api_key))
     if tavily_api_key:
         providers.append(("Tavily", TAVILY_SEARCH_URL, tavily_api_key))
+    if brave_api_key:
+        providers.append(("Brave", BRAVE_SEARCH_URL, brave_api_key))
     if not providers:
         raise RuntimeError("provider_api_key_missing")
     errors = []
@@ -327,7 +327,7 @@ async def discover_web_candidates() -> dict:
     main.set_setting("last_web_search_discovery_scan_at", started_at)
     main.set_setting("web_search_discovery_status", json.dumps({
         "configured": True,
-        "provider": "Serper primary / Brave backup / Tavily third fallback",
+        "provider": "Serper primary / Tavily backup / Brave final fallback",
         "providers": {"serper_configured": bool(api_key), "brave_configured": bool(brave_api_key),
                       "tavily_configured": bool(tavily_api_key)},
         "last_attempt_at": started_at,
