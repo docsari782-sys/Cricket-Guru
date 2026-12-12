@@ -336,16 +336,29 @@ def _commons_metadata_asset(page: dict) -> dict:
     license_url = meta("LicenseUrl")
     usage_terms = meta("UsageTerms")
     attribution = meta("Attribution") or meta("Artist") or meta("Credit")
+    attribution_required = meta("AttributionRequired").casefold() == "true"
     license_display = license_name + (f" ({license_url})" if license_url else "")
     if not license_display:
         license_display = usage_terms
+    # A Commons image may be discovered without complete metadata, but it must
+    # not become publicly visible until an administrator reviews its rights.
+    review_required = not bool(license_name or usage_terms) or (
+        attribution_required and not attribution
+    )
     return {
         "image_url": image_url, "source": "Wikimedia Commons",
         "license": license_display,
         "attribution": attribution,
         "source_page": str(page.get("canonicalurl") or f"https://commons.wikimedia.org/wiki/{page.get('title', '')}"),
         "restrictions": meta("Restrictions"),
+        "review_required": review_required,
     }
+
+
+def _asset_requires_manual_review(asset: dict | None) -> bool:
+    if not asset or not asset.get("image_url"):
+        return False
+    return bool(asset.get("review_required"))
 
 
 async def _wikidata_asset(search_name: str, property_ids: tuple[str, ...],
@@ -550,9 +563,11 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
         results.append({
             "name": name, "type": team_type, "country": country,
             "flag_url": flag_asset.get("image_url", ""),
+            "flag_review_required": _asset_requires_manual_review(flag_asset),
             "image_url": asset.get("image_url", ""), "source": asset.get("source", ""),
             "license": asset.get("license", ""), "attribution": asset.get("attribution", ""),
             "source_page": asset.get("source_page", ""), "restrictions": asset.get("restrictions", ""),
+            "review_required": _asset_requires_manual_review(asset),
         })
     tournament_name = str((parsed.get("tournament") or {}).get("name") or "") if isinstance(parsed, dict) else ""
     try:
@@ -561,6 +576,11 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
         ) if tournament_name else {}
     except Exception:
         tournament_asset = {}
+    review_required = any(
+        item.get("review_required") or item.get("flag_review_required")
+        for item in results
+    ) or _asset_requires_manual_review(tournament_asset)
+    branding_status = "pending" if review_required else "approved"
     record = {
         "match_id": body.match_id,
         "team1_name": results[0]["name"], "team1_logo_url": results[0]["image_url"],
@@ -579,7 +599,7 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
         "tournament_attribution": tournament_asset.get("attribution", ""),
         "tournament_source_page": tournament_asset.get("source_page", ""),
         "tournament_restrictions": tournament_asset.get("restrictions", ""),
-        "status": "approved", "source_title": body.title.strip(), "source_sport": body.sport.strip(),
+        "status": branding_status, "source_title": body.title.strip(), "source_sport": body.sport.strip(),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     columns = tuple(record.keys())
@@ -605,7 +625,7 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
             tuple(record[key] for key in columns),
         )
     return {
-        "ok": True, "status": "approved", "recognition": "football-logos.cc + Wikidata + Wikimedia Commons",
+        "ok": True, "status": branding_status, "recognition": "football-logos.cc + Wikidata + Wikimedia Commons",
         "teams": results,
         "tournament": {
             "name": tournament_name, "image_url": tournament_asset.get("image_url", ""),
@@ -614,7 +634,7 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
             "source_page": tournament_asset.get("source_page", ""),
             "restrictions": tournament_asset.get("restrictions", ""),
         },
-        "message": "Football club logos may use football-logos.cc; other team assets use Wikidata and Wikimedia Commons.",
+        "message": ("Some Wikimedia Commons assets have incomplete license/credit metadata and are hidden from Viewer until Admin approval." if review_required else "Football club logos may use football-logos.cc; other team assets use Wikidata and Wikimedia Commons."),
     }
 
 
