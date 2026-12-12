@@ -1539,6 +1539,31 @@ class StreamSourceService {
     }
   }
 
+  static Future<Map<String, dynamic>> deleteSource({
+    required String matchId,
+    required String sourceId,
+    required String adminToken,
+  }) async {
+    final uri = _endpoint(
+      '/v1/matches/${Uri.encodeComponent(matchId)}/streams/${Uri.encodeComponent(sourceId)}',
+    );
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.deleteUrl(uri).timeout(const Duration(seconds: 6));
+      await _setAdminHeaders(request, adminToken);
+      final response = await request.close().timeout(const Duration(seconds: 10));
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = body.isEmpty ? <String, dynamic>{} : jsonDecode(body);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final message = decoded is Map ? decoded['detail'] : null;
+        throw Exception(message ?? 'Source delete failed (${response.statusCode}).');
+      }
+      return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   static Future<Map<String, dynamic>> controlSource({
     required String matchId,
     required String sourceId,
