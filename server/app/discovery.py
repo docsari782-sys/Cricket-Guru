@@ -452,9 +452,13 @@ def activate_accepted_discovery_source(
             evidence = {}
         identity = evidence.get("match_identity") if isinstance(evidence.get("match_identity"), dict) else {}
         technical = evidence.get("technical_probe") if isinstance(evidence.get("technical_probe"), dict) else {}
+        try:
+            matched_team_count = int(identity.get("matched_team_count", 0) or 0)
+        except (TypeError, ValueError, OverflowError):
+            matched_team_count = 0
         if (identity.get("confidence") != "high"
                 or identity.get("conflicting_team_pair_detected") is True
-                or int(identity.get("matched_team_count", 0) or 0) < 2):
+                or matched_team_count < 2):
             raise HTTPException(409, "Exact match identity is not confirmed with high confidence")
         if technical.get("status") != "healthy":
             raise HTTPException(409, "Candidate has not passed the technical media probe")
