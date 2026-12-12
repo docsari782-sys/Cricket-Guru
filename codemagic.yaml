@@ -147,6 +147,8 @@ workflows:
           fi
       - name: Install Flutter dependencies
         script: flutter pub get
+      - name: Apply LibVLC 16 KB page-size patch
+        script: python3 tool/patch_vlc_android.py
       - name: Add WorkManager startup crash keep rules
         script: |
           python3 - <<'PY'
@@ -475,6 +477,8 @@ workflows:
           fi
       - name: Install Flutter dependencies
         script: flutter pub get
+      - name: Apply LibVLC 16 KB page-size patch
+        script: python3 tool/patch_vlc_android.py
       - name: Configure Android release signing
         script: |
           set -e
