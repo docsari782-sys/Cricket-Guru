@@ -1554,8 +1554,8 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         if len(payload)>5800:
             return "Source details too large for confirmation."
         code=create_admin_confirmation(telegram_user_id,"match_source_add",payload)
-        record_admin_audit(telegram_user_id,"match_source_add","requested",f"match_id={match_id};source_id={source_id};unapproved")
-        return f"CONFIRMATION REQUIRED\\nAttach {source_type.upper()} source {source_id} to exact match {match_id}. It will remain UNAPPROVED until separately reviewed.\\nSend /confirm {code} within 90 seconds."
+        record_admin_audit(telegram_user_id,"match_source_add","requested",f"match_id={match_id};source_id={source_id};telegram_confirmation_only")
+        return f"CONFIRMATION REQUIRED\\nAttach and activate {source_type.upper()} source {source_id} for exact match {match_id}. Your Telegram confirmation is the only approval required.\\nSend /confirm {code} within 90 seconds."
 
 
     if command == "/discovery_pending":
@@ -2240,12 +2240,20 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                     source_type = change.get("source_type", "live")
                     if source_type not in {"live", "preview"}:
                         raise ValueError("invalid source type")
+                    duplicate=db.execute(
+                        "SELECT 1 FROM stream_sources WHERE match_id=? AND source_id=?",
+                        (change["match_id"],change["source_id"]),
+                    ).fetchone()
+                    if duplicate:
+                        raise ValueError("source ID already exists for exact match")
                     db.execute("""INSERT INTO stream_sources
                                   (match_id,source_id,label,url,priority,approved,enabled,health,source_type,updated_at)
-                                  VALUES(?,?,?,?,?,0,1,'pending',?,?)""",
+                                  VALUES(?,?,?,?,?,1,1,'pending',?,?)""",
                                (change["match_id"],change["source_id"],change["label"],change["url"],
                                 change["priority"],source_type,utc_now()))
-                result=f"{source_type.upper()} source {change['source_id']} attached to match {change['match_id']} as UNAPPROVED. Admin review is required."
+                result=(f"{source_type.upper()} source {change['source_id']} attached to match {change['match_id']}, "
+                        "approved and enabled by your Telegram confirmation. Initial health probe is pending; "
+                        "the source becomes playback-healthy after the server verifies it.")
             except Exception:
                 record_admin_audit(telegram_user_id,action,"rejected","source validation or exact-match insert failed")
                 return "Source attachment rejected; no source was added."
