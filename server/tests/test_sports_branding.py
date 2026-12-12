@@ -232,5 +232,44 @@ class SportsBrandingTests(unittest.TestCase):
             self.assertEqual(row["team1_license"], "")
 
 
+
+    def test_thesportsdb_returns_team_badge_and_country_only(self):
+        client = _AsyncClient([_Response({"teams": [{
+            "strTeam": "Arsenal", "strSport": "Soccer", "strCountry": "England",
+            "strBadge": "https://www.thesportsdb.com/images/media/team/badge/arsenal.png"
+        }]})])
+        with patch.object(branding.httpx, "AsyncClient", return_value=client):
+            result = asyncio.run(branding._thesportsdb_asset("Arsenal", "Football"))
+        self.assertEqual(result["image_url"],
+                         "https://www.thesportsdb.com/images/media/team/badge/arsenal.png")
+        self.assertEqual(result["country"], "England")
+        self.assertEqual(result["source"], "TheSportsDB (logo only)")
+        self.assertEqual(len(client.calls), 1)
+        self.assertIn("searchteams.php", client.calls[0][0])
+
+    def test_thesportsdb_country_is_retained_when_badge_missing(self):
+        client = _AsyncClient([_Response({"teams": [{
+            "strTeam": "Bangladesh", "strSport": "Cricket", "strCountry": "Bangladesh",
+            "strBadge": None
+        }]})])
+        with patch.object(branding.httpx, "AsyncClient", return_value=client):
+            result = asyncio.run(branding._thesportsdb_asset("Bangladesh", "Cricket"))
+        self.assertEqual(result["image_url"], "")
+        self.assertEqual(result["country"], "Bangladesh")
+
+    def test_footylogos_extracts_verified_team_page_image(self):
+        class HtmlResponse:
+            status_code = 200
+            text = (
+                '<meta property="og:title" content="Arsenal Logo PNG &amp; SVG Download">'
+                '<meta property="og:image" content="https://cdn.footylogos.com/arsenal.png">'
+            )
+        client = _AsyncClient([HtmlResponse()])
+        with patch.object(branding.httpx, "AsyncClient", return_value=client):
+            result = asyncio.run(branding._footylogos_asset("Arsenal"))
+        self.assertEqual(result["image_url"], "https://cdn.footylogos.com/arsenal.png")
+        self.assertEqual(result["source"], "FootyLogos.com")
+        self.assertIn("/logos/arsenal", result["source_page"])
+
 if __name__ == "__main__":
     unittest.main()
