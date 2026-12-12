@@ -156,7 +156,7 @@ jobs:
         run: |
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           "$AAPT" dump badging artifacts/cricket-guru-ai-operator-test.apk | grep "package: name='com.cricketguru.tv.admin.operator.test'"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cricket-guru-ai-operator-test
           path: artifacts/cricket-guru-ai-operator-test.apk

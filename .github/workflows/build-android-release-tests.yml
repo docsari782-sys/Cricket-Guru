@@ -278,7 +278,7 @@ jobs:
           done
 
       - name: Upload installable release test APKs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cricket-guru-release-test-apks
           path: |

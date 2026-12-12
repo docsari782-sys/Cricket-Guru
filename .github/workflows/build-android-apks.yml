@@ -181,7 +181,7 @@ jobs:
           cp build/app/outputs/flutter-apk/app-debug.apk artifacts/cricket-guru-admin-debug.apk
 
       - name: Upload installable debug APKs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cricket-guru-android-debug-apks
           path: |
