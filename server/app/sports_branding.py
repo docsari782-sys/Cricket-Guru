@@ -269,7 +269,7 @@ async def _wikidata_asset(search_name: str, property_ids: tuple[str, ...],
                     continue
                 commons = await client.get("https://commons.wikimedia.org/w/api.php", params={
                     "action": "query", "titles": "File:" + filename,
-                    "prop": "imageinfo", "iiprop": "url|extmetadata",
+                    "prop": "imageinfo", "inprop": "url", "iiprop": "url|extmetadata",
                     "iiurlwidth": "320", "format": "json",
                 })
                 commons.raise_for_status()
@@ -286,7 +286,11 @@ async def _wikidata_asset(search_name: str, property_ids: tuple[str, ...],
                     license_name = meta("LicenseShortName")
                     license_url = meta("LicenseUrl")
                     usage_terms = meta("UsageTerms")
+                    attribution = meta("Attribution") or meta("Artist") or meta("Credit")
+                    attribution_required = meta("AttributionRequired").casefold() in {"true", "1", "yes"}
                     if not license_name or not (license_url or usage_terms):
+                        continue
+                    if attribution_required and not attribution:
                         continue
                     lowered_license = license_name.casefold()
                     if any(term in lowered_license for term in ("fair use", "non-free", "unknown", "copyrighted")):
@@ -296,7 +300,7 @@ async def _wikidata_asset(search_name: str, property_ids: tuple[str, ...],
                         "image_url": image_url,
                         "source": "Wikimedia Commons / Wikidata",
                         "license": license_name + (f" ({license_url})" if license_url else ""),
-                        "attribution": meta("Attribution") or meta("Artist") or meta("Credit"),
+                        "attribution": attribution,
                         "source_page": str(page.get("canonicalurl") or f"https://commons.wikimedia.org/wiki/{page.get('title', '')}"),
                         "restrictions": restrictions,
                     }
