@@ -260,6 +260,49 @@ class PreviewStreamTests(unittest.TestCase):
         self.assertEqual(state["successful_probes"], 0)
 
 
+    def test_scheduled_auto_live_transitions_only_with_fresh_approved_live_source(self):
+        kickoff = datetime.fromisoformat(self.kickoff)
+        trigger_at = kickoff - timedelta(seconds=60)
+        checked_at = (trigger_at - timedelta(seconds=30)).isoformat()
+        with main.connect() as db:
+            db.execute(
+                """INSERT INTO stream_sources
+                   (match_id,source_id,label,url,priority,approved,enabled,health,checked_at,updated_at,source_type)
+                   VALUES(?,?,?,?,?,1,1,'healthy',?,?, 'live')""",
+                ("preview-1", "live-ready", "Live Ready", "https://example.com/live.m3u8",
+                 1, checked_at, checked_at),
+            )
+            streams.ensure_match_auto_live_schema(db)
+            db.execute(
+                "INSERT INTO match_auto_live(match_id,enabled,updated_at) VALUES(?,1,?)",
+                ("preview-1", checked_at),
+            )
+        result = streams.run_scheduled_match_live_transitions(current=trigger_at)
+        self.assertEqual(result["transitioned"], 1)
+        with main.connect() as db:
+            match = db.execute("SELECT status,started_at FROM matches WHERE id='preview-1'").fetchone()
+            auto = db.execute("SELECT enabled,last_triggered_at FROM match_auto_live WHERE match_id='preview-1'").fetchone()
+        self.assertEqual(match["status"], "live")
+        self.assertEqual(match["started_at"], trigger_at.isoformat())
+        self.assertEqual(auto["enabled"], 0)
+        self.assertIsNotNone(auto["last_triggered_at"])
+
+    def test_scheduled_auto_live_waits_when_no_fresh_approved_live_source(self):
+        kickoff = datetime.fromisoformat(self.kickoff)
+        trigger_at = kickoff - timedelta(seconds=30)
+        with main.connect() as db:
+            streams.ensure_match_auto_live_schema(db)
+            db.execute(
+                "INSERT INTO match_auto_live(match_id,enabled,updated_at) VALUES(?,1,?)",
+                ("preview-1", self.checked),
+            )
+        result = streams.run_scheduled_match_live_transitions(current=trigger_at)
+        self.assertEqual(result["transitioned"], 0)
+        self.assertEqual(result["waiting_for_source"], 1)
+        with main.connect() as db:
+            match = db.execute("SELECT status FROM matches WHERE id='preview-1'").fetchone()
+        self.assertEqual(match["status"], "upcoming")
+
 if __name__ == "__main__":
     unittest.main()
 
