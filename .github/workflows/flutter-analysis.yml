@@ -57,3 +57,6 @@ jobs:
 
       - name: Analyze Flutter project
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Run Flutter unit and widget tests
+        run: flutter test
