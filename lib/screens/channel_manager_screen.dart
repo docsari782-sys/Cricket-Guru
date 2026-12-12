@@ -940,7 +940,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               if (mounted) await _refreshRemote();
             },
             icon: const Icon(Icons.cloud_sync_rounded, color: Colors.orangeAccent)),
-          IconButton(tooltip: 'চ্যানেল Refresh করুন', onPressed: _loading ? null : _refreshRemote,
+          IconButton(tooltip: 'Refresh channels', onPressed: _loading ? null : _refreshRemote,
             icon: const Icon(Icons.refresh_rounded, color: Colors.white)),
           const SizedBox(width: 4),
         ],
