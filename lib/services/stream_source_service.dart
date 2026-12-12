@@ -710,6 +710,15 @@ class StreamSourceService {
             'source_id': rawId,
             'url': parsed.toString(),
           };
+          // Keep the server's exact-match Player evidence with each candidate.
+          for (final key in const [
+            'recovery_prediction_score',
+            'recovery_prediction_samples',
+            'priority',
+          ]) {
+            final value = item[key];
+            if (value is num) record[key] = value.toString();
+          }
           final rawQualities = item['quality_urls'];
           if (rawQualities is Map) {
             for (final entry in rawQualities.entries) {
