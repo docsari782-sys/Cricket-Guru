@@ -1497,6 +1497,9 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             "/match_priority_approve ACTION_ID|CODE — Approve pending priority change\n"
             "/match_priority_cancel ACTION_ID — Cancel pending priority change\n"
             "/approvals — List pending Owner approval requests\n"
+            "/backup_status MATCH_ID — Exact-match healthy primary/backup pool status\n"
+            "/backup_check MATCH_ID — Recheck live sources now, then show backup status\n"
+            "/discovery_status — Discovery providers and review-queue status\n"
             "/discovery_pending [LIMIT] — List pending discovered stream candidates\n"
             "/discovery_accept ID [NOTE] — Request approval of a discovery candidate\n"
             "/discovery_reject ID [NOTE] — Reject a discovery candidate\n"
@@ -1667,6 +1670,141 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         if not live and not upcoming:
             lines.append("No live or upcoming matches are currently registered.")
         return "\n".join(lines)[:3800]
+    if command == "/backup_status":
+        if len(parts) != 2 or len(parts[1]) > 120:
+            return "Usage: /backup_status MATCH_ID"
+        match_id = parts[1].strip()
+        try:
+            from .discovery import ensure_schema as ensure_discovery_schema
+            ensure_discovery_schema()
+            from .streams import db_connect as stream_db_connect
+            with stream_db_connect() as db:
+                match = db.execute(
+                    "SELECT id,title,status FROM matches WHERE id=?", (match_id,)
+                ).fetchone()
+                if match is None:
+                    return "Exact Match ID not found."
+                rows = db.execute("""
+                    SELECT source_id,label,priority,approved,enabled,health,
+                           consecutive_failures,checked_at,source_type
+                    FROM stream_sources
+                    WHERE match_id=?
+                    ORDER BY priority ASC,source_id ASC LIMIT 30
+                """, (match_id,)).fetchall()
+                candidates = db.execute("""
+                    SELECT status,COUNT(*) AS amount
+                    FROM discovered_stream_sources WHERE match_id=?
+                    GROUP BY status
+                """, (match_id,)).fetchall()
+            now_utc = datetime.now(timezone.utc)
+            eligible = []
+            lines = [
+                f"Backup Pool — {match['title']} [{match_id}]",
+                f"Match status: {match['status']}",
+            ]
+            for row in rows:
+                fresh = False
+                age_label = "never checked"
+                try:
+                    checked = datetime.fromisoformat(str(row["checked_at"]).replace("Z", "+00:00"))
+                    if checked.tzinfo is None:
+                        checked = checked.replace(tzinfo=timezone.utc)
+                    age = int((now_utc - checked.astimezone(timezone.utc)).total_seconds())
+                    fresh = 0 <= age <= 180
+                    age_label = f"{age}s ago" if age >= 0 else "clock skew"
+                except (TypeError, ValueError, OverflowError):
+                    pass
+                viewer_ready = (
+                    match["status"] == "live" and row["source_type"] == "live"
+                    and bool(row["approved"]) and bool(row["enabled"])
+                    and row["health"] == "healthy" and fresh
+                )
+                if viewer_ready:
+                    eligible.append(row["source_id"])
+                state = "PLAYER READY" if viewer_ready else (
+                    "needs approval" if not row["approved"] else
+                    "disabled" if not row["enabled"] else
+                    "not healthy" if row["health"] != "healthy" else
+                    "probe stale"
+                )
+                lines.append(
+                    f"{row['source_id']} | {row['label']} | {state} | "
+                    f"{row['health']} | checked {age_label}"
+                )
+            lines.extend([
+                f"Registered sources: {len(rows)}",
+                f"Viewer-eligible healthy sources: {len(eligible)}",
+                f"Primary candidate: {eligible[0] if eligible else 'none'}",
+                f"Backup candidates: {max(0, len(eligible) - 1)}",
+            ])
+            review_counts = {str(row["status"]): int(row["amount"] or 0) for row in candidates}
+            lines.append(
+                "Discovery queue — Pending: {}; Accepted: {}; Rejected: {}".format(
+                    review_counts.get("pending", 0), review_counts.get("accepted", 0),
+                    review_counts.get("rejected", 0),
+                )
+            )
+            lines.append(
+                "Only approved, enabled, healthy, fresh exact-match live sources are sent to the Player."
+            )
+            if not rows:
+                lines.append("No registered stream sources for this match yet.")
+            return "\n".join(lines)[:3800]
+        except Exception as exc:
+            logger.exception("Backup pool status lookup failed")
+            return f"Backup pool status unavailable ({type(exc).__name__})."
+
+    if command == "/backup_check":
+        if len(parts) != 2 or len(parts[1]) > 120:
+            return "Usage: /backup_check MATCH_ID"
+        match_id = parts[1].strip()
+        with connect() as db:
+            match = db.execute(
+                "SELECT status FROM matches WHERE id=?", (match_id,)
+            ).fetchone()
+        if match is None:
+            return "Exact Match ID not found."
+        if match["status"] != "live":
+            return "Immediate backup probing is available only for a Live match. Upcoming preview sources are checked by the scheduled worker."
+        try:
+            await check_live_sources()
+            await asyncio.to_thread(check_stream_reliability_alerts)
+        except Exception as exc:
+            logger.exception("Manual backup pool probe failed")
+            return f"Backup recheck failed ({type(exc).__name__})."
+        return await handle_telegram_admin_command(f"/backup_status {match_id}", telegram_user_id)
+
+    if command == "/discovery_status":
+        try:
+            from .web_search_discovery import web_search_discovery_status
+            from .provider_feeds import _configured_feeds
+            from .discovery import ensure_schema as ensure_discovery_schema
+            ensure_discovery_schema()
+            web = web_search_discovery_status()
+            feeds = _configured_feeds()
+            with connect() as db:
+                counts = {
+                    str(row["status"]): int(row["amount"] or 0)
+                    for row in db.execute(
+                        "SELECT status,COUNT(*) AS amount FROM discovered_stream_sources GROUP BY status"
+                    ).fetchall()
+                }
+            lines = [
+                "Cricket Guru Source Discovery",
+                f"Web search: {'READY' if web.get('configured') else 'NOT CONFIGURED — API key required'}",
+                f"Configured owner feeds: {len(feeds)}",
+                f"Pending review: {counts.get('pending', 0)}",
+                f"Accepted: {counts.get('accepted', 0)} | Rejected: {counts.get('rejected', 0)}",
+                f"Last web search: {web.get('last_status', 'unknown')}",
+                f"Last successful scan: {web.get('last_success_at') or 'not yet'}",
+                f"Daily web queries: {web.get('daily_query_count', 0)}/{web.get('daily_query_limit', 0)}",
+                "Discovered links remain outside the Player until Owner approval, registration, health verification and source approval.",
+            ]
+            return "\n".join(lines)[:3800]
+        except Exception as exc:
+            logger.exception("Discovery status lookup failed")
+            return f"Discovery status unavailable ({type(exc).__name__})."
+
     if command == "/channels":
         try:
             from .channels import db_connect as channel_db_connect, ensure_schema as ensure_channel_schema
@@ -1848,10 +1986,16 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             for item in candidates:
                 host = str(item.get("source_host") or "unknown-host")[:100]
                 label = str(item.get("label") or "Candidate")[:100]
+                evidence = item.get("evidence") if isinstance(item.get("evidence"), dict) else {}
+                identity = evidence.get("match_identity") if isinstance(evidence.get("match_identity"), dict) else {}
+                technical = evidence.get("technical_probe") if isinstance(evidence.get("technical_probe"), dict) else {}
+                rights_status = str(evidence.get("rights_status") or "unknown")[:40]
                 lines.append(
                     f"ID: {item.get('discovery_id')}\\n"
-                    f"Match: {item.get('match_id')}\\n"
+                    f"Match: {item.get('match_title') or item.get('match_id')} [{item.get('match_id')}]\\n"
                     f"Source: {label} ({host})\\n"
+                    f"Identity: {identity.get('confidence', 'unknown')} | "
+                    f"Technical: {technical.get('status', 'not checked')} | Rights: {rights_status}\\n"
                     f"Quality: {item.get('quality') or 'unknown'} | Method: {item.get('discovery_method') or 'unknown'}"
                 )
             lines.append("Use /discovery_accept ID [NOTE] or /discovery_reject ID [NOTE].")
