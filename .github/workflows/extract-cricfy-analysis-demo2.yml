@@ -53,3 +53,4 @@ jobs:
           git add -- cricfy-analysis-main/
           git commit -m "Extract CRICFy analysis archive into isolated folder"
           git push origin HEAD:demo2
+# extraction workflow for the user-uploaded archive on demo2
