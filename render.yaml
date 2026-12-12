@@ -22,7 +22,11 @@ services:
         value: "0"
       - key: CRICKET_GURU_WORKER_INTERVAL_SECONDS
         value: "60"
+      - key: CRICKET_GURU_SERPER_API_KEY
+        sync: false
       - key: CRICKET_GURU_BRAVE_SEARCH_API_KEY
+        sync: false
+      - key: CRICKET_GURU_TAVILY_API_KEY
         sync: false
       - key: CRICKET_GURU_ADMIN_TOKEN
         sync: false
