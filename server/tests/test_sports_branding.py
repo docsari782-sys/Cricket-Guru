@@ -135,13 +135,22 @@ class SportsBrandingTests(unittest.TestCase):
             "Artist": {"value": "Commons contributor"},
         }
         client = _AsyncClient([
-            _Response({"search": []}),
+            _Response({"search": [{
+                "id": "Q1423651", "label": "South Africa",
+                "description": "national cricket team"
+            }]}),
+            _Response({"entities": {"Q1423651": {
+                "descriptions": {"en": {"value": "national cricket team"}},
+                "claims": {"P641": [{
+                    "mainsnak": {"datavalue": {"value": {"id": "Q5375"}}}
+                }]}
+            }}}),
             _Response({"query": {"search": [{
-                "title": "File:Bangladesh cricket team crest.svg"
+                "title": "File:South Africa cricket team crest.svg"
             }]}}),
             _Response({"query": {"pages": {"1": {
-                "title": "File:Bangladesh cricket team crest.svg",
-                "canonicalurl": "https://commons.wikimedia.org/wiki/File:Bangladesh_cricket_team_crest.svg",
+                "title": "File:South Africa cricket team crest.svg",
+                "canonicalurl": "https://commons.wikimedia.org/wiki/File:South_Africa_cricket_team_crest.svg",
                 "imageinfo": [{
                     "thumburl": "https://upload.wikimedia.org/wikipedia/commons/thumb/crest.png",
                     "extmetadata": metadata
