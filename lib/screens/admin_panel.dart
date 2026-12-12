@@ -2732,6 +2732,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   if (dialogContext.mounted) Navigator.pop(dialogContext);
                   if (mounted) _showSnackBar('ম্যাচ সংরক্ষিত হয়েছে। লাইভ লিংক যোগের সময় ম্যাচটি স্বয়ংক্রিয়ভাবে নির্বাচন হবে: ' + matchId, Colors.green);
                   await _refreshServerHealth();
+                  // Continue directly into this match's live preparation panel.
+                  if (mounted) await _manageMatchStreams();
                 } catch (error) {
                   setDialogState(() {
                     busy = false;
@@ -2777,7 +2779,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final priority = TextEditingController(text: '100');
     final disableSourceId = TextEditingController();
     final priorityProposalId = TextEditingController();
-    bool approved = true;
+    bool approved = false;
     String sourceType = 'live';
     String resultText = '';
     bool busy = false;
@@ -2812,12 +2814,80 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       return parsed;
     }
 
+    Future<void> changeSelectedMatchStatus(String nextStatus, StateSetter updateDialog) async {
+      final id = (selectedMatchId ?? matchId.text).trim();
+      if (id.isEmpty) {
+        updateDialog(() => resultText = 'আগে একটি ম্যাচ নির্বাচন করুন।');
+        return;
+      }
+      final index = availableMatches.indexWhere((item) => (item['id'] ?? '').toString() == id);
+      if (index < 0) {
+        updateDialog(() => resultText = 'নির্বাচিত ম্যাচের তথ্য পাওয়া যায়নি।');
+        return;
+      }
+      updateDialog(() { busy = true; resultText = 'ম্যাচের প্রস্তুতি যাচাই হচ্ছে...'; });
+      try {
+        final sourceReport = await StreamSourceService.adminRequest(
+          matchId: id, adminToken: _streamAdminToken,
+        );
+        final sources = (sourceReport['sources'] as List? ?? const [])
+            .whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+        if (nextStatus == 'live') {
+          final ready = sources.any((source) =>
+              source['source_type'] == 'live' &&
+              source['approved'] == true &&
+              source['enabled'] == true &&
+              source['health'] == 'healthy');
+          if (!ready) {
+            updateDialog(() {
+              managedSources = sources;
+              busy = false;
+              resultText = 'Live করা যায়নি। অন্তত একটি Live লিংক সচল, পরীক্ষিত ও Admin-অনুমোদিত হতে হবে।';
+            });
+            return;
+          }
+        }
+        final match = availableMatches[index];
+        await StreamSourceService.upsertMatch(
+          adminToken: _streamAdminToken,
+          id: id,
+          title: (match['title'] ?? '').toString(),
+          team1Name: (match['team1_name'] ?? '').toString(),
+          team2Name: (match['team2_name'] ?? '').toString(),
+          sport: (match['sport'] ?? 'Cricket').toString(),
+          status: nextStatus,
+          scheduledAt: (match['scheduled_at'] ?? '').toString().isEmpty
+              ? null : match['scheduled_at'].toString(),
+        );
+        final refreshed = await StreamSourceService.fetchMatches(limit: 100);
+        updateDialog(() {
+          availableMatches = refreshed;
+          managedSources = sources;
+          resultText = nextStatus == 'live'
+              ? 'ম্যাচ Live হয়েছে। Player এখন এই ম্যাচের অনুমোদিত সচল সোর্স নেবে।'
+              : nextStatus == 'finished'
+                  ? 'ম্যাচ Finished করা হয়েছে।'
+                  : 'ম্যাচ Upcoming করা হয়েছে।';
+        });
+        _showSnackBar(
+          nextStatus == 'live' ? 'ম্যাচ Live হয়েছে।' :
+          nextStatus == 'finished' ? 'ম্যাচ Finished হয়েছে।' : 'ম্যাচ Upcoming হয়েছে।',
+          nextStatus == 'live' ? Colors.green : Colors.orange,
+        );
+        await _refreshServerHealth();
+      } catch (error) {
+        updateDialog(() => resultText = 'ম্যাচের অবস্থা পরিবর্তন হয়নি: $error');
+      } finally {
+        updateDialog(() => busy = false);
+      }
+    }
+
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
           backgroundColor: const Color(0xFF1c222d),
-          title: const Text('সহজ লাইভ Stream Manager', style: TextStyle(color: Colors.white)),
+          title: const Text('ম্যাচ প্রস্তুতি ও লাইভ পরিচালনা', style: TextStyle(color: Colors.white)),
           content: SizedBox(
             width: double.maxFinite,
             child: SingleChildScrollView(
@@ -2867,6 +2937,46 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                             style: const TextStyle(color: Colors.orangeAccent, fontSize: 10)),
                       ),
                   ],
+                  if (selectedMatchId != null) ...[
+                    const SizedBox(height: 8),
+                    Builder(builder: (_) {
+                      final selected = availableMatches.firstWhere(
+                        (item) => (item['id'] ?? '').toString() == selectedMatchId,
+                        orElse: () => <String, dynamic>{},
+                      );
+                      final currentStatus = (selected['status'] ?? 'upcoming').toString();
+                      return Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF10151e),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.white12),
+                        ),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          const Text('ম্যাচের অবস্থা', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 8),
+                          Wrap(spacing: 7, runSpacing: 7, children: [
+                            OutlinedButton(
+                              onPressed: busy ? null : () => changeSelectedMatchStatus('upcoming', setDialogState),
+                              child: Text(currentStatus == 'upcoming' ? '✓ Upcoming' : 'Upcoming'),
+                            ),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
+                              onPressed: busy ? null : () => changeSelectedMatchStatus('live', setDialogState),
+                              child: Text(currentStatus == 'live' ? '● LIVE' : 'Live করুন'),
+                            ),
+                            OutlinedButton(
+                              onPressed: busy ? null : () => changeSelectedMatchStatus('finished', setDialogState),
+                              child: Text(currentStatus == 'finished' ? '✓ Finished' : 'Finish'),
+                            ),
+                          ]),
+                          const Text('Live করার আগে অন্তত একটি সচল, পরীক্ষিত ও অনুমোদিত Live Source প্রয়োজন।',
+                            style: TextStyle(color: Colors.white54, fontSize: 10)),
+                        ]),
+                      );
+                    }),
+                  ],
                   const Divider(color: Colors.white24),
                   _streamField(label, 'Stream-এর নাম (ঐচ্ছিক)'),
                   _streamField(url, 'প্রোভাইডারের Feed URL দিন (প্রতি লাইনে একটি)', maxLines: 5),
@@ -2896,7 +3006,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   CheckboxListTile(
                     value: approved,
                     onChanged: (value) => setDialogState(() => approved = value ?? false),
-                    title: const Text('স্বাস্থ্য পরীক্ষা পাস করলে দর্শকদের দেখান', style: TextStyle(color: Colors.white70, fontSize: 13)), 
+                    title: const Text('Admin অনুমোদন করলে দর্শকদের দেখান', style: TextStyle(color: Colors.white70, fontSize: 13)), 
                     activeColor: Colors.green,
                     contentPadding: EdgeInsets.zero,
                   ),
@@ -2915,8 +3025,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       child: ListTile(
                         dense: true,
                         title: Text(sourceName, style: const TextStyle(color: Colors.white, fontSize: 13)),
-                        subtitle: Text('$health • ${enabled ? 'চালু' : 'বন্ধ'}',
-                            style: const TextStyle(color: Colors.white60, fontSize: 11)),
+                        subtitle: Text(
+                          '$health • ${enabled ? 'চালু' : 'বন্ধ'} • '
+                          '${source['approved'] == true ? 'অনুমোদিত' : 'অনুমোদনের অপেক্ষায়'} • '
+                          '${source['source_type'] ?? 'live'} • অগ্রাধিকার ${source['priority'] ?? '—'}\n'
+                          '${(source['url'] ?? '').toString()}',
+                          maxLines: 3, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white60, fontSize: 10)),
                         trailing: Switch(
                           value: enabled,
                           activeColor: Colors.greenAccent,
@@ -5091,8 +5206,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           const SizedBox(height: 8),
           actionTile('নতুন ম্যাচ যোগ করুন', Icons.add_circle_outline,
               _showAddMatchDialog, subtitle: 'ম্যাচের নাম, সময় ও দল যোগ করুন'),
-          actionTile('ম্যাচের লাইভ চালু / পরিচালনা', Icons.live_tv,
-              _manageMatchStreams, subtitle: 'M3U8, M3U Playlist ও বিকল্প লিংক যোগ করুন'),
+          actionTile('ম্যাচ প্রস্তুতি ও লাইভ পরিচালনা', Icons.live_tv,
+              _manageMatchStreams, subtitle: 'একই ম্যাচে সব লিংক, Backup, পরীক্ষা, অনুমোদন ও Live Trigger'),
           actionTile('দেশভিত্তিক চ্যানেল পরিচালনা', Icons.public,
               () => Navigator.push(context, MaterialPageRoute(
                 builder: (_) => ChannelManagerScreen(
