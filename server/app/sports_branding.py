@@ -310,6 +310,7 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
             SELECT * FROM match_branding
             WHERE match_id=? AND source_title=? AND source_sport=?
               AND team1_name=? AND team2_name=?
+              AND team1_logo_url<>'' AND team2_logo_url<>''
               AND status IN ('pending','approved')
         """, (body.match_id, body.title.strip(), body.sport.strip(),
               body.team1_name.strip(), body.team2_name.strip())).fetchone()
