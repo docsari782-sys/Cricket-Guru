@@ -2550,8 +2550,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           .map((item) {
                             final license = (item['license'] ?? '').toString();
                             final attribution = (item['attribution'] ?? '').toString();
+                            final sourcePage = (item['source_page'] ?? '').toString();
                             final restrictions = (item['restrictions'] ?? '').toString();
-                            return [license, attribution,
+                            return [license, attribution, sourcePage,
                               restrictions.isEmpty ? '' : 'সীমাবদ্ধতা: $restrictions']
                               .where((value) => value.isNotEmpty).join(' • ');
                           }).where((value) => value.isNotEmpty).join(' | ');
