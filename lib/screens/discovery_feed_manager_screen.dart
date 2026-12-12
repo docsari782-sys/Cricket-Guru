@@ -187,7 +187,7 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
       backgroundColor: const Color(0xFF0a0d14),
       appBar: AppBar(
         backgroundColor: const Color(0xFF1c222d),
-        title: const Text('খেলার Feed পরিচালনা',
+        title: const Text('লাইভ ম্যাচ খোঁজার Feed',
             style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
         actions: [
           IconButton(onPressed: _busy ? null : _load,
@@ -204,7 +204,7 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               const Text('আপনার Admin লগইন স্বয়ংক্রিয়ভাবে ব্যবহার হবে। আলাদা Token দিতে হবে না।',
                   style: TextStyle(color: Colors.white70, fontSize: 12)),
-              _button('আগে যোগ করা Feed দেখুন', Icons.sync, _load),
+              _button('Feed তালিকা দেখুন', Icons.sync, _load),
             ]),
           ),
           const SizedBox(height: 14),
@@ -218,11 +218,11 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
               const SizedBox(height: 8),
               TextField(controller: _url, keyboardType: TextInputType.url,
                   style: const TextStyle(color: Colors.white),
-                  decoration: _decoration('M3U / M3U8 Playlist বা JSON API URL')),
+                  decoration: _decoration('ম্যাচ/লাইভ লিংকের Feed URL')),
               const SizedBox(height: 8),
               TextField(controller: _provider,
                   style: const TextStyle(color: Colors.white),
-                  decoration: _decoration('Feed-এর নাম')),
+                  decoration: _decoration('Feed-এর নাম *')),
               const SizedBox(height: 8),
               TextField(controller: _country,
                   style: const TextStyle(color: Colors.white),
@@ -240,6 +240,13 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
                 ],
                 onChanged: _busy ? null : (value) { if (value != null) setState(() => _type = value); },
               ),
+              Theme(
+                data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('উন্নত সেটিংস (ঐচ্ছিক)',
+                      style: TextStyle(color: Colors.white70, fontSize: 13)),
+                  children: [
               const SizedBox(height: 8),
               DropdownButtonFormField<int>(
                 value: _scanInterval,
@@ -293,6 +300,9 @@ class _DiscoveryFeedManagerScreenState extends State<DiscoveryFeedManagerScreen>
                   DropdownMenuItem(value: 10, child: Text('১০ বার ব্যর্থ হলে')),
                 ],
                 onChanged: _busy ? null : (value) { if (value != null) setState(() => _failureThreshold = value); },
+              ),
+                  ],
+                ),
               ),
               const SizedBox(height: 10),
               _button('Feed যোগ করুন', Icons.add_link, _add),
