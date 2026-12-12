@@ -604,8 +604,8 @@ def approve_match_branding(match_id: str, body: BrandingApprovalInput, authoriza
 def get_match_branding(match_id: str):
     with _db() as db:
         row = db.execute("""
-            SELECT team1_name,team1_logo_url,team1_source,team1_license,team1_attribution,team1_source_page,team1_restrictions,
-                   team2_name,team2_logo_url,team2_source,team2_license,team2_attribution,team2_source_page,team2_restrictions,
+            SELECT team1_name,team1_logo_url,team1_flag_url,team1_source,team1_license,team1_attribution,team1_source_page,team1_restrictions,
+                   team2_name,team2_logo_url,team2_flag_url,team2_source,team2_license,team2_attribution,team2_source_page,team2_restrictions,
                    tournament_name,tournament_logo_url,tournament_source,tournament_license,tournament_attribution,
                    tournament_source_page,tournament_restrictions,status
             FROM match_branding WHERE match_id=? AND status='approved'
