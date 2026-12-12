@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from app import main, discovery
+from app import main, discovery, streams
 from app.streams import db_connect as streams_db_connect, ensure_feedback_schema
 
 
