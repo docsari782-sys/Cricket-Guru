@@ -59,6 +59,8 @@ def ensure_feedback_schema(db):
     stream_columns = {row["name"] for row in db.execute("PRAGMA table_info(stream_sources)")}
     if stream_columns and "source_type" not in stream_columns:
         db.execute("ALTER TABLE stream_sources ADD COLUMN source_type TEXT NOT NULL DEFAULT 'live'")
+    if stream_columns and "added_by" not in stream_columns:
+        db.execute("ALTER TABLE stream_sources ADD COLUMN added_by TEXT NOT NULL DEFAULT 'unknown'")
     db.execute("""
         CREATE TABLE IF NOT EXISTS playback_feedback (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1129,12 +1131,13 @@ def add_stream(match_id: str, payload: StreamSourceInput,
     for quality_url in payload.quality_urls.values():
         validate_public_url(quality_url)
     with db_connect() as db:
+        ensure_feedback_schema(db)
         if not db.execute("SELECT 1 FROM matches WHERE id=?", (match_id,)).fetchone():
             raise HTTPException(404, "Match not found; create the match first")
         db.execute("""
             INSERT INTO stream_sources
-              (match_id,source_id,label,url,priority,approved,enabled,health,quality_urls,source_type,updated_at)
-            VALUES(?,?,?,?,?,?,1,'pending',?,?,?)
+              (match_id,source_id,label,url,priority,approved,enabled,health,quality_urls,source_type,added_by,updated_at)
+            VALUES(?,?,?,?,?,?,1,'pending',?,?,'admin',?)
             ON CONFLICT(match_id,source_id) DO UPDATE SET
               label=excluded.label,url=excluded.url,priority=excluded.priority,
               approved=excluded.approved,enabled=1,health='pending',
@@ -1171,6 +1174,7 @@ def import_match_stream_playlist(
         prepared.append((source_id, str(entry["name"])[:160] or "M3U source", url))
     added = duplicates = 0
     with db_connect() as db:
+        ensure_feedback_schema(db)
         match = db.execute(
             "SELECT status FROM matches WHERE id=?", (match_id,)
         ).fetchone()
@@ -1189,8 +1193,8 @@ def import_match_stream_playlist(
             db.execute(
                 """INSERT INTO stream_sources
                    (match_id,source_id,label,url,priority,approved,enabled,health,
-                    quality_urls,source_type,updated_at)
-                   VALUES(?,?,?,?,?,0,1,'pending','{}','live',?)""",
+                    quality_urls,source_type,added_by,updated_at)
+                   VALUES(?,?,?,?,?,0,1,'pending','{}','live','m3u_playlist',?)""",
                 (match_id, source_id, label, url,
                  min(10000, payload.priority_start + index), now()),
             )
@@ -1485,7 +1489,7 @@ def admin_streams(match_id: str, authorization: str | None = Header(default=None
     with db_connect() as db:
         ensure_feedback_schema(db)
         rows = db.execute("""
-            SELECT source_id,label,url,priority,approved,enabled,health,consecutive_failures,
+            SELECT source_id,label,url,priority,approved,enabled,health,added_by,consecutive_failures,
                    checked_at,last_error,quality_urls,source_type
             FROM stream_sources WHERE match_id=? ORDER BY
               CASE source_type WHEN 'preview' THEN 0 ELSE 1 END, priority
