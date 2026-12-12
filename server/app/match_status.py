@@ -99,13 +99,17 @@ def apply_status_transition(match_id: str, expected_status: str, transition: dic
             event_key = hashlib.sha256(
                 f"match-status:{match_id}:{expected_status}:{transition['status']}:{now}".encode("utf-8")
             ).hexdigest()
+            provider_transition_at = (
+                transition.get("started_at") if transition["status"] == "live"
+                else transition.get("finished_at")
+            ) or now
             db.execute(
                 """INSERT OR IGNORE INTO match_controller_outbox
                    (event_key,match_id,match_title,previous_status,new_status,
                     transition_at,next_attempt_at,created_at)
                    VALUES(?,?,?,?,?,?,?,?)""",
                 (event_key, match_id, title, expected_status, transition["status"],
-                 now, now, now),
+                 provider_transition_at, now, now),
             )
     if changed:
         try:
