@@ -47,6 +47,22 @@ void main() {
       );
     });
 
+    test('promotes a qualified source when the active source has too little evidence', () {
+      expect(
+        SourceSelectionPolicy.shouldPromote(
+          recommendedSourceId: 'source-3',
+          activeSourceId: 'source-1',
+          hasPlaybackStarted: true,
+          activeSourceIsRegistered: true,
+          recommendedScore: 87,
+          activeScore: 85,
+          recommendedSamples: 5,
+          activeSamples: 0,
+        ),
+        isTrue,
+      );
+    });
+
     test('does not switch for a small score difference', () {
       expect(
         SourceSelectionPolicy.shouldPromote(
