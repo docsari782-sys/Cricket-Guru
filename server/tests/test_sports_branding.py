@@ -32,9 +32,7 @@ class _AsyncClient:
     async def get(self, url, params=None):
         self.calls.append((url, params or {}))
         if self.responses:
-            if self.responses:
             return self.responses.pop(0)
-        return _Response({"query": {"search": []}})
         return _Response({"query": {"search": []}})
 
 
