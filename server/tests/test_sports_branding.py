@@ -144,9 +144,10 @@ class SportsBrandingTests(unittest.TestCase):
                     "mainsnak": {"datavalue": {"value": {"id": "Q5375"}}}
                 }]}
             }}}),
-            _Response({"query": {"search": [{
-                "title": "File:South Africa cricket team crest.svg"
-            }]}}),
+            _Response({"query": {"search": [
+                {"title": "File:South Africa rugby team crest.svg"},
+                {"title": "File:South Africa cricket team crest.svg"},
+            ]}}),
             _Response({"query": {"pages": {"1": {
                 "title": "File:South Africa cricket team crest.svg",
                 "canonicalurl": "https://commons.wikimedia.org/wiki/File:South_Africa_cricket_team_crest.svg",
