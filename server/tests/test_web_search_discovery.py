@@ -75,9 +75,9 @@ class WebSearchDiscoveryTests(unittest.TestCase):
                 result = asyncio.run(web_search_discovery.discover_web_candidates())
             self.assertEqual(result["last_status"], "success")
             self.assertEqual(result["submitted"], 2)
-            self.assertEqual(result["rejected"], 6)
-            self.assertEqual(result["duplicates"], 10)
-            self.assertEqual(len(fake_client.calls), 6)
+            self.assertEqual(result["rejected"], 8)
+            self.assertEqual(result["duplicates"], 14)
+            self.assertEqual(len(fake_client.calls), 8)
             self.assertEqual(fake_client.calls[0][1]["country"], "ALL")
             self.assertEqual(fake_client.calls[0][2]["X-Subscription-Token"], "test-search-key")
             with main.connect() as db:
@@ -100,7 +100,21 @@ class WebSearchDiscoveryTests(unittest.TestCase):
 
             duplicate_scan = asyncio.run(web_search_discovery.discover_web_candidates())
             self.assertTrue(duplicate_scan["skipped"])
-            self.assertEqual(len(fake_client.calls), 6)
+            self.assertEqual(len(fake_client.calls), 8)
+
+    def test_web_discovery_includes_matches_scheduled_within_48_hours(self):
+        scheduled = (datetime.now(timezone.utc) + timedelta(hours=36)).isoformat()
+        with main.connect() as db:
+            db.execute(
+                "INSERT INTO matches(id,title,sport,status,scheduled_at,updated_at) VALUES(?,?,?,?,?,?)",
+                ("match-web-48h", "Team Gamma vs Team Delta", "Football", "upcoming", scheduled, main.utc_now()),
+            )
+        fake_client = FakeAsyncClient()
+        with patch.object(web_search_discovery.httpx, "AsyncClient", return_value=fake_client), \\
+             patch.object(web_search_discovery, "validate_public_url"):
+            result = asyncio.run(web_search_discovery.discover_web_candidates())
+        self.assertEqual(result["matches_checked"], 2)
+        self.assertTrue(any("Team Gamma vs Team Delta" in call[1]["q"] for call in fake_client.calls))
 
     def test_discovery_selects_least_recently_scanned_match_first(self):
         scheduled = (datetime.now(timezone.utc) + timedelta(hours=3)).isoformat()
