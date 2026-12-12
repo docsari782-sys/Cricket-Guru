@@ -2609,17 +2609,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           .where((name) => name.isNotEmpty).join(' • ');
                       final competition = (tournament['name'] ?? '').toString();
                       final text = [names, competition].where((v) => v.isNotEmpty).join('  |  ');
-                      final credits = teams.whereType<Map>()
-                          .where((item) => (item['image_url'] ?? '').toString().isNotEmpty)
-                          .map((item) {
-                            final license = (item['license'] ?? '').toString();
-                            final attribution = (item['attribution'] ?? '').toString();
-                            final sourcePage = (item['source_page'] ?? '').toString();
-                            final restrictions = (item['restrictions'] ?? '').toString();
-                            return [license, attribution, sourcePage,
-                              restrictions.isEmpty ? '' : 'সীমাবদ্ধতা: $restrictions']
-                              .where((value) => value.isNotEmpty).join(' • ');
-                          }).where((value) => value.isNotEmpty).join(' | ');
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -2664,13 +2653,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                               style: const TextStyle(color: Colors.greenAccent, fontSize: 10),
                               maxLines: 2, overflow: TextOverflow.ellipsis),
                           ),
-                          if (credits.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 3),
-                              child: Text('লাইসেন্স/ক্রেডিট: $credits',
-                                style: const TextStyle(color: Colors.white54, fontSize: 9),
-                                maxLines: 3, overflow: TextOverflow.ellipsis),
-                            ),
                         ],
                       );
                     }),
