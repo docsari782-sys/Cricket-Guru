@@ -256,6 +256,16 @@ class WebSearchDiscoveryTests(unittest.TestCase):
         self.assertIn("espncricinfo.com", client.calls[1][1]["include_domains"])
         self.assertEqual(client.calls[1][2]["Authorization"], "Bearer tavily-key")
 
+    def test_brave_environment_key_is_ignored_while_provider_is_disabled(self):
+        with patch.dict(os.environ, {
+            "CRICKET_GURU_SERPER_API_KEY": "",
+            "CRICKET_GURU_TAVILY_API_KEY": "",
+            "CRICKET_GURU_BRAVE_SEARCH_API_KEY": "unused-brave-key",
+        }, clear=False):
+            status = web_search_discovery.web_search_discovery_status()
+        self.assertFalse(status["configured"])
+        self.assertFalse(status["providers"]["brave_enabled"])
+
     def test_search_is_disabled_without_server_secret(self):
         with patch.dict(os.environ, {"CRICKET_GURU_SERPER_API_KEY": ""}, clear=False):
             result = asyncio.run(web_search_discovery.discover_web_candidates())
