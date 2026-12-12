@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/match_model.dart';
 import '../services/stream_source_service.dart';
 import '../services/channel_service.dart';
+import '../services/source_selection_policy.dart';
 
 class PlayerScreen extends StatefulWidget {
   final MatchModel match;
@@ -53,6 +54,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   DateTime? _lastRecoveryAttemptAt;
   final Set<String> _attemptedSources = <String>{};
   final Map<String, String> _sourceIdsByUrl = <String, String>{};
+  final Map<String, int> _recoveryScoresByUrl = <String, int>{};
+  final Map<String, int> _recoverySamplesByUrl = <String, int>{};
   final Map<String, Map<String, String>> _runtimeHeadersByUrl = <String, Map<String, String>>{};
 
   bool get _isChannelMatch => widget.match.sport.toLowerCase() == 'channel';
@@ -282,6 +285,12 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             _sourceIdsByUrl[url] = sourceId;
           }
           if (url is String) {
+            final score = int.tryParse(record['recovery_prediction_score'] ?? '');
+            final samples = int.tryParse(record['recovery_prediction_samples'] ?? '');
+            if (score != null) _recoveryScoresByUrl[url] = score;
+            if (samples != null) _recoverySamplesByUrl[url] = samples;
+          }
+          if (url is String) {
             final qualities = <String, String>{};
             for (final label in const ['240p', '360p', '480p', '720p', '1080p']) {
               final qualityUrl = record['quality:$label'];
@@ -352,23 +361,93 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             _isSwitching = false;
           }
         } else {
-          final known = _sources.toSet();
-          final additions = remote.where((url) => known.add(url))
-              .take((20 - _sources.length).clamp(0, 20).toInt()).toList();
-          if (additions.isNotEmpty) {
-            setState(() {
-              _sources = [..._sources, ...additions];
-              _allSourcesFailed = false;
-            });
-            if (hadNoSources && _sources.isNotEmpty) {
-              _sourceIndex = 0;
-              _attemptedSources.add(_sources.first);
-              try {
+          // Registered live sources arrive in the Backend's exact-match
+          // playback-evidence order. Keep bundled URLs only as final fallbacks.
+          final previousUrl = _sourceIndex >= 0 && _sourceIndex < _sources.length
+              ? _sources[_sourceIndex] : '';
+          final known = remote.toSet();
+          final remainder = _sources.where((url) => known.add(url));
+          _sources = [...remote, ...remainder].take(20).toList();
+          _allSourcesFailed = false;
+
+          if (hadNoSources && _sources.isNotEmpty) {
+            _sourceIndex = 0;
+            _attemptedSources.add(_sources.first);
+            try {
+              _sourceSetupGeneration++;
+              await _controller.setupDataSource(_buildDataSource(_sources.first));
+              _resetPlaybackWatchdog();
+            } catch (_) {
+              await _switchToNextSource();
+            }
+          } else if (_sources.isNotEmpty) {
+            final currentIndex = previousUrl.isEmpty ? -1 : _sources.indexOf(previousUrl);
+            if (currentIndex >= 0) _sourceIndex = currentIndex;
+            final recommendedUrl = remote.first;
+            final recommendedId = _sourceIdsByUrl[recommendedUrl] ?? '';
+            final activeId = _sourceIdsByUrl[previousUrl] ?? '';
+            final shouldPromote = recommendedUrl != previousUrl &&
+                !_isSwitching &&
+                !_userPausedPlayback &&
+                !_attemptedSources.contains(recommendedUrl) &&
+                SourceSelectionPolicy.shouldPromote(
+                  recommendedSourceId: recommendedId,
+                  activeSourceId: activeId,
+                  hasPlaybackStarted: _hasPlaybackStarted,
+                  activeSourceIsRegistered: activeId.isNotEmpty,
+                  recommendedScore: _recoveryScoresByUrl[recommendedUrl],
+                  activeScore: _recoveryScoresByUrl[previousUrl],
+                  recommendedSamples: _recoverySamplesByUrl[recommendedUrl] ?? 0,
+                  activeSamples: _recoverySamplesByUrl[previousUrl] ?? 0,
+                );
+            if (shouldPromote) {
+              final targetIndex = _sources.indexOf(recommendedUrl);
+              if (targetIndex >= 0) {
+                _pendingSeekPosition ??= _isLiveNow ? null : _capturePlaybackPosition();
+                _isSwitching = true;
+                _setupFailedDuringSwitch = false;
+                _sourceIndex = targetIndex;
+                _attemptedSources.add(recommendedUrl);
                 _sourceSetupGeneration++;
-                await _controller.setupDataSource(_buildDataSource(_sources.first));
-                _resetPlaybackWatchdog();
-              } catch (_) {
-                await _switchToNextSource();
+                final promotionStartedAt = DateTime.now();
+                _reportRuntimeEvent(
+                  'source_switch_start',
+                  sourceUrl: recommendedUrl,
+                  detailCode: _hasPlaybackStarted
+                      ? 'evidence_rank_promotion'
+                      : 'initial_recommendation',
+                );
+                try {
+                  await _controller.setupDataSource(_buildDataSource(recommendedUrl));
+                  if (_setupFailedDuringSwitch) {
+                    throw StateError('Recommended source failed during setup');
+                  }
+                  _resetPlaybackWatchdog();
+                  _cancelNetworkRecovery();
+                  _pendingRecoveryReport = true;
+                  _reportRuntimeEvent(
+                    'source_switch_success',
+                    durationMs: DateTime.now()
+                        .difference(promotionStartedAt)
+                        .inMilliseconds.clamp(0, 600000).toInt(),
+                  );
+                  if (mounted) setState(() => _allSourcesFailed = false);
+                } catch (_) {
+                  _reportRuntimeEvent(
+                    'source_switch_failure',
+                    detailCode: 'recommended_source_setup_failed',
+                    durationMs: DateTime.now()
+                        .difference(promotionStartedAt)
+                        .inMilliseconds.clamp(0, 600000).toInt(),
+                  );
+                  _isSwitching = false;
+                  await _switchToNextSource();
+                  return;
+                }
+                _isSwitching = false;
+                if (_pendingSeekPosition != null && !_isLiveNow) {
+                  unawaited(_restorePlaybackPosition());
+                }
               }
             }
           }
