@@ -347,7 +347,15 @@ async def _wikidata_asset(search_name: str, property_ids: tuple[str, ...],
         candidates = query.json().get("query", {}).get("search", [])
         for candidate in candidates:
             title = str(candidate.get("title") or "")
-            if not any(word in title.casefold() for word in ("logo", "crest", "emblem")):
+            title_norm = _normalise_entity_text(title)
+            team_tokens = _normalise_entity_text(search_name).split()
+            sport_tokens = _normalise_entity_text(sport).split()
+            if (
+                not team_tokens
+                or not all(token in title_norm.split() for token in team_tokens)
+                or (sport_tokens and not any(token in title_norm.split() for token in sport_tokens))
+                or not any(word in title_norm.split() for word in ("logo", "crest", "emblem"))
+            ):
                 continue
             file_result = await client.get("https://commons.wikimedia.org/w/api.php", params={
                 "action": "query", "titles": title,
