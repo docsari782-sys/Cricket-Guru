@@ -186,6 +186,17 @@ TOOL_DEFINITIONS = [
     {
         "type": "function",
         "function": {
+            "name": "propose_match_auto_live",
+            "description": "Enable or disable scheduled Auto Live for one exact Upcoming match ID. Enabling requires a scheduled kickoff; the server will transition it around one minute before kickoff only if a freshly checked, approved, enabled, healthy Live source exists. This is reversible and Owner-authenticated.",
+            "parameters": {"type": "object", "properties": {
+                "match_id": {"type": "string", "minLength": 1, "maxLength": 160},
+                "enabled": {"type": "boolean"}
+            }, "required": ["match_id", "enabled"], "additionalProperties": False}
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "propose_channel_toggle",
             "description": "Enable or disable one exact channel immediately in the authenticated Owner session. Never changes stream URLs or credentials.",
             "parameters": {"type": "object", "properties": {
@@ -493,6 +504,33 @@ def execute_agent_tool(name: str, arguments: dict[str, Any], authorization: str 
         "propose_match_status_change": "set_match_status",
         "propose_channel_toggle": "set_channel_enabled",
     }
+    if name == "propose_match_auto_live":
+        if set(arguments) != {"match_id", "enabled"} or not isinstance(arguments["enabled"], bool):
+            raise ValueError("match_id and enabled are required")
+        from .security import require_owner_access
+        require_owner_access(authorization)
+        from .streams import ensure_match_auto_live_schema
+        match_id = str(arguments["match_id"]).strip()
+        if not match_id or len(match_id) > 160:
+            raise ValueError("Invalid exact match ID")
+        from .main import connect, utc_now
+        with connect() as db:
+            match = db.execute(
+                "SELECT status,scheduled_at FROM matches WHERE id=?", (match_id,)
+            ).fetchone()
+            if match is None:
+                raise HTTPException(status_code=404, detail="Match not found")
+            if arguments["enabled"] and (match["status"] != "upcoming" or not match["scheduled_at"]):
+                raise HTTPException(status_code=409, detail="Auto Live requires a scheduled Upcoming match")
+            ensure_match_auto_live_schema(db)
+            db.execute("""
+                INSERT INTO match_auto_live(match_id,enabled,updated_at,last_error)
+                VALUES(?,?,?,'')
+                ON CONFLICT(match_id) DO UPDATE SET enabled=excluded.enabled,
+                  updated_at=excluded.updated_at,last_error=''
+            """, (match_id, int(arguments["enabled"]), utc_now()))
+        return {"tool": name, "match_id": match_id, "enabled": arguments["enabled"], "write_executed": True}
+
     if name in {"propose_stream_source_action", "propose_match_schedule_change",
                 "propose_automation_control", "propose_discovery_action"}:
         from . import approvals
