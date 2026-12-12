@@ -1274,9 +1274,6 @@ def run_scheduled_match_live_transitions(current: datetime | None = None) -> dic
                 transitioned += 1
             else:
                 failed += 1
-    if transitioned:
-        record_event("INFO", "scheduled_match_auto_live",
-                     f"transitioned={transitioned};waiting={waiting};examined={examined}")
     return {"examined": examined, "transitioned": transitioned,
             "waiting_for_source": waiting, "expired": expired, "failed": failed}
 
