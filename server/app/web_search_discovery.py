@@ -19,7 +19,7 @@ from .streams import validate_public_url
 BRAVE_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
 MAX_MATCHES_PER_SCAN = 12
 MAX_RESULTS_PER_MATCH = 20
-QUERIES_PER_MATCH = 6
+QUERIES_PER_MATCH = 8
 SCAN_INTERVAL_SECONDS = 900
 MATCH_RESCAN_INTERVAL_SECONDS = 3600
 MAX_DAILY_QUERIES = 240
@@ -209,6 +209,8 @@ def _match_queries(match: dict) -> list[str]:
         f'"{title}" {sport} streaming coverage',
         f'"{title}" {sport} m3u8 OR m3u OR mpd',
         f'"{title}" {sport} live TV channel stream',
+        f'"{title}" {sport} official broadcaster live coverage',
+        f'"{title}" {sport} official live stream broadcaster',
     ][:QUERIES_PER_MATCH]
 
 
@@ -249,7 +251,7 @@ async def discover_web_candidates() -> dict:
 
     from .discovery import ensure_schema, db_connect
     ensure_schema()
-    upcoming_cutoff = (now + timedelta(hours=24)).isoformat()
+    upcoming_cutoff = (now + timedelta(hours=48)).isoformat()
     with db_connect() as db:
         candidate_rows = db.execute(
             "SELECT id,title,sport,status,scheduled_at FROM matches "
