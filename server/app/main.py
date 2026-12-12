@@ -1787,8 +1787,8 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                     result = await recheck_approved_stream_source(
                         match_id, source["source_id"], authorization=authorization
                     )
-                    checked += int(bool(result.get("checked")))
-                    failed += int(not bool(result.get("checked")))
+                    checked += int(bool(result.get("checked_at")))
+                    failed += int(not bool(result.get("checked_at")))
                 except Exception:
                     failed += 1
             await asyncio.to_thread(check_stream_reliability_alerts)
