@@ -24,8 +24,9 @@ from .database import connect_sqlite
 
 logger = logging.getLogger("cricket_guru.match_controller")
 DB_PATH = Path(os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3"))
-BOT_TOKEN_ENV = "CRICKET_GURU_MATCH_CONTROLLER_BOT_TOKEN"
-OWNER_ID_ENV = "CRICKET_GURU_MATCH_CONTROLLER_OWNER_USER_ID"
+BOT_TOKEN_ENV = "CRICKET_GURU_TELEGRAM_BOT_TOKEN"
+CHAT_ID_ENV = "CRICKET_GURU_TELEGRAM_CHAT_ID"
+OWNER_ID_ENV = "CRICKET_GURU_TELEGRAM_OWNER_USER_ID"
 ENABLED_ENV = "CRICKET_GURU_MATCH_CONTROLLER_ENABLED"
 POLL_SECONDS = max(15, min(int(os.getenv("CRICKET_GURU_MATCH_CONTROLLER_POLL_SECONDS", "60")), 300))
 LEASE_SECONDS = 60
@@ -73,7 +74,10 @@ def worker_enabled() -> bool:
 def configured() -> bool:
     return (
         worker_enabled()
+        and os.getenv("CRICKET_GURU_TELEGRAM_ENABLED", "1").strip().lower()
+            in {"1", "true", "yes", "on"}
         and bool(os.getenv(BOT_TOKEN_ENV, "").strip())
+        and bool(os.getenv(CHAT_ID_ENV, "").strip())
         and os.getenv(OWNER_ID_ENV, "").strip().isdigit()
     )
 
@@ -152,74 +156,16 @@ async def _telegram_call(client: httpx.AsyncClient, method: str, payload: dict) 
     return data
 
 
-async def _send(client: httpx.AsyncClient, chat_id: str, message: str) -> None:
+async def _send(client: httpx.AsyncClient, message: str) -> None:
+    # Reuse the existing Admin bot's configured destination; never create a second bot chat.
     await _telegram_call(client, "sendMessage", {
-        "chat_id": chat_id, "text": message[:3900], "disable_web_page_preview": True,
+        "chat_id": os.getenv(CHAT_ID_ENV, "").strip(),
+        "text": message[:3900], "disable_web_page_preview": True,
     })
-
-
-def _command_response(text: str) -> str:
-    command = text.strip().split()[0].split("@", 1)[0].lower() if text.strip() else ""
-    if command in {"/start", "/help"}:
-        return (
-            "Cricket Guru Match Controller\n"
-            "এই বট শুধু ম্যাচ অটোমেশন পর্যবেক্ষণ করে।\n"
-            "/status — অটোমেশন ও ম্যাচের অবস্থা\n"
-            "/matches — Live ও Upcoming ম্যাচ\n"
-            "ম্যাচের Status পরিবর্তন হয় Trusted Provider API থেকে।"
-        )
-    if command == "/status":
-        return _read_only_status()
-    if command == "/matches":
-        return _matches_report()
-    return "এই বটে শুধু /status, /matches ও /help কমান্ড চালু আছে।"
-
-
-async def _poll_updates(client: httpx.AsyncClient) -> dict[str, int]:
-    token = os.getenv(BOT_TOKEN_ENV, "").strip()
-    owner_id = os.getenv(OWNER_ID_ENV, "").strip()
-    with connect_sqlite(DB_PATH, timeout=10) as db:
-        ensure_schema(db)
-        row = db.execute(
-            "SELECT value FROM match_controller_bot_state WHERE key='last_update_id'"
-        ).fetchone()
-        offset = int(row["value"]) + 1 if row else 0
-    response = await client.get(
-        f"https://api.telegram.org/bot{token}/getUpdates",
-        params={"offset": offset, "limit": 25, "timeout": 0, "allowed_updates": '["message"]'},
-    )
-    response.raise_for_status()
-    data = response.json()
-    if not isinstance(data, dict) or data.get("ok") is not True:
-        raise RuntimeError("telegram_poll_rejected")
-    updates = data.get("result") if isinstance(data.get("result"), list) else []
-    processed = 0
-    for update in updates:
-        if not isinstance(update, dict) or not isinstance(update.get("update_id"), int):
-            continue
-        update_id = int(update["update_id"])
-        message = update.get("message") if isinstance(update.get("message"), dict) else {}
-        sender = message.get("from") if isinstance(message.get("from"), dict) else {}
-        chat = message.get("chat") if isinstance(message.get("chat"), dict) else {}
-        text_value = message.get("text")
-        if (str(sender.get("id", "")) == owner_id
-                and str(chat.get("type", "")) == "private"
-                and isinstance(text_value, str)):
-            await _send(client, str(chat.get("id")), _command_response(text_value))
-        with connect_sqlite(DB_PATH, timeout=10) as db:
-            ensure_schema(db)
-            db.execute(
-                "INSERT INTO match_controller_bot_state(key,value) VALUES('last_update_id',?) "
-                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                (str(update_id),),
-            )
-        processed += 1
-    return {"received": len(updates), "processed": processed}
 
 
 async def _dispatch_outbox(client: httpx.AsyncClient, limit: int = 10) -> dict[str, int]:
     token = os.getenv(BOT_TOKEN_ENV, "").strip()
-    owner_id = os.getenv(OWNER_ID_ENV, "").strip()
     stamp = _now()
     with connect_sqlite(DB_PATH, timeout=10) as db:
         ensure_schema(db)
@@ -252,7 +198,7 @@ async def _dispatch_outbox(client: httpx.AsyncClient, limit: int = 10) -> dict[s
                 f"Verified finish time: {row['transition_at']}"
             )
         try:
-            await _send(client, owner_id, message)
+            await _send(client, message)
             with connect_sqlite(DB_PATH, timeout=10) as db:
                 ensure_schema(db)
                 db.execute(
@@ -321,9 +267,8 @@ async def run_once() -> dict[str, Any]:
             follow_redirects=False, trust_env=False,
         ) as client:
             outbox = await _dispatch_outbox(client)
-            updates = await _poll_updates(client)
         return {"enabled": True, "status_sync": status, "outbox": outbox,
-                "updates": updates, "bot_configured": True}
+                "bot_configured": True}
     finally:
         _release_lease()
 
@@ -338,7 +283,6 @@ async def run_forever() -> None:
             if result.get("enabled") and (
                 result.get("status_sync", {}).get("changed")
                 or result.get("outbox", {}).get("failed")
-                or result.get("updates", {}).get("processed")
             ):
                 logger.info("Match Controller cycle: %s", result)
         except asyncio.CancelledError:
