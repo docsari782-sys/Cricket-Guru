@@ -381,8 +381,9 @@ class SideDrawer extends StatelessWidget {
                 ],
               ),
             ),
-            ),
-          ),
+          ],
+        ),
+      ),
         ],
       ),
     );
