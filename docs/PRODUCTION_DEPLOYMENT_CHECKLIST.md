@@ -54,7 +54,7 @@ Only set these when the real service and credentials are available:
 - Finished-match verifier: use a trusted HTTPS provider URL and its token.
 - Discovery intake: set a strong server-only discovery token and valid feed
   definitions only after the permitted provider feeds are selected.
-- Brave Search: optional; leave blank if not provisioned.
+- Web search: optional; set `CRICKET_GURU_SERPER_API_KEY` for the primary Serper provider and/or `CRICKET_GURU_BRAVE_SEARCH_API_KEY` for automatic Brave fallback. Search runs with whichever keys are configured; Serper is tried first.
 
 The Compose file passes these optional settings to the API container. Blank
 optional values keep the corresponding integrations disabled.
