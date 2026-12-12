@@ -712,8 +712,8 @@ class StreamSourceService {
           };
           // Keep the server's exact-match Player evidence with each candidate.
           for (final key in const [
-            'recovery_prediction_score',
-            'recovery_prediction_samples',
+            'source_quality_score',
+            'source_quality_samples',
             'priority',
           ]) {
             final value = item[key];
