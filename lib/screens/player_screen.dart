@@ -54,8 +54,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   DateTime? _lastRecoveryAttemptAt;
   final Set<String> _attemptedSources = <String>{};
   final Map<String, String> _sourceIdsByUrl = <String, String>{};
-  final Map<String, int> _recoveryScoresByUrl = <String, int>{};
-  final Map<String, int> _recoverySamplesByUrl = <String, int>{};
+  final Map<String, int> _sourceQualityScoresByUrl = <String, int>{};
+  final Map<String, int> _sourceQualitySamplesByUrl = <String, int>{};
   final Map<String, Map<String, String>> _runtimeHeadersByUrl = <String, Map<String, String>>{};
 
   bool get _isChannelMatch => widget.match.sport.toLowerCase() == 'channel';
@@ -285,10 +285,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             _sourceIdsByUrl[url] = sourceId;
           }
           if (url is String) {
-            final score = int.tryParse(record['recovery_prediction_score'] ?? '');
-            final samples = int.tryParse(record['recovery_prediction_samples'] ?? '');
-            if (score != null) _recoveryScoresByUrl[url] = score;
-            if (samples != null) _recoverySamplesByUrl[url] = samples;
+            final score = int.tryParse(record['source_quality_score'] ?? '');
+            final samples = int.tryParse(record['source_quality_samples'] ?? '');
+            if (score != null) _sourceQualityScoresByUrl[url] = score;
+            if (samples != null) _sourceQualitySamplesByUrl[url] = samples;
           }
           if (url is String) {
             final qualities = <String, String>{};
@@ -395,10 +395,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                   activeSourceId: activeId,
                   hasPlaybackStarted: _hasPlaybackStarted,
                   activeSourceIsRegistered: activeId.isNotEmpty,
-                  recommendedScore: _recoveryScoresByUrl[recommendedUrl],
-                  activeScore: _recoveryScoresByUrl[previousUrl],
-                  recommendedSamples: _recoverySamplesByUrl[recommendedUrl] ?? 0,
-                  activeSamples: _recoverySamplesByUrl[previousUrl] ?? 0,
+                  recommendedScore: _sourceQualityScoresByUrl[recommendedUrl],
+                  activeScore: _sourceQualityScoresByUrl[previousUrl],
+                  recommendedSamples: _sourceQualitySamplesByUrl[recommendedUrl] ?? 0,
+                  activeSamples: _sourceQualitySamplesByUrl[previousUrl] ?? 0,
                 );
             if (shouldPromote) {
               final targetIndex = _sources.indexOf(recommendedUrl);
