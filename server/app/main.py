@@ -2050,10 +2050,16 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             telegram_user_id, action, "requested",
             f"discovery_id={discovery_id};decision={decision}",
         )
+        rights_note = (
+            "Accept only if you have verified permission/authorization to use this broadcast source. "
+            "If rights are uncertain, reject it. Acceptance records your rights decision but does not publish the stream."
+            if decision == "accept" else
+            "The candidate will be rejected and will not be published."
+        )
         return (
             f"CONFIRMATION REQUIRED\\n"
             f"{decision.title()} discovery candidate {discovery_id}?\\n"
-            f"This does not publish or register the stream.\\n"
+            f"{rights_note}\\n"
             f"Send /confirm {code} within 90 seconds."
         )
 
