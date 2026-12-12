@@ -237,21 +237,18 @@ def _commons_metadata_asset(page: dict) -> dict:
     def meta(key: str) -> str:
         item = metadata.get(key) or {}
         return re.sub(r"<[^>]*>", "", str(item.get("value") or "")).strip()
+    # Image discovery must not fail just because Commons omits license fields.
+    # Keep all available provenance metadata for admin review and attribution.
     license_name = meta("LicenseShortName")
     license_url = meta("LicenseUrl")
     usage_terms = meta("UsageTerms")
     attribution = meta("Attribution") or meta("Artist") or meta("Credit")
-    attribution_required = meta("AttributionRequired").casefold() in {"true", "1", "yes"}
-    if not license_name or not (license_url or usage_terms):
-        return {}
-    if attribution_required and not attribution:
-        return {}
-    lowered_license = license_name.casefold()
-    if any(term in lowered_license for term in ("fair use", "non-free", "unknown", "copyrighted")):
-        return {}
+    license_display = license_name + (f" ({license_url})" if license_url else "")
+    if not license_display:
+        license_display = usage_terms
     return {
         "image_url": image_url, "source": "Wikimedia Commons",
-        "license": license_name + (f" ({license_url})" if license_url else ""),
+        "license": license_display,
         "attribution": attribution,
         "source_page": str(page.get("canonicalurl") or f"https://commons.wikimedia.org/wiki/{page.get('title', '')}"),
         "restrictions": meta("Restrictions"),
@@ -261,7 +258,7 @@ def _commons_metadata_asset(page: dict) -> dict:
 async def _wikidata_asset(search_name: str, property_ids: tuple[str, ...],
                           sport: str = "", team_type: str = "unknown",
                           require_team: bool = True) -> dict:
-    """Resolve only a strongly matching Wikidata entity and a Commons file with license metadata."""
+    """Resolve a strongly matching team entity and its image; preserve license metadata without gating discovery."""
     empty = {"image_url": "", "source": "", "license": "", "attribution": "",
              "source_page": "", "restrictions": ""}
     if not search_name:
