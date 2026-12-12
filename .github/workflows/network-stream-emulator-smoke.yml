@@ -98,21 +98,13 @@ jobs:
             done
             ffprobe -v error -rtsp_transport tcp rtsp://127.0.0.1:8554/smoke >/dev/null
 
-            EMULATOR_IP="$(adb shell ip -o -4 addr show eth0 | awk '{print $4}' | cut -d/ -f1 | tr -d '\r')"
-            test -n "$EMULATOR_IP"
-
-            ffmpeg -hide_banner -loglevel error -re -f lavfi -i testsrc2=size=320x180:rate=15 \
-              -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p \
-              -f mpegts "udp://${EMULATOR_IP}:1234?pkt_size=1316" \
-              >/tmp/udp-publisher.log 2>&1 &
-            UDP_PID=$!
-
-            ffmpeg -hide_banner -loglevel error -re -f lavfi -i testsrc2=size=320x180:rate=15 \
-              -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p \
-              -f rtp_mpegts "rtp://${EMULATOR_IP}:5004?pkt_size=1316" \
-              >/tmp/rtp-publisher.log 2>&1 &
-            RTP_PID=$!
-
+            ffmpeg -hide_banner -loglevel error \
+              -f lavfi -i testsrc2=size=160x90:rate=10 \
+              -f lavfi -i sine=frequency=440:sample_rate=22050 -t 5 \
+              -c:v mpeg2video -b:v 120k -maxrate 120k -bufsize 240k \
+              -c:a mp2 -b:a 32k -f mpegts /tmp/network-smoke.ts
+            SMOKE_TS_BASE64="$(base64 -w0 /tmp/network-smoke.ts)"
             sleep 3
             flutter test integration_test/player_engine_smoke_test.dart \
-              -d emulator-5554 --timeout 5m
+              -d emulator-5554 --timeout 5m \
+              --dart-define=SMOKE_TS_BASE64="$SMOKE_TS_BASE64"

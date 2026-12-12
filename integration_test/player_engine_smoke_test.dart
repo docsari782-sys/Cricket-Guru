@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -49,7 +48,7 @@ class _TransportStreamSender {
 
   void _sendNextPacket() {
     final remaining = _bytes.length - _offset;
-    var payloadLength = math.min(1316, remaining);
+    var payloadLength = remaining < 1316 ? remaining : 1316;
     payloadLength -= payloadLength % 188;
     if (payloadLength == 0) {
       _offset = 0;
