@@ -20,12 +20,12 @@ jobs:
           ref: demo
           fetch-depth: 0
 
-      - name: Safely extract GoPlay ZIP without overwriting existing files
+      - name: Safely extract GoPlay source into its own folder
         shell: bash
         run: |
           python3 - <<'PY'
           from pathlib import Path, PurePosixPath
-          import hashlib, shutil, zipfile, sys
+          import hashlib, zipfile
 
           archive = Path("goplay-android-main (2).zip")
           if not archive.is_file():
@@ -35,22 +35,14 @@ jobs:
               files = [i for i in z.infolist() if not i.is_dir()]
               if not files:
                   raise SystemExit("Archive contains no files.")
-
               names = [i.filename for i in files]
-              if any(n.startswith("/") or "\\" in n or ".." in PurePosixPath(n).parts for n in names):
+              if any(n.startswith("/") or "\\\\" in n or ".." in PurePosixPath(n).parts for n in names):
                   raise SystemExit("Unsafe archive path detected; extraction stopped.")
-
-              roots = {PurePosixPath(n).parts[0] for n in names}
-              strip_root = next(iter(roots)) if len(roots) == 1 else None
 
               added = identical = 0
               conflicts = []
               for info in files:
-                  parts = PurePosixPath(info.filename).parts
-                  rel = PurePosixPath(*parts[1:]) if strip_root and parts[0] == strip_root else PurePosixPath(*parts)
-                  if not rel.parts:
-                      continue
-                  target = Path(*rel.parts)
+                  target = Path(*PurePosixPath(info.filename).parts)
                   data = z.read(info)
                   if target.exists():
                       if target.is_file() and hashlib.sha256(target.read_bytes()).digest() == hashlib.sha256(data).digest():
@@ -63,13 +55,11 @@ jobs:
                   added += 1
 
               if conflicts:
-                  print("Conflicting existing files; none were overwritten:")
-                  print("\n".join(conflicts[:100]))
+                  print("Conflicting files; none were overwritten:")
+                  print("\\n".join(conflicts[:100]))
                   raise SystemExit(f"Stopped: {len(conflicts)} path conflicts need review.")
 
               print(f"Extraction complete: {added} new files added; {identical} identical files skipped.")
-              if added == 0:
-                  print("No new files were needed.")
           PY
 
       - name: Commit extracted source files
@@ -81,6 +71,6 @@ jobs:
           if git diff --cached --quiet; then
             echo "No source changes to commit."
           else
-            git commit -m "Add GoPlay source files to demo"
+            git commit -m "Add GoPlay source under goplay-android-main"
             git push origin HEAD:demo
           fi
