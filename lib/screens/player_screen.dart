@@ -1437,6 +1437,22 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
               ],
             ),
           ),
+        if (landscape)
+          Positioned(
+            top: 8,
+            left: 8,
+            child: SafeArea(
+              child: Material(
+                color: Colors.black54,
+                shape: const CircleBorder(),
+                child: IconButton(
+                  tooltip: 'Back',
+                  onPressed: () => Navigator.maybePop(context),
+                  icon: const Icon(Icons.arrow_back, color: Colors.white),
+                ),
+              ),
+            ),
+          ),
         if (!_isChannelMatch)
           Positioned(
             top: 8,
