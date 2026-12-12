@@ -2518,10 +2518,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         Expanded(
                           child: Text(
                             brandingBusy
-                                ? 'AI দল ও টুর্নামেন্টের পতাকা/লোগো খুঁজছে...'
+                                ? 'Wikidata ও Wikimedia-তে দলের লোগো যাচাই করছে...'
                                 : brandingPreview != null
-                                    ? 'লোগো স্বয়ংক্রিয়ভাবে যুক্ত হয়েছে'
-                                    : 'দুই দলের নাম লিখলেই লোগো/পতাকা খুঁজবে',
+                                    ? (((brandingPreview!['teams'] is List) &&
+                                        (brandingPreview!['teams'] as List).any((item) =>
+                                          item is Map && (item['image_url'] ?? '').toString().isNotEmpty))
+                                        ? 'যাচাইকৃত দলের লোগো পাওয়া গেছে'
+                                        : 'যাচাইকৃত লোগো পাওয়া যায়নি—ডিফল্ট আইকন থাকবে')
+                                    : 'দুই দলের নাম লিখলেই লোগো খুঁজবে',
                             style: const TextStyle(color: Colors.white54, fontSize: 11),
                           ),
                         ),
@@ -2541,6 +2545,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           .where((name) => name.isNotEmpty).join(' • ');
                       final competition = (tournament['name'] ?? '').toString();
                       final text = [names, competition].where((v) => v.isNotEmpty).join('  |  ');
+                      final credits = teams.whereType<Map>()
+                          .where((item) => (item['image_url'] ?? '').toString().isNotEmpty)
+                          .map((item) {
+                            final license = (item['license'] ?? '').toString();
+                            final attribution = (item['attribution'] ?? '').toString();
+                            final restrictions = (item['restrictions'] ?? '').toString();
+                            return [license, attribution,
+                              restrictions.isEmpty ? '' : 'সীমাবদ্ধতা: $restrictions']
+                              .where((value) => value.isNotEmpty).join(' • ');
+                          }).where((value) => value.isNotEmpty).join(' | ');
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -2567,6 +2581,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                               style: const TextStyle(color: Colors.greenAccent, fontSize: 10),
                               maxLines: 2, overflow: TextOverflow.ellipsis),
                           ),
+                          if (credits.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 3),
+                              child: Text('লাইসেন্স/ক্রেডিট: $credits',
+                                style: const TextStyle(color: Colors.white54, fontSize: 9),
+                                maxLines: 3, overflow: TextOverflow.ellipsis),
+                            ),
                         ],
                       );
                     }),
