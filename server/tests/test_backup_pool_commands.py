@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app import main, discovery
-from app.streams import ensure_feedback_schema
+from app.streams import db_connect as streams_db_connect, ensure_feedback_schema
 
 
 class BackupPoolCommandTests(unittest.TestCase):
@@ -49,7 +49,7 @@ class BackupPoolCommandTests(unittest.TestCase):
                   "https://candidate.example/live.m3u8", "", "unknown",
                   "test", '{"match_identity":{"confidence":"high"},"technical_probe":{"status":"healthy"}}',
                   stamp))
-        ensure_feedback_schema(main.connect())
+        with streams_db_connect() as db:\n            ensure_feedback_schema(db)
 
     def tearDown(self):
         main.DB_PATH = self.old_db_path
