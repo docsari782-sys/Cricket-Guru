@@ -72,6 +72,10 @@ def _db():
         )
     """)
     _ensure_branding_columns(db)
+    # All previously pending suggestions were held only by the obsolete
+    # Commons metadata gate. The user has confirmed authorization for these
+    # sources, so release those existing records as well as new discoveries.
+    db.execute("UPDATE match_branding SET status='approved' WHERE status='pending'")
     return db
 
 
@@ -137,6 +141,7 @@ def ensure_branding_schema(db_path=None):
             )
         """)
         _ensure_branding_columns(db)
+        db.execute("UPDATE match_branding SET status='approved' WHERE status='pending'")
 
 
 def _ai_entities(title: str, sport: str) -> dict:
