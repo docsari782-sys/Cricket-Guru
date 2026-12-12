@@ -152,6 +152,21 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
       }
     } catch (e) { if (mounted) setState(() => message = 'সোর্স লোড হয়নি: $e'); }
   }
+  bool _isSupportedStreamUrl(String raw) {
+    final uri = Uri.tryParse(raw.trim());
+    return uri != null && uri.hasAuthority && uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty &&
+        const {'http', 'https', 'rtsp', 'rtmp', 'rtmps', 'srt', 'udp', 'rtp'}
+            .contains(uri.scheme.toLowerCase());
+  }
+
+  bool _isHttpStreamUrl(String raw) {
+    final uri = Uri.tryParse(raw.trim());
+    return uri != null && uri.hasAuthority && uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty &&
+        const {'http', 'https'}.contains(uri.scheme.toLowerCase());
+  }
+
   Future<void> addSources() async {
     final mid = selectedId;
     if (mid == null || busy) return;
@@ -187,8 +202,8 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
                 autocorrect: false,
                 style: const TextStyle(color: Colors.white),
                 decoration: const InputDecoration(
-                  labelText: 'Primary video URL *',
-                  helperText: 'M3U8, MPD বা MP4 সরাসরি লিংক দিন।',
+                  labelText: 'Primary Network Stream URL *',
+                  helperText: 'HTTP/S, HLS, DASH, MP4, RTSP, RTMP, SRT, UDP/RTP URL পেস্ট করুন।',
                 ),
               ),
               const SizedBox(height: 10),
@@ -274,14 +289,14 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
       setState(() => message = 'একটি Primary video URL দিতে হবে।');
       return;
     }
-    final allUrls = [primary, ...backups, ...qualityUrls.values];
-    final invalid = allUrls.any((raw) {
-      final uri = Uri.tryParse(raw);
-      return uri == null || !uri.hasAuthority ||
-          !{'http', 'https'}.contains(uri.scheme.toLowerCase());
-    });
-    if (invalid) {
-      setState(() => message = 'প্রতিটি ভিডিও লিংক অবশ্যই বৈধ HTTP বা HTTPS URL হতে হবে।');
+    final invalidStream = [primary, ...backups]
+        .any((raw) => !_isSupportedStreamUrl(raw));
+    final invalidQuality = qualityUrls.values
+        .any((raw) => !_isHttpStreamUrl(raw));
+    if (invalidStream || invalidQuality) {
+      setState(() => message = invalidStream
+          ? 'Primary ও Backup URL-এ সমর্থিত Network Stream protocol ব্যবহার করুন।'
+          : 'Quality URL অবশ্যই HTTP বা HTTPS হতে হবে।');
       return;
     }
     setState(() { busy = true; message = 'ভিডিও সোর্স সংরক্ষণ হচ্ছে...'; });
