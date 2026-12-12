@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from app import main, discovery, streams
+from app import main, discovery, streams, streams
 from app.streams import db_connect as streams_db_connect, ensure_feedback_schema
 
 
@@ -17,7 +17,9 @@ class BackupPoolCommandTests(unittest.TestCase):
         self.env = patch.dict(os.environ, {"CRICKET_GURU_DB_PATH": self.db_path}, clear=False)
         self.env.start()
         self.old_db_path = main.DB_PATH
+        self.old_stream_db_path = streams.DB_PATH
         main.DB_PATH = Path(self.db_path)
+        streams.DB_PATH = self.db_path
         main.initialize_database()
         discovery.ensure_schema()
         with streams_db_connect() as db:
@@ -54,6 +56,7 @@ class BackupPoolCommandTests(unittest.TestCase):
 
     def tearDown(self):
         main.DB_PATH = self.old_db_path
+        streams.DB_PATH = self.old_stream_db_path
         self.env.stop()
         self.temp.cleanup()
 
