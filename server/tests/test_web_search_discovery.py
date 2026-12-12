@@ -17,13 +17,12 @@ class FakeResponse:
 
     def json(self):
         return {
-            "web": {
-                "results": [
-                    {"title": "Official match broadcast information", "url": "https://example.com/match.m3u8"},
-                    {"title": "Watch page result", "url": "https://example.com/watch-match"},
-                    {"title": "Insecure result", "url": "http://example.com/live"},
-                ]
-            }
+            "sportsResults": [{"title": "Bangladesh live score"}],
+            "organic": [
+                {"title": "Official match broadcast information", "link": "https://example.com/match.m3u8", "snippet": "Team Alpha vs Team Beta"},
+                {"title": "Watch page result", "link": "https://example.com/watch-match", "snippet": "Team Alpha vs Team Beta"},
+                {"title": "Insecure result", "link": "http://example.com/live", "snippet": "unsafe"},
+            ]
         }
 
 
@@ -37,8 +36,8 @@ class FakeAsyncClient:
     async def __aexit__(self, exc_type, exc, tb):
         return False
 
-    async def get(self, url, *, params, headers):
-        self.calls.append((url, params, headers))
+    async def post(self, url, *, json, headers):
+        self.calls.append((url, json, headers))
         return FakeResponse()
 
 
@@ -48,7 +47,7 @@ class WebSearchDiscoveryTests(unittest.TestCase):
         self.db_path = str(Path(self.temp.name) / "web-search.sqlite3")
         self.env = patch.dict(os.environ, {
             "CRICKET_GURU_DB_PATH": self.db_path,
-            "CRICKET_GURU_BRAVE_SEARCH_API_KEY": "test-search-key",
+            "CRICKET_GURU_SERPER_API_KEY": "test-search-key",
         }, clear=True)
         self.env.start()
         self.db_patch = patch.object(main, "DB_PATH", Path(self.db_path))
@@ -78,8 +77,9 @@ class WebSearchDiscoveryTests(unittest.TestCase):
             self.assertEqual(result["rejected"], 8)
             self.assertEqual(result["duplicates"], 14)
             self.assertEqual(len(fake_client.calls), 8)
-            self.assertEqual(fake_client.calls[0][1]["country"], "ALL")
-            self.assertEqual(fake_client.calls[0][2]["X-Subscription-Token"], "test-search-key")
+            self.assertEqual(fake_client.calls[0][0], "https://google.serper.dev/search")
+            self.assertEqual(fake_client.calls[0][1]["gl"], "bd")
+            self.assertEqual(fake_client.calls[0][2]["X-API-KEY"], "test-search-key")
             with main.connect() as db:
                 rows = db.execute(
                     "SELECT discovery_method,status,url,evidence_json FROM discovered_stream_sources"
@@ -87,12 +87,12 @@ class WebSearchDiscoveryTests(unittest.TestCase):
             self.assertEqual(len(rows), 2)
             manifest_row = next(row for row in rows if row["url"] == "https://example.com/match.m3u8")
             page_row = next(row for row in rows if row["url"] == "https://example.com/watch-match")
-            self.assertEqual(manifest_row["discovery_method"], "brave_web_search")
+            self.assertEqual(manifest_row["discovery_method"], "serper_web_search")
             self.assertEqual(manifest_row["status"], "pending")
             evidence = json.loads(manifest_row["evidence_json"])
             self.assertEqual(evidence["candidate_kind"], "media_manifest")
             self.assertEqual(json.loads(page_row["evidence_json"])["candidate_kind"], "source_page")
-            self.assertEqual(evidence["provider"], "Brave Search API")
+            self.assertEqual(evidence["provider"], "Serper Search API")
             self.assertEqual(evidence["match_identity"]["confidence"], "low")
             self.assertEqual(evidence["rights_status"], "unknown")
             self.assertTrue(evidence["requires_owner_review"])
@@ -221,7 +221,7 @@ class WebSearchDiscoveryTests(unittest.TestCase):
         self.assertEqual(fake_client.calls, [])
 
     def test_search_is_disabled_without_server_secret(self):
-        with patch.dict(os.environ, {"CRICKET_GURU_BRAVE_SEARCH_API_KEY": ""}, clear=False):
+        with patch.dict(os.environ, {"CRICKET_GURU_SERPER_API_KEY": ""}, clear=False):
             result = asyncio.run(web_search_discovery.discover_web_candidates())
         self.assertTrue(result["skipped"])
         self.assertEqual(result["reason"], "api_key_missing")
