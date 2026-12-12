@@ -52,8 +52,6 @@ StreamProtocol classifyStreamProtocol(String rawUrl) {
     case 'https':
       return StreamProtocol.https;
     case 'rtsp':
-    case 'rtsps':
-      return StreamProtocol.rtsp;
     case 'rtmp':
     case 'rtmps':
       return StreamProtocol.rtmp;

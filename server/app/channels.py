@@ -424,7 +424,7 @@ def patch_channel(channel_id: str, payload: ChannelPatch, authorization: str | N
         if len(values["backup_urls"]) > 9:
             raise HTTPException(422, "At most nine backup URLs are allowed")
         for backup_url in values["backup_urls"]:
-            validate_public_url(backup_url)
+            validate_stream_url(backup_url)
         values["backup_urls"] = json.dumps(values["backup_urls"])
     if "secret_headers" in values:
         if values["secret_headers"] is None:
@@ -485,7 +485,7 @@ def import_channels(payload: ChannelImport, authorization: str | None = Header(d
         headers = validate_channel_headers(item.http_headers)
         source_headers = validate_source_headers(item.source_headers, [item.stream_url, *item.backup_urls])
         for backup_url in item.backup_urls:
-            validate_public_url(backup_url)
+            validate_stream_url(backup_url)
         if item.logo_url:
             validate_public_url(item.logo_url)
         encrypted_secrets = encrypt_secret_headers(item.secret_headers)
