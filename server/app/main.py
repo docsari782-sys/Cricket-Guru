@@ -1384,7 +1384,7 @@ def _telegram_capture_match_links(user_id: str, raw_text: str) -> str:
             "UPDATE telegram_match_link_sessions SET urls_json=?,updated_at=? WHERE user_id=?",
             (json.dumps(collected, ensure_ascii=False), time.time(), user_id),
         )
-    source_type = "preview" if match["status"] == "upcoming" else "live"
+    source_type = "live"
     sources = [
         _telegram_provider_source(url, match["id"], index, source_type)
         for index, url in enumerate(collected)
@@ -2508,9 +2508,6 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
                     ).fetchone()
                     if not match:
                         raise ValueError("match missing or inactive")
-                    expected_type = "preview" if match["status"] == "upcoming" else "live"
-                    if any(item[4] != expected_type for item in prepared):
-                        raise ValueError("match status changed")
                     for source_id, label, url, priority, source_type in prepared:
                         exists = db.execute(
                             "SELECT 1 FROM stream_sources WHERE match_id=? AND (source_id=? OR url=?)",
