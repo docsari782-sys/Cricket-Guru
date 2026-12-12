@@ -2353,19 +2353,59 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final team2LogoUrl = TextEditingController();
     final tournamentLogoUrl = TextEditingController();
 
-    String countryFlag(String raw) {
-      final key = raw.trim().toLowerCase().replaceAll('_', ' ').replaceAll('-', ' ');
+    String countryFlag(String value) {
+      final key = value.trim().toLowerCase()
+          .replaceAll(RegExp(r'\\([^)]*\\)'), ' ')
+          .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+          .trim();
       const flags = <String, String>{
-        'bangladesh':'🇧🇩','india':'🇮🇳','pakistan':'🇵🇰','sri lanka':'🇱🇰',
-        'afghanistan':'🇦🇫','nepal':'🇳🇵','united arab emirates':'🇦🇪','uae':'🇦🇪',
-        'australia':'🇦🇺','new zealand':'🇳🇿','south africa':'🇿🇦','england':'🏴',
-        'ireland':'🇮🇪','west indies':'🏝️','zimbabwe':'🇿🇼','kenya':'🇰🇪',
-        'scotland':'🏴','netherlands':'🇳🇱','usa':'🇺🇸','united states':'🇺🇸',
-        'canada':'🇨🇦','oman':'🇴🇲','qatar':'🇶🇦','hong kong':'🇭🇰',
-        'papua new guinea':'🇵🇬','malaysia':'🇲🇾','singapore':'🇸🇬',
+        'bangladesh':'🇧🇩','bd':'🇧🇩','india':'🇮🇳','ind':'🇮🇳',
+        'pakistan':'🇵🇰','pak':'🇵🇰','sri lanka':'🇱🇰','srilanka':'🇱🇰','sl':'🇱🇰',
+        'afghanistan':'🇦🇫','afg':'🇦🇫','nepal':'🇳🇵','uae':'🇦🇪',
+        'united arab emirates':'🇦🇪','australia':'🇦🇺','aus':'🇦🇺',
+        'new zealand':'🇳🇿','nz':'🇳🇿','south africa':'🇿🇦','rsa':'🇿🇦',
+        'england':'🏴','ireland':'🇮🇪','west indies':'🏝️','zimbabwe':'🇿🇼',
+        'kenya':'🇰🇪','scotland':'🏴','netherlands':'🇳🇱','the netherlands':'🇳🇱',
+        'usa':'🇺🇸','united states':'🇺🇸','canada':'🇨🇦','oman':'🇴🇲',
+        'qatar':'🇶🇦','hong kong':'🇭🇰','papua new guinea':'🇵🇬',
+        'malaysia':'🇲🇾','singapore':'🇸🇬','italy':'🇮🇹','germany':'🇩🇪',
+        'france':'🇫🇷','spain':'🇪🇸','brazil':'🇧🇷','argentina':'🇦🇷',
+        'japan':'🇯🇵','south korea':'🇰🇷','china':'🇨🇳',
+        // Common franchise and club aliases; these identify the team's home country.
+        'mumbai indians':'🇮🇳','chennai super kings':'🇮🇳','kolkata knight riders':'🇮🇳',
+        'royal challengers bengaluru':'🇮🇳','royal challengers bangalore':'🇮🇳',
+        'rajasthan royals':'🇮🇳','delhi capitals':'🇮🇳','punjab kings':'🇮🇳',
+        'sunrisers hyderabad':'🇮🇳','gujarat titans':'🇮🇳','lucknow super giants':'🇮🇳',
+        'lahore qalandars':'🇵🇰','karachi kings':'🇵🇰','islamabad united':'🇵🇰',
+        'peshawar zalmi':'🇵🇰','quetta gladiators':'🇵🇰','multan sultans':'🇵🇰',
+        'sydney sixers':'🇦🇺','sydney thunder':'🇦🇺','melbourne stars':'🇦🇺',
+        'melbourne renegades':'🇦🇺','brisbane heat':'🇦🇺','perth scorchers':'🇦🇺',
+        'adelaide strikers':'🇦🇺','hobart hurricanes':'🇦🇺',
+        'cape town':'🇿🇦','pretoria capitals':'🇿🇦','joburg super kings':'🇿🇦',
+        'paarl royals':'🇿🇦','durban super giants':'🇿🇦','sunrisers eastern cape':'🇿🇦',
       };
-      return flags[key] ?? '';
+      final direct = flags[key];
+      if (direct != null) return direct;
+      final tokens = key.split(' ').where((part) => part.isNotEmpty).toList();
+      // National team suffixes/prefixes and age-group labels are common in fixtures.
+      const countryAliases = <String, String>{
+        'bangladesh':'🇧🇩','india':'🇮🇳','pakistan':'🇵🇰','sri lanka':'🇱🇰',
+        'afghanistan':'🇦🇫','australia':'🇦🇺','new zealand':'🇳🇿',
+        'south africa':'🇿🇦','england':'🏴','ireland':'🇮🇪','zimbabwe':'🇿🇼',
+        'scotland':'🏴','netherlands':'🇳🇱','nepal':'🇳🇵','oman':'🇴🇲',
+        'canada':'🇨🇦','united states':'🇺🇸','usa':'🇺🇸','uae':'🇦🇪',
+      };
+      for (final entry in countryAliases.entries) {
+        final parts = entry.key.split(' ');
+        for (var i = 0; i <= tokens.length - parts.length; i++) {
+          if (List.generate(parts.length, (j) => tokens[i + j]).join(' ') == entry.key) {
+            return entry.value;
+          }
+        }
+      }
+      return '';
     }
+
 
     Future<void> saveManualLogo(String asset, String imageUrl, String imageData,
         StateSetter updateDialog, BuildContext dialogContext) async {
