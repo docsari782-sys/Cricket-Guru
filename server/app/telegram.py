@@ -119,6 +119,16 @@ def create_admin_confirmation(user_id: str, action: str, payload: str = "") -> s
     return code
 
 
+def invalidate_admin_confirmations(user_id: str, action: str) -> None:
+    """Invalidate older, unused codes when a Telegram batch is extended."""
+    with _telegram_db() as db:
+        db.execute(
+            """UPDATE telegram_admin_actions SET consumed_at=?
+               WHERE user_id=? AND action=? AND consumed_at IS NULL""",
+            (time.time(), user_id, action),
+        )
+
+
 def consume_admin_confirmation(user_id: str, code: str) -> dict[str, Any] | None:
     current = time.time()
     with _telegram_db() as db:
@@ -248,28 +258,35 @@ async def poll_telegram_commands(
                     if chat_id == configured_chat and user_id in allowed_users and isinstance(command_text, str):
                         authorized_messages += 1
                         command = command_text.strip().split()[0].split("@", 1)[0].lower() if command_text.strip() else ""
-                        cooldown = 120 if command == "/check" else 3
-                        current_time = time.time()
-                        with _telegram_db() as db:
-                            previous = db.execute(
-                                "SELECT last_run FROM telegram_command_rate_limits WHERE user_id=? AND command=?",
-                                (user_id, command),
-                            ).fetchone()
-                            last_run = float(previous["last_run"]) if previous else 0.0
-                            if current_time - last_run >= cooldown:
-                                db.execute("""
-                                    INSERT INTO telegram_command_rate_limits(user_id,command,last_run)
-                                    VALUES(?,?,?)
-                                    ON CONFLICT(user_id,command) DO UPDATE SET last_run=excluded.last_run
-                                """, (user_id, command, current_time))
-                                permitted = True
-                            else:
-                                permitted = False
-                                remaining = max(1, int(cooldown - (current_time - last_run)))
+                        is_command = command.startswith("/")
+                        # Match titles and successive source-link messages are a single
+                        # conversational workflow; do not rate-limit them by URL hostname.
+                        if not is_command:
+                            permitted = True
+                            remaining = 0
+                        else:
+                            cooldown = 120 if command == "/check" else 3
+                            current_time = time.time()
+                            with _telegram_db() as db:
+                                previous = db.execute(
+                                    "SELECT last_run FROM telegram_command_rate_limits WHERE user_id=? AND command=?",
+                                    (user_id, command),
+                                ).fetchone()
+                                last_run = float(previous["last_run"]) if previous else 0.0
+                                if current_time - last_run >= cooldown:
+                                    db.execute("""
+                                        INSERT INTO telegram_command_rate_limits(user_id,command,last_run)
+                                        VALUES(?,?,?)
+                                        ON CONFLICT(user_id,command) DO UPDATE SET last_run=excluded.last_run
+                                    """, (user_id, command, current_time))
+                                    permitted = True
+                                else:
+                                    permitted = False
+                                    remaining = max(1, int(cooldown - (current_time - last_run)))
                         if emergency_lock_status() and command not in {"/status", "/help", "/start"}:
                             response_text = "⛔ Cricket Guru Emergency Lock is active. Privileged Telegram commands are blocked; use the authenticated Owner security endpoint to unlock."
                         else:
-                            response_text = (await handler(command_text[:200], user_id) if permitted
+                            response_text = (await handler(command_text[:4000], user_id) if permitted
                                              else f"Command rate limit: wait {remaining}s before using {command}.")
                         if response_text:
                             sent = await client.post(
