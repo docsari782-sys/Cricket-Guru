@@ -19,6 +19,7 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
   bool _testing = false;
   bool _configured = false;
   bool _showPassword = false;
+  String _savedServerUrl = '';
   String? _selectedCategory;
   String _status = '';
   Map<String, dynamic>? _account;
@@ -52,6 +53,7 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
         _account = result;
         _configured = result['configured'] == true;
         _serverController.text = (result['server_url'] ?? '').toString();
+        _savedServerUrl = _serverController.text.trim();
         _status = _configured
             ? 'Provider তথ্য সংরক্ষিত আছে। পরিবর্তন না করলে আবার Username ও Password দিতে হবে না।'
             : 'এখনো কোনো Xtream Provider যোগ করা হয়নি।';
@@ -64,27 +66,36 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
   }
 
   Future<void> _saveAccount() async {
-    if (_serverController.text.trim().isEmpty ||
-        _usernameController.text.trim().isEmpty ||
-        _passwordController.text.isEmpty) {
-      setState(() => _status = 'Server URL, username and password are required.');
+    final serverUrl = _serverController.text.trim();
+    final username = _usernameController.text.trim();
+    final password = _passwordController.text;
+    if (!_configured &&
+        (serverUrl.isEmpty || username.isEmpty || password.isEmpty)) {
+      setState(() => _status = 'প্রথমবার Server URL, Username ও Password দিন।');
+      return;
+    }
+    final serverChanged = serverUrl != _savedServerUrl;
+    if (_configured && username.isEmpty && password.isEmpty && !serverChanged) {
+      setState(() => _status = 'কোনো পরিবর্তন করা হয়নি। আগের সংরক্ষিত তথ্য দিয়েই সংযোগ পরীক্ষা করতে পারেন।');
       return;
     }
     setState(() { _saving = true; _status = ''; });
     try {
+      final body = <String, dynamic>{
+        if (serverUrl.isNotEmpty && (!_configured || serverChanged)) 'server_url': serverUrl,
+        if (username.isNotEmpty) 'username': username,
+        if (password.isNotEmpty) 'password': password,
+      };
       final result = await ChannelService.xtreamRequest(
         token: widget.adminToken,
         path: '/account',
         method: 'PUT',
-        body: {
-          'server_url': _serverController.text.trim(),
-          'username': _usernameController.text.trim(),
-          'password': _passwordController.text,
-        },
+        body: body,
       );
       if (!mounted) return;
       _passwordController.clear();
       _usernameController.clear();
+      _savedServerUrl = serverUrl.isNotEmpty ? serverUrl : _savedServerUrl;
       setState(() {
         _configured = result['configured'] == true;
         _status = 'Provider তথ্য সংরক্ষিত হয়েছে। এখন সংযোগ পরীক্ষা করুন।';
@@ -277,9 +288,9 @@ class _XtreamManagerScreenState extends State<XtreamManagerScreen> {
                 const Text('Provider-এর Server URL, Username ও Password দিন। এরপর সংযোগ পরীক্ষা করে চ্যানেল আনুন।',
                     style: TextStyle(color: Colors.white60, fontSize: 12)),
                 const SizedBox(height: 14),
-                _field(_serverController, 'Provider Server URL'),
-                _field(_usernameController, _configured ? 'ইউজারনেম (পরিবর্তন করলে দিন)' : 'Provider Username'),
-                _field(_passwordController, _configured ? 'পাসওয়ার্ড (পরিবর্তন করলে দিন)' : 'Provider Password', password: true),
+                _field(_serverController, _configured ? 'Server URL (আগেরটি রাখা আছে)' : 'Server URL *'),
+                _field(_usernameController, _configured ? 'নতুন Username (ঐচ্ছিক)' : 'Provider Username *'),
+                _field(_passwordController, _configured ? 'নতুন Password (ঐচ্ছিক)' : 'Provider Password *', password: true),
                 SizedBox(
                   height: 46,
                   child: ElevatedButton.icon(
