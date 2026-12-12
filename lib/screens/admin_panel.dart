@@ -2345,8 +2345,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     bool busy = false;
     bool brandingBusy = false;
     Map<String, dynamic>? brandingPreview;
-    String? brandingPreviewTitle;
-    String? brandingPreviewSport;
     int brandingRequestVersion = 0;
     final matchId = 'match-' + DateTime.now().millisecondsSinceEpoch.toString();
     String? errorText;
@@ -2466,8 +2464,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           if (!dialogContext.mounted || requestVersion != brandingRequestVersion) return;
           updateDialog(() {
             brandingPreview = result;
-            brandingPreviewTitle = enteredTitle;
-            brandingPreviewSport = selectedSport;
             brandingBusy = false;
           });
         } catch (_) {
