@@ -89,9 +89,11 @@ def ensure_schema() -> None:
 
 
 class XtreamAccountInput(BaseModel):
-    server_url: str = Field(min_length=8, max_length=2048)
-    username: str = Field(min_length=1, max_length=128)
-    password: str = Field(min_length=1, max_length=256)
+    # Existing accounts may update only username/password. A server URL is
+    # required only when creating the first provider account.
+    server_url: str | None = Field(default=None, min_length=8, max_length=2048)
+    username: str | None = Field(default=None, min_length=1, max_length=128)
+    password: str | None = Field(default=None, min_length=1, max_length=256)
 
 
 def _normalize_server_url(value: str) -> str:
@@ -151,9 +153,25 @@ def account_status(authorization: str | None = None) -> dict:
 
 def save_account(payload: XtreamAccountInput, authorization: str | None = None) -> dict:
     require_owner_access(authorization)
-    server_url = _normalize_server_url(payload.server_url)
+    existing = _load_account()
+    supplied_url = (payload.server_url or "").strip()
+    supplied_username = (payload.username or "").strip()
+    supplied_password = payload.password or ""
+
+    # Keep saved values when optional fields are left blank. This lets an
+    # owner update credentials without re-entering the provider host/port.
+    raw_url = supplied_url or (existing["server_url"] if existing else "")
+    username = supplied_username or (existing["username"] if existing else "")
+    password = supplied_password or (existing["password"] if existing else "")
+    if not raw_url or not username or not password:
+        raise HTTPException(
+            422,
+            "For a new provider, enter Server URL, username and password. "
+            "For an existing provider, leave unchanged fields blank.",
+        )
+    server_url = _normalize_server_url(raw_url)
     credentials = json.dumps(
-        {"username": payload.username.strip(), "password": payload.password},
+        {"username": username, "password": password},
         separators=(",", ":"),
     )
     try:
