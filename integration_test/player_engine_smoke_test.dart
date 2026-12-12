@@ -124,20 +124,28 @@ Future<void> _verifyPlayer(
     );
 
     debugPrint('NETWORK_SMOKE_START $name');
-    await tester.runAsync(() async {
-      if (datagramPort != null) {
+    if (datagramPort != null) {
+      await tester.runAsync(() async {
         sender = await _TransportStreamSender.start(
           port: datagramPort,
           rtp: rtp,
         );
-        await Future<void>.delayed(const Duration(milliseconds: 150));
-      }
-      await controller
-          .setupDataSource(PlayerDataSource(url, headers: headers, liveStream: true))
-          .timeout(const Duration(seconds: 45));
-    });
-    // Allow the initialized native player widget to attach to its platform view
-    // before reading its value or asserting playback state.
+      });
+    }
+
+    // Pump the frame after publishing the LibVLC controller and before
+    // awaiting initialize(), which requires the native platform view ID.
+    final setup = tester.runAsync(
+      () => controller
+          .setupDataSource(PlayerDataSource(
+            url,
+            headers: headers,
+            liveStream: datagramPort != null,
+          ))
+          .timeout(const Duration(seconds: 45)),
+    );
+    await tester.pump();
+    await setup;
     await tester.pump();
     debugPrint('NETWORK_SMOKE_INITIALIZED $name');
 
@@ -160,11 +168,24 @@ Future<void> _verifyPlayer(
       expect(controller.engineKind, engine, reason: '$name: wrong playback engine');
 
       final Duration initialPosition = initial.position as Duration;
+      final Duration duration = initial.duration as Duration;
+      debugPrint(
+        'NETWORK_SMOKE_STATE $name initial='
+        '\${initialPosition.inMilliseconds}ms duration=\${duration.inMilliseconds}ms '
+        'playing=\${initial.isPlaying}',
+      );
       await Future<void>.delayed(const Duration(seconds: 3));
       final dynamic later = controller.videoPlayerController?.value;
+      final Duration laterPosition = later.position as Duration;
+      debugPrint(
+        'NETWORK_SMOKE_STATE $name later=\${laterPosition.inMilliseconds}ms '
+        'duration=\${(later.duration as Duration).inMilliseconds}ms '
+        'playing=\${later.isPlaying} error=\${later.hasError}',
+      );
+      expect(later.hasError, isFalse, reason: '$name: player reported an error');
       expect(later.isPlaying, isTrue, reason: '$name: playback stopped');
       expect(
-        (later.position as Duration) > initialPosition,
+        laterPosition > initialPosition,
         isTrue,
         reason: '$name: stream position did not advance',
       );
