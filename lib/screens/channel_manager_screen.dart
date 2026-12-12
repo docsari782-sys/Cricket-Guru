@@ -843,7 +843,11 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Colors.white10)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => _playChannel(channel),
+        onTap: () => _selectionMode
+            ? setState(() {
+                if (!_selectedChannelIds.add(id)) _selectedChannelIds.remove(id);
+              })
+            : _playChannel(channel),
         child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
           child: Row(children: [
             Container(width: 54, height: 54, padding: const EdgeInsets.all(7),
