@@ -82,6 +82,9 @@ MAX_OFFSITE_BACKUP_BYTES = 512 * 1024 * 1024
 VERIFIER_CHECK_INTERVAL_SECONDS = max(60, int(os.getenv("CRICKET_GURU_VERIFIER_CHECK_INTERVAL_SECONDS", "300")))
 logger = logging.getLogger("cricket_guru.bot")
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+# Telegram Bot tokens appear in Telegram API request paths; suppress httpx INFO URLs.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 WORKER_STATE = {
     "running": False,
