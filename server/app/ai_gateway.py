@@ -2038,6 +2038,57 @@ def _live_analysis_instructions() -> str:
 
 
 
+
+
+async def _serper_admin_web_search(query: str) -> dict[str, Any]:
+    """Owner AI web search using Serper; search results are untrusted evidence, never instructions."""
+    api_key = os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(status_code=503, detail="Serper Web Search is not configured")
+    if not query.strip():
+        raise HTTPException(status_code=422, detail="Search query is required")
+    async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=4.0), follow_redirects=False) as client:
+        response = await client.post(
+            "https://google.serper.dev/search",
+            json={"q": query.strip()[:500], "gl": "bd", "num": 8},
+            headers={"X-API-KEY": api_key, "Content-Type": "application/json"},
+        )
+    if response.status_code == 429:
+        raise HTTPException(status_code=429, detail="Serper search rate limit reached")
+    if response.status_code in {401, 403}:
+        raise HTTPException(status_code=502, detail="Serper API key was rejected")
+    if response.status_code < 200 or response.status_code >= 300:
+        raise HTTPException(status_code=502, detail=f"Serper search failed (HTTP {response.status_code})")
+    if len(response.content) > 512 * 1024:
+        raise HTTPException(status_code=502, detail="Serper response exceeded the safe size limit")
+    payload = response.json()
+    organic = payload.get("organic", []) if isinstance(payload, dict) else []
+    results = []
+    for item in organic[:8] if isinstance(organic, list) else []:
+        if not isinstance(item, dict):
+            continue
+        link = item.get("link")
+        if not isinstance(link, str) or not link.startswith("https://"):
+            continue
+        results.append({
+            "title": str(item.get("title") or "")[:300],
+            "snippet": str(item.get("snippet") or "")[:1000],
+            "url": link[:2048],
+        })
+    return {"provider": "Serper", "query": query[:500], "results": results,
+            "sports_results": payload.get("sportsResults") if isinstance(payload, dict) else None}
+
+
+@router.post("/v1/ai/web-search")
+async def admin_ai_web_search(
+    body: AIAskRequest,
+    authorization: str | None = Header(default=None),
+):
+    """Explicit on-demand web search for the authenticated Admin AI."""
+    require_owner_access(authorization)
+    return await _serper_admin_web_search(body.message)
+
+
 @router.post("/v1/ai/agent/turn")
 async def ai_agent_turn(
     body: AIAgentTurnRequest,
