@@ -212,6 +212,51 @@ def _has_relevant_team_description(description: str, sport: str) -> bool:
         return "football" in text or "soccer" in text
     return True
 
+def _has_sport_team_claims(claims: dict, sport: str) -> bool:
+    """Use structured Wikidata facts when its human-written description is sparse."""
+    sport_name = (sport or "").casefold()
+    accepted_sport_ids = {"Q5375"} if "cricket" in sport_name else set()
+    accepted_class_ids = {"Q86255944"} if "cricket" in sport_name else set()
+    for property_id, accepted_ids in (("P641", accepted_sport_ids), ("P31", accepted_class_ids)):
+        for claim in claims.get(property_id, []):
+            try:
+                entity_id = claim["mainsnak"]["datavalue"]["value"]["id"]
+                if entity_id in accepted_ids:
+                    return True
+            except (KeyError, TypeError):
+                continue
+    return False
+
+
+def _commons_metadata_asset(page: dict) -> dict:
+    info = (page.get("imageinfo") or [{}])[0]
+    image_url = info.get("thumburl") or info.get("url") or ""
+    if not image_url.startswith("https://upload.wikimedia.org/"):
+        return {}
+    metadata = info.get("extmetadata") or {}
+    def meta(key: str) -> str:
+        item = metadata.get(key) or {}
+        return re.sub(r"<[^>]*>", "", str(item.get("value") or "")).strip()
+    license_name = meta("LicenseShortName")
+    license_url = meta("LicenseUrl")
+    usage_terms = meta("UsageTerms")
+    attribution = meta("Attribution") or meta("Artist") or meta("Credit")
+    attribution_required = meta("AttributionRequired").casefold() in {"true", "1", "yes"}
+    if not license_name or not (license_url or usage_terms):
+        return {}
+    if attribution_required and not attribution:
+        return {}
+    lowered_license = license_name.casefold()
+    if any(term in lowered_license for term in ("fair use", "non-free", "unknown", "copyrighted")):
+        return {}
+    return {
+        "image_url": image_url, "source": "Wikimedia Commons",
+        "license": license_name + (f" ({license_url})" if license_url else ""),
+        "attribution": attribution,
+        "source_page": str(page.get("canonicalurl") or f"https://commons.wikimedia.org/wiki/{page.get('title', '')}"),
+        "restrictions": meta("Restrictions"),
+    }
+
 
 async def _wikidata_asset(search_name: str, property_ids: tuple[str, ...],
                           sport: str = "", team_type: str = "unknown",
@@ -243,8 +288,6 @@ async def _wikidata_asset(search_name: str, property_ids: tuple[str, ...],
             similarity = SequenceMatcher(None, wanted, label_norm).ratio()
             if similarity < 0.76 and wanted not in label_norm and label_norm not in wanted:
                 continue
-            if require_team and not _has_relevant_team_description(description, sport):
-                continue
             entity = await client.get("https://www.wikidata.org/w/api.php", params={
                 "action": "wbgetentities", "ids": entity_id, "props": "claims|descriptions",
                 "languages": "en", "format": "json",
@@ -255,6 +298,11 @@ async def _wikidata_asset(search_name: str, property_ids: tuple[str, ...],
             if require_team and not _has_relevant_team_description(entity_description, sport):
                 continue
             claims = record.get("claims", {})
+            if require_team and not (
+                _has_relevant_team_description(entity_description, sport)
+                or _has_sport_team_claims(claims, sport)
+            ):
+                continue
             for property_id in property_ids:
                 filename = ""
                 for claim in claims.get(property_id, []):
@@ -275,35 +323,37 @@ async def _wikidata_asset(search_name: str, property_ids: tuple[str, ...],
                 commons.raise_for_status()
                 pages = commons.json().get("query", {}).get("pages", {})
                 for page in pages.values():
-                    info = (page.get("imageinfo") or [{}])[0]
-                    image_url = info.get("thumburl") or info.get("url") or ""
-                    if not image_url.startswith("https://upload.wikimedia.org/"):
-                        continue
-                    metadata = info.get("extmetadata") or {}
-                    def meta(key: str) -> str:
-                        item = metadata.get(key) or {}
-                        return re.sub(r"<[^>]*>", "", str(item.get("value") or "")).strip()
-                    license_name = meta("LicenseShortName")
-                    license_url = meta("LicenseUrl")
-                    usage_terms = meta("UsageTerms")
-                    attribution = meta("Attribution") or meta("Artist") or meta("Credit")
-                    attribution_required = meta("AttributionRequired").casefold() in {"true", "1", "yes"}
-                    if not license_name or not (license_url or usage_terms):
-                        continue
-                    if attribution_required and not attribution:
-                        continue
-                    lowered_license = license_name.casefold()
-                    if any(term in lowered_license for term in ("fair use", "non-free", "unknown", "copyrighted")):
-                        continue
-                    restrictions = meta("Restrictions")
-                    return {
-                        "image_url": image_url,
-                        "source": "Wikimedia Commons / Wikidata",
-                        "license": license_name + (f" ({license_url})" if license_url else ""),
-                        "attribution": attribution,
-                        "source_page": str(page.get("canonicalurl") or f"https://commons.wikimedia.org/wiki/{page.get('title', '')}"),
-                        "restrictions": restrictions,
-                    }
+                    asset = _commons_metadata_asset(page)
+                    if asset:
+                        asset["source"] = "Wikimedia Commons / Wikidata"
+                        return asset
+
+        # Some national teams have reliable Commons logo files but no logo/crest
+        # statement in Wikidata. Search Commons directly as a fallback, then
+        # accept only filenames clearly identifying a logo, crest, or emblem.
+        query = await client.get("https://commons.wikimedia.org/w/api.php", params={
+            "action": "query", "list": "search",
+            "srsearch": f'{search_name} {sport} (logo OR crest OR emblem)',
+            "srnamespace": "6", "srlimit": "20", "format": "json",
+        })
+        query.raise_for_status()
+        candidates = query.json().get("query", {}).get("search", [])
+        for candidate in candidates:
+            title = str(candidate.get("title") or "")
+            if not any(word in title.casefold() for word in ("logo", "crest", "emblem")):
+                continue
+            file_result = await client.get("https://commons.wikimedia.org/w/api.php", params={
+                "action": "query", "titles": title,
+                "prop": "imageinfo", "inprop": "url",
+                "iiprop": "url|extmetadata", "iiurlwidth": "320", "format": "json",
+            })
+            file_result.raise_for_status()
+            pages = file_result.json().get("query", {}).get("pages", {})
+            for page in pages.values():
+                asset = _commons_metadata_asset(page)
+                if asset:
+                    asset["source"] = "Wikimedia Commons direct search"
+                    return asset
     return empty
 
 @router.post("/v1/branding/resolve")
