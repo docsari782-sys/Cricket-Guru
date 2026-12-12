@@ -85,8 +85,9 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
   Future<void> importM3uPlaylist() async {
     final mid = selectedId;
     if (mid == null || busy) return;
+    final urlCtrl = TextEditingController();
     final contentCtrl = TextEditingController();
-    final content = await showDialog<String>(
+    final input = await showDialog<Map<String,String?>>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: card,
@@ -95,17 +96,23 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
           width: 480,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const Text(
-              'M3U ফাইলের লেখা এখানে পেস্ট করুন। প্রতিটি লিংক এই ম্যাচে আলাদা Pending সোর্স হবে। Playlist URL নিজে এখানে পেস্ট করবেন না।',
+              'Playlist-এর সরাসরি HTTP(S) URL দিন অথবা M3U ফাইলের লেখা পেস্ট করুন। যেকোনো একটি দিন। সর্বোচ্চ ২ MB। Import হওয়া প্রতিটি লিংক Pending থাকবে।',
               style: TextStyle(color: Colors.white70),
             ),
             const SizedBox(height: 10),
             TextField(
+              controller: urlCtrl,
+              style: const TextStyle(color: Colors.white),
+              decoration: const InputDecoration(labelText: 'M3U Playlist URL (ঐচ্ছিক)'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
               controller: contentCtrl,
-              minLines: 8,
-              maxLines: 14,
+              minLines: 5,
+              maxLines: 9,
               style: const TextStyle(color: Colors.white, fontSize: 12),
               decoration: const InputDecoration(
-                labelText: 'M3U Content',
+                labelText: 'অথবা M3U Content পেস্ট করুন',
                 hintText: '#EXTM3U\\n#EXTINF:-1,Channel\\nhttps://example.com/live.m3u8',
                 border: OutlineInputBorder(),
               ),
@@ -114,16 +121,32 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বাতিল')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, contentCtrl.text), child: const Text('Import করুন')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, {
+              'playlist_url': urlCtrl.text.trim(),
+              'content': contentCtrl.text,
+            }),
+            child: const Text('Import করুন'),
+          ),
         ],
       ),
     );
+    final playlistUrl = urlCtrl.text.trim();
+    final playlistContent = contentCtrl.text;
+    urlCtrl.dispose();
     contentCtrl.dispose();
-    if (content == null || content.trim().length < 8) return;
-    setState(() { busy = true; message = 'M3U Playlist যাচাই ও Import হচ্ছে...'; });
+    if (input == null || (playlistUrl.isEmpty && playlistContent.trim().isEmpty)) return;
+    if (playlistUrl.isNotEmpty && playlistContent.trim().isNotEmpty) {
+      setState(() => message = 'Playlist URL অথবা Content—একটি পদ্ধতি বেছে দিন।');
+      return;
+    }
+    setState(() { busy = true; message = 'M3U Playlist নিরাপদে Import হচ্ছে...'; });
     try {
       final result = await StreamSourceService.importMatchM3uPlaylist(
-        matchId: mid, adminToken: widget.adminToken, content: content,
+        matchId: mid,
+        adminToken: widget.adminToken,
+        playlistUrl: playlistUrl.isNotEmpty ? playlistUrl : null,
+        content: playlistContent.trim().isNotEmpty ? playlistContent : null,
       );
       await loadSources();
       if (mounted) {
