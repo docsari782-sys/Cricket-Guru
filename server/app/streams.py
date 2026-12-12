@@ -1498,6 +1498,20 @@ def control_stream(match_id: str, source_id: str, payload: StreamSourceControl,
     return {"ok": True, "match_id": match_id, "source_id": source_id, **dict(updated)}
 
 
+@router.delete("/v1/matches/{match_id}/streams/{source_id}")
+def delete_stream(match_id: str, source_id: str, authorization: str | None = Header(default=None)):
+    """Remove only the selected stream source from the exact match."""
+    admin(authorization)
+    with db_connect() as db:
+        cursor = db.execute(
+            "DELETE FROM stream_sources WHERE match_id=? AND source_id=?",
+            (match_id, source_id),
+        )
+        if cursor.rowcount == 0:
+            raise HTTPException(404, detail="Stream source not found")
+    return {"ok": True, "match_id": match_id, "source_id": source_id, "deleted": True}
+
+
 @router.post("/v1/matches/{match_id}/streams/{source_id}/playback-feedback")
 def playback_feedback(match_id: str, source_id: str, payload: PlaybackFeedbackInput):
     """Store bounded anonymous diagnostics; feedback never directly disables a source."""
