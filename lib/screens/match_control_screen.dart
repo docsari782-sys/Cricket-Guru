@@ -38,7 +38,7 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
   Future<void> loadCandidates() async {
     try {
       final rows = await StreamSourceService.fetchDiscoveredStreamSources(
-        adminToken: widget.adminToken, status: 'pending', limit: 100,
+        adminToken: widget.adminToken, status: 'all', limit: 100,
       );
       if (mounted) setState(() => candidates = rows);
     } catch (e) {
