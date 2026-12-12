@@ -842,6 +842,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
           if ((channel['user_agent'] ?? '').isNotEmpty) 'User-Agent': channel['user_agent']!,
           if ((channel['referer'] ?? '').isNotEmpty) 'Referer': channel['referer']!,
           if ((channel['origin'] ?? '').isNotEmpty) 'Origin': channel['origin']!,
+          if ((channel['accept'] ?? '').isNotEmpty) 'Accept': channel['accept']!,
         },
         sourceHeaders: _parseSourceHeaders(channel['source_headers'] ?? '{}'),
         sport: 'Channel',
