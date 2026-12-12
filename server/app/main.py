@@ -1734,8 +1734,9 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
             lines.extend([
                 f"Registered sources: {len(rows)}",
                 f"Viewer-eligible healthy sources: {len(eligible)}",
-                f"Primary candidate: {eligible[0] if eligible else 'none'}",
-                f"Backup candidates: {max(0, len(eligible) - 1)}",
+                "Eligible pool: " + (", ".join(eligible) if eligible else "none"),
+                f"Backup capacity: {max(0, len(eligible) - 1)}",
+                "Player may reorder eligible sources using measured playback feedback.",
             ])
             review_counts = {str(row["status"]): int(row["amount"] or 0) for row in candidates}
             lines.append(
@@ -1767,12 +1768,40 @@ async def handle_telegram_admin_command(raw_text: str, telegram_user_id: str = "
         if match["status"] != "live":
             return "Immediate backup probing is available only for a Live match. Upcoming preview sources are checked by the scheduled worker."
         try:
-            await check_live_sources()
+            from .streams import recheck_approved_stream_source
+            authorization = _telegram_owner_authorization()
+            if not authorization:
+                return "Owner authorization is not configured; no source was probed."
+            with connect() as db:
+                sources = db.execute("""
+                    SELECT source_id FROM stream_sources
+                    WHERE match_id=? AND approved=1 AND enabled=1
+                    ORDER BY priority,source_id LIMIT 10
+                """, (match_id,)).fetchall()
+            if not sources:
+                return "No approved and enabled sources exist for this exact match. Pending candidates are never probed into the Player pool."
+            checked = 0
+            failed = 0
+            for source in sources:
+                try:
+                    result = await recheck_approved_stream_source(
+                        match_id, source["source_id"], authorization=authorization
+                    )
+                    checked += int(bool(result.get("checked")))
+                    failed += int(not bool(result.get("checked")))
+                except Exception:
+                    failed += 1
             await asyncio.to_thread(check_stream_reliability_alerts)
+            summary = await handle_telegram_admin_command(
+                f"/backup_status {match_id}", telegram_user_id
+            )
+            return (
+                f"Immediate exact-match source recheck: {checked} checked; {failed} failed.\\n"
+                + summary
+            )[:3800]
         except Exception as exc:
             logger.exception("Manual backup pool probe failed")
             return f"Backup recheck failed ({type(exc).__name__})."
-        return await handle_telegram_admin_command(f"/backup_status {match_id}", telegram_user_id)
 
     if command == "/discovery_status":
         try:
