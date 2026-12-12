@@ -1216,21 +1216,38 @@ def viewer_streams(match_id: str):
     sources = []
     for row in rows:
         item = dict(row)
+        started = int(item.pop("started", 0) or 0)
+        stalled = int(item.pop("stalled", 0) or 0)
+        failed = int(item.pop("failed", 0) or 0)
+        recovered = int(item.pop("recovered", 0) or 0)
         prediction = predict_source_recovery(
-            item.pop("started", 0), item.pop("stalled", 0),
-            item.pop("failed", 0), item.pop("recovered", 0),
+            started, stalled, failed, recovered,
             item["health"], item.get("consecutive_failures", 0),
         )
         item.update(prediction)
+        # A separate quality score rewards actual successful starts and
+        # penalizes Player-reported stalls/failures. It is advisory and
+        # match-scoped; no stored priority or source approval is changed.
+        item.update(source_intelligence(
+            item["health"],
+            started + stalled + failed + recovered,
+            failed,
+            stalled,
+            recovered,
+            consecutive_probe_failures=item.get("consecutive_failures", 0),
+        ))
         try:
             item["quality_urls"] = json.loads(item.pop("quality_urls") or "{}")
         except (TypeError, ValueError):
             item["quality_urls"] = {}
         if prediction["recovery_prediction_decision"] != "exclude_until_probe_recovers":
             sources.append(item)
-    # Low-confidence predictions never reorder sources. Qualified predictions
-    # are used only inside this exact match and only among currently healthy feeds.
+    # Only meaningful Player evidence may outrank the provider's stored
+    # priority. A source with fewer than five feedback samples keeps its
+    # configured slot; qualified sources sort by measured playback quality.
     sources.sort(key=lambda item: (
+        0 if int(item.get("reliability_evidence_sample_count") or 0) >= 5 else 1,
+        -int(item.get("reliability_score") or 0),
         0 if item.get("recovery_prediction_score") is not None else 1,
         -(item.get("recovery_prediction_score") or 0),
         int(item.get("priority") or 0),
