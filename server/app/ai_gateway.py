@@ -2065,13 +2065,13 @@ def _live_analysis_instructions() -> str:
 
 
 async def _search_engine_web_search(query: str) -> dict[str, Any]:
-    """Try Serper, Brave, then Tavily; never expose keys or follow result URLs."""
+    """Try Serper, Tavily, then Brave as the final fallback; never expose keys or follow result URLs."""
     if not isinstance(query, str) or not query.strip():
         raise HTTPException(status_code=422, detail="Search query is required")
     providers = [
         ("Serper", os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip()),
-        ("Brave", os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip()),
         ("Tavily", os.getenv("CRICKET_GURU_TAVILY_API_KEY", "").strip()),
+        ("Brave", os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip()),
     ]
     configured = [(name, key) for name, key in providers if key]
     if not configured:
@@ -2248,9 +2248,14 @@ async def admin_ai_sports_discover(
     else:
         providers["cricket_live_matches"] = cricket_live_payload
 
-    web = {"requested": bool(include_web_search), "configured": bool(os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip() or os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip()),
-           "providers": {"serper_configured": bool(os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip()), "brave_configured": bool(os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip())},
-           "provider_order": ["Serper", "Brave"],
+    web = {"requested": bool(include_web_search), "configured": bool(
+               os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip()
+               or os.getenv("CRICKET_GURU_TAVILY_API_KEY", "").strip()
+               or os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip()),
+           "providers": {"serper_configured": bool(os.getenv("CRICKET_GURU_SERPER_API_KEY", "").strip()),
+                         "tavily_configured": bool(os.getenv("CRICKET_GURU_TAVILY_API_KEY", "").strip()),
+                         "brave_configured": bool(os.getenv("CRICKET_GURU_BRAVE_SEARCH_API_KEY", "").strip())},
+           "provider_order": ["Serper", "Tavily", "Brave"],
            "results": [], "status": "not_requested"}
     if include_web_search and web["configured"]:
         query_sports = "cricket and football" if sport == "all" else sport
@@ -2268,7 +2273,7 @@ async def admin_ai_sports_discover(
         "ok": True,
         "read_only": True,
         "database_writes": 0,
-        "source_policy": "Structured sports providers determine fixture and live status. Serper/Brave results are discovery leads only, not verified fixtures.",
+        "source_policy": "Structured sports providers determine fixture and live status. Serper/Tavily/Brave results are discovery leads only, not verified fixtures.",
         "sport": sport,
         "dates_utc": dates,
         "providers": providers,
