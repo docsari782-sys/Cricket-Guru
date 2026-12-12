@@ -13,6 +13,25 @@ import 'multi_screen.dart';
 import 'channel_manager_screen.dart';
 import 'notification_center_screen.dart';
 
+String _teamCountryFlag(String value) {
+  final key = value.trim().toLowerCase().replaceAll('_', ' ').replaceAll('-', ' ');
+  const flags = <String, String>{
+    'bangladesh':'🇧🇩','bd':'🇧🇩','india':'🇮🇳','ind':'🇮🇳',
+    'pakistan':'🇵🇰','pak':'🇵🇰','sri lanka':'🇱🇰','srilanka':'🇱🇰','sl':'🇱🇰',
+    'afghanistan':'🇦🇫','afg':'🇦🇫','nepal':'🇳🇵','uae':'🇦🇪',
+    'united arab emirates':'🇦🇪','australia':'🇦🇺','aus':'🇦🇺',
+    'new zealand':'🇳🇿','nz':'🇳🇿','south africa':'🇿🇦','sa':'🇿🇦',
+    'england':'🏴','ireland':'🇮🇪','west indies':'🏝️','zimbabwe':'🇿🇼',
+    'kenya':'🇰🇪','scotland':'🏴','netherlands':'🇳🇱','the netherlands':'🇳🇱',
+    'usa':'🇺🇸','united states':'🇺🇸','canada':'🇨🇦','oman':'🇴🇲',
+    'qatar':'🇶🇦','hong kong':'🇭🇰','papua new guinea':'🇵🇬',
+    'malaysia':'🇲🇾','singapore':'🇸🇬','italy':'🇮🇹','germany':'🇩🇪',
+    'france':'🇫🇷','spain':'🇪🇸','brazil':'🇧🇷','argentina':'🇦🇷',
+    'japan':'🇯🇵','south korea':'🇰🇷','china':'🇨🇳',
+  };
+  return flags[key] ?? '';
+}
+
 ImageProvider _matchLogoProvider(String value) {
   if (value.startsWith('data:image/') && value.contains(',')) {
     try {
@@ -732,6 +751,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _teamIdentity(String name, String logoUrl, {required bool alignEnd}) {
+    final flag = _teamCountryFlag(name);
     final logo = logoUrl.trim().isNotEmpty
         ? Image(
             image: _matchLogoProvider(logoUrl),
@@ -742,6 +762,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 const Icon(Icons.shield_outlined, color: Colors.white54, size: 42),
           )
         : const Icon(Icons.shield_outlined, color: Colors.white54, size: 42);
+    final flagWidget = flag.isEmpty
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Text(flag, style: const TextStyle(fontSize: 21)),
+          );
     final label = Flexible(
       child: Text(
         name,
@@ -758,8 +784,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return Row(
       mainAxisAlignment: alignEnd ? MainAxisAlignment.end : MainAxisAlignment.start,
       children: alignEnd
-          ? [label, const SizedBox(width: 7), logo]
-          : [logo, const SizedBox(width: 7), label],
+          ? [label, const SizedBox(width: 7), flagWidget, logo]
+          : [logo, flagWidget, const SizedBox(width: 7), label],
     );
   }
 
