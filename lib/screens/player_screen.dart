@@ -12,7 +12,12 @@ import '../services/source_selection_policy.dart';
 
 class PlayerScreen extends StatefulWidget {
   final MatchModel match;
-  const PlayerScreen({super.key, required this.match});
+  final List<MatchModel> relatedMatches;
+  const PlayerScreen({
+    super.key,
+    required this.match,
+    this.relatedMatches = const [],
+  });
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -90,6 +95,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   @override
   void initState() {
     super.initState();
+    if (widget.match.isLive && !_isChannelMatch) {
+      unawaited(_setLandscapeMode());
+    }
     _pipChannel.setMethodCallHandler(_handlePipNativeCall);
     WidgetsBinding.instance.addObserver(this);
     _startViewerTracking();
@@ -1354,9 +1362,161 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _cancelNetworkRecovery();
     _cancelStablePlaybackReset();
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(_restorePortraitMode());
     _controller.removeEventsListener(_handlePlayerEvent);
     _controller.dispose();
     super.dispose();
+  }
+
+  Future<void> _setLandscapeMode() async {
+    await SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  }
+
+  Future<void> _setPortraitMode() async {
+    await SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.portraitUp,
+    ]);
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
+
+  Future<void> _restorePortraitMode() async {
+    await SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.portraitUp,
+    ]);
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
+
+  Widget _buildVideoSurface({required bool landscape}) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _sources.isEmpty
+            ? Center(
+                child: _isLoadingRemoteSources
+                    ? const Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircularProgressIndicator(color: Colors.orange),
+                          SizedBox(height: 10),
+                          Text('সচল লাইভ সোর্স খোঁজা হচ্ছে...',
+                              style: TextStyle(color: Colors.white70)),
+                        ],
+                      )
+                    : const Text(
+                        'No valid stream source is available.',
+                        style: TextStyle(color: Colors.white70),
+                      ),
+              )
+            : BetterPlayer(key: _betterPlayerKey, controller: _controller),
+        if (_allSourcesFailed)
+          Container(
+            color: Colors.black87,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'এই ম্যাচের সব যাচাইকৃত স্ট্রিম বর্তমানে অকার্যকর।',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white),
+                ),
+                const SizedBox(height: 12),
+                ElevatedButton.icon(
+                  onPressed: _retryPlayback,
+                  icon: const Icon(Icons.refresh, color: Colors.black),
+                  label: const Text('আবার চেষ্টা করুন',
+                      style: TextStyle(color: Colors.black)),
+                  style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
+                ),
+              ],
+            ),
+          ),
+        if (!_isChannelMatch)
+          Positioned(
+            top: 8,
+            right: 8,
+            child: SafeArea(
+              child: Material(
+                color: Colors.black54,
+                shape: const CircleBorder(),
+                child: IconButton(
+                  tooltip: landscape ? 'Portrait view' : 'Landscape full screen',
+                  onPressed: landscape ? _setPortraitMode : _setLandscapeMode,
+                  icon: Icon(
+                    landscape ? Icons.stay_current_portrait : Icons.screen_rotation,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildRelatedMatchList() {
+    final related = widget.relatedMatches
+        .where((item) => item.id != widget.match.id &&
+            (item.isLive && !item.isFinished || item.isUpcoming))
+        .toList(growable: false);
+    if (related.isEmpty) {
+      return const Center(
+        child: Text('পরবর্তী Live বা Upcoming ম্যাচ নেই',
+            style: TextStyle(color: Colors.white60)),
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+      itemCount: related.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      itemBuilder: (context, index) {
+        final item = related[index];
+        final live = item.isLive && !item.isFinished;
+        return Material(
+          color: const Color(0xFF151B26),
+          borderRadius: BorderRadius.circular(10),
+          child: ListTile(
+            leading: Icon(
+              live ? Icons.play_circle_fill : Icons.schedule,
+              color: live ? Colors.redAccent : Colors.orangeAccent,
+            ),
+            title: Text(
+              item.title.isNotEmpty ? item.title : '${item.team1} vs ${item.team2}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              live ? 'LIVE NOW' : (item.time.isNotEmpty ? item.time : 'UPCOMING'),
+              style: TextStyle(color: live ? Colors.redAccent : Colors.white60),
+            ),
+            trailing: const Icon(Icons.chevron_right, color: Colors.white54),
+            onTap: () {
+              if (live) {
+                Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => PlayerScreen(
+                      match: item,
+                      relatedMatches: widget.relatedMatches,
+                    ),
+                  ),
+                );
+              } else {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('এই ম্যাচের বিস্তারিত দেখতে Home থেকে ম্যাচটি খুলুন।')),
+                );
+              }
+            },
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -1372,91 +1532,67 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         ),
       );
     }
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black54,
-        title: Text(
-          '${widget.match.team1} vs ${widget.match.team2}',
-          style: const TextStyle(fontSize: 14),
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Floating Player',
-            onPressed: _enterPictureInPicture,
-            icon: const Icon(Icons.picture_in_picture_alt),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: 15.0),
-            child: Row(
-              children: [
-                const Icon(Icons.remove_red_eye, color: Colors.cyan, size: 16),
-                const SizedBox(width: 4),
-                Text(
-                  _activeViewerCount == null ? '—' : _activeViewerCount.toString(),
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                ),
-              ],
-            ),
-          )
-        ],
-      ),
-      body: Column(
-        children: [
-          AspectRatio(
-            aspectRatio: 16 / 9,
-            child: _sources.isEmpty
-                ? Center(
-                    child: _isLoadingRemoteSources
-                        ? const Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              CircularProgressIndicator(color: Colors.orange),
-                              SizedBox(height: 10),
-                              Text('সচল লাইভ সোর্স খোঁজা হচ্ছে...',
-                                  style: TextStyle(color: Colors.white70)),
-                            ],
-                          )
-                        : const Text(
-                            'No valid stream source is available.',
-                            style: TextStyle(color: Colors.white70),
+    return OrientationBuilder(
+      builder: (context, orientation) {
+        final landscape = orientation == Orientation.landscape && !_isChannelMatch;
+        return Scaffold(
+          backgroundColor: Colors.black,
+          appBar: landscape
+              ? null
+              : AppBar(
+                  backgroundColor: Colors.black54,
+                  title: Text(
+                    '${widget.match.team1} vs ${widget.match.team2}',
+                    style: const TextStyle(fontSize: 14),
+                  ),
+                  actions: [
+                    IconButton(
+                      tooltip: 'Floating Player',
+                      onPressed: _enterPictureInPicture,
+                      icon: const Icon(Icons.picture_in_picture_alt),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 15.0),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.remove_red_eye, color: Colors.cyan, size: 16),
+                          const SizedBox(width: 4),
+                          Text(
+                            _activeViewerCount == null ? '—' : _activeViewerCount.toString(),
+                            style: const TextStyle(color: Colors.white, fontSize: 13),
                           ),
-                  )
-                : Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      BetterPlayer(key: _betterPlayerKey, controller: _controller),
-                      if (_allSourcesFailed)
-                        Container(
-                          color: Colors.black87,
-                          alignment: Alignment.center,
-                          padding: const EdgeInsets.all(20),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Text(
-                                'এই ম্যাচের সব যাচাইকৃত স্ট্রিম বর্তমানে অকার্যকর।',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(color: Colors.white),
-                              ),
-                              const SizedBox(height: 12),
-                              ElevatedButton.icon(
-                                onPressed: _retryPlayback,
-                                icon: const Icon(Icons.refresh, color: Colors.black),
-                                label: const Text('আবার চেষ্টা করুন',
-                                    style: TextStyle(color: Colors.black)),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.orange,
-                                ),
-                              ),
-                            ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+          body: landscape
+              ? SizedBox.expand(child: _buildVideoSurface(landscape: true))
+              : Column(
+                  children: [
+                    AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: _buildVideoSurface(landscape: false),
+                    ),
+                    if (!_isChannelMatch) ...[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+                        child: const Text(
+                          'পরবর্তী Live ও Upcoming ম্যাচ',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
                           ),
                         ),
+                      ),
+                      Expanded(child: _buildRelatedMatchList()),
                     ],
-                  ),
-          ),
-        ],
-      ),
+                  ],
+                ),
+        );
+      },
     );
   }
 }
