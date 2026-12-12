@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:better_player_enhanced/better_player.dart';
+import '../services/player_engine_controller.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/match_model.dart';
@@ -26,8 +26,8 @@ class PlayerScreen extends StatefulWidget {
 
 class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver {
   static const MethodChannel _pipChannel = MethodChannel('cricket_guru/pip');
-  late BetterPlayerController _controller;
-  final GlobalKey<State<StatefulWidget>> _betterPlayerKey = GlobalKey<State<StatefulWidget>>();
+  late PlayerEngineController _controller;
+  final GlobalKey<State<StatefulWidget>> _playerKey = GlobalKey<State<StatefulWidget>>();
   String _preferredQuality = 'Auto';
   late List<String> _sources;
   int _sourceIndex = 0;
@@ -114,29 +114,12 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _qualityUrlsBySourceUrl[_sources.isNotEmpty ? _sources.first : widget.match.streamUrl] =
           Map<String, String>.from(widget.match.qualityUrls);
     }
-    final config = const BetterPlayerConfiguration(
-      aspectRatio: 16 / 9,
-      // Native PiP decides whether to keep playback alive in the background.
-      handleLifecycle: false,
-      fit: BoxFit.contain,
-      autoPlay: true,
-      // HLS/DASH adaptive streams can select the best available rendition
-      // according to the current network. Direct single-bitrate URLs cannot.
-      controlsConfiguration: BetterPlayerControlsConfiguration(
-        enableQualities: true,
-        enablePip: true,
-      ),
-    );
-
     final initialUrl = _sources.isNotEmpty ? _sources.first : '';
-    _controller = BetterPlayerController(
-      config,
-      betterPlayerDataSource: initialUrl.isEmpty
-          ? null
-          : _buildDataSource(initialUrl),
-    );
-
+    _controller = PlayerEngineController();
     _controller.addEventsListener(_handlePlayerEvent);
+    if (initialUrl.isNotEmpty) {
+      unawaited(_controller.setupDataSource(_buildDataSource(initialUrl)));
+    }
     unawaited(_loadPreferredQuality());
     _startPlaybackWatchdog();
     if (!_isChannelMatch && !widget.match.isLive && !widget.match.isFinished) {
@@ -575,7 +558,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         );
         return;
       }
-      await _controller.enablePictureInPicture(_betterPlayerKey);
+      await _controller.enablePictureInPicture(_playerKey);
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -839,24 +822,18 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     }
   }
 
-  BetterPlayerDataSource _buildDataSource(String url, {String? playbackUrl}) {
+  PlayerDataSource _buildDataSource(String url, {String? playbackUrl}) {
     final qualityUrls = _qualityUrlsBySourceUrl[url];
-    return BetterPlayerDataSource(
-      BetterPlayerDataSourceType.network,
+    final headers = <String, String>{
+      ...widget.match.httpHeaders,
+      ...(widget.match.sourceHeaders[url] ?? const <String, String>{}),
+      ...(_runtimeHeadersByUrl[url] ?? const <String, String>{}),
+    };
+    return PlayerDataSource(
       playbackUrl ?? _activePlaybackUrls[url] ?? url,
-      headers: {
-        ...widget.match.httpHeaders,
-        ...(widget.match.sourceHeaders[url] ?? const <String, String>{}),
-        ...(_runtimeHeadersByUrl[url] ?? const <String, String>{}),
-      }.isEmpty ? null : {
-        ...widget.match.httpHeaders,
-        ...(widget.match.sourceHeaders[url] ?? const <String, String>{}),
-        ...(_runtimeHeadersByUrl[url] ?? const <String, String>{}),
-      },
+      headers: headers,
       liveStream: _isLiveNow,
-      useAsmsTracks: true,
-      useAsmsAudioTracks: true,
-      resolutions: qualityUrls == null || qualityUrls.isEmpty ? null : qualityUrls,
+      resolutions: qualityUrls ?? const <String, String>{},
     );
   }
 
@@ -978,7 +955,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _playbackWatchdog = Timer.periodic(const Duration(seconds: 5), (_) {
       if (!mounted || !_isAppInForeground || _isSwitching || _allSourcesFailed) return;
       try {
-        // BetterPlayer wraps video_player; read the actual decoded playback
+        // ExoPlayer reports the decoded playback state; read the actual decoded playback
         // position rather than treating an HTTP response as proof of playback.
         final dynamic videoController = _controller.videoPlayerController;
         final dynamic value = videoController?.value;
@@ -1105,16 +1082,16 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _lastPlaybackProgressAt = DateTime.now();
   }
 
-  void _handlePlayerEvent(BetterPlayerEvent event) {
-    final type = event.betterPlayerEventType;
+  void _handlePlayerEvent(PlayerEngineEvent event) {
+    final type = event.type;
     // PiP controls remain interactive while the app is backgrounded.
-    if (type == BetterPlayerEventType.play) {
+    if (type == PlayerEngineEventType.play) {
       unawaited(_setAutomaticPictureInPicture(true));
-    } else if (type == BetterPlayerEventType.pause) {
+    } else if (type == PlayerEngineEventType.pause) {
       unawaited(_setAutomaticPictureInPicture(false));
     }
     if (!_isAppInForeground) return;
-    if (type == BetterPlayerEventType.bufferingStart) {
+    if (type == PlayerEngineEventType.bufferingStart) {
       _reportRuntimeEvent('buffering_start');
       // A long buffering episode is treated as a possible stalled source.
       _bufferingTimer?.cancel();
@@ -1123,13 +1100,13 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           _recoverFromStall('buffering_timeout');
         }
       });
-    } else if (type == BetterPlayerEventType.bufferingEnd ||
-        type == BetterPlayerEventType.play ||
-        type == BetterPlayerEventType.initialized) {
-      if (type == BetterPlayerEventType.bufferingEnd) {
+    } else if (type == PlayerEngineEventType.bufferingEnd ||
+        type == PlayerEngineEventType.play ||
+        type == PlayerEngineEventType.initialized) {
+      if (type == PlayerEngineEventType.bufferingEnd) {
         _reportRuntimeEvent('buffering_end');
       }
-      if (type == BetterPlayerEventType.play) {
+      if (type == PlayerEngineEventType.play) {
         _hasPlaybackStarted = true;
         _userPausedPlayback = false;
         _stoppedPlaybackSince = null;
@@ -1141,19 +1118,19 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         _failoverCount = 0;
         _lastRecoveryAttemptAt = null;
       }
-      if (type == BetterPlayerEventType.initialized &&
+      if (type == PlayerEngineEventType.initialized &&
           _pendingSeekPosition != null && !_isLiveNow) {
         unawaited(_restorePlaybackPosition());
       }
       _bufferingTimer?.cancel();
       _resetPlaybackWatchdog();
-    } else if (type == BetterPlayerEventType.pause) {
+    } else if (type == PlayerEngineEventType.pause) {
       // A deliberate user pause must never be mistaken for a network stall.
       if (!_isSwitching) {
         _userPausedPlayback = true;
         _stoppedPlaybackSince = null;
       }
-    } else if (type == BetterPlayerEventType.exception) {
+    } else if (type == PlayerEngineEventType.exception) {
       _reportCurrentSource('failed', errorCode: _classifyPlayerError(event));
       _bufferingTimer?.cancel();
       if (_isSwitching) {
@@ -1412,7 +1389,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                         style: TextStyle(color: Colors.white70),
                       ),
               )
-            : BetterPlayer(key: _betterPlayerKey, controller: _controller),
+            : _controller.buildPlayer(key: _playerKey),
         if (_allSourcesFailed)
           Container(
             color: Colors.black87,
@@ -1547,7 +1524,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         body: Center(
           child: AspectRatio(
             aspectRatio: 16 / 9,
-            child: BetterPlayer(key: _betterPlayerKey, controller: _controller),
+            child: _controller.buildPlayer(key: _playerKey),
           ),
         ),
       );
