@@ -197,6 +197,7 @@ class XtreamAccountTests(unittest.TestCase):
         self.assertEqual(row["stream_type"], "hls")
         self.assertNotIn("provider.example", row["stream_url"])
         self.assertEqual(row["category"], "Sports")
+        self.assertEqual(row["logo_url"], "https://provider.example/logo.png")
 
     def test_xtream_import_rejects_unknown_selected_streams(self):
         import asyncio
