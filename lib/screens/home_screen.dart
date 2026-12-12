@@ -712,7 +712,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
     if (!mounted || selected == null) return;
     Navigator.push(context, MaterialPageRoute(
-      builder: (_) => PlayerScreen(match: selected),
+      builder: (_) => PlayerScreen(match: selected, relatedMatches: matches),
     ));
   }
 
@@ -868,7 +868,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ));
           Navigator.push(
             context,
-            MaterialPageRoute(builder: (_) => PlayerScreen(match: match)),
+            MaterialPageRoute(builder: (_) => PlayerScreen(match: match, relatedMatches: matches)),
           );
         } else {
           Navigator.push(
