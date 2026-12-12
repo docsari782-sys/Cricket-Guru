@@ -45,6 +45,10 @@ class SportsBrandingTests(unittest.TestCase):
             "professional association football club", "Football"))
         self.assertFalse(branding._has_relevant_team_description(
             "sovereign country in South Asia", "Cricket"))
+        self.assertFalse(branding._has_relevant_team_description(
+            "professional association football club", "Cricket"))
+        self.assertFalse(branding._has_relevant_team_description(
+            "national cricket team", "Football"))
 
     def _asset_responses(self, license_metadata):
         return [
