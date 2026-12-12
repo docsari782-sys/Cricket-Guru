@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:better_player_enhanced/better_player.dart';
+import '../services/player_engine_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/match_model.dart';
 import '../services/stream_source_service.dart';
@@ -17,7 +17,7 @@ class _MultiScreenState extends State<MultiScreen> {
   final List<MatchModel> _selected = [];
   final Map<String, Map<String, String>> _sources = {};
   final Set<String> _loading = {};
-  final List<BetterPlayerController> _controllers = [];
+  final List<PlayerEngineController> _controllers = [];
   bool _playing = false, _starting = false;
   String? _error;
 
@@ -76,7 +76,7 @@ class _MultiScreenState extends State<MultiScreen> {
   Future<void> _start() async {
     if (_selected.length != 4 || _starting) return;
     setState(() { _starting = true; _error = null; });
-    final made = <BetterPlayerController>[];
+    final made = <PlayerEngineController>[];
     try {
       for (final match in _selected) {
         final source = _sources[match.id]!;
@@ -90,22 +90,16 @@ class _MultiScreenState extends State<MultiScreen> {
           ...match.httpHeaders,
           ...(match.sourceHeaders[sourceUrl] ?? const <String,String>{}),
         };
-        made.add(BetterPlayerController(
-          const BetterPlayerConfiguration(
-            aspectRatio: 16/9, fit: BoxFit.contain, autoPlay: true,
-            handleLifecycle: true,
-            controlsConfiguration: BetterPlayerControlsConfiguration(
-              enableFullscreen: false, enablePip: false,
-              enableQualities: false, showControls: true,
-            ),
+        final controller = PlayerEngineController();
+        made.add(controller);
+        await controller.setupDataSource(
+          PlayerDataSource(
+            url,
+            headers: headers,
+            liveStream: true,
+            resolutions: qualities,
           ),
-          betterPlayerDataSource: BetterPlayerDataSource(
-            BetterPlayerDataSourceType.network, url,
-            liveStream: true, headers: headers.isEmpty ? null : headers,
-            useAsmsTracks: true, useAsmsAudioTracks: true,
-            resolutions: qualities.isEmpty ? null : qualities,
-          ),
-        ));
+        );
       }
       if (!mounted) { for (final c in made) { c.dispose(); } return; }
       setState(() { _controllers.addAll(made); _playing = true; _starting = false; });
@@ -189,7 +183,7 @@ class _MultiScreenState extends State<MultiScreen> {
               Expanded(child:Text(match.title,maxLines:1,overflow:TextOverflow.ellipsis,
                 style:const TextStyle(color:Colors.white,fontSize:10,fontWeight:FontWeight.w600))),
             ])),
-          Expanded(child:BetterPlayer(key:ValueKey('multi-${match.id}'),controller:_controllers[i])),
+          Expanded(child:_controllers[i].buildPlayer(key:ValueKey('multi-${match.id}'))),
         ]));
       },
     )),
