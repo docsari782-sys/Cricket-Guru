@@ -1262,7 +1262,7 @@ def viewer_streams(match_id: str):
     return {
         "match_id": match_id,
         "sources": sources,
-        "ordering": "exact_match_recovery_prediction_then_admin_priority",
+        "ordering": "exact_match_playback_quality_then_recovery_prediction_then_admin_priority",
         "prediction_is_advisory": True,
         "primary_source_id": failover_sequence[0] if failover_sequence else None,
         "backup_source_ids": failover_sequence[1:],
