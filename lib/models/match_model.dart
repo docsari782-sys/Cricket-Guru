@@ -5,6 +5,8 @@ class MatchModel {
   final String team2;
   final String team1LogoUrl;
   final String team2LogoUrl;
+  final String team1FlagUrl;
+  final String team2FlagUrl;
   /// Attribution and license details for externally sourced team marks.
   final String logoCredits;
   final String tournamentLogoUrl;
@@ -37,6 +39,8 @@ class MatchModel {
     required this.team2,
     this.team1LogoUrl = '',
     this.team2LogoUrl = '',
+    this.team1FlagUrl = '',
+    this.team2FlagUrl = '',
     this.logoCredits = '',
     this.tournamentLogoUrl = '',
     this.tournamentName = '',
