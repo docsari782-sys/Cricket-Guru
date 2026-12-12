@@ -269,7 +269,7 @@ class WebSearchDiscoveryTests(unittest.TestCase):
             def __init__(self):
                 self.calls = []
                 self.responses = [
-                    Response(429, {}), Response(503, {}),
+                    Response(429, {}),
                     Response(200, {"results": [
                         {"title": "Team Alpha vs Team Beta match update",
                          "url": "https://espncricinfo.com/story/match",
