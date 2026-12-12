@@ -81,6 +81,8 @@ def _ensure_branding_columns(db):
     additions = {
         "source_title": "TEXT NOT NULL DEFAULT ''",
         "source_sport": "TEXT NOT NULL DEFAULT ''",
+        "team1_flag_url": "TEXT NOT NULL DEFAULT ''",
+        "team2_flag_url": "TEXT NOT NULL DEFAULT ''",
         "team1_license": "TEXT NOT NULL DEFAULT ''",
         "team1_attribution": "TEXT NOT NULL DEFAULT ''",
         "team1_source_page": "TEXT NOT NULL DEFAULT ''",
@@ -386,11 +388,11 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
             "cached": True,
             "teams": [
                 {"name": cached["team1_name"], "type": "unknown", "country": "",
-                 "image_url": cached["team1_logo_url"], "source": cached["team1_source"],
+                 "image_url": cached["team1_logo_url"], "flag_url": cached["team1_flag_url"], "source": cached["team1_source"],
                  "license": cached["team1_license"], "attribution": cached["team1_attribution"],
                  "source_page": cached["team1_source_page"], "restrictions": cached["team1_restrictions"]},
                 {"name": cached["team2_name"], "type": "unknown", "country": "",
-                 "image_url": cached["team2_logo_url"], "source": cached["team2_source"],
+                 "image_url": cached["team2_logo_url"], "flag_url": cached["team2_flag_url"], "source": cached["team2_source"],
                  "license": cached["team2_license"], "attribution": cached["team2_attribution"],
                  "source_page": cached["team2_source_page"], "restrictions": cached["team2_restrictions"]},
             ],
@@ -442,8 +444,17 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
         except Exception:
             # External metadata outages must never prevent an administrator from saving a match.
             asset = {}
+        flag_asset = {}
+        if country:
+            try:
+                flag_asset = await _wikidata_asset(
+                    country, ("P41",), require_team=False
+                )
+            except Exception:
+                flag_asset = {}
         results.append({
             "name": name, "type": team_type, "country": country,
+            "flag_url": flag_asset.get("image_url", ""),
             "image_url": asset.get("image_url", ""), "source": asset.get("source", ""),
             "license": asset.get("license", ""), "attribution": asset.get("attribution", ""),
             "source_page": asset.get("source_page", ""), "restrictions": asset.get("restrictions", ""),
@@ -458,10 +469,12 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
     record = {
         "match_id": body.match_id,
         "team1_name": results[0]["name"], "team1_logo_url": results[0]["image_url"],
+        "team1_flag_url": results[0].get("flag_url", ""),
         "team1_source": results[0]["source"], "team1_license": results[0]["license"],
         "team1_attribution": results[0]["attribution"], "team1_source_page": results[0]["source_page"],
         "team1_restrictions": results[0]["restrictions"],
         "team2_name": results[1]["name"], "team2_logo_url": results[1]["image_url"],
+        "team2_flag_url": results[1].get("flag_url", ""),
         "team2_source": results[1]["source"], "team2_license": results[1]["license"],
         "team2_attribution": results[1]["attribution"], "team2_source_page": results[1]["source_page"],
         "team2_restrictions": results[1]["restrictions"],
