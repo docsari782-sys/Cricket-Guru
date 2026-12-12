@@ -11,8 +11,6 @@ class DiscoveryReviewScreen extends StatefulWidget {
 
 class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
   final _token = TextEditingController();
-  final _matchId = TextEditingController();
-  Map<String, dynamic>? _readiness;
   String _status = 'pending';
   List<Map<String, dynamic>> _items = [];
   bool _busy = false;
@@ -33,7 +31,6 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
   @override
   void dispose() {
     _token.dispose();
-    _matchId.dispose();
     super.dispose();
   }
 
@@ -57,18 +54,6 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
     );
     if (!mounted) return;
     setState(() { _items = result; _notice = 'Discovery queue refreshed.'; });
-  });
-
-  Future<void> _checkReadiness() => _run(() async {
-    final matchId = _matchId.text.trim();
-    if (matchId.isEmpty) throw Exception('ম্যাচ নির্বাচন করুন দিন।');
-    final result = await StreamSourceService.fetchMatchSourceReadiness(
-      adminToken: _token.text.trim(),
-      matchId: matchId,
-      target: 5,
-    );
-    if (!mounted) return;
-    setState(() => _readiness = result);
   });
 
   Future<void> _approve(Map<String, dynamic> item) => _run(() async {
@@ -183,46 +168,6 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
               )),
               const SizedBox(height: 14),
-              const Divider(color: Colors.white12),
-              const Text('ম্যাচের জন্য ৫টি উৎস প্রস্তুত কি না',
-                  style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 8),
-              TextField(controller: _matchId,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: _decoration('ম্যাচ নির্বাচন করুন')),
-              const SizedBox(height: 8),
-              SizedBox(height: 42, child: OutlinedButton.icon(
-                onPressed: _busy ? null : _checkReadiness,
-                icon: const Icon(Icons.health_and_safety, color: Colors.amber),
-                label: const Text('৫টি উৎস পরীক্ষা করুন',
-                    style: TextStyle(color: Colors.amber)),
-              )),
-              if (_readiness != null) ...[
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(11),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF10151e),
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(color: (_readiness!['ready'] == true)
-                        ? Colors.greenAccent : Colors.orangeAccent),
-                  ),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('${_readiness!['match_title'] ?? _readiness!['match_id']}',
-                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 4),
-                    Text('Ready: ${_readiness!['ready_sources']}/${_readiness!['target_sources']} • Missing: ${_readiness!['missing_sources']}',
-                        style: const TextStyle(color: Colors.white, fontSize: 13)),
-                    Text('যাচাই বাকি candidates: ${_readiness!['pending_review_candidates']} (not counted)',
-                        style: const TextStyle(color: Colors.white60, fontSize: 11)),
-                    Text(_readiness!['ready'] == true
-                        ? '৫টি সোর্স প্রস্তুত।'
-                        : 'লক্ষ্য পূরণ হয়নি। বাকি সোর্স Owner review ও health approval ছাড়া ব্যবহারযোগ্য হবে না।',
-                        style: TextStyle(color: _readiness!['ready'] == true
-                            ? Colors.greenAccent : Colors.orangeAccent, fontSize: 11)),
-                  ]),
-                ),
-              ],
             ]),
           ),
           const SizedBox(height: 12),
@@ -237,7 +182,6 @@ class _DiscoveryReviewScreenState extends State<DiscoveryReviewScreen> {
           ..._items.map((item) {
             final status = (item['status'] ?? '').toString();
             final registered = (item['registered_source_id'] ?? '').toString().isNotEmpty;
-            final accepted = status == 'accepted';
             return Container(
               margin: const EdgeInsets.only(top: 10),
               padding: const EdgeInsets.all(13),
