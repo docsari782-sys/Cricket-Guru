@@ -1,7 +1,8 @@
 """Optional broad web-search discovery for exact upcoming/live match candidates.
 
 Search results are only submitted to the Owner review queue. They are never
-registered as playable sources or made viewer-eligible automatically.
+registered as playable sources or made viewer-eligible automatically. Providers
+are attempted in Serper, Tavily, then Brave order.
 """
 from __future__ import annotations
 
