@@ -159,7 +159,7 @@ class SportsBrandingTests(unittest.TestCase):
         ])
         with patch.object(branding.httpx, "AsyncClient", return_value=client):
             result = asyncio.run(branding._wikidata_asset(
-                "Bangladesh", ("P154", "P94"), "Cricket", "unknown"))
+                "South Africa", ("P154", "P94"), "Cricket", "unknown"))
         self.assertTrue(result["image_url"].startswith("https://upload.wikimedia.org/"))
         self.assertEqual(result["source"], "Wikimedia Commons direct search")
 
