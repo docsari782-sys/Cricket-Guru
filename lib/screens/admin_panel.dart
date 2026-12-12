@@ -2629,10 +2629,19 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                                 final flag = countryFlag(
                                   (item['country'] ?? item['name'] ?? '').toString(),
                                 );
+                                final flagUrl = (item['flag_url'] ?? '').toString();
                                 return Padding(
                                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                    if (flag.isNotEmpty)
+                                    if (flagUrl.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(right: 6),
+                                        child: Image.network(flagUrl, width: 30, height: 20,
+                                          fit: BoxFit.contain,
+                                          errorBuilder: (_, __, ___) => Text(flag,
+                                            style: const TextStyle(fontSize: 22))),
+                                      )
+                                    else if (flag.isNotEmpty)
                                       Padding(
                                         padding: const EdgeInsets.only(right: 6),
                                         child: Text(flag, style: const TextStyle(fontSize: 22)),
