@@ -378,15 +378,13 @@ async def _footylogos_asset(search_name: str) -> dict:
                 return empty
             page = response.text[:2_000_000]
             title_match = re.search(
-                r'<meta[^>]+property=["\\']og:title["\\'][^>]+content=["\\']([^"\\']+)',
+                r"""<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)""",
                 page, re.I
             )
             if not title_match:
-                title_match = re.search(
-                    r'<title[^>]*>(.*?)</title>', page, re.I | re.S
-                )
+                title_match = re.search(r"<title[^>]*>(.*?)</title>", page, re.I | re.S)
             page_title = re.sub(r"<[^>]+>", " ", title_match.group(1) if title_match else "")
-            page_title = re.sub(r"\\s+", " ", page_title).strip()
+            page_title = re.sub(r"\s+", " ", page_title).strip()
             wanted = _normalise_entity_text(search_name)
             title_norm = _normalise_entity_text(page_title)
             if not title_norm or not (
@@ -395,12 +393,12 @@ async def _footylogos_asset(search_name: str) -> dict:
             ):
                 return empty
             image_match = re.search(
-                r'<meta[^>]+(?:property|name)=["\\'](?:og:image|twitter:image)["\\'][^>]+content=["\\']([^"\\']+)',
+                r"""<meta[^>]+(?:property|name)=["'](?:og:image|twitter:image)["'][^>]+content=["']([^"']+)""",
                 page, re.I
             )
             if not image_match:
                 image_match = re.search(
-                    r'<meta[^>]+content=["\\']([^"\\']+)["\\'][^>]+(?:property|name)=["\\'](?:og:image|twitter:image)["\\']',
+                    r"""<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:image|twitter:image)["']""",
                     page, re.I
                 )
             image_url = (image_match.group(1).replace("&amp;", "&").strip()
@@ -415,7 +413,6 @@ async def _footylogos_asset(search_name: str) -> dict:
             }
     except Exception:
         return empty
-
 
 def _has_relevant_team_description(description: str, sport: str) -> bool:
     text = (description or "").casefold()
