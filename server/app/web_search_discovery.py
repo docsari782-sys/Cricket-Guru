@@ -112,6 +112,21 @@ def _candidate_kind(url: str) -> str:
     return "media_manifest" if urlsplit(url).path.lower().endswith((".m3u8", ".m3u", ".mpd")) else "source_page"
 
 
+def _is_news_article(title: str, description: str, url: str) -> bool:
+    """Reject editorial/reporting pages while retaining direct manifests and watch pages."""
+    path = urlsplit(url).path.lower()
+    editorial_paths = ("/news/", "/article/", "/articles/", "/story/", "/stories/",
+                       "/match-report/", "/match-reports/", "/live-score/", "/live-scores/",
+                       "/scorecard/", "/scorecards/", "/preview/", "/recap/")
+    if any(marker in path for marker in editorial_paths):
+        return True
+    text = f"{title} {description}".lower()
+    editorial_terms = ("match report", "live score updates", "latest news", "breaking news",
+                       "match preview", "post-match report", "scorecard", "points table",
+                       "transfer news", "injury news", "match recap")
+    return any(term in text for term in editorial_terms)
+
+
 def _candidate_url(value: object) -> str | None:
     """Retain direct media manifests and public HTTPS source pages for Owner review."""
     if not isinstance(value, str) or len(value) > 2048:
@@ -210,7 +225,7 @@ async def _search_match(
             else:
                 response = await client.post(
                     endpoint,
-                    json={"query": query[:600], "topic": "news", "search_depth": "basic",
+                    json={"query": query[:600], "topic": "general", "search_depth": "basic",
                           "max_results": MAX_RESULTS_PER_MATCH,
                           "include_domains": TAVILY_SPORTS_DOMAINS,
                           "include_domains_mode": "prefer", "include_answer": False,
@@ -400,7 +415,9 @@ async def discover_web_candidates() -> dict:
                             continue
                         url = _candidate_url(item.get("url"))
                         label = str(item.get("title") or "").strip()[:160]
-                        if not url or not label:
+                        if not url or not label or _is_news_article(
+                            label, str(item.get("description") or ""), url
+                        ):
                             totals["rejected"] += 1
                             continue
                         host = (urlsplit(url).hostname or "").lower()
