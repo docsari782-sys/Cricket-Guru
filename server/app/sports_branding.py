@@ -221,7 +221,7 @@ async def _wikidata_asset(search_name: str, property_ids: tuple[str, ...],
              "source_page": "", "restrictions": ""}
     if not search_name:
         return empty
-    headers = {"User-Agent": "CricketGuru/1.0 (team logo lookup; https://cricketguru.app)"}
+    headers = {"User-Agent": "CricketGuru/1.0 (team logo lookup)"}
     async with httpx.AsyncClient(
         timeout=httpx.Timeout(12.0, connect=4.0), follow_redirects=False, headers=headers
     ) as client:
@@ -367,7 +367,7 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
         if team_type not in {"national", "club", "franchise", "unknown"}:
             team_type = "unknown"
         country = str(extracted.get("country") or "")[:100]
-        properties = ("P154", "P94", "P41") if team_type == "national" else ("P154", "P94")
+        properties = ("P154", "P94")
         try:
             asset = await _wikidata_asset(
                 name, properties, body.sport, team_type, require_team=True
