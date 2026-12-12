@@ -86,6 +86,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Explicitly include the GoPlay Firebase client config omitted by .gitignore.
+          git add -f goplay-android-main/android/app/google-services.json
           git add -A
           if git diff --cached --quiet; then
             echo "No source changes to commit."
