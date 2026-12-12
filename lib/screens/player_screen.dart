@@ -6,6 +6,7 @@ import 'package:better_player_enhanced/better_player.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/match_model.dart';
+import 'match_details_screen.dart';
 import '../services/stream_source_service.dart';
 import '../services/channel_service.dart';
 import '../services/source_selection_policy.dart';
@@ -1508,8 +1509,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                   ),
                 );
               } else {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('এই ম্যাচের বিস্তারিত দেখতে Home থেকে ম্যাচটি খুলুন।')),
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => MatchDetailsScreen(match: item),
+                  ),
                 );
               }
             },
