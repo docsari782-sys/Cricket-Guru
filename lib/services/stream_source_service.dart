@@ -903,6 +903,29 @@ class StreamSourceService {
     );
   }
 
+  static Future<Map<String, dynamic>> fetchMatchAutoLive({
+    required String matchId,
+    required String adminToken,
+  }) {
+    return _priorityProposalRequest(
+      _endpoint('/v1/matches/${Uri.encodeComponent(matchId)}/auto-live'),
+      adminToken,
+    );
+  }
+
+  static Future<Map<String, dynamic>> setMatchAutoLive({
+    required String matchId,
+    required String adminToken,
+    required bool enabled,
+  }) {
+    return _priorityProposalRequest(
+      _endpoint('/v1/matches/${Uri.encodeComponent(matchId)}/auto-live'),
+      adminToken,
+      method: 'POST',
+      body: {'enabled': enabled},
+    );
+  }
+
   static Future<Map<String, dynamic>> fetchChannelHealthAdmin({
     required String adminToken,
   }) async {
