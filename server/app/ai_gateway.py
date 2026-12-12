@@ -1521,7 +1521,7 @@ async def _csa_official_fixture_fallback(message: str) -> tuple[str, list[dict[s
 async def _web_search_with_fallback(
     message: str, request_id: str,
 ) -> tuple[str, list[dict[str, str]], str]:
-    """Search the public web using Gemini grounding, then Groq Browser Search if needed."""
+    """Search with Serper, Brave, Gemini grounding, then Groq Browser Search as fallbacks."""
     configured = _configured_providers()
     last_error: HTTPException | None = None
     # Dedicated search APIs: Serper primary, Brave backup. Search results are untrusted evidence.
@@ -2583,7 +2583,7 @@ async def ai_agent_turn(
             "match_draft": None, "ready_for_owner_review": False,
             "match_operation": None, "operation_ready": False,
             "analysis_mode": "web_search",
-            "data_source": "Google Search grounding" if search_provider == "gemini" else "Groq Browser Search",
+            "data_source": {"gemini": "Google Search grounding", "serper": "Serper Search API", "brave": "Brave Search API", "groq": "Groq Browser Search"}.get(search_provider, "Web Search"),
             "data_retrieved_at": datetime.now(timezone.utc).isoformat(),
             "web_sources": web_sources, "executed": False,
         }
