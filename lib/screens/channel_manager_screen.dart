@@ -377,7 +377,25 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               _field(_nameController, 'চ্যানেলের নাম *'),
               _field(_countryController, 'দেশ'),
               _field(_categoryController, 'ক্যাটাগরি'),
-              _field(_urlController, 'লাইভ ভিডিও লিংক (M3U8/MP4) *'),
+              _field(_urlController, 'লাইভ ভিডিও লিংক (M3U8 / MPD / MP4) *'),
+              DropdownButtonFormField<String>(
+                value: _selectedStreamType,
+                dropdownColor: const Color(0xFF1c222d),
+                decoration: const InputDecoration(
+                  labelText: 'ভিডিও ফরম্যাট',
+                  labelStyle: TextStyle(color: Colors.white60),
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'auto', child: Text('Auto detect')),
+                  DropdownMenuItem(value: 'hls', child: Text('HLS / M3U8')),
+                  DropdownMenuItem(value: 'dash', child: Text('DASH / MPD')),
+                  DropdownMenuItem(value: 'mp4', child: Text('MP4')),
+                ],
+                onChanged: (value) {
+                  if (value != null) _selectedStreamType = value;
+                },
+              ),
+              const SizedBox(height: 10),
               const Align(
                 alignment: Alignment.centerLeft,
                 child: Padding(
@@ -403,7 +421,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                 data: Theme.of(dialogContext).copyWith(dividerColor: Colors.transparent),
                 child: ExpansionTile(
                   tilePadding: EdgeInsets.zero,
-                  title: const Text('অতিরিক্ত সেটিংস (ঐচ্ছিক)',
+                  title: const Text('Backup ও Connection Settings (ঐচ্ছিক)',
                       style: TextStyle(color: Colors.white70, fontSize: 13)),
                   children: [
                     _field(_backupUrlsController, 'Backup ভিডিও লিংক (প্রতি লাইনে একটি)'),
@@ -413,6 +431,20 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                         padding: EdgeInsets.only(bottom: 8),
                         child: Text('প্রধান লিংক কাজ না করলে Player Backup লিংক চেষ্টা করবে।',
                             style: TextStyle(color: Colors.white54, fontSize: 11)),
+                      ),
+                    ),
+                    _field(_userAgentController, 'User-Agent (Provider চাইলে)'),
+                    _field(_refererController, 'Referer (Provider চাইলে)'),
+                    _field(_originController, 'Origin (Provider চাইলে)'),
+                    _field(_acceptController, 'Accept Header (ঐচ্ছিক)'),
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                        padding: EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          'Provider-এর নির্দেশনা থাকলেই এই তথ্য দিন। সাধারণ M3U8 লিংকের জন্য খালি রাখুন।',
+                          style: TextStyle(color: Colors.white54, fontSize: 11),
+                        ),
                       ),
                     ),
                   ],
