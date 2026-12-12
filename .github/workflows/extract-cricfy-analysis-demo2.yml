@@ -21,19 +21,26 @@ jobs:
           ref: demo2
           fetch-depth: 1
 
-      - name: Force-add all files from the already extracted archive folder
+      - name: Restore archive files skipped by gitignore, without overwriting
         shell: bash
         run: |
           set -euo pipefail
-          test -d "cricfy-analysis-main"
-          git add -f -- cricfy-analysis-main/
-          echo "Staged file count:"
-          git diff --cached --name-only -- cricfy-analysis-main/ | wc -l
+          ARCHIVE="cricfy-analysis-main (1).zip"
+          TARGET="cricfy-analysis-main"
+          test -f "$ARCHIVE"
+          test -d "$TARGET"
+          mkdir -p /tmp/cricfy-unpack
+          unzip -q "$ARCHIVE" -d /tmp/cricfy-unpack
+          test -d "/tmp/cricfy-unpack/cricfy-analysis-main"
+          cp -an "/tmp/cricfy-unpack/cricfy-analysis-main/." "$TARGET/"
+          git add -f -- "$TARGET/"
+          echo "Newly staged paths:"
+          git diff --cached --name-only -- "$TARGET/" | wc -l
           if git diff --cached --quiet; then
             echo "No missing files to add."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Add ignored files from complete CRICFy analysis archive"
+          git commit -m "Restore all files from complete CRICFy analysis archive"
           git push origin HEAD:demo2
