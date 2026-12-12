@@ -29,7 +29,7 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
     try {
       final rows = await StreamSourceService.fetchMatches(limit: 150);
       if (!mounted) return;
-      setState(() { matches = rows; loading = false; if (selectedId != null && !matches.any((m) => id(m) == selectedId)) selectedId = null; });
+      setState(() { matches = rows; loading = false; if (selectedId != null && !matches.any((m) => id(m) == selectedId)) selectedId = null; final picked = selected; if (picked != null) tab = status(picked); });
       if (selectedId != null) await loadSources();
     } catch (e) { if (mounted) setState(() { loading = false; message = 'ম্যাচ লোড হয়নি: $e'; }); }
   }
@@ -88,9 +88,11 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
   }
   Future<void> setStatus(String next) async {
     final m = selected; if (m == null || busy) return;
-    if (next == 'live' && !sources.any((s) => s['source_type']=='live' && (s['approved']==true || s['approved']==1) && (s['enabled']==true || s['enabled']==1) && s['health']=='healthy')) {
+    if (next == 'live' && !sources.any((s) { final checked = DateTime.tryParse((s['checked_at'] ?? '').toString()); final fresh = checked != null && DateTime.now().toUtc().difference(checked.toUtc()).inSeconds <= 180; return s['source_type']=='live' && (s['approved']==true || s['approved']==1) && (s['enabled']==true || s['enabled']==1) && s['health']=='healthy' && fresh; })) {
       setState(() => message = 'Live করার আগে অন্তত একটি সচল, পরীক্ষিত ও অনুমোদিত সোর্স প্রয়োজন।'); return;
     }
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(backgroundColor: card, title: Text(next == 'live' ? 'ম্যাচ Live করবেন?' : next == 'finished' ? 'ম্যাচ Finished করবেন?' : 'Upcoming-এ ফেরাবেন?', style: const TextStyle(color: Colors.white)), content: Text(next == 'live' ? 'সোর্স প্রস্তুতি যাচাই করে ম্যাচ Live হবে।' : 'ম্যাচের স্ট্যাটাস পরিবর্তন হবে।', style: const TextStyle(color: Colors.white70)), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('বাতিল')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('নিশ্চিত করুন'))]));
+    if (confirmed != true || !mounted) return;
     setState(() { busy = true; message = 'ম্যাচের অবস্থা পরিবর্তন হচ্ছে...'; });
     try {
       await StreamSourceService.upsertMatch(adminToken: widget.adminToken, id: id(m),
@@ -101,10 +103,10 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
     } catch (e) { if (mounted) setState(() => message = 'স্ট্যাটাস পরিবর্তন হয়নি: $e'); }
     finally { if (mounted) setState(() => busy = false); }
   }
-  Future<void> control(Map<String,dynamic> s, {bool? enabled, bool? approved}) async {
+  Future<void> control(Map<String,dynamic> s, {bool? enabled, bool? approved, int? priority}) async {
     final mid=selectedId, sid=(s['source_id']??'').toString(); if(mid==null || sid.isEmpty) return;
     setState(()=>busy=true);
-    try { await StreamSourceService.controlSource(matchId:mid, sourceId:sid, adminToken:widget.adminToken, enabled:enabled, approved:approved); await loadSources(); }
+    try { await StreamSourceService.controlSource(matchId:mid, sourceId:sid, adminToken:widget.adminToken, enabled:enabled, approved:approved, priority:priority); await loadSources(); }
     catch(e) { if(mounted) setState(()=>message='সোর্স আপডেট হয়নি: $e'); }
     finally { if(mounted) setState(()=>busy=false); }
   }
@@ -165,10 +167,11 @@ class _MatchControlScreenState extends State<MatchControlScreen> {
             child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Row(children:[Expanded(child:Text((s['label']??'Stream').toString(),style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600))),
                 Text(ok?'সচল':(s['health']??'যাচাই হয়নি').toString(),style:TextStyle(color:ok?Colors.greenAccent:Colors.orangeAccent,fontSize:12))]),
-              Text('${format(url)} • অগ্রাধিকার ${s['priority']??'—'}',style:const TextStyle(color:Colors.white60,fontSize:11)),
+              Text('${sources.indexOf(s)==0 ? 'প্রাইমারি' : 'ব্যাকআপ ${sources.indexOf(s)}'} • ${format(url)} • অগ্রাধিকার ${s['priority']??'—'}',style:TextStyle(color:sources.indexOf(s)==0?Colors.amber:Colors.white60,fontSize:11,fontWeight:sources.indexOf(s)==0?FontWeight.bold:FontWeight.normal)),
               SelectableText(url,style:const TextStyle(color:Colors.white70,fontSize:11)),
               Wrap(spacing:4,children:[
                 if(!a) TextButton(onPressed:busy?null:()=>control(s,approved:true),child:const Text('অনুমোদন')),
+                if(sources.indexOf(s)!=0) TextButton(onPressed:busy?null:() async { final current = (s['priority'] as num?)?.toInt() ?? 100; final first = sources.isEmpty ? null : sources.first; if(first!=null) await control(first, priority: current); if(mounted) await control(s, priority: 1); },child:const Text('প্রাইমারি করুন')),
                 TextButton(onPressed:busy?null:()=>control(s,enabled:!en),child:Text(en?'বন্ধ':'চালু')),
               ]),
             ]));
