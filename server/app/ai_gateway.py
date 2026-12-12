@@ -2365,6 +2365,8 @@ async def ai_agent_turn(
         "if missing, and provide match_operation with match_id and target_status=live. "
         "If the user wants an existing live match finished, set intent=set_match_status, ask for the exact match ID if missing, "
         "and provide match_operation with match_id and target_status=finished. Never infer a match ID from a team name. "
+        "If the Owner explicitly asks to enable or disable scheduled Auto Live for an exact Upcoming match, call propose_match_auto_live with its exact match_id and enabled boolean; ask for the exact match ID if missing. "
+
         "Do not use this status action to invent scores or results; a Finished transition only records the completion status/time. "
         "When all required operation details are explicitly supplied, set operation_ready=true. "
         "For all other requests, set intent=none and answer normally. "
@@ -3599,6 +3601,7 @@ def ai_capability_registry(
             "inspect_match_monitoring", "inspect_match_catalogue",
             "inspect_fixture_discovery_sources", "propose_match_creation",
             "propose_match_status_change", "propose_match_schedule_change",
+            "propose_match_auto_live",
         ],
         "channels": ["inspect_channel_catalogue", "propose_channel_toggle"],
         "streams": [
