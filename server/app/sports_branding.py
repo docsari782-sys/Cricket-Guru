@@ -344,8 +344,25 @@ async def resolve_match_branding(body: BrandingResolveInput, authorization: str 
         parsed = {"tournament": {"name": ""}}
     extracted_teams = parsed.get("teams", []) if isinstance(parsed, dict) else []
     results = []
-    for index, name in enumerate((body.team1_name.strip(), body.team2_name.strip())):
-        extracted = extracted_teams[index] if index < len(extracted_teams) and isinstance(extracted_teams[index], dict) else {}
+    for name in (body.team1_name.strip(), body.team2_name.strip()):
+        extracted = {}
+        best_score = 0.0
+        for candidate in extracted_teams:
+            if not isinstance(candidate, dict):
+                continue
+            candidate_name = str(candidate.get("name") or "").strip()
+            score = SequenceMatcher(
+                None, _normalise_entity_text(name), _normalise_entity_text(candidate_name)
+            ).ratio()
+            if _normalise_entity_text(name) and (
+                _normalise_entity_text(name) in _normalise_entity_text(candidate_name)
+                or _normalise_entity_text(candidate_name) in _normalise_entity_text(name)
+            ):
+                score = max(score, 0.85)
+            if score > best_score:
+                best_score, extracted = score, candidate
+        if best_score < 0.70:
+            extracted = {}
         team_type = str(extracted.get("type") or "unknown").lower()
         if team_type not in {"national", "club", "franchise", "unknown"}:
             team_type = "unknown"
