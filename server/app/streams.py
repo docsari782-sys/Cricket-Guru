@@ -301,6 +301,10 @@ class StreamSourceInput(BaseModel):
     source_type: str = Field(default="live", pattern=r"^(live|preview)$")
 
 
+class MatchAutoLiveInput(BaseModel):
+    enabled: bool
+
+
 class StreamPlaylistImportInput(BaseModel):
     content: str = Field(min_length=8, max_length=2_000_000)
     priority_start: int = Field(default=100, ge=1, le=10000)
@@ -1149,6 +1153,109 @@ def add_stream(match_id: str, payload: StreamSourceInput,
               payload.source_type, now()))
     return {"ok": True, "match_id": match_id, "source_id": payload.source_id,
             "source_type": payload.source_type, "health": "pending"}
+
+
+def ensure_match_auto_live_schema(db):
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS match_auto_live (
+          match_id TEXT PRIMARY KEY,
+          enabled INTEGER NOT NULL DEFAULT 0,
+          updated_at TEXT NOT NULL,
+          last_triggered_at TEXT,
+          last_error TEXT NOT NULL DEFAULT ''
+        )
+    """)
+
+
+@router.get("/v1/matches/{match_id}/auto-live")
+def get_match_auto_live(match_id: str, authorization: str | None = Header(default=None)):
+    admin(authorization)
+    with db_connect() as db:
+        ensure_match_auto_live_schema(db)
+        match = db.execute("SELECT id,status,scheduled_at FROM matches WHERE id=?", (match_id,)).fetchone()
+        if match is None:
+            raise HTTPException(status_code=404, detail="Match not found")
+        row = db.execute("SELECT enabled,updated_at,last_triggered_at,last_error FROM match_auto_live WHERE match_id=?", (match_id,)).fetchone()
+    return {
+        "match_id": match_id, "status": match["status"], "scheduled_at": match["scheduled_at"],
+        "enabled": bool(row["enabled"]) if row else False,
+        "last_triggered_at": row["last_triggered_at"] if row else None,
+        "last_error": row["last_error"] if row else "",
+    }
+
+
+@router.post("/v1/matches/{match_id}/auto-live")
+def set_match_auto_live(match_id: str, payload: MatchAutoLiveInput,
+                        authorization: str | None = Header(default=None)):
+    admin(authorization)
+    stamp = now()
+    with db_connect() as db:
+        ensure_match_auto_live_schema(db)
+        match = db.execute("SELECT id,status,scheduled_at FROM matches WHERE id=?", (match_id,)).fetchone()
+        if match is None:
+            raise HTTPException(status_code=404, detail="Match not found")
+        if payload.enabled and (match["status"] != "upcoming" or not match["scheduled_at"]):
+            raise HTTPException(status_code=409, detail="Auto Live can only be enabled for a scheduled Upcoming match")
+        db.execute("""
+            INSERT INTO match_auto_live(match_id,enabled,updated_at,last_error)
+            VALUES(?,?,?,'')
+            ON CONFLICT(match_id) DO UPDATE SET enabled=excluded.enabled,
+              updated_at=excluded.updated_at,last_error=''
+        """, (match_id, int(payload.enabled), stamp))
+    return {"ok": True, "match_id": match_id, "enabled": payload.enabled}
+
+
+def run_scheduled_match_live_transitions(current: datetime | None = None) -> dict:
+    """Optional exact-match Auto Live: kickoff minus 60s, only after a fresh healthy source probe."""
+    instant = current or datetime.now(timezone.utc)
+    if instant.tzinfo is None or instant.utcoffset() is None:
+        raise ValueError("current must be timezone-aware")
+    stamp = instant.astimezone(timezone.utc).isoformat()
+    due_from = (instant.astimezone(timezone.utc) - timedelta(seconds=120)).isoformat()
+    due_to = (instant.astimezone(timezone.utc) + timedelta(seconds=60)).isoformat()
+    cutoff = (instant.astimezone(timezone.utc) - timedelta(seconds=180)).isoformat()
+    transitioned = waiting = failed = examined = 0
+    with db_connect() as db:
+        ensure_match_auto_live_schema(db)
+        rows = db.execute("""
+            SELECT m.id,m.title,m.scheduled_at
+            FROM match_auto_live a JOIN matches m ON m.id=a.match_id
+            WHERE a.enabled=1 AND m.status='upcoming'
+              AND m.scheduled_at IS NOT NULL
+              AND m.scheduled_at>=? AND m.scheduled_at<=?
+            ORDER BY m.scheduled_at LIMIT 100
+        """, (due_from, due_to)).fetchall()
+        for match in rows:
+            examined += 1
+            ready = db.execute("""
+                SELECT source_id FROM stream_sources
+                WHERE match_id=? AND source_type='live' AND approved=1 AND enabled=1
+                  AND health='healthy' AND checked_at IS NOT NULL AND checked_at>=?
+                ORDER BY priority ASC,checked_at DESC LIMIT 1
+            """, (match["id"], cutoff)).fetchone()
+            if ready is None:
+                db.execute(
+                    "UPDATE match_auto_live SET last_error=?,updated_at=? WHERE match_id=?",
+                    ("Waiting for a freshly checked, approved and healthy Live source.", stamp, match["id"]),
+                )
+                waiting += 1
+                continue
+            cursor = db.execute("""
+                UPDATE matches SET status='live',started_at=COALESCE(started_at,?),updated_at=?
+                WHERE id=? AND status='upcoming'
+            """, (stamp, stamp, match["id"]))
+            if cursor.rowcount == 1:
+                db.execute("""
+                    UPDATE match_auto_live SET enabled=0,last_triggered_at=?,
+                      last_error='',updated_at=? WHERE match_id=?
+                """, (stamp, stamp, match["id"]))
+                transitioned += 1
+            else:
+                failed += 1
+    if transitioned:
+        record_event("INFO", "scheduled_match_auto_live",
+                     f"transitioned={transitioned};waiting={waiting};examined={examined}")
+    return {"examined": examined, "transitioned": transitioned, "waiting_for_source": waiting, "failed": failed}
 
 
 @router.post("/v1/matches/{match_id}/streams/import-playlist")
