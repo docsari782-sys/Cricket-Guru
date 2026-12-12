@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from .database import connect_sqlite
 from .media_probe import probe_http_media
+from .sports_source_registry import classify_stream_source_url
 
 DB_PATH = os.getenv("CRICKET_GURU_DB_PATH", "data/cricket_guru.sqlite3")
 CHANNEL_PROBE_BATCH_SIZE = max(1, min(200, int(os.getenv("CRICKET_GURU_CHANNEL_PROBE_BATCH_SIZE", "40"))))
@@ -59,6 +60,15 @@ def validate_public_url(value: str):
             raise HTTPException(422, "Channel host could not be resolved")
     if not addresses or any(not item.is_global for item in addresses):
         raise HTTPException(422, "Private or reserved network addresses are not allowed")
+
+
+def validate_stream_url(value: str):
+    try:
+        classify_stream_source_url(value)
+        if urlsplit(value.strip()).scheme.lower() in {"http", "https"}:
+            validate_public_url(value)
+    except ValueError as exc:
+        raise HTTPException(422, f"Invalid channel stream URL: {exc}") from exc
 
 
 class ChannelInput(BaseModel):
@@ -375,12 +385,12 @@ def bulk_manage_channels(payload: ChannelBulkAction, authorization: str | None =
 def upsert_channel(payload: ChannelInput, authorization: str | None = Header(default=None)):
     require_admin(authorization)
     ensure_schema()
-    validate_public_url(payload.stream_url)
+    validate_stream_url(payload.stream_url)
     headers = validate_channel_headers(payload.http_headers)
     source_headers = validate_source_headers(payload.source_headers, [payload.stream_url, *payload.backup_urls])
     encrypted_secrets = encrypt_secret_headers(payload.secret_headers)
     for backup_url in payload.backup_urls:
-        validate_public_url(backup_url)
+        validate_stream_url(backup_url)
     if payload.logo_url:
         validate_public_url(payload.logo_url)
     stamp = now()
@@ -405,7 +415,7 @@ def patch_channel(channel_id: str, payload: ChannelPatch, authorization: str | N
     ensure_schema()
     values = payload.model_dump(exclude_unset=True)
     if "stream_url" in values:
-        validate_public_url(values["stream_url"])
+        validate_stream_url(values["stream_url"])
     if "http_headers" in values:
         if values["http_headers"] is None:
             raise HTTPException(422, "http_headers must be an object")
@@ -471,7 +481,7 @@ def import_channels(payload: ChannelImport, authorization: str | None = Header(d
     stamp = now()
     accepted = []
     for item in payload.channels:
-        validate_public_url(item.stream_url)
+        validate_stream_url(item.stream_url)
         headers = validate_channel_headers(item.http_headers)
         source_headers = validate_source_headers(item.source_headers, [item.stream_url, *item.backup_urls])
         for backup_url in item.backup_urls:
@@ -540,7 +550,7 @@ async def check_channel_sources() -> dict[str, int]:
         secret_headers = decrypt_secret_headers(row["secret_headers_encrypted"])
         urls = [row["stream_url"], *[item for item in backups if isinstance(item, str)]]
         for url in dict.fromkeys(urls):
-            if url and not url.startswith("/v1/xtream/live/"):
+            if url and not url.startswith("/v1/xtream/live/") and urlsplit(url).scheme.lower() in {"http", "https"}:
                 per_url = validate_channel_headers(source_headers.get(url, {})) if isinstance(source_headers.get(url, {}), dict) else {}
                 candidates.append((row["channel_id"], url, checked.get((row["channel_id"], url)), {**headers, **per_url, **secret_headers}))
     candidates.sort(key=lambda item: item[2] or "")

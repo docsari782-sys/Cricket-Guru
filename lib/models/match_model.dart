@@ -88,6 +88,15 @@ class MatchModel {
     '240p', '360p', '480p', '720p', '1080p',
   };
 
+  static bool _isSupportedStreamUrl(String value) {
+    final uri = Uri.tryParse(value.trim());
+    return uri != null &&
+        const {'http', 'https', 'rtsp', 'rtmp', 'rtmps', 'srt', 'udp', 'rtp'}
+            .contains(uri.scheme.toLowerCase()) &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty;
+  }
+
   static bool _isHttpUrl(String value) {
     final uri = Uri.tryParse(value.trim());
     return uri != null &&
@@ -103,8 +112,7 @@ class MatchModel {
       final value = url.trim();
       final uri = Uri.tryParse(value);
       final valid = uri != null &&
-          (uri.scheme == 'https' || uri.scheme == 'http') &&
-          uri.host.isNotEmpty;
+          _isSupportedStreamUrl(value);
       return valid && seen.add(value);
     }).toList(growable: false);
   }

@@ -50,6 +50,57 @@ def classify_source_url(url: str) -> str:
     return "web_source"
 
 
+def classify_stream_source_url(url: str) -> str:
+    """Validate a client-playable stream URL without fetching non-HTTP protocols."""
+    value = str(url or "").strip()
+    if not value or len(value) > 2048 or any(ord(ch) < 32 for ch in value):
+        raise ValueError("URL is empty, too long, or contains control characters")
+    parsed = urlsplit(value)
+    scheme = parsed.scheme.lower()
+    if scheme in {"http", "https"}:
+        return classify_source_url(value)
+    if scheme not in {"rtsp", "rtmp", "rtmps", "srt", "udp", "rtp"}:
+        raise ValueError("Unsupported stream protocol")
+    if not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError("A host is required and embedded URL credentials are not allowed")
+    host = parsed.hostname.rstrip(".").lower()
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".test", ".invalid")):
+        raise ValueError("Local or reserved hostnames cannot be used for public streams")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("Invalid stream port") from exc
+    if scheme in {"srt", "udp", "rtp"} and port is None:
+        raise ValueError("This stream protocol requires an explicit port")
+    if port is not None and not (1 <= port <= 65535):
+        raise ValueError("Invalid stream port")
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        try:
+            ascii_host = host.encode("idna").decode("ascii")
+            labels = ascii_host.split(".")
+            if len(labels) < 2 or any(
+                not label or len(label) > 63 or
+                not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label)
+                for label in labels
+            ):
+                raise ValueError("Invalid public hostname")
+            lookup_port = port or (1935 if scheme in {"rtmp", "rtmps"} else 554)
+            records = socket.getaddrinfo(host, lookup_port, type=socket.SOCK_STREAM)
+            addresses = {ipaddress.ip_address(item[4][0]) for item in records}
+        except (UnicodeError, OSError, socket.gaierror) as exc:
+            raise ValueError("Stream host could not be safely resolved") from exc
+        if not addresses or any(not item.is_global for item in addresses):
+            raise ValueError("Private or reserved network addresses are blocked")
+    else:
+        is_allowed_multicast = scheme in {"udp", "rtp"} and address.is_multicast
+        if not is_allowed_multicast and not address.is_global:
+            raise ValueError("Private, loopback, link-local, or reserved IP addresses are blocked")
+    return {"rtsp": "rtsp", "rtmp": "rtmp", "rtmps": "rtmp",
+            "srt": "srt", "udp": "udp", "rtp": "rtp"}[scheme]
+
+
 def extract_playlist_entries(text: str, *, max_entries: int = 500) -> list[dict[str, str]]:
     """Parse M3U text already supplied by the owner; never fetch arbitrary URLs."""
     if len(text) > 2_000_000:
@@ -65,7 +116,7 @@ def extract_playlist_entries(text: str, *, max_entries: int = 500) -> list[dict[
             continue
         else:
             try:
-                kind = classify_source_url(line)
+                kind = classify_stream_source_url(line)
             except ValueError:
                 pending_name = ""
                 continue

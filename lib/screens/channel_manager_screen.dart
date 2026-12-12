@@ -377,7 +377,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               _field(_nameController, 'চ্যানেলের নাম *'),
               _field(_countryController, 'দেশ'),
               _field(_categoryController, 'ক্যাটাগরি'),
-              _field(_urlController, 'লাইভ ভিডিও লিংক (M3U8 / MPD / MP4) *'),
+              _field(_urlController, 'Network Stream URL (HTTP/S, RTSP, RTMP, SRT, UDP/RTP) *'),
               DropdownButtonFormField<String>(
                 value: _selectedStreamType,
                 dropdownColor: const Color(0xFF1c222d),
@@ -401,7 +401,7 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                 child: Padding(
                   padding: EdgeInsets.only(top: 2, bottom: 8),
                   child: Text(
-                    'M3U8 লাইভ লিংক সরাসরি দিন। সম্পূর্ণ M3U তালিকা যোগ করতে Playlist Import ব্যবহার করুন।',
+                    'সরাসরি Network Stream URL পেস্ট করুন। HTTP/S, HLS, DASH, MP4, RTSP, RTMP, SRT, UDP/RTP সমর্থিত ইঞ্জিন অনুযায়ী চালানো হবে।',
                     style: TextStyle(color: Colors.white54, fontSize: 11),
                   ),
                 ),
@@ -485,18 +485,15 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       'source_headers': _sourceHeadersController.text.trim().isEmpty ? '{}' : _sourceHeadersController.text.trim(),
       'stream_type': _selectedStreamType == 'auto' ? _detectStreamType(_urlController.text.trim()) : _selectedStreamType,
     };
-    final primaryUri = Uri.tryParse(channel['url'] ?? '');
-    if (primaryUri == null || !primaryUri.hasAuthority ||
-        !{'http', 'https'}.contains(primaryUri.scheme.toLowerCase())) {
-      _message('Enter a valid provider HTTP/HTTPS feed URL.');
+    if (!_isSupportedStreamUrl(channel['url'] ?? '')) {
+      _message('Enter a valid supported Network Stream URL. Embedded credentials are not accepted.');
       return;
     }
-    final invalidBackup = (channel['backup_urls'] ?? '').split('\n').where((value) => value.trim().isNotEmpty).any((value) {
-      final uri = Uri.tryParse(value.trim());
-      return uri == null || !uri.hasAuthority || !{'http', 'https'}.contains(uri.scheme.toLowerCase());
-    });
+    final invalidBackup = (channel['backup_urls'] ?? '').split('\n')
+        .where((value) => value.trim().isNotEmpty)
+        .any((value) => !_isSupportedStreamUrl(value));
     if (invalidBackup) {
-      _message('Every backup feed URL must use HTTP or HTTPS.');
+      _message('Every backup must use a supported Network Stream protocol.');
       return;
     }
     Map<String, dynamic> sourceHeaders;
@@ -536,6 +533,16 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
     } catch (error) {
       _message('Unable to save channel: $error');
     }
+  }
+
+  bool _isSupportedStreamUrl(String rawUrl) {
+    final uri = Uri.tryParse(rawUrl.trim());
+    return uri != null &&
+        uri.hasAuthority &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty &&
+        const {'http', 'https', 'rtsp', 'rtmp', 'rtmps', 'srt', 'udp', 'rtp'}
+            .contains(uri.scheme.toLowerCase());
   }
 
   String _detectStreamType(String rawUrl) {

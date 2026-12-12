@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from .database import connect_sqlite
 from .media_probe import probe_http_media
+from .sports_source_registry import classify_stream_source_url
 from .telegram import (build_daily_recovery_report_message, build_recovery_notification_message, build_reliability_alert_message, send_telegram_message, telegram_status)
 from .source_intelligence import (
     annotate_failover_candidate,
@@ -359,6 +360,15 @@ def validate_public_url(url: str):
             raise ValueError("Private or reserved network addresses are blocked")
     except (ValueError, OSError, socket.gaierror) as exc:
         raise HTTPException(422, detail=f"Unsafe or invalid source URL: {exc}") from exc
+
+
+def validate_stream_url(url: str):
+    try:
+        classify_stream_source_url(url)
+        if urlsplit(url.strip()).scheme.lower() in {"http", "https"}:
+            validate_public_url(url)
+    except ValueError as exc:
+        raise HTTPException(422, detail=f"Unsafe or invalid stream URL: {exc}") from exc
 
 
 def feedback_metrics(db, match_id: str, source_id: str):
@@ -1126,7 +1136,7 @@ def acknowledge_reliability_alert(
 def add_stream(match_id: str, payload: StreamSourceInput,
                authorization: str | None = Header(default=None)):
     admin(authorization)
-    validate_public_url(payload.url)
+    validate_stream_url(payload.url)
     allowed_qualities = {"240p", "360p", "480p", "720p", "1080p"}
     if len(payload.quality_urls) > 5 or any(
         key not in allowed_qualities or not isinstance(value, str) or len(value) > 2048
@@ -1299,11 +1309,11 @@ def import_match_stream_playlist(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if not entries:
-        raise HTTPException(status_code=422, detail="No valid public HTTP(S) entries were found in the M3U playlist")
+        raise HTTPException(status_code=422, detail="No supported network stream entries were found in the M3U playlist")
     prepared = []
     for entry in entries:
         url = str(entry["url"])
-        validate_public_url(url)
+        validate_stream_url(url)
         source_id = "m3u_" + hashlib.sha256((match_id + "\\n" + url).encode("utf-8")).hexdigest()[:24]
         prepared.append((source_id, str(entry["name"])[:160] or "M3U source", url))
     added = duplicates = 0
@@ -2289,6 +2299,10 @@ async def _check_match_streams_now_unlocked(
                 WHERE match_id=? AND source_id=? AND enabled=1 AND approved=1
                 LIMIT 1
             """, (match_id, source_id)).fetchall()
+    rows = [
+        row for row in rows
+        if urlsplit(str(row["url"])).scheme.lower() in {"http", "https"}
+    ]
     if not rows:
         with db_connect() as db:
             exists = db.execute("SELECT 1 FROM matches WHERE id=?", (match_id,)).fetchone()
@@ -2365,7 +2379,7 @@ async def recheck_approved_stream_source(
     with db_connect() as db:
         ensure_feedback_schema(db)
         exists = db.execute(
-            "SELECT approved,enabled FROM stream_sources WHERE match_id=? AND source_id=?",
+            "SELECT approved,enabled,url,health FROM stream_sources WHERE match_id=? AND source_id=?",
             (match_id, source_id),
         ).fetchone()
         if exists is None:
@@ -2377,6 +2391,15 @@ async def recheck_approved_stream_source(
             raise HTTPException(409, detail="Source requires Owner approval before probing")
         if not bool(exists["enabled"]):
             raise HTTPException(409, detail="Disabled source cannot be rechecked")
+        if urlsplit(str(exists["url"])).scheme.lower() not in {"http", "https"}:
+            return {
+                "ok": True,
+                "match_id": match_id,
+                "source_id": source_id,
+                "health": exists["health"] or "pending",
+                "probe": "client_only",
+                "message": "This protocol is tested by the Viewer player; the backend does not open non-HTTP streams.",
+            }
     result = await run_exclusive_source_health_check(
         lambda: _check_match_streams_now_unlocked(match_id, authorization, source_id)
     )
@@ -2864,6 +2887,10 @@ async def _check_live_sources_unlocked():
             )
             ORDER BY p.next_probe_at,s.priority LIMIT 200
         """, (schedule_seed_at, preview_grace_start, preview_cutoff)).fetchall()
+    rows = [
+        row for row in rows
+        if urlsplit(str(row["url"])).scheme.lower() in {"http", "https"}
+    ]
     grouped = {
         (group[0]["match_id"], str(group[0]["url"])): group
         for group in group_probe_rows_by_match_url(rows)
