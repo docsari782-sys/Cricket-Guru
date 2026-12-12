@@ -35,6 +35,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+          cache: gradle
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -139,7 +140,19 @@ jobs:
 
       - name: Build Viewer release APKs split by ABI
         run: |
-          flutter build apk --release --split-per-abi --target lib/main.dart --dart-define=CRICKET_GURU_API_BASE_URL="$CRICKET_GURU_API_BASE_URL"
+          set -e
+          success=0
+          for attempt in 1 2 3; do
+            if flutter build apk --release --split-per-abi --target lib/main.dart --dart-define=CRICKET_GURU_API_BASE_URL="$CRICKET_GURU_API_BASE_URL"; then
+              success=1
+              break
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Viewer Gradle build failed (possibly transient repository throttling); retrying after $((attempt * 30)) seconds."
+              sleep $((attempt * 30))
+            fi
+          done
+          test "$success" -eq 1
           mkdir -p artifacts
           for apk in build/app/outputs/flutter-apk/app-*-release.apk; do cp "$apk" "artifacts/viewer-$(basename "$apk")"; done
 
@@ -229,7 +242,19 @@ jobs:
 
       - name: Build Admin release APKs split by ABI
         run: |
-          flutter build apk --release --split-per-abi --target lib/main_admin.dart --dart-define=CRICKET_GURU_API_BASE_URL="$CRICKET_GURU_API_BASE_URL"
+          set -e
+          success=0
+          for attempt in 1 2 3; do
+            if flutter build apk --release --split-per-abi --target lib/main_admin.dart --dart-define=CRICKET_GURU_API_BASE_URL="$CRICKET_GURU_API_BASE_URL"; then
+              success=1
+              break
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Admin Gradle build failed (possibly transient repository throttling); retrying after $((attempt * 30)) seconds."
+              sleep $((attempt * 30))
+            fi
+          done
+          test "$success" -eq 1
           for apk in build/app/outputs/flutter-apk/app-*-release.apk; do cp "$apk" "artifacts/admin-$(basename "$apk")"; done
 
       - name: Verify APK package IDs and report per-ABI sizes
