@@ -2835,8 +2835,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         if (nextStatus == 'live') {
           final ready = sources.any((source) =>
               source['source_type'] == 'live' &&
-              source['approved'] == true &&
-              source['enabled'] == true &&
+              (source['approved'] == true || source['approved'] == 1) &&
+              (source['enabled'] == true || source['enabled'] == 1) &&
               source['health'] == 'healthy');
           if (!ready) {
             updateDialog(() {
@@ -3017,7 +3017,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     ),
                   ...managedSources.map((source) {
                     final sourceIdValue = (source['source_id'] ?? '').toString();
-                    final enabled = source['enabled'] == true;
+                    final enabled = source['enabled'] == true || source['enabled'] == 1;
                     final sourceName = (source['label'] ?? 'লাইভ লিংক').toString();
                     final health = (source['health'] ?? 'যাচাই হয়নি').toString();
                     return Card(
