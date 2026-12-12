@@ -25,6 +25,8 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
   static const _favoritesKey = 'cricket_guru_tv_channel_favorites_v1';
   final List<Map<String, String>> _channels = [];
   final Set<String> _favorites = {};
+  final Set<String> _selectedChannelIds = {};
+  bool _selectionMode = false;
   final Map<String, Map<String, dynamic>> _healthByChannel = {};
   bool _checkingHealth = false;
   bool _loading = true;
@@ -687,16 +689,17 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
 
     try {
       _message('Importing ${imported.length} channels…');
-      await ChannelService.adminRequest(
-        token: _adminToken,
-        action: 'import',
-        channels: imported.map((channel) => <String, dynamic>{
-          'channel_id': channel['id'], 'name': channel['name'],
-          'country': channel['country'], 'category': channel['category'],
-          'logo_url': channel['logo'], 'stream_url': channel['url'],
-          'stream_type': channel['stream_type'], 'enabled': true,
-        }).toList(),
-      );
+      final payload = imported.map((channel) => <String, dynamic>{
+        'channel_id': channel['id'], 'name': channel['name'],
+        'country': channel['country'], 'category': channel['category'],
+        'logo_url': channel['logo'], 'stream_url': channel['url'],
+        'stream_type': channel['stream_type'], 'enabled': true,
+      }).toList();
+      // The server accepts at most 500 channels per import request.
+      for (var start = 0; start < payload.length; start += 500) {
+        await ChannelService.adminRequest(token: _adminToken, action: 'import',
+          channels: payload.skip(start).take(500).toList());
+      }
       final data = await ChannelService.adminRequest(token: _adminToken, action: 'list');
       final items = (data['channels'] as List? ?? const []);
       if (!mounted) return;
@@ -704,6 +707,43 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
       _message('${imported.length} channels imported. Tap a channel to start live playback.');
     } catch (error) {
       _message('Unable to import channels: $error');
+    }
+  }
+
+  Future<void> _bulkManageChannels(String action) async {
+    if (!widget.adminMode || _adminToken.isEmpty || !ChannelService.isConfigured) {
+      _message('Admin login and server connection are required.');
+      return;
+    }
+    final ids = _selectedChannelIds.toList();
+    if (ids.isEmpty) return;
+    final verb = action == 'delete' ? 'delete' : action == 'enable' ? 'enable' : 'disable';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF1c222d),
+        title: Text('${ids.length}টি চ্যানেল $verb করবেন?', style: const TextStyle(color: Colors.white)),
+        content: Text(action == 'delete' ? 'নির্বাচিত চ্যানেলগুলো স্থায়ীভাবে মুছে যাবে।'
+          : 'নির্বাচিত সব চ্যানেল একসঙ্গে ${verb == 'enable' ? 'চালু' : 'বন্ধ'} হবে।',
+          style: const TextStyle(color: Colors.white70)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('বাতিল')),
+          ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(verb)),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      for (var start = 0; start < ids.length; start += 500) {
+        await ChannelService.adminRequest(token: _adminToken, action: 'bulk',
+          channelIds: ids.skip(start).take(500).toList(), bulkAction: action);
+      }
+      if (!mounted) return;
+      setState(() { _selectedChannelIds.clear(); _selectionMode = false; });
+      await _refreshRemote();
+      _message('${ids.length}টি চ্যানেলের কাজ সম্পন্ন হয়েছে।');
+    } catch (error) {
+      _message('Bulk channel update failed: $error');
     }
   }
 
@@ -830,6 +870,13 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
               onPressed: () => _toggleFavorite(channel),
               icon: Icon(favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                 color: favorite ? Colors.redAccent : Colors.white38, size: 21)),
+            if (widget.adminMode && _selectionMode)
+              Checkbox(value: _selectedChannelIds.contains(id),
+                activeColor: const Color(0xFFff6b00),
+                onChanged: (checked) => setState(() {
+                  if (checked == true) { _selectedChannelIds.add(id); }
+                  else { _selectedChannelIds.remove(id); }
+                })),
             if (widget.adminMode) ...[
               IconButton(tooltip: 'Source health', onPressed: () => _showChannelHealth(channel),
                 icon: const Icon(Icons.monitor_heart_outlined, color: Colors.lightBlueAccent)),
@@ -966,6 +1013,14 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
                   _country = 'All Countries'; _category = 'All Categories'; _search = ''; _favoritesOnly = false; _searchController.clear();
                 }),
                 backgroundColor: const Color(0xFF0d1420), labelStyle: const TextStyle(color: Colors.white70, fontSize: 11), side: BorderSide.none),
+              if (widget.adminMode) ActionChip(
+                avatar: Icon(_selectionMode ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, size: 16, color: Colors.white70),
+                label: Text(_selectionMode ? 'নির্বাচন বন্ধ' : 'একাধিক চ্যানেল নির্বাচন'),
+                onPressed: () => setState(() {
+                  _selectionMode = !_selectionMode;
+                  if (!_selectionMode) _selectedChannelIds.clear();
+                }),
+                backgroundColor: const Color(0xFF0d1420), labelStyle: const TextStyle(color: Colors.white70, fontSize: 11), side: BorderSide.none),
               if (widget.adminMode) ActionChip(avatar: const Icon(Icons.playlist_add_rounded, size: 16, color: Colors.white70),
                 label: const Text('M3U Playlist যোগ করুন'), onPressed: _importM3u,
                 backgroundColor: const Color(0xFF0d1420), labelStyle: const TextStyle(color: Colors.white70, fontSize: 11), side: BorderSide.none),
@@ -976,6 +1031,22 @@ class _ChannelManagerScreenState extends State<ChannelManagerScreen> {
             ]),
           ]),
         ),
+        if (widget.adminMode && _selectedChannelIds.isNotEmpty)
+          Container(
+            width: double.infinity, margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(color: const Color(0xFF1c222d),
+              borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white12)),
+            child: Wrap(spacing: 7, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Text('${_selectedChannelIds.length}টি নির্বাচিত',
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12)),
+              TextButton(onPressed: () => _bulkManageChannels('enable'), child: const Text('চালু করুন')),
+              TextButton(onPressed: () => _bulkManageChannels('disable'), child: const Text('বন্ধ করুন')),
+              TextButton(onPressed: () => _bulkManageChannels('delete'),
+                child: const Text('মুছুন', style: TextStyle(color: Colors.redAccent))),
+              TextButton(onPressed: () => setState(() => _selectedChannelIds.clear()), child: const Text('বাতিল')),
+            ]),
+          ),
         Expanded(child: visible.isEmpty
           ? Center(child: Padding(padding: const EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [
               const Icon(Icons.live_tv_outlined, color: Colors.white24, size: 54),
