@@ -1,5 +1,5 @@
 name: Build CRICFy Preview Test APK
-# Resource-only decode strips protected malformed DEX; the build step restores original DEX unchanged.
+# Test-only flow: omit protected DEX and unsupported vendor metadata only from the temporary resource-decode copy; restore original DEX unchanged before signing.
 
 on:
   workflow_dispatch:
