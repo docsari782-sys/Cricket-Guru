@@ -106,7 +106,23 @@ function Test-ZipEntries([string]$Path) {
     $zip = [IO.Compression.ZipFile]::OpenRead($Path)
     try {
         foreach ($item in $zip.Entries) {
-            if ($item.FullName -match '^classes([0-9]+)?\.dex$') { continue }
+            # APK signing/build metadata is not needed for resource decoding; one vendor META-INF entry uses a ZIP method unsupported by .NET ZipArchive.
+            if ($item.FullName -match '^classes([0-9]+)?\.dex
+            $input = $item.Open()
+            try {
+                $buffer = New-Object byte[] 65536
+                while ($input.Read($buffer,0,$buffer.Length) -gt 0) { }
+            } catch {
+                throw "ZIP entry validation failed in '$Path' at '$($item.FullName)': $($_.Exception.Message)"
+            } finally { $input.Dispose() }
+        }
+    } finally { $zip.Dispose() }
+    Write-Host "Non-DEX ZIP entries validated: $Path"
+}
+Test-ZipEntries $Apk
+Test-ZipEntries $Output
+Write-Host "Resource-only decode APK ready: $Output"
+ -or $item.FullName -eq 'META-INF/version-control-info.textproto') { continue }
             $input = $item.Open()
             try {
                 $buffer = New-Object byte[] 65536
