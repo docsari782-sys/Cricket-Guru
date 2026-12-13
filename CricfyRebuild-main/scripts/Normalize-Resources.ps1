@@ -97,9 +97,49 @@ try {
     # The vendor DEX contains deliberately malformed unreachable trailers. Apktool's
     # DEX scanner rejects them even in resource-only (-s) mode. Exclude DEX only from
     # this temporary decode APK; Build-Apk.ps1 restores the original DEX byte-for-byte.
-    $dexEntries = @($archive.Entries | Where-Object { $_.FullName -match '^classes([0-9]+)?\.dex$' })
+    $dexEntries = @($archive.Entries | Where-Object { $_.FullName -match '^classes([0-9]+)?\.dex
+} finally { $archive.Dispose() }
+
+function Test-ZipEntries([string]$Path) {
+    $zip = [IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        foreach ($item in $zip.Entries) {
+            # APK signing/build metadata is not needed for resource decoding; one vendor META-INF entry uses a ZIP method unsupported by .NET ZipArchive.
+            if ($item.FullName -match '^classes([0-9]+)?\.dex
+            $input = $item.Open()
+            try {
+                $buffer = New-Object byte[] 65536
+                while ($input.Read($buffer,0,$buffer.Length) -gt 0) { }
+            } catch {
+                throw "ZIP entry validation failed in '$Path' at '$($item.FullName)': $($_.Exception.Message)"
+            } finally { $input.Dispose() }
+        }
+    } finally { $zip.Dispose() }
+    Write-Host "Non-DEX ZIP entries validated: $Path"
+}
+Test-ZipEntries $Apk
+Test-ZipEntries $Output
+Write-Host "Resource-only decode APK ready: $Output"
+ -or $item.FullName -eq 'META-INF/version-control-info.textproto') { continue }
+            $input = $item.Open()
+            try {
+                $buffer = New-Object byte[] 65536
+                while ($input.Read($buffer,0,$buffer.Length) -gt 0) { }
+            } catch {
+                throw "ZIP entry validation failed in '$Path' at '$($item.FullName)': $($_.Exception.Message)"
+            } finally { $input.Dispose() }
+        }
+    } finally { $zip.Dispose() }
+    Write-Host "Non-DEX ZIP entries validated: $Path"
+}
+Test-ZipEntries $Apk
+Test-ZipEntries $Output
+Write-Host "Resource-only decode APK ready: $Output"
+ })
     foreach ($dex in $dexEntries) { $dex.Delete() }
-    Write-Host "Excluded $($dexEntries.Count) original DEX file(s) from resource-only decode copy."
+    $vendorMetadata = $archive.GetEntry('META-INF/version-control-info.textproto')
+    if ($null -ne $vendorMetadata) { $vendorMetadata.Delete() }
+    Write-Host "Excluded $($dexEntries.Count) original DEX file(s) and optional vendor metadata from resource-only decode copy."
 } finally { $archive.Dispose() }
 
 function Test-ZipEntries([string]$Path) {
