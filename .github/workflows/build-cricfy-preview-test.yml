@@ -6,6 +6,7 @@ on:
     branches:
       - demo3
     paths:
+      - "CRICFy_v7.3.apk"
       - "CricfyRebuild-main/CRICFy_v7.3.apk"
       - "CricfyRebuild-main/scripts/**"
       - "CricfyRebuild-main/ui-res/**"
@@ -30,6 +31,17 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+
+      - name: Place original test APK in rebuild workspace
+        shell: pwsh
+        run: |
+          $sourceApk = "CRICFy_v7.3.apk"
+          $targetApk = "CricfyRebuild-main/CRICFy_v7.3.apk"
+          if (-not (Test-Path $sourceApk -PathType Leaf)) {
+            throw "Missing original APK at repository root: $sourceApk"
+          }
+          Copy-Item -LiteralPath $sourceApk -Destination $targetApk -Force
+          Get-Item $targetApk | Format-List Name,Length
 
       - name: Verify original test APK is present
         shell: pwsh
