@@ -10,6 +10,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $archive = [IO.Compression.ZipFile]::OpenRead($Apk)
 try {
     $entry = $archive.GetEntry('resources.arsc')
+    if ($null -eq $entry) { throw 'resources.arsc not found in APK.' }
     $stream = $entry.Open()
     $memory = New-Object IO.MemoryStream
     try { $stream.CopyTo($memory); $data = $memory.ToArray() }
@@ -39,8 +40,6 @@ $names = for ($index = 0; $index -lt $count; $index++) {
         [Text.Encoding]::Unicode.GetString($data,$position + 2,$length * 2)
     }
 }
-
-# v7.3 mislabels these type IDs. Numeric resource IDs and resource values stay intact.
 $fixes = @(
     @{ Index = 3; Before = 'style'; After = 'attr' },
     @{ Index = 9; Before = 'attr'; After = 'id' },
@@ -51,7 +50,6 @@ foreach ($fix in $fixes) {
     if ($names[$fix.Index] -ne $fix.Before) { throw "Unexpected type map at ID $($fix.Index + 1). This normalization is specific to CRICFy v7.3." }
     $names[$fix.Index] = $fix.After
 }
-
 $textData = New-Object IO.MemoryStream
 $offsets = @()
 foreach ($name in $names) {
@@ -75,7 +73,6 @@ try {
     while ($poolMemory.Length -lt $newPoolSize) { $writer.Write([byte]0) }
     $newPool = $poolMemory.ToArray()
 } finally { $writer.Dispose(); $poolMemory.Dispose(); $textData.Dispose() }
-
 $delta = $newPoolSize - $oldPoolSize
 $normalized = New-Object byte[] ($data.Length + $delta)
 [Array]::Copy($data,0,$normalized,0,$pool)
@@ -96,15 +93,20 @@ try {
     $entry = $archive.CreateEntry('resources.arsc',[IO.Compression.CompressionLevel]::NoCompression)
     $stream = $entry.Open()
     try { $stream.Write($normalized,0,$normalized.Length) } finally { $stream.Dispose() }
+
+    # The vendor DEX contains deliberately malformed unreachable trailers. Apktool's
+    # DEX scanner rejects them even in resource-only (-s) mode. Exclude DEX only from
+    # this temporary decode APK; Build-Apk.ps1 restores the original DEX byte-for-byte.
+    $dexEntries = @($archive.Entries | Where-Object { $_.FullName -match '^classes([0-9]+)?\.dex$' })
+    foreach ($dex in $dexEntries) { $dex.Delete() }
+    Write-Host "Excluded $($dexEntries.Count) original DEX file(s) from resource-only decode copy."
 } finally { $archive.Dispose() }
-Write-Host "Normalized resource type names in a copy: $Output"
 
-
-# Verify every compressed entry in both archives before handing the copy to Apktool.
 function Test-ZipEntries([string]$Path) {
     $zip = [IO.Compression.ZipFile]::OpenRead($Path)
     try {
         foreach ($item in $zip.Entries) {
+            if ($item.FullName -match '^classes([0-9]+)?\.dex$') { continue }
             $input = $item.Open()
             try {
                 $buffer = New-Object byte[] 65536
@@ -114,7 +116,8 @@ function Test-ZipEntries([string]$Path) {
             } finally { $input.Dispose() }
         }
     } finally { $zip.Dispose() }
-    Write-Host "ZIP entries validated: $Path"
+    Write-Host "Non-DEX ZIP entries validated: $Path"
 }
 Test-ZipEntries $Apk
 Test-ZipEntries $Output
+Write-Host "Resource-only decode APK ready: $Output"
