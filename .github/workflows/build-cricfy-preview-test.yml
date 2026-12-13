@@ -1,4 +1,5 @@
 name: Build CRICFy Preview Test APK
+# Resource-only decode strips protected malformed DEX; the build step restores original DEX unchanged.
 
 on:
   workflow_dispatch:
