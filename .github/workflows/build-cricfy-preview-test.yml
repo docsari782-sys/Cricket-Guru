@@ -1,0 +1,69 @@
+name: Build CRICFy Preview Test APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - demo3
+    paths:
+      - "CricfyRebuild-main/CRICFy_v7.3.apk"
+      - "CricfyRebuild-main/scripts/**"
+      - "CricfyRebuild-main/ui-res/**"
+      - "CricfyRebuild-main/design/**"
+      - ".github/workflows/build-cricfy-preview-test.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-preview:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout demo3 test branch
+        uses: actions/checkout@v4
+        with:
+          ref: demo3
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Verify original test APK is present
+        shell: pwsh
+        run: |
+          $apk = "CricfyRebuild-main/CRICFy_v7.3.apk"
+          if (-not (Test-Path $apk -PathType Leaf)) {
+            throw "Missing $apk. Add the original CRICFy v7.3 APK to the demo3 branch before running this test."
+          }
+          Get-Item $apk | Format-List Name,Length
+
+      - name: Install pinned build tools
+        shell: pwsh
+        working-directory: CricfyRebuild-main
+        run: ./scripts/Setup-Tools.ps1
+
+      - name: Decode original v7.3 resources
+        shell: pwsh
+        working-directory: CricfyRebuild-main
+        run: ./scripts/Decompile-Apk.ps1 -Output ./decoded-test
+
+      - name: Apply UI test overlay
+        shell: pwsh
+        working-directory: CricfyRebuild-main
+        run: ./scripts/Apply-Ui.ps1 -Project ./decoded-test
+
+      - name: Build and sign isolated test APK
+        shell: pwsh
+        working-directory: CricfyRebuild-main
+        run: ./scripts/Build-Apk.ps1 -Project ./decoded-test -Output ./build/CRICFy-Preview-test-unsigned.apk -SignedOutput ./build/CRICFy-Preview-test.apk -UsePreviewSignerPin -Sign
+
+      - name: Upload test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CRICFy-Preview-test-apk
+          path: CricfyRebuild-main/build/CRICFy-Preview-test.apk
+          if-no-files-found: error
+          retention-days: 7
