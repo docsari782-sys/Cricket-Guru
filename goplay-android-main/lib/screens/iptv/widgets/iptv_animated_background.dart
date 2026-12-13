@@ -56,7 +56,7 @@ class _IptvAnimatedBackgroundState extends State<IptvAnimatedBackground>
   /// during player startup and route transitions.
   void _syncTickerState() {
     final routeIsCurrent = ModalRoute.of(context)?.isCurrent ?? true;
-    final tickerEnabled = TickerMode.valuesOf(context).enabled;
+    final tickerEnabled = TickerMode.of(context);
     final shouldAnimate =
         widget.animate && !_isTest && routeIsCurrent && tickerEnabled;
 
