@@ -98,3 +98,23 @@ try {
     try { $stream.Write($normalized,0,$normalized.Length) } finally { $stream.Dispose() }
 } finally { $archive.Dispose() }
 Write-Host "Normalized resource type names in a copy: $Output"
+
+
+# Verify every compressed entry in both archives before handing the copy to Apktool.
+function Test-ZipEntries([string]$Path) {
+    $zip = [IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        foreach ($item in $zip.Entries) {
+            $input = $item.Open()
+            try {
+                $buffer = New-Object byte[] 65536
+                while ($input.Read($buffer,0,$buffer.Length) -gt 0) { }
+            } catch {
+                throw "ZIP entry validation failed in '$Path' at '$($item.FullName)': $($_.Exception.Message)"
+            } finally { $input.Dispose() }
+        }
+    } finally { $zip.Dispose() }
+    Write-Host "ZIP entries validated: $Path"
+}
+Test-ZipEntries $Apk
+Test-ZipEntries $Output
