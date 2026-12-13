@@ -14,7 +14,8 @@ if (-not (Test-Path -LiteralPath $OriginalApk -PathType Leaf)) {
     throw "Original APK required to restore protected DEX files: $OriginalApk"
 }
 $outputPath = [System.IO.Path]::GetFullPath($Output)
-if ($outputPath -eq [Join-Path $workspace 'CRICFy_v7.3.apk']) {
+$originalPath = [System.IO.Path]::GetFullPath($OriginalApk)
+if ($outputPath -eq $originalPath) {
     throw 'Choose an output path other than the original APK.'
 }
 New-Item -ItemType Directory -Path (Split-Path -Parent $outputPath) -Force | Out-Null
